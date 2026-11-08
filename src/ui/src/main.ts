@@ -1430,15 +1430,20 @@ function moveTrack(delta: number): void {
  * `render()` rebuilds the whole stage, and a new list starts scrolled to the top. On a record
  * longer than the five rows that fit, pressing track 7 lit row 7 — below the fold — and showed
  * him rows 1 to 5: to a four-year-old, the light had jumped back to 1. So: same record, same
- * scroll position; then, if the playing row (or, with nothing playing here, the focused one) is
- * out of view, scroll the LIST — never the page — just far enough to show it.
+ * scroll position; then, if the FOCUSED row is out of view, scroll the LIST — never the page —
+ * just far enough to show it.
+ *
+ * The focused row, not the playing one. It first followed the playing row, which kept the light
+ * in view after a press but fought the arrow keys: with 5 playing, walking down to 9 left the
+ * list pinned on 5 and the selection walked off the bottom. Pressing a track moves the focus to
+ * it (play() sets focusTrack), so following the focus keeps the playing row in view too.
  */
 function settleTrackList(prev: { album: string; top: number } | null): void {
   const list = app.querySelector<HTMLElement>(".tracks");
   if (!list || state.view.name !== "album") return;
   if (prev && prev.album === state.view.album.id) list.scrollTop = prev.top;
-  const row = list.querySelector<HTMLElement>('.track[aria-current="true"]')
-    ?? list.querySelector<HTMLElement>('.track[data-focus="1"]');
+  const row = list.querySelector<HTMLElement>('.track[data-focus="1"]')
+    ?? list.querySelector<HTMLElement>('.track[aria-current="true"]');
   if (!row) return;
   const li = (row.closest("li") as HTMLElement).getBoundingClientRect();
   const box = list.getBoundingClientRect();
