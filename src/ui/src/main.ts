@@ -4,10 +4,10 @@
 // was which one a four-year-old could actually drive. It is answered — **A, the wall** — so B
 // and C are gone rather than kept around as options. A codebase that still carries the
 // alternatives after the decision is one nobody trusts the decision of.
-import { enableCoverCache, loadCrate, loadSettings, recordFavourite, recordPlay, saveSettings, type Album, type Crate, type Track } from "./store";
+import { enableCoverCache, loadCrate, loadSettings, loadStats, recordFavourite, recordPlay, saveSettings, type Album, type Crate, type Stats, type Track } from "./store";
 import { markSvg } from "./marks";
 import { coverSvg } from "./cover";
-import { THEMES, applyTheme, emblemSvg, frameEl, setEntryDirection, themeFromUrl, themePicker, type Theme } from "./theme";
+import { THEMES, applyTheme, emblemSvg, frameEl, nextRotationTheme, setEntryDirection, themeById, themeFromUrl, themePicker, type Theme } from "./theme";
 import { DEFAULT_SETTINGS, adminView, type Settings } from "./admin";
 import { numeralFace, numeralVars } from "../../theme/fonts.ts";
 import { speaker, speakerConfig, speakerPlayers, deviceInfo,
@@ -39,6 +39,10 @@ const ICON = {
   star:  `<svg viewBox="0 0 24 24"><path d="m12 2 2.6 6.3 6.8.5-5.2 4.4 1.6 6.6L12 16.3 6.2 19.8l1.6-6.6L2.6 8.8l6.8-.5z"/></svg>`,
   again: `<svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 7.5 10.6l-1.9-.7A6 6 0 1 1 12 6v3l4.5-4L12 1z"/></svg>`,
   heart: `<svg viewBox="0 0 24 24"><path d="M12 21S3.5 15.4 3.5 9.6A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8.5 2.6C20.5 15.4 12 21 12 21Z"/></svg>`,
+  // The billboard: a podium. It replaced the most-played heart because the slot now means
+  // something different — not "the ones I love" but "the ones on top" — and a changed meaning
+  // deserves a changed shape rather than an old one he has learned to read another way.
+  podium: `<svg viewBox="0 0 24 24"><path d="M9 6h6v15H9zM2 11h6v10H2zM16 14h6v7h-6z"/></svg>`,
   plus:  `<svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>`,
 };
 
@@ -86,10 +90,13 @@ const state = {
   lastPage: 0,      // the page the crate was showing on the previous render
   lastFlipAt: 0,    // timestamp of the last page flip, to tell a deliberate flip from a scrub
   settings: { ...DEFAULT_SETTINGS } as Settings,
-  admin: { unlocked: false, tab: "sound" },
+  admin: { unlocked: false, tab: "stats" },
   /** Parent-surface data, fetched only when the settings screen opens. null = not loaded. */
   players: null as PlayerOption[] | null,
   device: null as DeviceInfo | null,
+  /** The Statistics tab: its numbers, and which window they cover (7, 30 or 0 for all time). */
+  stats: null as Stats | null,
+  statsDays: 30,
 };
 
 const PER_PAGE = 9;
@@ -216,8 +223,60 @@ warmCovers();
 // The theme is chrome only: background, frame, buttons. It never touches the artwork, and
 // it carries no position, so changing it cannot move anything the child has memorised.
 // That is what makes it safe to hand him the switch.
-let THEME = themeFromUrl();
+// `?theme=` wins when present, for flipping in front of him; otherwise the parent's stored
+// choice. This used to read the URL alone, so the kiosk — which opens with no query string —
+// started every boot in the default theme whatever the parent had picked.
+let THEME = new URLSearchParams(location.search).has("theme") ? themeFromUrl() : themeById(state.settings.theme);
 applyTheme(THEME);
+
+/**
+ * The room changes on its own, if the parent asked for it (Appearance → "Bytt tema").
+ *
+ * Any theme but the current one, so a rotation never visibly does nothing. "Daily" lands at six
+ * in the morning — the same moment the trickle puts a new record out — so he wakes up to a new
+ * room and a new sleeve together, rather than to a change in the middle of a song at teatime.
+ *
+ * A disc he presses himself restarts the clock: his choice holds for a whole interval before
+ * the room moves again. Nothing turns while the parent's settings are open, and nothing turns
+ * while he is using it — a rotation that comes due mid-browse waits until he has been still for
+ * a couple of minutes, so the room never changes colour under his hand. And none of it is
+ * saved — the parent's stored theme stays the one a reboot comes back to.
+ */
+const ROTATION_MS: Record<string, number> = { "15m": 15 * 60_000, "1h": 60 * 60_000 };
+let rotationTimer: ReturnType<typeof setTimeout> | undefined;
+
+function msUntilSixAm(): number {
+  const now = new Date();
+  const six = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 6);
+  if (six <= now) six.setDate(six.getDate() + 1);
+  return six.getTime() - now.getTime();
+}
+
+/**
+ * When he last touched anything. Rotation waits for stillness: it is not something he asked
+ * for, so it may not happen while he is in the middle of something. A trackpad that merely moves counts — that is a hand on the machine.
+ */
+let lastInputAt = Date.now();
+for (const ev of ["keydown", "pointerdown", "pointermove", "wheel"] as const) {
+  addEventListener(ev, () => { lastInputAt = Date.now(); }, { passive: true, capture: true });
+}
+const idleFor = () => Date.now() - lastInputAt;
+const STILL_MS = 2 * 60_000;
+
+function scheduleRotation(): void {
+  clearTimeout(rotationTimer);
+  const mode = state.settings.themeRotation;
+  const ms = mode === "1d" ? msUntilSixAm() : ROTATION_MS[mode];
+  if (!ms) return;
+  const due = () => {
+    if (state.view.name === "admin" || idleFor() < STILL_MS) { rotationTimer = setTimeout(due, 30_000); return; }
+    swapTheme(nextRotationTheme(THEME.id, Math.random()), true);
+    scheduleRotation();
+  };
+  rotationTimer = setTimeout(due, ms);
+}
+scheduleRotation();
+
 
 /**
  * The numeral face, applied as custom properties the track list reads.
@@ -235,8 +294,22 @@ function applyNumeralFace(id: string): void {
 state.settings.numeralFace = numeralFace(new URLSearchParams(location.search).get("font")).id;
 applyNumeralFace(state.settings.numeralFace);
 
+/** His disc, the keyboard theme key, or the parent: a deliberate choice restarts the rotation. */
 function setTheme(t: Theme): void {
+  swapTheme(t, false);
+  scheduleRotation();
+}
+
+function swapTheme(t: Theme, crossfade: boolean): void {
   if (t.id === THEME.id) return;
+  // A rotation the child did not ask for arrives as a slow crossfade rather than a cut; his own
+  // press stays instant, because a reply should be immediate. No fade under reduced motion.
+  const fade = crossfade && "startViewTransition" in document
+    && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (fade) {
+    (document as Document & { startViewTransition: (cb: () => void) => unknown }).startViewTransition(() => swapTheme(t, false));
+    return;
+  }
   THEME = t;
   applyTheme(t);
   // replaceState, not a reload: the crate must not blink, and he must not lose his place.
@@ -302,7 +375,7 @@ const SHELVES: { id: Shelf; icon: string; label: string }[] = [
   { id: "crate",  icon: ICON.crate, label: "Bunken" },
   { id: "new",    icon: ICON.star,  label: "Nytt" },
   { id: "recent", icon: ICON.again, label: "Nylig spilt" },
-  { id: "played", icon: ICON.heart, label: "Mest spilt" },
+  { id: "played", icon: ICON.podium, label: "Toppliste" },
 ];
 
 function shelfRail(): HTMLElement {
@@ -330,7 +403,8 @@ function setShelf(next: Shelf): void {
   if (next === state.shelf) return;
   state.cursors[state.shelf] = state.cursor;
   state.shelf = next;
-  state.cursor = Math.min(state.cursors[next], Math.max(0, shelfAlbums(next).length - 1));
+  const len = next === "played" ? billboardItems().length : shelfAlbums(next).length;
+  state.cursor = Math.min(state.cursors[next], Math.max(0, len - 1));
   state.lastPage = Math.floor(state.cursor / PER_PAGE);
   state.from = { x: 0, y: 0 };
   state.view = { name: "crate" };
@@ -486,6 +560,15 @@ function topbar(): HTMLElement {
   return bar;
 }
 
+function loadStatsFor(days: number): void {
+  state.statsDays = days;
+  void loadStats(days).then((s) => {
+    if (state.statsDays !== days) return;   // a newer window was picked while this was in flight
+    state.stats = s;
+    if (state.view.name === "admin") render();
+  });
+}
+
 function openAdmin(): void {
   state.admin = { unlocked: false, tab: state.admin.tab };
   state.view = { name: "admin" };
@@ -497,6 +580,7 @@ function openAdmin(): void {
 
 function loadParentData(): void {
   state.players = null;
+  loadStatsFor(state.statsDays);
   void Promise.all([speakerPlayers(), deviceInfo()]).then(([players, device]) => {
     state.players = players;
     state.device = device;
@@ -692,6 +776,103 @@ function wall(): HTMLElement {
   return root;
 }
 
+// ── the billboard ───────────────────────────────────────────────
+//
+// The fourth rail slot. It was the most-played shelf — nine covers in most-played order, a
+// grid that looked exactly like every other grid — and is now a chart: his top records on the
+// left, his top tracks on the right, each ranked, each with a bar as long as its plays.
+//
+// It is a picture of what he already did, never a target. There is no score he can raise by
+// pressing anything here, no "you played 12 times!", no movement up or down announced: the
+// bars are drawn, not counted, and the only numerals are the ranks and the track numbers he
+// already reads on the number line. A record tapped here opens, the same as in the crate; a
+// track tapped here opens its record and starts that track, the same as on the number line.
+//
+// Seven rows a side, because seven rows of covers fit on the kiosk with nothing to scroll.
+const BB_ROWS = 7;
+
+/** The billboard as one flat list for the cursor: records first, then tracks. */
+function billboardItems(): ({ kind: "album"; album: Album; plays: number } | { kind: "track"; album: Album; n: number; plays: number })[] {
+  const bb = CRATE?.billboard ?? { albums: [], tracks: [] };
+  return [
+    ...bb.albums.slice(0, BB_ROWS).map((r) => ({ kind: "album" as const, ...r })),
+    ...bb.tracks.slice(0, BB_ROWS).map((r) => ({ kind: "track" as const, ...r })),
+  ];
+}
+
+function billboard(): HTMLElement {
+  const items = billboardItems();
+  const albumsN = items.filter((i) => i.kind === "album").length;
+  const root = el(`<section class="stage stage--crate billboard">
+    <ol class="bb bb--albums" aria-label="Topplater"></ol>
+    <ol class="bb bb--tracks" aria-label="Toppspor"></ol>
+  </section>`);
+  const cols = [root.querySelector(".bb--albums")!, root.querySelector(".bb--tracks")!];
+  const top = [
+    Math.max(1, ...items.filter((i) => i.kind === "album").map((i) => i.plays)),
+    Math.max(1, ...items.filter((i) => i.kind === "track").map((i) => i.plays)),
+  ];
+  state.cursor = Math.min(state.cursor, Math.max(0, items.length - 1));
+
+  items.forEach((it, i) => {
+    const side = it.kind === "album" ? 0 : 1;
+    const rank = it.kind === "album" ? i + 1 : i - albumsN + 1;
+    // A bar never shorter than a sliver: the bottom of the chart is still on the chart.
+    const share = Math.max(0.08, it.plays / top[side]!);
+    const label = it.kind === "album"
+      ? `${esc(it.album.artist)} – ${esc(it.album.title)}`
+      : `${esc(it.album.artist)} – ${it.n}`;
+    // Ranks only on the record side. On the track side the one numeral is the TRACK number —
+    // the same one he presses on the number line — and a rank printed beside it ("2 1") would
+    // put two numbers side by side for a child who is learning what one of them means. The
+    // order and the bar already say which is on top.
+    const row = el(`<li class="bb__row"><button class="bb__item" aria-label="${label}">
+      ${it.kind === "album" ? `<span class="bb__rank">${rank}</span>` : ""}
+      <span class="bb__art">${art(it.album, "sm")}</span>
+      ${it.kind === "track" ? `<span class="bb__n">${it.n}</span>` : ""}
+      <span class="bb__bar"><span style="--share:${share.toFixed(3)}"></span></span>
+    </button></li>`);
+    withImageFallback(row.querySelector(".bb__art") as HTMLElement, it.album);
+    const b = row.querySelector(".bb__item") as HTMLElement;
+    if (i === state.cursor) b.dataset.focus = "1";
+    if (state.now?.album.id === it.album.id && (it.kind === "album" || state.now.track === it.n)) b.dataset.nowPlaying = "1";
+    b.addEventListener("click", () => { state.cursor = i; activateBillboard(); });
+    cols[side]!.append(row);
+  });
+  return root;
+}
+
+/** Enter on the billboard: a record opens; a track opens its record and starts that track. */
+function activateBillboard(): void {
+  const it = billboardItems()[state.cursor];
+  if (!it) return;
+  openAlbum(it.album);
+  if (it.kind === "track") play(it.album, it.n);
+}
+
+/**
+ * Arrows on the billboard. Up and down walk a column and stop at its ends; left and right
+ * cross to the same rank in the other column, or its last row if that one is shorter.
+ */
+function moveBillboard(dx: number, dy: number): void {
+  const items = billboardItems();
+  const albumsN = items.filter((i) => i.kind === "album").length;
+  const tracksN = items.length - albumsN;
+  const inTracks = state.cursor >= albumsN;
+  const row = inTracks ? state.cursor - albumsN : state.cursor;
+  if (dy !== 0) {
+    const next = row + dy, len = inTracks ? tracksN : albumsN;
+    if (next < 0 || next >= len) return;
+    state.cursor = (inTracks ? albumsN : 0) + next;
+  } else {
+    if ((dx > 0) === inTracks) return;                       // already on that side
+    const len = dx > 0 ? tracksN : albumsN;
+    if (len === 0) return;
+    state.cursor = (dx > 0 ? albumsN : 0) + Math.min(row, len - 1);
+  }
+  render();
+}
+
 // ── now playing ─────────────────────────────────────────────────
 //
 // Cover, band name, and the track list — visible, not behind a key. It was moved to a screen
@@ -708,7 +889,7 @@ function albumView(album: Album, track: number): HTMLElement {
       <h1 class="np__artist">${esc(album.artist.toUpperCase())}</h1>
       <div class="tracks-wrap">
         <div class="tracks__more tracks__more--up" aria-hidden="true">${ICON.chevron}</div>
-        <ol class="tracks" data-marks="${state.settings.favouritesShown ? 1 : 0}"></ol>
+        <ol class="tracks" data-album="${esc(album.id)}" data-marks="${state.settings.favouritesShown ? 1 : 0}"></ol>
         <div class="tracks__more tracks__more--down" aria-hidden="true">${ICON.chevron}</div>
       </div>
       <div class="transport"></div>
@@ -1019,6 +1200,7 @@ function moveCursor(delta: number): void {
  * hand's sense of position survives the flip.
  */
 function moveGrid(dx: number, dy: number): void {
+  if (state.shelf === "played") { moveBillboard(dx, dy); return; }
   const page = Math.floor(state.cursor / PER_PAGE);
   const slot = state.cursor % PER_PAGE;
   const row = Math.floor(slot / COLS);
@@ -1127,13 +1309,15 @@ function onKey(e: KeyboardEvent): void {
     }
     case "Enter":
       e.preventDefault();
-      if (where === "crate") openAlbum(shown()[state.cursor]);
+      if (where === "crate" && state.shelf === "played") activateBillboard();
+      else if (where === "crate") openAlbum(shown()[state.cursor]);
       else if (where === "album") play(state.view.name === "album" ? state.view.album : null, state.focusTrack);
       return;
     case " ":
       // Space is play/pause everywhere, the way every media player has worked forever.
       e.preventDefault();
-      if (where === "crate") openAlbum(shown()[state.cursor]);
+      if (where === "crate" && state.shelf === "played") activateBillboard();
+      else if (where === "crate") openAlbum(shown()[state.cursor]);
       else togglePlay();
       return;
     case "Escape":
@@ -1222,17 +1406,46 @@ function moveGateFocus(key: string): void {
   (cells[i] as HTMLButtonElement).focus();
 }
 
+/**
+ * Walk the number line of the record ON SCREEN. This read the playing record's length, so on a
+ * sleeve he had pulled out while another record played the arrows walked the wrong list — and
+ * with nothing playing, they did not move at all. `render()` keeps the focused row in view.
+ */
 function moveTrack(delta: number): void {
-  const n = state.now?.album.tracks.length ?? 0;
+  const n = state.view.name === "album" ? state.view.album.tracks.length : 0;
   if (n === 0) return;
   state.focusTrack = Math.max(1, Math.min(n, state.focusTrack + delta));
   render();
-  document.querySelector('.track[data-focus="1"]')?.scrollIntoView({ block: "nearest" });
+}
+
+/**
+ * Keep the number line where he left it across a re-render, and the row that matters on screen.
+ *
+ * `render()` rebuilds the whole stage, and a new list starts scrolled to the top. On a record
+ * longer than the five rows that fit, pressing track 7 lit row 7 — below the fold — and showed
+ * him rows 1 to 5: to a four-year-old, the light had jumped back to 1. So: same record, same
+ * scroll position; then, if the playing row (or, with nothing playing here, the focused one) is
+ * out of view, scroll the LIST — never the page — just far enough to show it.
+ */
+function settleTrackList(prev: { album: string; top: number } | null): void {
+  const list = app.querySelector<HTMLElement>(".tracks");
+  if (!list || state.view.name !== "album") return;
+  if (prev && prev.album === state.view.album.id) list.scrollTop = prev.top;
+  const row = list.querySelector<HTMLElement>('.track[aria-current="true"]')
+    ?? list.querySelector<HTMLElement>('.track[data-focus="1"]');
+  if (!row) return;
+  const li = (row.closest("li") as HTMLElement).getBoundingClientRect();
+  const box = list.getBoundingClientRect();
+  if (li.top < box.top) list.scrollTop -= box.top - li.top;
+  else if (li.bottom > box.bottom) list.scrollTop += li.bottom - box.bottom;
+  list.dispatchEvent(new Event("scroll"));   // the more-above / more-below hints follow it
 }
 
 addEventListener("keydown", onKey);
 
 function render() {
+  const oldList = app.querySelector<HTMLElement>(".tracks");
+  const keep = oldList && app.querySelector(".np") ? { album: String(oldList.dataset.album), top: oldList.scrollTop } : null;
   app.replaceChildren();
   const now = state.now;
 
@@ -1246,6 +1459,9 @@ function render() {
       onTab: (tab) => { state.admin.tab = tab; render(); },
       players: state.players,
       device: state.device,
+      stats: state.stats,
+      statsDays: state.statsDays,
+      onStatsDays: (days) => loadStatsFor(days),
       onPickPlayer: (id) => {
         speaker.setTarget(id);
         // Reflect it immediately; the next fetch confirms it from the server.
@@ -1260,6 +1476,7 @@ function render() {
         saveSettings(patch as Record<string, unknown>);
         if (patch.theme) setTheme(THEMES.find((t) => t.id === patch.theme) ?? THEME);
         if (patch.numeralFace) applyNumeralFace(patch.numeralFace);
+        if (patch.themeRotation) scheduleRotation();
         if (patch.volumeCeiling !== undefined) state.volume = Math.min(state.volume, VOL_STEPS);
         render();
       },
@@ -1277,6 +1494,9 @@ function render() {
      * from the server's boot log, which says the crate is empty in as many words.
      */
     app.append(sleeping());
+  } else if (state.shelf === "played") {
+    app.append(billboard());
+    app.append(caption(billboardItems()[state.cursor]?.album));
   } else {
     app.append(wall());
     // Now playing prints the artist large already; repeating it small underneath it would
@@ -1313,5 +1533,7 @@ function render() {
 
   // Prototype chrome, and settings is a parent surface: it would sit on the close button.
   if (state.view.name !== "admin") app.append(switcher());
+
+  settleTrackList(keep);
 }
 render();

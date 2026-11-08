@@ -9,6 +9,7 @@
 import { THEMES, type Theme } from "./theme";
 import { NUMERAL_FACES } from "../../theme/fonts.ts";
 import { MARKS, markById, type MarkId } from "./marks";
+import type { Stats } from "./store";
 
 /**
  * **This is a child gate, not security.** Four digits compared in front-end JavaScript stops a
@@ -49,6 +50,8 @@ export interface Settings {
   /** The child gate's digits, from the server so the two parent surfaces share one code. */
   gatePin?: string;
   tricklePerDay: number;
+  /** How often the kiosk changes theme on its own: "off", "15m", "1h" or "1d" (at 06:00). */
+  themeRotation: "off" | "15m" | "1h" | "1d";
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -62,6 +65,7 @@ export const DEFAULT_SETTINGS: Settings = {
   volumeStart: 15,
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   tricklePerDay: 1,
+  themeRotation: "off",
 };
 
 type Dict = Record<string, [nb: string, en: string]>;
@@ -125,6 +129,42 @@ const STRINGS: Dict = {
   language:     ["Språk på foreldreflatene", "Language on the parent surfaces"],
   langHelp:     ["Barnets grensesnitt har ingen tekst, så dette gjelder bare her og i varslinger.",
                  "The child's interface carries no text, so this governs only this screen and notifications."],
+  tabStats:     ["Statistikk", "Statistics"],
+  days7:        ["7 dager", "7 days"],
+  days30:       ["30 dager", "30 days"],
+  daysAll:      ["Alltid", "All time"],
+  today:        ["I dag", "Today"],
+  plays:        ["avspillinger", "plays"],
+  discovered:   ["Oppdaget", "Discovered"],
+  discoveredHelp:["Plater han spilte for første gang, som kom fra forslagene — ikke fra deg.",
+                 "Records he played for the first time that came from the suggestions — not from you."],
+  coverage:     ["Spilt av bunken", "Crate reached"],
+  likes:        ["Likt", "Liked"],
+  perDay:       ["Siste 30 dager", "Last 30 days"],
+  perHour:      ["Når på døgnet", "Time of day"],
+  topAlbums:    ["Topplater", "Top records"],
+  topTracks:    ["Toppspor", "Top tracks"],
+  topArtists:   ["Toppartister", "Top artists"],
+  firstPlays:   ["Hørt for første gang", "Heard for the first time"],
+  srcSeed:      ["fra deg", "from you"],
+  srcRequest:   ["ønsket", "requested"],
+  srcFound:     ["oppdaget", "discovered"],
+  statsNone:    ["Ingen avspillinger i perioden ennå.", "No plays in this period yet."],
+  statsWait:    ["Henter tall …", "Fetching numbers …"],
+  listenTime:   ["Lyttetid", "Listening time"],
+  chosenShare:  ["valgt selv", "chosen himself"],
+  listenNone:   ["Lyttetid telles fra denne versjonen og framover — ingenting registrert ennå.",
+                 "Listening time is counted from this version onwards — nothing recorded yet."],
+  listenSince:  ["Lyttetid telles fra", "Listening time counted since"],
+  statsCounted: ["Teller bare spor han valgte selv — ikke de som spilte videre av seg selv.",
+                 "Counts only tracks he chose himself — not the ones that played on by themselves."],
+  rotation:     ["Bytt tema automatisk", "Change theme automatically"],
+  rotationHelp: ["Rommet skifter farge av seg selv. Ingenting flytter seg — et tema har ingen plasseringer. Daglig skjer klokka seks, sammen med morgenens nye plate.",
+                 "The room changes colour on its own. Nothing moves — a theme holds no positions. Daily happens at six, together with the morning's new record."],
+  rotOff:       ["Av", "Off"],
+  rot15:        ["Hvert kvarter", "Every 15 min"],
+  rot1h:        ["Hver time", "Hourly"],
+  rot1d:        ["Hver morgen", "Every morning"],
   notStored:    ["Lagres i databasen. Volumtaket settes ved utrulling og kan ikke endres her.",
                  "Stored in the database. The volume ceiling is set at deploy time and cannot be changed here."],
 };
@@ -165,6 +205,10 @@ export interface AdminContext {
   /** null while still loading; an empty array means MA answered with nothing. */
   players: PlayerOption[] | null;
   device: DeviceInfo | null;
+  /** null while loading or if the server could not answer. */
+  stats: Stats | null;
+  statsDays: number;
+  onStatsDays: (days: number) => void;
   onPickPlayer: (id: string) => void;
   onUnlock: (ok: boolean) => void;
   onTab: (tab: string) => void;
@@ -352,9 +396,94 @@ function devicePane(ctx: AdminContext): HTMLElement {
   return pane;
 }
 
+/**
+ * What he has been listening to. Read-only, and for the parent only — the child's own view of
+ * this is the billboard, which shows ranks and bars and never a count.
+ *
+ * Laid out to be read at a glance on the kiosk's screen without scrolling: tiles across the top,
+ * the month and the day as two small bar charts, then the three rankings side by side.
+ */
+function statsPane(ctx: AdminContext): HTMLElement {
+  const lang = ctx.settings.lang;
+  const pane = el(`<div class="stats"></div>`);
+  pane.append(choice(
+    [{ value: 7, label: t("days7", lang) }, { value: 30, label: t("days30", lang) }, { value: 0, label: t("daysAll", lang) }],
+    ctx.statsDays, ctx.onStatsDays));
+  const s = ctx.stats;
+  if (!s) {
+    pane.append(el(`<p class="set__help">${esc(t("statsWait", lang))}</p>`));
+    return pane;
+  }
+  const windowLabel = t(s.days === 7 ? "days7" : s.days === 30 ? "days30" : "daysAll", lang);
+  const windowPlays = s.days === 7 ? s.plays.week : s.days === 30 ? s.plays.month : s.plays.all;
+  const tile = (value: string, label: string, help = "") =>
+    `<div class="stats__tile"${help ? ` title="${esc(help)}"` : ""}><span class="stats__num">${esc(value)}</span><span class="stats__lbl">${esc(label)}</span></div>`;
+  const hm = (sec: number) => {
+    const m = Math.round(sec / 60);
+    return m < 60 ? `${m} min` : `${Math.floor(m / 60)} t ${m % 60} min`;
+  };
+  const L = s.listening;
+  const heard = L.chosenSec + L.autoSec;
+  const chosenPct = heard ? Math.round((L.chosenSec / heard) * 100) : null;
+  pane.append(el(`<div class="stats__tiles">
+    ${L.since ? tile(hm(L.windowSec), `${t("listenTime", lang)} · ${windowLabel}${chosenPct === null ? "" : ` · ${chosenPct} % ${t("chosenShare", lang)}`}`) : ""}
+    ${tile(String(s.plays.today), t("today", lang))}
+    ${tile(String(windowPlays), `${windowLabel} · ${t("plays", lang)}`)}
+    ${tile(String(s.discovered), t("discovered", lang), t("discoveredHelp", lang))}
+    ${tile(`${s.crate.played}/${s.crate.size}`, t("coverage", lang))}
+    ${tile(String(s.crate.likes), t("likes", lang))}
+  </div>`));
+
+  const bars = (values: number[], labels: string[], cls: string) => {
+    const top = Math.max(1, ...values);
+    return `<div class="stats__bars ${cls}">${values.map((v, i) =>
+      `<span title="${esc(labels[i]!)}: ${v}" style="--h:${(v / top).toFixed(3)}"></span>`).join("")}</div>`;
+  };
+  const days = s.daily.map((d) => d.day.slice(5).replace("-", "."));
+  pane.append(el(`<div class="stats__charts">
+    <figure><figcaption>${esc(t("perDay", lang))}</figcaption>${bars(s.daily.map((d) => d.plays), days, "stats__bars--days")}</figure>
+    <figure><figcaption>${esc(t("perHour", lang))} · ${esc(windowLabel)}</figcaption>${bars(s.hours, s.hours.map((_, h) => `${h}:00`), "stats__bars--hours")}
+      <div class="stats__axis"><span>0</span><span>6</span><span>12</span><span>18</span><span>23</span></div></figure>
+  </div>`));
+
+  if (windowPlays === 0) {
+    pane.append(el(`<p class="set__help">${esc(t("statsNone", lang))}</p>`));
+    return pane;
+  }
+
+  const img = (c: { sm: string } | null) => c ? `<img src="${esc(c.sm)}" alt="" loading="lazy">` : `<span class="stats__noart"></span>`;
+  const rankList = (title: string, rows: { art: string; main: string; sub: string; plays: number }[]) => {
+    const top = Math.max(1, ...rows.map((r) => r.plays));
+    return `<section class="stats__rank"><h3>${esc(title)}</h3><ol>${rows.map((r) => `<li>
+      ${r.art}<span class="stats__who"><b>${esc(r.main)}</b><small>${esc(r.sub)}</small>
+      <i style="--w:${(r.plays / top).toFixed(3)}"></i></span><span class="stats__n">${r.plays}</span></li>`).join("")}</ol></section>`;
+  };
+  pane.append(el(`<div class="stats__ranks">
+    ${rankList(t("topAlbums", lang), s.topAlbums.slice(0, 8).map((a) => ({ art: img(a.cover), main: a.title, sub: a.artist, plays: a.plays })))}
+    ${rankList(t("topTracks", lang), s.topTracks.slice(0, 8).map((x) => ({ art: img(x.cover), main: `${x.n}. ${x.title}`, sub: `${x.artist} · ${x.albumTitle}`, plays: x.plays })))}
+    ${rankList(t("topArtists", lang), s.topArtists.slice(0, 8).map((a) => ({ art: "", main: a.artist, sub: "", plays: a.plays })))}
+  </div>`));
+
+  if (s.firstPlays.length) {
+    const src = (k: string) => t(k === "request" ? "srcRequest" : k === "similar" || k === "chart" ? "srcFound" : "srcSeed", lang);
+    pane.append(el(`<section class="stats__first"><h3>${esc(t("firstPlays", lang))} · ${esc(windowLabel)}</h3>
+      <div class="stats__strip">${s.firstPlays.slice(0, 14).map((f) => `<div class="stats__disc" title="${esc(f.artist)} – ${esc(f.title)}">
+        ${img(f.cover)}<span data-src="${esc(f.source)}">${esc(src(f.source))}</span></div>`).join("")}</div></section>`));
+  }
+  pane.append(el(`<p class="set__help">${esc(t("statsCounted", lang))} ${esc(L.since
+    ? `${t("listenSince", lang)} ${new Date(L.since).toLocaleDateString(lang === "nb" ? "nb-NO" : "en-GB")}.`
+    : t("listenNone", lang))}</p>`));
+  // A cover that will not load becomes a plain tile, never a broken-image glyph.
+  pane.querySelectorAll("img").forEach((i) => {
+    i.addEventListener("error", () => i.replaceWith(el(`<span class="stats__noart"></span>`)), { once: true });
+  });
+  return pane;
+}
+
 function panel(ctx: AdminContext): HTMLElement {
   const s = ctx.settings, lang = s.lang;
   const tabs = [
+    ["stats", t("tabStats", lang)],
     ["sound", t("tabSound", lang)],
     ["sources", t("tabSources", lang)],
     ["shelves", t("tabShelves", lang)],
@@ -366,7 +495,7 @@ function panel(ctx: AdminContext): HTMLElement {
   const root = el(`<section class="stage admin">
     <header class="admin__head">
       <h1 class="admin__title">${esc(t("title", lang))}</h1>
-      <button class="btn admin__close" aria-label="${esc(t("close", lang))}">✕</button>
+      <button class="btn admin__close" aria-label="${esc(t("close", lang))}"><span class="admin__close-x">✕</span></button>
     </header>
     <div class="admin__body"><nav class="admin__tabs"></nav><div class="admin__pane"></div></div>
     <p class="admin__foot">${esc(t("notStored", lang))}</p>
@@ -384,7 +513,9 @@ function panel(ctx: AdminContext): HTMLElement {
   const pane = root.querySelector(".admin__pane")!;
   const set = ctx.onChange;
 
-  if (ctx.tab === "sound") {
+  if (ctx.tab === "stats") {
+    pane.append(statsPane(ctx));
+  } else if (ctx.tab === "sound") {
     // A fact, not a control. The slider that used to be here read 50 no matter what the
     // server enforced, which made the one safety number in the product the least trustworthy
     // thing on the screen.
@@ -428,6 +559,13 @@ function panel(ctx: AdminContext): HTMLElement {
   } else if (ctx.tab === "look") {
     pane.append(row(t("theme", lang), t("themeHelp", lang), choice(
       ctx.themes.map((th) => ({ value: th.id, label: th.label })), s.theme, (v) => set({ theme: v }))));
+    pane.append(row(t("rotation", lang), t("rotationHelp", lang), choice(
+      [
+        { value: "off" as const, label: t("rotOff", lang) },
+        { value: "15m" as const, label: t("rot15", lang) },
+        { value: "1h" as const, label: t("rot1h", lang) },
+        { value: "1d" as const, label: t("rot1d", lang) },
+      ], s.themeRotation, (v) => set({ themeRotation: v }))));
     pane.append(row(t("numerals", lang), t("numeralsHelp", lang), choice(
       NUMERAL_FACES.map((f) => ({ value: f.id, label: f.label })), s.numeralFace, (v) => set({ numeralFace: v }))));
     const face = NUMERAL_FACES.find((f) => f.id === s.numeralFace)!;

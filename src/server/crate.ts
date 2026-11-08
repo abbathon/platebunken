@@ -19,6 +19,7 @@ import {
   newlyReleased, recentlyPlayed, type StoredAlbum,
 } from "../store/crate.ts";
 import { coverPath } from "../ma/images.ts";
+import { wireBillboard } from "./stats.ts";
 
 /**
  * One page of the crate is nine sleeves, and both shelves show at most one page. A shelf you
@@ -82,6 +83,12 @@ export interface WireCrate {
    * alphabetical array order — see §4.1.
    */
   shelves: { new: string[]; recent: string[]; played: string[] };
+  /**
+   * The billboard, which took the most-played shelf's place on the rail: his top records and
+   * top tracks over the last thirty days, as uris into `slots` with their play counts. See
+   * `wireBillboard` in stats.ts.
+   */
+  billboard: ReturnType<typeof wireBillboard>;
   /** For the parent's settings screen. The child's interface never shows a number. */
   counts: ReturnType<typeof counts>;
 }
@@ -135,6 +142,7 @@ export function wireCrate(db: DatabaseSync, profileId: string): WireCrate {
       recent: recentlyPlayed(db, profileId, SHELF_SIZE),
       played: mostPlayed(db, profileId, SHELF_SIZE).map((p) => p.uri),
     },
+    billboard: wireBillboard(db, profileId),
     counts: counts(db, profileId),
   };
 }

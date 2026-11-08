@@ -58,10 +58,11 @@ export const MARKS: readonly Mark[] = [
   {
     id: "heart",
     label: ["Hjerte", "Heart"],
-    // The same path as the most-played shelf mark, deliberately.
+    // This was the most-played shelf's mark too, until that slot became the billboard and
+    // took a podium. The heart now means only this.
     svg: s(`<path d="M12 21S3.5 15.4 3.5 9.6A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8.5 2.6C20.5 15.4 12 21 12 21Z"/>`),
-    note: ["Betyr allerede «mest spilt» på hylla til høyre.",
-           "Already means 'most played' on the right rail."],
+    note: ["Det tydeligste valget. Hylla til høyre bruker det ikke lenger — topplista har en pall.",
+           "The plainest choice. The right rail no longer uses it — the billboard has a podium."],
   },
   {
     id: "pentagram",

@@ -23,7 +23,8 @@ import { enabledSources } from "../curate/worker.ts";
 import { sweepTracks } from "./tracks.ts";
 import { config } from "./config.ts";
 import { createApp } from "./app.ts";
-import { canPlay, closeMa, ma, restoreTarget, target } from "./speaker.ts";
+import { canPlay, closeMa, ma, restoreTarget, storeListensWith, target } from "./speaker.ts";
+import { recordListen } from "../store/stats.ts";
 import { load as loadSettings, save as saveSettings } from "./settings.ts";
 
 const db = openStore(config.databasePath);
@@ -32,6 +33,9 @@ ensureProfile(db, config.profile.id, config.profile.label);
 // The speaker the parent last chose. Without this the output reverted to PLAYER_ID_PRIMARY on
 // every restart, which with a container means every redeploy.
 restoreTarget(loadSettings(db).playerId);
+
+// What he actually heard, for the parent's listening time. recordListen never throws.
+storeListensWith((l) => recordListen(db, config.profile.id, l));
 
 const server = createServer(createApp(db));
 

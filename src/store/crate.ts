@@ -465,9 +465,60 @@ export function newlyReleased(db: DatabaseSync, profileId: string, limit: number
 }
 
 /** Take an album back. The slot stays, and stays empty, forever. */
-export function withdraw(db: DatabaseSync, profileId: string, uri: string): void {
-  db.prepare(`UPDATE approved SET withdrawn_at = ? WHERE profile_id = ? AND uri = ? AND withdrawn_at IS NULL`)
-    .run(now(), profileId, uri);
+export function withdraw(db: DatabaseSync, profileId: string, uri: string): boolean {
+  return Number(db.prepare(
+    `UPDATE approved SET withdrawn_at = ? WHERE profile_id = ? AND uri = ? AND position IS NOT NULL AND withdrawn_at IS NULL`,
+  ).run(now(), profileId, uri).changes) > 0;
+}
+
+/**
+ * Put a withdrawn album back. Its position was never given away — positions are permanent and
+ * the triggers refuse to move or reuse one — so it returns as exactly the record it was, in its
+ * alphabetical place on his grid, with its play history intact. This is what makes "ta ut" at
+ * /admin safe to offer with an undo rather than behind a warning.
+ */
+export function restore(db: DatabaseSync, profileId: string, uri: string): boolean {
+  return Number(db.prepare(
+    `UPDATE approved SET withdrawn_at = NULL WHERE profile_id = ? AND uri = ? AND withdrawn_at IS NOT NULL`,
+  ).run(profileId, uri).changes) > 0;
+}
+
+export interface CrateEntry {
+  uri: string;
+  artist: string;
+  title: string;
+  year: number | null;
+  coverProxyId: string | null;
+  releasedAt: string | null;
+  withdrawnAt: string | null;
+  plays: number;
+  lastPlayed: string | null;
+}
+
+/**
+ * Everything released to this profile, on the grid or taken out, for the parent's crate list at
+ * /admin. Alphabetical by artist like his grid, so the parent looks for a record where he would.
+ */
+export function crateEntries(db: DatabaseSync, profileId: string): CrateEntry[] {
+  return (db.prepare(
+    `SELECT a.uri, a.artist, a.title, a.year, a.cover_proxy_id AS cover,
+            p.released_at, p.withdrawn_at,
+            (SELECT COUNT(*) FROM play x WHERE x.profile_id = p.profile_id AND x.uri = p.uri) AS plays,
+            (SELECT MAX(played_at) FROM play x WHERE x.profile_id = p.profile_id AND x.uri = p.uri) AS last
+       FROM approved p JOIN album a ON a.uri = p.uri
+      WHERE p.profile_id = ? AND p.position IS NOT NULL
+      ORDER BY a.artist COLLATE NOCASE, a.year, a.title COLLATE NOCASE`,
+  ).all(profileId) as Record<string, unknown>[]).map((r) => ({
+    uri: r.uri as string,
+    artist: r.artist as string,
+    title: r.title as string,
+    year: (r.year as number | null) ?? null,
+    coverProxyId: (r.cover as string | null) ?? null,
+    releasedAt: (r.released_at as string | null) ?? null,
+    withdrawnAt: (r.withdrawn_at as string | null) ?? null,
+    plays: Number(r.plays),
+    lastPlayed: (r.last as string | null) ?? null,
+  }));
 }
 
 export interface Counts {
@@ -872,4 +923,33 @@ export function approvedReleases(db: DatabaseSync, profileId: string): { artist:
     `SELECT a.artist, a.title FROM approved ap JOIN album a ON a.uri = ap.uri
       WHERE ap.profile_id = ? AND ap.withdrawn_at IS NULL`,
   ).all(profileId) as { artist: string; title: string }[];
+}
+
+/** Where a release stands for the parent, from furthest along to least. */
+export type ReleaseStatus = "crate" | "approved" | "pending" | "rejected";
+
+/**
+ * Every album this store has written down, with where it stands for this profile.
+ *
+ * For /admin's search (`server/manualAdd.ts`), so a catalogue hit can say "already in the
+ * crate" or "already waiting for you" before the parent asks for it a second time. Per uri
+ * here; the caller folds uris into releases with `releaseKey`, the same way it already does
+ * for `knownReleases`, and keeps the furthest-along status when two uris share one release.
+ *
+ * The order of the CASE is the order of precedence: an album both approved from one source and
+ * rejected from another is approved, because that candidacy is the one that reaches the child.
+ * A withdrawn album has no status — it left the crate on purpose, and offering it again is fine.
+ */
+export function releaseStatuses(db: DatabaseSync, profileId: string): { artist: string; title: string; status: ReleaseStatus | null }[] {
+  return db.prepare(
+    `SELECT a.artist, a.title, CASE
+        WHEN EXISTS (SELECT 1 FROM approved ap WHERE ap.uri = a.uri AND ap.profile_id = ?
+                       AND ap.withdrawn_at IS NULL AND ap.position IS NOT NULL) THEN 'crate'
+        WHEN EXISTS (SELECT 1 FROM approved ap WHERE ap.uri = a.uri AND ap.profile_id = ?
+                       AND ap.withdrawn_at IS NULL AND ap.position IS NULL) THEN 'approved'
+        WHEN EXISTS (SELECT 1 FROM candidate c WHERE c.uri = a.uri AND c.decision IS NULL) THEN 'pending'
+        WHEN EXISTS (SELECT 1 FROM candidate c WHERE c.uri = a.uri AND c.decision = 'rejected') THEN 'rejected'
+        ELSE NULL END AS status
+       FROM album a`,
+  ).all(profileId, profileId) as { artist: string; title: string; status: ReleaseStatus | null }[];
 }

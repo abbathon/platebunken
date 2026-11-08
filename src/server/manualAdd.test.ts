@@ -14,10 +14,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openStore } from "../store/db.ts";
-import { approve, ensureProfile, reviewQueue, suggest, upsertAlbum, type AlbumInput } from "../store/crate.ts";
+import {
+  approve, ensureProfile, reject, release, reviewQueue, setTracks, suggest, upsertAlbum, type AlbumInput,
+} from "../store/crate.ts";
 import type { MassClient } from "../ma/client.ts";
 import type { Album, Track } from "../ma/types.ts";
-import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
+import { requestAlbum, searchCatalogue, statusByRelease } from "./manualAdd.ts";
 
 const KID = "child_a";
 
@@ -60,7 +62,7 @@ function fakeMa(albums: Album[], trackAnswers: Record<string, Track[]> = {}) {
 test("an album with no artwork does not appear in search results", () => {
   const db = store();
   const client = fakeMa([searchResult(1, { metadata: {} }), searchResult(2)]);
-  return searchCatalogue(db, client, "test").then((out) => {
+  return searchCatalogue(db, client, KID, "test").then((out) => {
     assert.deepEqual(out.map((r) => r.title), ["Album 2"]);
   });
 });
@@ -71,7 +73,7 @@ test("the same release from two catalogue listings is shown once", () => {
     searchResult(1),
     { ...searchResult(1), uri: "qobuz://album/1-remaster", item_id: "1-remaster" },
   ]);
-  return searchCatalogue(db, client, "test").then((out) => {
+  return searchCatalogue(db, client, KID, "test").then((out) => {
     assert.equal(out.length, 1);
   });
 });
@@ -80,10 +82,72 @@ test("a release already known under a different uri is flagged, not hidden", () 
   const db = store();
   upsertAlbum(db, album(1));
   const client = fakeMa([{ ...searchResult(1), uri: "qobuz://album/1-different-pressing" }]);
-  return searchCatalogue(db, client, "test").then((out) => {
+  return searchCatalogue(db, client, KID, "test").then((out) => {
     assert.equal(out.length, 1);
     assert.equal(out[0].known, true);
   });
+});
+
+/* ── search status ────────────────────────────────────────────────── */
+/*
+ * What the button on each search hit says. Every case is matched by release, not uri, because
+ * the uri the catalogue hands back today is routinely not the one the store wrote down.
+ */
+
+/** Search for one release whose catalogue uri is NOT the one in the store. */
+const searchStatus = (db: ReturnType<typeof store>, n: number) =>
+  searchCatalogue(db, fakeMa([{ ...searchResult(n), uri: `qobuz://album/${n}-other`, item_id: `${n}-other` }]), KID, "x")
+    .then((out) => out[0]?.status);
+
+test("a release never seen before has no status", async () => {
+  assert.equal(await searchStatus(store(), 1), null);
+});
+
+test("a release still undecided in the queue is 'pending'", async () => {
+  const db = store();
+  upsertAlbum(db, album(1));
+  suggest(db, album(1).uri, "similar", "test");
+  assert.equal(await searchStatus(db, 1), "pending");
+});
+
+test("a release turned down is 'rejected', so the page can offer it again rather than hide it", async () => {
+  const db = store();
+  upsertAlbum(db, album(1));
+  suggest(db, album(1).uri, "similar", "test");
+  reject(db, album(1).uri);
+  assert.equal(await searchStatus(db, 1), "rejected");
+});
+
+test("approved but not yet released is 'approved', and on the grid is 'crate'", async () => {
+  const db = store();
+  upsertAlbum(db, album(1));
+  suggest(db, album(1).uri, "similar", "test");
+  approve(db, KID, album(1).uri);
+  assert.equal(await searchStatus(db, 1), "approved");
+
+  setTracks(db, album(1).uri, [{ n: 1, title: "Track 1", uri: null }]);
+  release(db, KID, 1);
+  assert.equal(await searchStatus(db, 1), "crate");
+});
+
+test("an album the store saw but never queued is known, with no status", async () => {
+  const db = store();
+  upsertAlbum(db, album(1));
+  const out = await searchCatalogue(db, fakeMa([{ ...searchResult(1), uri: "qobuz://album/1-other" }]), KID, "x");
+  assert.equal(out[0].known, true);
+  assert.equal(out[0].status, null);
+});
+
+test("two uris for one release: the furthest-along status wins", () => {
+  // Rejected under one pressing, approved under another: the approval is what reaches him.
+  const s = statusByRelease([
+    { artist: "Ramones", title: "Ramones", status: "rejected" },
+    { artist: "RAMONES", title: "ramones", status: "crate" },
+    { artist: "Ramones", title: "Ramones", status: "pending" },
+    { artist: "Other", title: "Thing", status: null },
+  ]);
+  assert.equal(s.size, 1, "null statuses are not entered, and the three Ramones rows fold into one release");
+  assert.equal([...s.values()][0], "crate");
 });
 
 /* ── requestAlbum ─────────────────────────────────────────────────── */

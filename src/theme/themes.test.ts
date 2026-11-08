@@ -211,3 +211,12 @@ test("a theme can be fully quieted", () => {
     assert.ok(t.frame.ringPx >= 4, `${t.id}: a ${t.frame.ringPx}px ring is too thin to carry selection alone`);
   }
 });
+
+test("a theme rotation never lands on the room it is leaving", async () => {
+  const { nextRotationTheme } = await import("./themes.ts");
+  for (const t of THEMES) {
+    for (const pick of [0, 0.25, 0.5, 0.75, 0.9999]) {
+      assert.notEqual(nextRotationTheme(t.id, pick).id, t.id);
+    }
+  }
+});

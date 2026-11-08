@@ -53,7 +53,8 @@ let tracker: ListenTracker | null = null;
 let trackedQueue: string | null = null;
 
 /**
- * Listens are LOGGED, not yet stored.
+ * Listens are logged, and stored in their own table (schema v6) for the parent's listening
+ * time — see `storeListensWith`. They are still NOT the play log.
  *
  * The page still posts `/api/played` when the child presses a track, and that is still the
  * only writer to the play log. Turning this into the writer instead is the right end state —
@@ -68,6 +69,12 @@ let trackedQueue: string | null = null;
  */
 const scrobbler = createScrobbler({ token: config.listenbrainz.token });
 
+/** Where a finished listen is stored. Set once at boot by index.ts, which owns the store. */
+let listenSink: ((listen: Listen) => void) | null = null;
+export function storeListensWith(sink: (listen: Listen) => void): void {
+  listenSink = sink;
+}
+
 function onListen(listen: Listen): void {
   const how = listen.deliberate ? "chose" : "auto";
   const of = listen.durationSec ? `/${listen.durationSec}s` : "";
@@ -78,6 +85,7 @@ function onListen(listen: Listen): void {
   // Fire and forget, by contract: it never throws and never blocks. A scrobble that fails
   // must not be able to affect what the child hears.
   scrobbler.submit(listen);
+  listenSink?.(listen);
 }
 
 /** For the parent's settings screen: is submission on, and is anything stuck? */

@@ -23,6 +23,14 @@ export const FAVOURITE_MARKS = [
 ] as const;
 export type FavouriteMark = (typeof FAVOURITE_MARKS)[number];
 
+/**
+ * How often the kiosk changes theme on its own. "off" keeps whatever was last chosen — by the
+ * parent here, or by him on the discs. A theme holds no spatial information (themes.ts, rule 3),
+ * so a change of room is the one kind of change that cannot move anything he has memorised.
+ */
+export const THEME_ROTATIONS = ["off", "15m", "1h", "1d"] as const;
+export type ThemeRotation = (typeof THEME_ROTATIONS)[number];
+
 export interface StoredSettings {
   lang: "nb" | "en";
   theme: string;
@@ -38,6 +46,7 @@ export interface StoredSettings {
   /** Marks off entirely. Some children chase a mark; this is the way back out. */
   favouritesShown: boolean;
   tricklePerDay: number;
+  themeRotation: ThemeRotation;
   sources: { listenbrainz: boolean; lastfm: boolean; deezer: boolean; charts: boolean };
   /** The MA player the crate plays to. Null means "whatever .env says". */
   playerId: string | null;
@@ -74,6 +83,7 @@ export const DEFAULTS: StoredSettings = {
   manualFavouriteMark: "bolt",
   favouritesShown: true,
   tricklePerDay: 1,
+  themeRotation: "off",
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   playerId: null,
   playerName: null,
@@ -103,6 +113,8 @@ export function load(db: DatabaseSync): StoredSettings {
     manualFavouriteMark: isMark(s.manualFavouriteMark) ? s.manualFavouriteMark : DEFAULTS.manualFavouriteMark,
     favouritesShown: bool(s.favouritesShown, DEFAULTS.favouritesShown),
     tricklePerDay: Number.isFinite(s.tricklePerDay) ? Number(s.tricklePerDay) : DEFAULTS.tricklePerDay,
+    themeRotation: (THEME_ROTATIONS as readonly string[]).includes(s.themeRotation as string)
+      ? s.themeRotation as ThemeRotation : DEFAULTS.themeRotation,
     sources: {
       listenbrainz: bool(src.listenbrainz, true),
       lastfm: bool(src.lastfm, true),

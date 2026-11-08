@@ -52,6 +52,14 @@ export type Crate = {
   new: Album[];
   recent: Album[];
   played: Album[];
+  /**
+   * The billboard: his top records and top tracks over the last thirty days, with play counts
+   * for the bars. `played` above is the album half of it, so the rail's shelf logic is unchanged.
+   */
+  billboard: {
+    albums: { album: Album; plays: number }[];
+    tracks: { album: Album; n: number; plays: number }[];
+  };
 };
 
 /**
@@ -102,11 +110,25 @@ export async function loadCrate(): Promise<Crate> {
   for (const a of slots) if (a) byUri.set(a.uri, a);
   const pick = (uris: string[]) => uris.map((u) => byUri.get(u)).filter((a): a is Album => !!a);
 
+  const bb = data.billboard ?? { albums: [], tracks: [] };
+  const billboard = {
+    albums: (bb.albums as { uri: string; plays: number }[])
+      .flatMap((r) => { const album = byUri.get(r.uri); return album ? [{ album, plays: r.plays }] : []; }),
+    tracks: (bb.tracks as { uri: string; n: number; plays: number }[])
+      .flatMap((r) => {
+        const album = byUri.get(r.uri);
+        return album && album.tracks.some((t) => t.n === r.n) ? [{ album, n: r.n, plays: r.plays }] : [];
+      }),
+  };
+
   return {
     slots,
     new: pick(data.shelves?.new ?? []),
     recent: pick(data.shelves?.recent ?? []),
-    played: pick(data.shelves?.played ?? []),
+    // The fourth rail slot is the billboard now. Its album half doubles as the shelf list, so
+    // the slot goes inert exactly when there is nothing to chart.
+    played: billboard.albums.map((r) => r.album),
+    billboard,
   };
 }
 
@@ -136,6 +158,38 @@ export function recordFavourite(uri: string, track: number, on: boolean): void {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ uri, track, on }),
   }).catch((e) => console.warn(`[favourite] ${(e as Error).message}`));
+}
+
+/* ── the listening numbers (parent only) ────────────────────────────────── */
+
+type RankedCover = { cover: Cover | null };
+export type Stats = {
+  days: number;
+  plays: { today: number; week: number; month: number; all: number };
+  daily: { day: string; plays: number }[];
+  hours: number[];
+  topAlbums: (RankedCover & { uri: string; artist: string; title: string; plays: number })[];
+  topTracks: (RankedCover & { uri: string; artist: string; albumTitle: string; n: number; title: string; plays: number })[];
+  topArtists: { artist: string; plays: number }[];
+  crate: { size: number; played: number; likes: number };
+  firstPlays: (RankedCover & { uri: string; artist: string; title: string; firstPlayed: string; source: string })[];
+  discovered: number;
+  listening: {
+    todaySec: number; weekSec: number; monthSec: number; windowSec: number;
+    chosenSec: number; autoSec: number; completed: number; listens: number;
+    dailySec: number[]; since: string | null;
+  };
+};
+
+/** For the settings screen's Statistics tab. Null on any failure: the tab says so, nothing else does. */
+export async function loadStats(days: number): Promise<Stats | null> {
+  try {
+    const res = await fetch(`/api/stats?days=${days}`, { cache: "no-store" });
+    return res.ok ? ((await res.json()) as Stats) : null;
+  } catch (e) {
+    console.warn(`[stats] ${(e as Error).message}`);
+    return null;
+  }
 }
 
 /* ── settings ──────────────────────────────────────────────────────────── */
