@@ -14,6 +14,7 @@
  * and "today" and "at 19:00" have to mean the same thing to the parent reading them.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { CHOICES } from "./crate.ts";
 
 export interface RankedAlbum {
   uri: string;
@@ -147,8 +148,8 @@ const IN_CRATE = `EXISTS (SELECT 1 FROM approved ap WHERE ap.profile_id = p.prof
 export function topAlbums(db: DatabaseSync, profileId: string, sinceIso: string | null, limit: number): RankedAlbum[] {
   return (db.prepare(
     `SELECT p.uri, a.artist, a.title, a.cover_proxy_id AS cover, COUNT(*) AS plays,
-            MAX(p.played_at) AS last, MAX(p.rowid) AS seq
-       FROM play p JOIN album a ON a.uri = p.uri
+            MAX(p.played_at) AS last, MAX(p.seq) AS seq
+       FROM ${CHOICES} p JOIN album a ON a.uri = p.uri
       WHERE p.profile_id = ? AND p.played_at >= ? AND ${IN_CRATE}
       GROUP BY p.uri ORDER BY plays DESC, last DESC, seq DESC LIMIT ?`,
   ).all(profileId, sinceIso ?? "", limit) as Record<string, unknown>[]).map((r) => ({
@@ -164,8 +165,8 @@ export function topAlbums(db: DatabaseSync, profileId: string, sinceIso: string 
 export function topTracks(db: DatabaseSync, profileId: string, sinceIso: string | null, limit: number): RankedTrack[] {
   return (db.prepare(
     `SELECT p.uri, p.track_n AS n, a.artist, a.title AS album_title, a.cover_proxy_id AS cover,
-            t.title, COUNT(*) AS plays, MAX(p.played_at) AS last, MAX(p.rowid) AS seq
-       FROM play p
+            t.title, COUNT(*) AS plays, MAX(p.played_at) AS last, MAX(p.seq) AS seq
+       FROM ${CHOICES} p
        JOIN album a ON a.uri = p.uri
        JOIN track t ON t.album_uri = p.uri AND t.n = p.track_n
       WHERE p.profile_id = ? AND p.track_n IS NOT NULL AND p.played_at >= ? AND ${IN_CRATE}
@@ -187,7 +188,7 @@ export function stats(db: DatabaseSync, profileId: string, days = 30, at: Date =
   const daysAgo = (n: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - n);
   const since = days > 0 ? daysAgo(days - 1).toISOString() : null;
   const count = (fromIso: string) => Number((db.prepare(
-    `SELECT COUNT(*) AS n FROM play WHERE profile_id = ? AND played_at >= ?`,
+    `SELECT COUNT(*) AS n FROM ${CHOICES} WHERE profile_id = ? AND played_at >= ?`,
   ).get(profileId, fromIso) as { n: number }).n);
 
   // The daily strip is always the last 30 days, whatever the ranking window: it is the shape
@@ -199,7 +200,7 @@ export function stats(db: DatabaseSync, profileId: string, days = 30, at: Date =
   // One pass over whichever reaches further back: the strip's month, or the ranking window.
   const stripIso = stripFrom.toISOString();
   const from = since === null ? "" : since < stripIso ? since : stripIso;
-  const rows = db.prepare(`SELECT played_at FROM play WHERE profile_id = ? AND played_at >= ?`)
+  const rows = db.prepare(`SELECT played_at FROM ${CHOICES} WHERE profile_id = ? AND played_at >= ?`)
     .all(profileId, from) as { played_at: string }[];
   for (const { played_at } of rows) {
     const d = new Date(played_at);
@@ -210,7 +211,7 @@ export function stats(db: DatabaseSync, profileId: string, days = 30, at: Date =
 
   const topArtists = (db.prepare(
     `SELECT a.artist, COUNT(*) AS plays, MAX(p.played_at) AS last
-       FROM play p JOIN album a ON a.uri = p.uri
+       FROM ${CHOICES} p JOIN album a ON a.uri = p.uri
       WHERE p.profile_id = ? AND p.played_at >= ? AND ${IN_CRATE}
       GROUP BY a.artist ORDER BY plays DESC, last DESC LIMIT ?`,
   ).all(profileId, since ?? "", limit) as Record<string, unknown>[])
@@ -279,7 +280,7 @@ export function stats(db: DatabaseSync, profileId: string, days = 30, at: Date =
       today: count(today.toISOString()),
       week: count(daysAgo(6).toISOString()),
       month: count(daysAgo(29).toISOString()),
-      all: Number((db.prepare(`SELECT COUNT(*) AS n FROM play WHERE profile_id = ?`).get(profileId) as { n: number }).n),
+      all: Number((db.prepare(`SELECT COUNT(*) AS n FROM ${CHOICES} WHERE profile_id = ?`).get(profileId) as { n: number }).n),
     },
     daily,
     hours,

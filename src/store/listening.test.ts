@@ -139,13 +139,17 @@ test("the recent shelf lists each album once, most recently played first", () =>
   assert.deepEqual(recentlyPlayed(db, KID, 9), [c.uri, a.uri, b.uri]);
 });
 
-test("the most-played shelf counts every play, and a tie goes to the one played last", () => {
+test("the most-played shelf counts every choice, and a tie goes to the one played last", () => {
   const db = store();
   const a = inCrate(db, 1), b = inCrate(db, 2);
-  recordPlay(db, KID, a.uri);
-  recordPlay(db, KID, b.uri);
-  recordPlay(db, KID, a.uri);
-  recordPlay(db, KID, b.uri);   // two each; b was last
+  // Minutes apart: a re-press inside REPRESS_SEC is the same choice (see CHOICES).
+  const at = (min: number, uri: string) => db.prepare(
+    `INSERT INTO play (profile_id, uri, played_at, track_n) VALUES (?, ?, ?, NULL)`,
+  ).run(KID, uri, new Date(Date.parse("2026-11-01T07:00:00Z") + min * 60_000).toISOString());
+  at(0, a.uri);
+  at(2, b.uri);
+  at(4, a.uri);
+  at(6, b.uri);   // two each; b was last
   const top = mostPlayed(db, KID, 9);
   assert.deepEqual(top.map((t) => t.plays), [2, 2]);
   assert.equal(top[0]!.uri, b.uri);
@@ -168,4 +172,18 @@ test("two profiles keep independent shelves", () => {
   const a = inCrate(db, 1);
   recordPlay(db, KID, a.uri);
   assert.deepEqual(recentlyPlayed(db, "child_b", 9), []);
+});
+
+test("a burst of repeats does not make a favourite out of one press", async () => {
+  const { favouriteTracks } = await import("./crate.ts");
+  const db = store();
+  const a = inCrate(db, 1);
+  setTracks(db, a.uri, [{ n: 1, title: "One" }, { n: 2, title: "Two" }]);
+  const t0 = Date.parse("2026-11-01T07:00:00Z");
+  for (let i = 0; i < 50; i++) {
+    db.prepare(`INSERT INTO play (profile_id, uri, played_at, track_n) VALUES (?, ?, ?, 2)`)
+      .run(KID, a.uri, new Date(t0 + i * 33).toISOString());
+  }
+  assert.equal(favouriteTracks(db, KID).has(a.uri), false, "one held key is one choice, below the threshold");
+  assert.deepEqual(mostPlayed(db, KID, 9), [{ uri: a.uri, plays: 1 }]);
 });
