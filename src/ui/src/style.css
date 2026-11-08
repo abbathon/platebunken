@@ -360,7 +360,9 @@ html, body {
 .rail {
   position: fixed; top: 18px; bottom: 18px; z-index: 40;
   display: flex; flex-direction: column; align-items: center;
-  gap: 12px;
+  /* 8, not 12: seven theme discs and the volume have to clear the now-playing panel at 1080
+     tall, and the room comes out of the gaps — never out of the 76px discs themselves. */
+  gap: 8px;
 }
 .rail--left  { left: 16px; justify-content: flex-start; }
 .rail--right { right: 16px; justify-content: flex-start; }
@@ -380,7 +382,7 @@ html, body {
    that waits for an answer — the device still never asks him a question, it just offers a
    switch. It sits in the edge dead zone of §4.5 because it is the one control here where a
    stray palm press costs nothing at all. */
-.picker { display: flex; flex-direction: column; gap: 12px; }
+.picker { display: flex; flex-direction: column; gap: 8px; }
 .picker__dot {
   width: var(--target); height: var(--target);   /* 76px. The floor, not a target to shave. */
   border-radius: 999px; cursor: default;
@@ -898,3 +900,106 @@ html, body {
   color: var(--ink-dim); opacity: 0.32;
 }
 .nowbar__empty svg { width: 46%; height: 46%; }
+
+/* ── the billboard ────────────────────────────────────────────────
+   The fourth rail slot: top records left, top tracks right, seven rows each, a bar as long as
+   its plays. Sized from the viewport so all fourteen rows fit with nothing to scroll, and kept
+   inside the band between the now-playing panel (fixed, bottom-left) and the right rail. */
+.billboard {
+  --bb-row: min(112px, (100vh - 250px) / 7);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(24px, 3vw, 64px);
+  align-content: center; justify-content: center;
+  width: min(1180px, 100vw - 2 * (var(--nowbar-w) + 32px));
+  justify-self: center; padding-inline: 0;
+}
+.bb { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; align-content: start; }
+.bb__item {
+  display: grid; grid-template-columns: var(--bb-row) auto minmax(0, 1fr);
+  align-items: center; gap: 14px; width: 100%;
+  min-height: max(var(--bb-row), var(--target));
+  border: 0; padding: 0 12px 0 6px; border-radius: 8px;
+  background: none; color: var(--ink); cursor: default; text-align: left;
+}
+.bb__rank, .bb__n {
+  font-family: var(--numeral-font); font-weight: var(--numeral-weight);
+  font-variant-numeric: tabular-nums; line-height: 1; letter-spacing: -0.04em;
+}
+.bb__rank { font-size: calc(var(--bb-row) * 0.42); color: var(--ink-dim); text-align: right; }
+.bb__n { font-size: calc(var(--bb-row) * 0.5); color: var(--ink); min-width: 1.2ch; text-align: center; }
+/* The record half has no track numeral; its bar takes that column too. */
+.bb--albums .bb__item { grid-template-columns: calc(var(--bb-row) * 0.5) var(--bb-row) minmax(0, 1fr); }
+.bb__art {
+  display: block; width: var(--bb-row); aspect-ratio: 1; border-radius: 3px; overflow: hidden;
+  background: var(--bg-sunk); box-shadow: 0 2px 4px rgb(0 0 0 / 0.5);
+}
+.bb__art img, .bb__art svg { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bb__bar { display: block; height: calc(var(--bb-row) * 0.26); min-width: 0; }
+.bb__bar span {
+  display: block; height: 100%; width: calc(var(--share) * 100%);
+  background: var(--glow); border-radius: 0 6px 6px 0; opacity: 0.85;
+}
+/* The record that is playing, the same solid mark the crate gives its sleeve. */
+.bb__item[data-now-playing="1"] .bb__rank { color: var(--glow); }
+.bb__item[data-focus="1"] { background: var(--focus-soft); outline: 3px solid var(--frame-ring); outline-offset: 2px; }
+.bb__item[data-focus="1"] .bb__bar span { opacity: 1; }
+@media (hover: hover) { .bb__item:hover:not([data-focus="1"]) { background: var(--bg-raised); } }
+
+/* ── settings → statistics ────────────────────────────────────────
+   Read at a glance on the kiosk, without scrolling where it can be helped: tiles, two small
+   bar charts, three rankings side by side. Parent-only, so text and numbers are fine here. */
+.stats { display: grid; gap: 22px; align-content: start; }
+.stats h3, .stats figcaption {
+  margin: 0 0 10px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em;
+  text-transform: uppercase; color: var(--ink-dim);
+}
+.stats figure { margin: 0; min-width: 0; }
+.stats__tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.stats__tile {
+  display: grid; gap: 4px; padding: 14px 16px; border-radius: 10px;
+  background: var(--bg-raised); border: 1px solid var(--edge);
+}
+.stats__num { font-size: 34px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); }
+.stats__lbl { font-size: 14px; color: var(--ink-dim); }
+.stats__charts { display: grid; grid-template-columns: 1.4fr 1fr; gap: 24px; }
+.stats__bars { display: flex; align-items: flex-end; gap: 3px; height: 92px; }
+.stats__bars span {
+  flex: 1 1 0; min-width: 0; height: calc(max(var(--h), 0.02) * 100%);
+  background: var(--glow); border-radius: 3px 3px 0 0; opacity: 0.85;
+}
+.stats__axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-dim); margin-top: 4px; }
+.stats__ranks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.stats__rank ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.stats__rank li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.stats__rank li:not(:has(img, .stats__noart)) { grid-template-columns: minmax(0, 1fr) auto; }
+.stats__rank img, .stats__noart, .stats__disc img {
+  width: 44px; height: 44px; border-radius: 4px; object-fit: cover; display: block; background: var(--bg-sunk);
+}
+.stats__who { display: grid; gap: 2px; min-width: 0; }
+.stats__who b, .stats__who small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stats__who b { font-size: 15px; font-weight: 600; }
+.stats__who small { font-size: 13px; color: var(--ink-dim); }
+.stats__who small:empty { display: none; }
+.stats__who i { display: block; height: 4px; width: calc(var(--w) * 100%); background: var(--glow); border-radius: 2px; margin-top: 3px; }
+.stats__n { font-variant-numeric: tabular-nums; color: var(--ink-dim); font-size: 15px; }
+.stats__strip { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; }
+.stats__disc { display: grid; gap: 6px; justify-items: center; flex: none; }
+.stats__disc img { width: 72px; height: 72px; }
+.stats__disc span { font-size: 12px; color: var(--ink-dim); }
+.stats__disc span[data-src="similar"], .stats__disc span[data-src="chart"] { color: var(--glow); }
+@media (max-width: 1100px) { .stats__ranks { grid-template-columns: 1fr; } .stats__charts { grid-template-columns: 1fr; } }
+
+/* The ✕ in its own span, lifted above `.btn::after`'s face layer — as a bare text node the
+   face painted straight over it and the close button was an empty disc (the gate keys' bug). */
+.admin__close-x { position: relative; z-index: 1; font-size: 26px; line-height: 1; }
+.stats__disc .stats__noart { width: 72px; height: 72px; }
+
+/* Short screens (a 768-tall laptop, not the kiosk): seven discs stacked would push the volume
+   under the now-playing panel. So the discs go into two columns and the volume stands beside
+   them instead of below — the same controls in the same order, still 76px each, still louder
+   up — and the stage's left gutter widens so nothing runs under them. */
+@media (max-height: 960px) {
+  .rail--left { flex-direction: row; align-items: flex-start; }
+  .picker { display: grid; grid-template-columns: repeat(2, var(--target)); }
+  .stage { padding-left: 280px; }
+}

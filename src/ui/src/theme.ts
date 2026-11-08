@@ -1,8 +1,8 @@
 // DOM glue for the theme system. The themes themselves live in src/theme/themes.ts, which is
 // pure data with its own tests; only the DOM work belongs here.
-import { THEMES, cornerSvg, emblemSvg, motifSvg, themeById, themeVars, type Theme } from "../../theme/themes.ts";
+import { THEMES, cornerSvg, emblemSvg, motifSvg, nextRotationTheme, themeById, themeVars, type Theme } from "../../theme/themes.ts";
 
-export { THEMES, emblemSvg, type Theme };
+export { THEMES, emblemSvg, nextRotationTheme, themeById, type Theme };
 
 /** On the kiosk the starting theme comes from config; here it is a query parameter. */
 export const themeFromUrl = (): Theme => themeById(new URLSearchParams(location.search).get("theme"));

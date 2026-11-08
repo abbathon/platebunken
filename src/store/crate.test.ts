@@ -393,3 +393,29 @@ test("newlyReleased is newest-first by position, independent of alphabetical dis
   // Alphabetically Abba comes first, but it is the NEWER release, so it must lead here too.
   assert.deepEqual(newlyReleased(db, KID, 10), ["qobuz://album/2", "qobuz://album/1"]);
 });
+
+test("a record taken out can be put back, as exactly the record it was", async () => {
+  const { crateEntries, restore } = await import("./crate.ts");
+  const db = store();
+  const a = album(1);
+  admit(db, 1);
+  release(db, KID, 1);
+  const before = crate(db, KID).find((s) => s.album?.uri === a.uri)!.position;
+
+  assert.equal(withdraw(db, KID, a.uri), true);
+  assert.equal(withdraw(db, KID, a.uri), false, "taking out twice is a no-op, not a second timestamp");
+  assert.ok(crateEntries(db, KID).find((e) => e.uri === a.uri)!.withdrawnAt);
+
+  assert.equal(restore(db, KID, a.uri), true);
+  assert.equal(restore(db, KID, a.uri), false);
+  // Same permanent position: nothing was given away while it was out.
+  assert.equal(crate(db, KID).find((s) => s.album?.uri === a.uri)!.position, before);
+  assert.equal(crateEntries(db, KID).find((e) => e.uri === a.uri)!.withdrawnAt, null);
+});
+
+test("an approved record not yet released cannot be 'taken out' of a grid it was never on", () => {
+  const db = store();
+  const a = album(9);
+  admit(db, 9);
+  assert.equal(withdraw(db, KID, a.uri), false);
+});

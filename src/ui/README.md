@@ -33,10 +33,12 @@ it to treat the decisions inside as provisional.
 - **The sleeve a record is coming from** carries a solid bar beneath it. Never a ring, so it
   cannot be confused with the selection frame, and never over the artwork. He plays something,
   wanders off, comes back; he is four and will not be holding which one it was.
-- **The left rail, on every screen.** Three theme discs, then volume — vertical, louder up.
+- **The left rail, on every screen.** Six theme discs, then volume — vertical, louder up. The
+  parent can let the theme change on its own (every 15 min, hourly, or each morning at six).
   One control, one place, always.
-- **The right rail, on every screen.** Four fixed slots: the crate, then the *new*, *recent* and
-  *most-played* shelves. A shelf with nothing on it keeps its slot and goes inert; a rail that
+- **The right rail, on every screen.** Four fixed slots: the crate, then the *new* and *recent*
+  shelves, then the *billboard* — his top records and tracks over thirty days, as ranked covers
+  and bars. A shelf with nothing on it keeps its slot and goes inert; a rail that
   grew as shelves filled would move marks he had already learned.
 - **Now playing.** Cover, band name, and the track list beside it as a number line — always
   visible, not behind a key. Skipping past the last track is the end of the record, not a dead

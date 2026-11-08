@@ -16,9 +16,10 @@ import { config, maConfigured } from "./config.ts";
 import { body, json, routeOf } from "./http.ts";
 import { staticServer } from "./static.ts";
 import { wireCrate } from "./crate.ts";
+import { wireStats } from "./stats.ts";
 import { recordPlay, setManualFavourite } from "../store/crate.ts";
 import { save, wireSettings } from "./settings.ts";
-import { decide, recommend, releaseNow, reopen, wireReview } from "./review.ts";
+import { decide, recommend, releaseNow, reopen, setInCrate, wireCrateAdmin, wireReview } from "./review.ts";
 import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
 import { adminHtml } from "./admin.ts";
 import { cacheOne } from "./tracks.ts";
@@ -127,6 +128,15 @@ export function createApp(db: DatabaseSync) {
         return json(res, 200, { ok: setManualFavourite(db, profileId, uri, trackN, payload.on) });
       }
 
+      /**
+       * The listening numbers, for the parent: the settings screen on the device and /admin.
+       * `?days=` is 7, 30 or 0 (all time). Read-only and built from the play log alone.
+       */
+      if (route === "/api/stats" && method === "GET") {
+        const days = Number(new URL(req.url ?? "/", "http://localhost").searchParams.get("days") ?? 30);
+        return json(res, 200, wireStats(db, profileId, days));
+      }
+
       /* ── the review queue (§6) ────────────────────────────────────────
        * A parent surface, on a phone, once a day. It is the only path into the child's
        * crate, and the gate it goes through is `approve()` in the store — not anything here.
@@ -193,6 +203,19 @@ export function createApp(db: DatabaseSync) {
         return json(res, 200, reopen(db, uri));
       }
 
+      /** The parent's view of his grid, and taking a record off it or putting it back. */
+      if (route === "/api/review/crate" && method === "GET") {
+        return json(res, 200, wireCrateAdmin(db, profileId));
+      }
+
+      if (route === "/api/review/crate" && method === "POST") {
+        const payload = await body(req);
+        const uri = String(payload.uri ?? "");
+        if (!uri) return json(res, 400, { ok: false, error: "no album uri" });
+        if (typeof payload.inCrate !== "boolean") return json(res, 400, { ok: false, error: "inCrate must be a boolean" });
+        return json(res, 200, setInCrate(db, profileId, uri, payload.inCrate));
+      }
+
       if (route === "/api/review/recommend" && method === "POST") {
         const payload = await body(req);
         const uri = String(payload.uri ?? "");
@@ -215,7 +238,7 @@ export function createApp(db: DatabaseSync) {
         }
         const q = new URL(req.url ?? "/", "http://localhost").searchParams.get("q") ?? "";
         try {
-          return json(res, 200, { results: await searchCatalogue(db, await speaker.ma(), q) });
+          return json(res, 200, { results: await searchCatalogue(db, await speaker.ma(), profileId, q) });
         } catch (e) {
           console.error(`[request] search: ${(e as Error).message}`);
           return json(res, 502, { error: (e as Error).message, results: [] });

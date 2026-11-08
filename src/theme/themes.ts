@@ -166,6 +166,31 @@ const STARBURST = `
 <path d="M11 4.4 12.5 9.5 17.6 11 12.5 12.5 11 17.6 9.5 12.5 4.4 11 9.5 9.5Z" fill="currentColor"/>`;
 
 
+/** A rule that ripples once at the elbow, like the edge of a curtain of light. */
+const RIPPLE = `
+<path d="M32 3H8A5 5 0 0 0 3 8v24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+<path d="M10 11q3-3 6 0t6 0 6 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`;
+
+/** A bracket with three rising bubbles in the corner it turns. */
+const BUBBLES = `
+<path d="M32 3H8A5 5 0 0 0 3 8v24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+<circle cx="12" cy="20" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/>
+<circle cx="17" cy="12" r="2.2" fill="currentColor"/>
+<circle cx="23" cy="8.5" r="1.4" fill="currentColor"/>`;
+
+/** A cracked bracket: the rule breaks into a jag, like rock that split. */
+const CRAG = `
+<path d="M32 3H17l-3 4-3-4H6.5A3.5 3.5 0 0 0 3 6.5V11l4 3-4 3v15" fill="none" stroke="currentColor"
+      stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`;
+
+/** A ring corner: a padded post and three ropes running out from it. */
+const ROPES = `
+<rect x="2" y="2" width="7" height="7" rx="2" fill="currentColor"/>
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+  <path d="M9 4.5H32M9 11H32M9 17.5H32"/>
+  <path d="M4.5 9V32M11 9V32M17.5 9V32" opacity="0.55"/>
+</g>`;
+
 // ── emblems ──────────────────────────────────────────────────────────────────
 // Silhouettes, not line drawings. At 40px on a picker disc a stroked drawing turns to mush,
 // and this is the one graphic in the product a pre-reader has to recognise on sight.
@@ -209,6 +234,41 @@ const MOON = `
   <path d="M18 8 20 14l6 2-6 2-2 6-2-6-6-2 6-2Z"/>
 </g>`;
 
+/** Mountains under a band of northern light. The band is what makes it not just mountains. */
+const AURORA = `
+<g fill="currentColor">
+  <path d="M2 58 20 32l8 9 12-17 22 34Z"/>
+  <path d="M3 22C14 10 26 22 38 12c7-6 15-8 23-7l-1 7c-7 0-13 2-19 7C28 30 15 20 5 31Z"/>
+</g>`;
+
+/** A whale, spouting. Round and friendly at 40px: a body, a tail, a spout. */
+const WHALE = `
+<g fill="currentColor">
+  <path d="M3 37c0-11 11-19 27-19 13 0 22 6 26 15 0 9-12 18-29 18C12 51 3 46 3 37Z"/>
+  <path d="M52 33l9-9c2 5 1 10-3 13 4 2 5 6 4 10l-10-6Z"/>
+  <path d="M22 14c-1-4-5-6-9-5 4 1 6 3 7 6ZM24 14c1-4 5-6 9-5-4 1-6 3-7 6Z"/>
+</g>`;
+
+/** A volcano throwing three stones of lava. */
+const VOLCANO = `
+<g fill="currentColor">
+  <path d="M2 60 22 28h6l4 5 4-5h6l20 32Z"/>
+  <circle cx="26" cy="16" r="4.2"/>
+  <circle cx="37" cy="9" r="3.4"/>
+  <circle cx="46" cy="18" r="3.6"/>
+</g>`;
+
+/**
+ * A boxing glove, thumb out, cuff at the bottom. The thumb is what makes it a glove and not a
+ * mitten or a blob at 40px, so it is drawn as its own clear lobe with air around it.
+ */
+const GLOVE = `
+<g fill="currentColor">
+  <path d="M22 6c-9 0-15 7-15 17 0 7 3 12 7 15v6h28v-6c6-4 10-10 10-18C52 11 44 6 34 6Z"/>
+  <path d="M7 27c-4 1-6 4-5 8 1 3 4 4 8 3l3-1-1-10Z"/>
+  <rect x="13" y="47" width="30" height="11" rx="3"/>
+</g>`;
+
 // ── motifs ───────────────────────────────────────────────────────────────────
 // Drawn to be cropped: these are scaled to cover the screen at a few percent opacity, so
 // composition matters less than even texture. Covers are opaque and sit on top of them.
@@ -243,6 +303,48 @@ const STARS = (() => {
     + `<ellipse class="spin" cx="238" cy="16" rx="76" ry="16" fill="none" stroke="currentColor" `
     + `stroke-width="2" transform="rotate(-18 238 16)"/>`;
 })();
+
+/** Curtains of light over a ridge, and a few stars. */
+const LIGHTS = `
+<g fill="none" stroke="currentColor" stroke-linecap="round">
+  <path class="drift--slower" stroke-width="9" d="M-90 30q20-12 40 0t40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0"/>
+  <path class="drift--slow"   stroke-width="4" d="M-90 44q20-10 40 0t40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0"/>
+</g>
+<g class="twinkle" fill="currentColor"><circle cx="18" cy="12" r="0.66"/><circle cx="96" cy="8" r="0.55"/><circle cx="170" cy="14" r="0.72"/></g>
+<g class="twinkle--b" fill="currentColor"><circle cx="58" cy="20" r="0.55"/><circle cx="134" cy="22" r="0.66"/><circle cx="214" cy="9" r="0.55"/></g>
+<path fill="currentColor" d="M0 120V98l22-18 14 10 26-24 20 16 18-12 30 26 20-14 28 20 22-12 40 22v16Z"/>`;
+
+/** The surface far above, bubbles, and a whale passing through the dark. */
+const DEEP = `
+<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+  <path class="drift--slow" d="M-90 10q20-8 40 0t40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0"/>
+</g>
+<g class="twinkle" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="30" cy="96" r="1.65"/><circle cx="36" cy="80" r="1.1"/><circle cx="160" cy="70" r="1.43"/></g>
+<g class="twinkle--b" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="34" cy="64" r="0.88"/><circle cx="166" cy="52" r="0.99"/><circle cx="210" cy="100" r="1.65"/></g>
+<g class="bob"><g fill="currentColor" transform="translate(82 46) scale(0.95)">${WHALE}</g></g>`;
+
+/** A mountain on the horizon, embers in the air, smoke drifting over. */
+const EMBERS = `
+<path fill="currentColor" d="M110 120 150 70h14l8 9 8-9h14l40 50Z"/>
+<g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round">
+  <path class="drift--slower" d="M-90 30q20-10 40 0t40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0 40 0"/>
+</g>
+<g class="twinkle" fill="currentColor"><circle cx="150" cy="54" r="0.88"/><circle cx="182" cy="40" r="0.72"/><circle cx="40" cy="90" r="0.66"/></g>
+<g class="twinkle--b" fill="currentColor"><circle cx="164" cy="44" r="0.66"/><circle cx="196" cy="58" r="0.83"/><circle cx="80" cy="70" r="0.55"/></g>
+<g class="twinkle--c" fill="currentColor"><circle cx="172" cy="30" r="0.55"/><circle cx="140" cy="38" r="0.66"/><circle cx="20" cy="60" r="0.72"/></g>`;
+
+/** Ring ropes across the room, and cameras flashing somewhere out in the crowd. */
+const ARENA = `
+<g fill="none" stroke="currentColor" stroke-linecap="round">
+  <path stroke-width="3" d="M-10 70H250"/>
+  <path stroke-width="3" d="M-10 86H250"/>
+  <path stroke-width="3" d="M-10 102H250"/>
+  <rect x="14" y="58" width="10" height="62" rx="3" fill="currentColor" stroke="none"/>
+  <rect x="216" y="58" width="10" height="62" rx="3" fill="currentColor" stroke="none"/>
+</g>
+<g class="twinkle" fill="currentColor"><circle cx="40" cy="22" r="1.1"/><circle cx="128" cy="14" r="0.9"/><circle cx="196" cy="30" r="1"/></g>
+<g class="twinkle--b" fill="currentColor"><circle cx="72" cy="34" r="0.9"/><circle cx="160" cy="24" r="1.1"/><circle cx="16" cy="40" r="0.8"/></g>
+<g class="twinkle--c" fill="currentColor"><circle cx="100" cy="28" r="1"/><circle cx="226" cy="16" r="0.9"/><circle cx="56" cy="10" r="0.8"/></g>`;
 
 export const THEMES: readonly Theme[] = [
   {
@@ -304,7 +406,92 @@ export const THEMES: readonly Theme[] = [
     motif: { svg: STARS, opacity: 0.06, driftMs: 9000 },
     plate: "hex",
   },
+  {
+    id: "nordlys",
+    label: "Nordlys",
+    note: "Green and violet light over a ridge. Slow curtains, a few stars: winter outside the window.",
+    tokens: {
+      "ink": "#eefaf4", "ink-dim": "#93a8a0",
+      "bg": "#05090f", "bg-raised": "#0e1620", "bg-sunk": "#020508",
+      "edge": "#22303a",
+      "glow": "#6ef0a8", "glow-deep": "#0f5a3a",
+      "on-glow": "#04140c", "on-glow-dim": "#1c5a3c",
+      "frame-ring": "#6ef0a8", "frame-orn": "#c3a6ff", "frame-halo": "rgb(110 240 168 / 0.12)",
+      "focus-soft": "#0c2a1e",
+    },
+    // The slowest tracer and the slowest drift: aurora does not hurry.
+    frame: { corner: RIPPLE, cornerPx: 28, ringPx: 5, offsetPx: 7, settleMs: 170, tracerMs: 5600 },
+    emblem: AURORA,
+    motif: { svg: LIGHTS, opacity: 0.07, driftMs: 21000 },
+    plate: "round",
+  },
+  {
+    id: "havdyp",
+    label: "Havdyp",
+    note: "Deep water: blue light from far above, bubbles, a whale going by.",
+    tokens: {
+      "ink": "#eaf4ff", "ink-dim": "#8fa6bd",
+      "bg": "#03070f", "bg-raised": "#0b1526", "bg-sunk": "#01030a",
+      "edge": "#1d2c44",
+      "glow": "#4cb4ff", "glow-deep": "#0b4a7a",
+      "on-glow": "#021220", "on-glow-dim": "#0f3d63",
+      "frame-ring": "#4cb4ff", "frame-orn": "#9ee7ff", "frame-halo": "rgb(76 180 255 / 0.12)",
+      "focus-soft": "#0a2238",
+    },
+    frame: { corner: BUBBLES, cornerPx: 30, ringPx: 5, offsetPx: 7, settleMs: 180, tracerMs: 4800 },
+    emblem: WHALE,
+    motif: { svg: DEEP, opacity: 0.06, driftMs: 15000 },
+    plate: "round",
+  },
+  {
+    id: "vulkan",
+    label: "Vulkan",
+    note: "Lava red and gold, embers in the air. The loudest room, for the loudest records.",
+    tokens: {
+      "ink": "#fff1ec", "ink-dim": "#b39a92",
+      "bg": "#0c0605", "bg-raised": "#1a0e0b", "bg-sunk": "#050202",
+      "edge": "#3a201a",
+      "glow": "#ff4f6d", "glow-deep": "#7a1426",
+      "on-glow": "#1a0408", "on-glow-dim": "#5a1220",
+      "frame-ring": "#ff4f6d", "frame-orn": "#ffb43d", "frame-halo": "rgb(255 79 109 / 0.12)",
+      "focus-soft": "#2e0e14",
+    },
+    frame: { corner: CRAG, cornerPx: 30, ringPx: 6, offsetPx: 8, settleMs: 160, tracerMs: 3200 },
+    emblem: VOLCANO,
+    motif: { svg: EMBERS, opacity: 0.065, driftMs: 13000 },
+    plate: "shield",
+  },
+  {
+    id: "ringen",
+    label: "Ringen",
+    note: "Training-montage boxing: championship gold, glove red, ring ropes, flashbulbs in the dark. No film, no names.",
+    tokens: {
+      "ink": "#fbf7ee", "ink-dim": "#a9a39a",
+      "bg": "#0b0a0d", "bg-raised": "#18161b", "bg-sunk": "#050407",
+      "edge": "#33303a",
+      "glow": "#f5c518", "glow-deep": "#7a5f05",
+      "on-glow": "#1a1402", "on-glow-dim": "#5c4706",
+      "frame-ring": "#f5c518", "frame-orn": "#e8352e", "frame-halo": "rgb(245 197 24 / 0.12)",
+      "focus-soft": "#2a230b",
+    },
+    // A quick settle — a jab, not a lid — and the tracer runs like a skipping rope.
+    frame: { corner: ROPES, cornerPx: 30, ringPx: 6, offsetPx: 8, settleMs: 120, tracerMs: 2400 },
+    emblem: GLOVE,
+    // The ropes hold still; only the flashbulbs move, and those only fade.
+    motif: { svg: ARENA, opacity: 0.06, driftMs: 8000 },
+    plate: "round",
+  },
 ];
+
+/**
+ * The next theme for a rotation: any theme but the current one, chosen by `pick` (0 ≤ pick < 1,
+ * Math.random in the page, fixed in tests). Never the same room twice in a row, or a rotation
+ * would sometimes visibly do nothing.
+ */
+export function nextRotationTheme(currentId: string, pick: number): Theme {
+  const others = THEMES.filter((t) => t.id !== currentId);
+  return others[Math.min(others.length - 1, Math.floor(pick * others.length))] ?? themeById(currentId);
+}
 
 /**
  * Plate shapes, as clip paths.

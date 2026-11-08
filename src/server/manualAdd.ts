@@ -20,7 +20,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import type { Album } from "../ma/types.ts";
 import {
-  approvedReleases, fromMassAlbum, knownReleases, setTracks, suggest, upsertAlbum, type AlbumInput,
+  approvedReleases, fromMassAlbum, knownReleases, releaseStatuses, setTracks, suggest, upsertAlbum,
+  type AlbumInput, type ReleaseStatus,
 } from "../store/crate.ts";
 import { releaseKey } from "../curate/worker.ts";
 import { coverPath } from "../ma/images.ts";
@@ -40,6 +41,36 @@ export interface WireSearchResult {
    * rejected. Advisory only: the parent has seen the cover and may still mean this exact one.
    */
   known: boolean;
+  /**
+   * Where this release already stands, matched by `releaseKey` across every uri the store
+   * holds for it: on the grid, approved and waiting for a morning, undecided in the queue, or
+   * turned down. null is genuinely new. The page draws one honest button from this — "I bunken"
+   * rather than a "Legg til" that `requestAlbum` would refuse, "I køen" rather than a second
+   * request for a card the parent can already see. `known` stays for older pages; it is
+   * `status !== null` plus any album the store saw but never queued.
+   */
+  status: ReleaseStatus | null;
+}
+
+/** Furthest along wins when two uris fold into one release: the crate beats the queue. */
+const STATUS_RANK: Record<ReleaseStatus, number> = { crate: 4, approved: 3, pending: 2, rejected: 1 };
+
+/**
+ * One status per release key. Exported for the tests, which pin the precedence: a release
+ * the parent rejected under one uri and approved under another is approved, because that is
+ * the candidacy that reaches the child.
+ */
+export function statusByRelease(
+  rows: readonly { artist: string; title: string; status: ReleaseStatus | null }[],
+): Map<string, ReleaseStatus> {
+  const out = new Map<string, ReleaseStatus>();
+  for (const r of rows) {
+    if (!r.status) continue;
+    const key = releaseKey(r.artist, r.title);
+    const had = out.get(key);
+    if (!had || STATUS_RANK[r.status] > STATUS_RANK[had]) out.set(key, r.status);
+  }
+  return out;
 }
 
 /** A phone screen, not a library browser. Enough to recognise the right cover, no more. */
@@ -52,7 +83,12 @@ const MAX_RESULTS = 12;
  * invisible in a cover-art interface) — but no artist filter, because here the parent chose
  * the query on purpose and is about to choose the album on purpose too.
  */
-export async function searchCatalogue(db: DatabaseSync, client: MassClient, query: string): Promise<WireSearchResult[]> {
+export async function searchCatalogue(
+  db: DatabaseSync,
+  client: MassClient,
+  profileId: string,
+  query: string,
+): Promise<WireSearchResult[]> {
   const q = query.trim();
   if (!q) return [];
 
@@ -61,6 +97,7 @@ export async function searchCatalogue(db: DatabaseSync, client: MassClient, quer
   });
 
   const known = new Set(knownReleases(db).map((r) => releaseKey(r.artist, r.title)));
+  const status = statusByRelease(releaseStatuses(db, profileId));
   const seen = new Set<string>();
   const out: WireSearchResult[] = [];
 
@@ -83,6 +120,7 @@ export async function searchCatalogue(db: DatabaseSync, client: MassClient, quer
         ? { sm: coverPath(input.coverProxyId, 256, 2), lg: coverPath(input.coverProxyId, 512, 2) }
         : null,
       known: known.has(key),
+      status: status.get(key) ?? null,
     });
     if (out.length >= MAX_RESULTS) break;
   }

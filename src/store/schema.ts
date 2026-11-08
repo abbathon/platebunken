@@ -239,4 +239,30 @@ export const MIGRATIONS: readonly string[] = [
   -- this codebase has already shipped twice.
   ALTER TABLE approved ADD COLUMN recommended INTEGER NOT NULL DEFAULT 0 CHECK (recommended IN (0,1));
   `,
+
+  /* v6 ─────────────────────────────────────────────────────────────────── */ `
+  -- What he actually HEARD, as the server saw it on Music Assistant's queue — alongside, not
+  -- instead of, "play". The play log is what he PRESSED and still drives the favourites and the
+  -- billboard; this is the other half the parent asked for: time listened, and how much of it
+  -- was a track he chose versus one that played on because the one before it ended.
+  --
+  -- Kept separate on purpose. Folding auto-advanced tracks into "play" would quietly turn "his
+  -- favourites" into "whatever comes early on the records he likes" (see v3). Here they are
+  -- simply labelled: "deliberate" is 1 when he chose it.
+  --
+  -- Append-only, like "play". A listen is a thing that happened.
+  CREATE TABLE listen (
+    profile_id   TEXT NOT NULL REFERENCES profile(id),
+    album_uri    TEXT,               -- null when MA had not resolved the album
+    track_uri    TEXT,
+    track_n      INTEGER,            -- null is unknown, never track 1
+    started_at   TEXT NOT NULL,
+    heard_sec    INTEGER NOT NULL,   -- time in "playing"; paused time is not heard time
+    duration_sec INTEGER,
+    completed    INTEGER NOT NULL CHECK (completed IN (0,1)),
+    deliberate   INTEGER NOT NULL CHECK (deliberate IN (0,1))
+  ) STRICT;
+
+  CREATE INDEX listen_recent ON listen(profile_id, started_at);
+  `,
 ];

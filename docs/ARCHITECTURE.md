@@ -288,6 +288,14 @@ Four verbs, plus two toggles. Nothing else exists.
   itself, then the three shelves. Each shelf is capped at one page and keeps its own cursor, so
   leaving the crate to look at what is new and coming back does not cost him his place.
 
+  **The fourth slot is the billboard (2026-11-08), no longer a most-played grid.** At the
+  parent's request it charts his top seven records and top seven tracks over the last thirty
+  days — ranked covers with a bar as long as the plays, a podium on the rail instead of the
+  heart. It is a picture of what he already did, never a target: no counts, no "new entry", no
+  movement announced, and nothing on it he can press to raise anything. Thirty days so it moves;
+  seven rows so it fits without scrolling. The same numbers, in full, are on the parent's
+  Statistics tab and at /admin (`src/store/stats.ts`, `/api/stats`).
+
   `recent` and `most-played` are built from what he played and from nothing else — there is no
   separate tracking. `new` USED to be the tail of the crate reversed, exact only because the
   crate's own display order was append-only — the last albums added were the newest by
@@ -366,7 +374,10 @@ The track list, rendered as a number line — the best-evidenced pedagogic featu
   installed to get further than correlation, and this runs a child's device, so the
   investigation stopped there rather than trying to reproduce it live. `xfce4-screensaver`,
   `light-locker`, `xscreensaver`, `xscreensaver-data` and `xscreensaver-gl` are all purged.
-- **After 30 minutes idle *and* nothing playing, the laptop suspends.** Squeezelite's own ALSA
+- **Suspend is off (`kiosk_suspend_seconds: 0`).** As built, it never worked: the base role
+  masks the sleep targets, so every attempt failed with "Access denied" for six weeks without
+  one suspend. Turning it on means unmasking those targets as well. What it does when on:
+  **after 30 minutes idle *and* nothing playing, the laptop suspends.** Squeezelite's own ALSA
   PCM state (`/proc/asound/*/pcm*p/sub0/status`) is the source of truth for "playing", not
   Music Assistant's queue state — a false "not playing" here is exactly the state that must
   never cut a record off mid-track. `platebunken-idle-watch.sh` polls both that and

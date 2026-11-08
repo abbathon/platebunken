@@ -17,8 +17,8 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import {
-  approve, heldForTracks, recentlyRejected, reject, release, reopenRejected, reviewQueue,
-  setRecommended, tracks, waitingToRelease, type QueueEntry, type WaitingAlbum,
+  approve, crateEntries, heldForTracks, recentlyRejected, reject, release, reopenRejected, restore,
+  reviewQueue, setRecommended, tracks, waitingToRelease, withdraw, type QueueEntry, type WaitingAlbum,
 } from "../store/crate.ts";
 import { coverPath } from "../ma/images.ts";
 
@@ -208,6 +208,27 @@ export function reopen(db: DatabaseSync, uri: string): DecideResult {
 export function recommend(db: DatabaseSync, profileId: string, uri: string, on: boolean): DecideResult {
   if (!setRecommended(db, profileId, uri, on)) {
     return { ok: false, error: "Albumet er ikke i køen for utgivelse." };
+  }
+  return { ok: true };
+}
+
+/* ── the crate itself, for the parent ────────────────────────────────────── */
+
+/** His grid as the parent sees it: every released record, on it or taken out. */
+export function wireCrateAdmin(db: DatabaseSync, profileId: string) {
+  return {
+    albums: crateEntries(db, profileId).map(({ coverProxyId, ...rest }) => ({ ...rest, cover: cover(coverProxyId) })),
+  };
+}
+
+/**
+ * Take a record off his grid, or put it back. Both are reversible — see `restore` in the
+ * store — so /admin offers them as a button with an undo, not behind a warning.
+ */
+export function setInCrate(db: DatabaseSync, profileId: string, uri: string, on: boolean): DecideResult {
+  const done = on ? restore(db, profileId, uri) : withdraw(db, profileId, uri);
+  if (!done) {
+    return { ok: false, error: on ? "Plata er ikke tatt ut, så det er ingenting å sette tilbake." : "Plata står ikke i bunken." };
   }
   return { ok: true };
 }
