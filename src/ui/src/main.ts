@@ -1309,6 +1309,11 @@ function onKey(e: KeyboardEvent): void {
     }
     case "Enter":
       e.preventDefault();
+      // Held, a key repeats about thirty times a second, and every repeat used to be another
+      // play(): a burst of restarts he heard as stutter, logged as hundreds of plays (see
+      // CHOICES in the store). Enter and Space act once per press. Arrows and volume still
+      // repeat — holding one to travel or turn it up is the point of holding it.
+      if (e.repeat) return;
       if (where === "crate" && state.shelf === "played") activateBillboard();
       else if (where === "crate") openAlbum(shown()[state.cursor]);
       else if (where === "album") play(state.view.name === "album" ? state.view.album : null, state.focusTrack);
@@ -1316,6 +1321,7 @@ function onKey(e: KeyboardEvent): void {
     case " ":
       // Space is play/pause everywhere, the way every media player has worked forever.
       e.preventDefault();
+      if (e.repeat) return;   // once per press, as Enter above
       if (where === "crate" && state.shelf === "played") activateBillboard();
       else if (where === "crate") openAlbum(shown()[state.cursor]);
       else togglePlay();

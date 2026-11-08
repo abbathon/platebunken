@@ -50,8 +50,9 @@ test("rankings count only the window, so the billboard moves when his taste does
   const db = store();
   const old = inCrate(db, 1);
   const fresh = inCrate(db, 2);
-  for (let i = 0; i < 9; i++) playAt(db, old.uri, daysBefore(60));
-  for (let i = 0; i < 2; i++) playAt(db, fresh.uri, daysBefore(1));
+  // Hours apart, so each is its own choice rather than one held key (see CHOICES).
+  for (let i = 0; i < 9; i++) playAt(db, old.uri, daysBefore(60, 8 + i));
+  for (let i = 0; i < 2; i++) playAt(db, fresh.uri, daysBefore(1, 8 + i));
 
   const s = stats(db, KID, 30, AT);
   assert.deepEqual(s.topAlbums.map((a) => a.uri), [fresh.uri]);
@@ -165,4 +166,24 @@ test("a skip on the way past is not a listen, and a bad listen never throws", ()
   assert.equal(stats(db, KID, 30, AT).listening.listens, 0);
   // An unknown profile violates the foreign key; the speaker's event path must survive it.
   assert.doesNotThrow(() => recordListen(db, "nobody", listen(daysBefore(0), 50, true)));
+});
+
+test("a held key is one choice: presses of the same track within a minute count once", () => {
+  const db = store();
+  const a = inCrate(db, 1);
+  const t0 = daysBefore(1, 7);
+  // Enter held for three seconds at key-repeat speed: ninety rows in the log.
+  for (let i = 0; i < 90; i++) playAt(db, a.uri, new Date(t0.getTime() + i * 33), 2);
+  // Pressed again two minutes later: genuinely chosen again.
+  playAt(db, a.uri, new Date(t0.getTime() + 120_000), 2);
+  // A different track in the same burst is a different choice.
+  playAt(db, a.uri, new Date(t0.getTime() + 500), 3);
+
+  const s = stats(db, KID, 30, AT);
+  assert.deepEqual(s.topTracks.map((t) => [t.n, t.plays]), [[2, 2], [3, 1]]);
+  assert.equal(s.topAlbums[0]!.plays, 3);
+  assert.equal(s.plays.all, 3);
+  assert.equal(s.daily[28]!.plays, 3);
+  // The log itself keeps every row: it is a record, and the counting is what changed.
+  assert.equal(Number((db.prepare(`SELECT COUNT(*) AS n FROM play`).get() as { n: number }).n), 92);
 });

@@ -503,7 +503,7 @@ export function crateEntries(db: DatabaseSync, profileId: string): CrateEntry[] 
   return (db.prepare(
     `SELECT a.uri, a.artist, a.title, a.year, a.cover_proxy_id AS cover,
             p.released_at, p.withdrawn_at,
-            (SELECT COUNT(*) FROM play x WHERE x.profile_id = p.profile_id AND x.uri = p.uri) AS plays,
+            (SELECT COUNT(*) FROM ${CHOICES} x WHERE x.profile_id = p.profile_id AND x.uri = p.uri) AS plays,
             (SELECT MAX(played_at) FROM play x WHERE x.profile_id = p.profile_id AND x.uri = p.uri) AS last
        FROM approved p JOIN album a ON a.uri = p.uri
       WHERE p.profile_id = ? AND p.position IS NOT NULL
@@ -669,6 +669,29 @@ export function recordPlay(
 }
 
 /**
+ * A press is not a choice until it is the first one in a while.
+ *
+ * The log takes every play() the page makes, and the page used to make one per keyboard
+ * auto-repeat: Enter held on the number line fired about thirty a second, and each one was a
+ * row. A month of that put "2. Hell Raiser" at the top of his charts with 234 plays nobody
+ * ever heard — a burst of restarts, not a song. The page now ignores auto-repeat, but the
+ * rows already written stay written: the log is append-only, and it should be, because it is
+ * a record of what happened.
+ *
+ * So the counting is where it is fixed, and fixed for the past as well as the future: a press
+ * of the same track within REPRESS_SEC of the previous press of it is the same choice, not
+ * another one. Everything that COUNTS plays — favourites, most-played, the billboard, the
+ * parent's numbers — reads CHOICES instead of the raw table. A track pressed again a minute
+ * later is genuinely chosen again, and counts.
+ */
+export const REPRESS_SEC = 60;
+export const CHOICES = `(SELECT profile_id, uri, track_n, played_at, seq FROM (
+    SELECT profile_id, uri, track_n, played_at, rowid AS seq,
+           LAG(played_at) OVER (PARTITION BY profile_id, uri, track_n ORDER BY played_at, rowid) AS prev
+      FROM play)
+   WHERE prev IS NULL OR (julianday(played_at) - julianday(prev)) * 86400 >= ${REPRESS_SEC})`;
+
+/**
  * How many deliberate plays a track needs before it is marked at all.
  *
  * Three, because one is an accident and two is a coincidence. An album played straight through
@@ -701,7 +724,7 @@ export const FAVOURITE_SHARE_OF_TOP = 0.5;
 export function favouriteTracks(db: DatabaseSync, profileId: string): Map<string, Set<number>> {
   const rows = db.prepare(
     `SELECT uri, track_n, COUNT(*) AS plays
-       FROM play
+       FROM ${CHOICES}
       WHERE profile_id = ? AND track_n IS NOT NULL
       GROUP BY uri, track_n`,
   ).all(profileId) as Record<string, unknown>[];
@@ -838,7 +861,7 @@ export function recentlyPlayed(db: DatabaseSync, profileId: string, limit: numbe
  */
 export function mostPlayed(db: DatabaseSync, profileId: string, limit: number): { uri: string; plays: number }[] {
   return (db.prepare(
-    `SELECT uri, COUNT(*) AS plays, MAX(played_at) AS last, MAX(rowid) AS seq FROM play WHERE profile_id = ?
+    `SELECT uri, COUNT(*) AS plays, MAX(played_at) AS last, MAX(seq) AS seq FROM ${CHOICES} WHERE profile_id = ?
       GROUP BY uri ORDER BY plays DESC, last DESC, seq DESC LIMIT ?`,
   ).all(profileId, limit) as Record<string, unknown>[])
     .map((r) => ({ uri: r.uri as string, plays: Number(r.plays) }));
