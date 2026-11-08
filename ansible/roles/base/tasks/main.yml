@@ -29,11 +29,19 @@
       - squeezelite
       - chromium
       - x11-xserver-utils     # xset — §4.3 puts display blanking on the host, not the app
-      - unclutter             # hides the pointer; there is no mouse in this product
+      - unclutter-xfixes      # hides a still pointer; classic unclutter gave up at login
       - curl
     state: present
     update_cache: true
     cache_valid_time: 3600
+
+- name: unclutter is started by the kiosk launcher, not by Xsession
+  # unclutter-xfixes also starts itself from /etc/X11/Xsession.d with legacy flags, which left
+  # two copies running side by side.
+  ansible.builtin.lineinfile:
+    path: /etc/default/unclutter
+    regexp: "^START_UNCLUTTER="
+    line: 'START_UNCLUTTER="false"'
 
 - name: This appliance never sleeps
   # It is mains-powered, permanently on, and in the audio path for the Klipsch route.

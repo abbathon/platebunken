@@ -83,3 +83,14 @@
       Music Assistant at {{ ma_host }}:{{ ma_port }} —
       {{ 'reachable' if ma_reachable.status | default(0) == 200
          else 'NOT reachable (' ~ ma_reachable.status | default('no result') ~ ')' }}
+
+- name: No wifi power saving
+  # This is a mains-powered appliance whose screen talks to a server on every tap. Power save
+  # was on, and it trades exactly that latency for battery the machine is not running on.
+  ansible.builtin.copy:
+    dest: /etc/NetworkManager/conf.d/50-platebunken-no-powersave.conf
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/network.
+      [connection]
+      wifi.powersave = 2
+    mode: "0644"

@@ -1,13 +1,21 @@
 ---
 # Idle behaviour, per §4.3. The host owns all of this; the app implements no idle timer at all.
 #
-# Two stages, on the same idle clock: xscreensaver (`mode: blank`, never a moving hack, lock
-# disabled twice over) takes the screen at kiosk_screensaver_seconds, and
-# platebunken-idle-watch.sh suspends the machine at kiosk_suspend_seconds — but only if
-# squeezelite's own ALSA state says nothing is actually playing. A record already in progress
-# is never cut off by a clock; only true silence is.
+# xset blanks the screen at kiosk_screensaver_seconds. platebunken-idle-watch.sh can suspend
+# the machine at kiosk_suspend_seconds — but only if squeezelite's own ALSA state says nothing
+# is actually playing. 0 turns suspend off, which is the default: the base role masks the
+# sleep targets, and the two must agree (see the idle-watch tasks).
 kiosk_screensaver_seconds: 600
-kiosk_suspend_seconds: 1800
+kiosk_suspend_seconds: 0
+
+# Chromium's DevTools protocol on 127.0.0.1 only, for inspecting a frozen page over SSH.
+# While on, the policy relaxes DeveloperToolsAvailability to 1 (see chromium-policy.json.j2),
+# so F12 works on the kiosk too. 0 turns both off — do that once the freeze is found.
+kiosk_remote_debugging_port: 9222
+
+# While the port is on, platebunken-freeze-watch.py logs once a minute whether the page still
+# answers on it, and what each Chromium process is using.
+kiosk_freeze_watch_log: /var/log/platebunken-freeze-watch.log
 
 # Disable Ctrl+Alt+F1..F12 (VT switching).
 #

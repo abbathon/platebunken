@@ -38,7 +38,14 @@
     group: "{{ kiosk_user }}"
     mode: "0644"
 
+# Suspend is off unless kiosk_suspend_seconds is set above 0. The base role masks
+# sleep.target and suspend.target ("this appliance never sleeps"), so with both enabled the
+# watch asked for a suspend systemd had been told never to do: "Call to Suspend failed: Access
+# denied" every 30 seconds, for weeks, without a single suspend. Turning it on means unmasking
+# those targets in the base role too, and it is a resume path on an old i915 GPU that has
+# already shown it can freeze.
 - name: The idle-watch script
+  when: kiosk_suspend_seconds | int > 0
   ansible.builtin.template:
     src: platebunken-idle-watch.sh.j2
     dest: "{{ kiosk_home }}/.local/bin/platebunken-idle-watch.sh"
@@ -47,6 +54,7 @@
     mode: "0755"
 
 - name: Autostart the idle watch with the session
+  when: kiosk_suspend_seconds | int > 0
   ansible.builtin.template:
     src: platebunken-idle-watch.desktop.j2
     dest: "{{ kiosk_home }}/.config/autostart/platebunken-idle-watch.desktop"
@@ -54,16 +62,51 @@
     group: "{{ kiosk_user }}"
     mode: "0644"
 
+- name: No idle watch when suspend is off
+  when: kiosk_suspend_seconds | int <= 0
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ kiosk_home }}/.config/autostart/platebunken-idle-watch.desktop"
+    - "{{ kiosk_home }}/.local/bin/platebunken-idle-watch.sh"
+    - /etc/polkit-1/rules.d/46-platebunken-suspend.rules
+
+- name: The freeze watch
+  ansible.builtin.template:
+    src: platebunken-freeze-watch.py.j2
+    dest: /usr/local/bin/platebunken-freeze-watch.py
+    mode: "0755"
+  when: kiosk_remote_debugging_port | int > 0
+
+- name: Run the freeze watch every minute
+  # Root's crontab, so it can read every Chromium process and write under /var/log.
+  ansible.builtin.cron:
+    name: platebunken freeze watch
+    job: /usr/local/bin/platebunken-freeze-watch.py
+    state: "{{ 'present' if kiosk_remote_debugging_port | int > 0 else 'absent' }}"
+
+- name: No freeze watch when the debug port is off
+  ansible.builtin.file:
+    path: /usr/local/bin/platebunken-freeze-watch.py
+    state: absent
+  when: kiosk_remote_debugging_port | int <= 0
+
 - name: No leftover xscreensaver config from the reverted attempt
   # ansible/roles/kiosk/templates/kiosk.sh.j2 explains the revert: a hard freeze ~27s into a
   # boot, correlated with xscreensaver's session daemon on this machine's old i915 GPU, with
   # no coredump tool installed to get further than correlation. Removed rather than left inert
   # — an orphaned config for a package no longer installed is a trap for whoever finds it later.
   ansible.builtin.file:
-    path: "{{ kiosk_home }}/.xscreensaver"
+    path: "{{ item }}"
     state: absent
+  loop:
+    - "{{ kiosk_home }}/.xscreensaver"
+    # The revert left this behind: xfce-session tried to launch the missing binary every login.
+    - "{{ kiosk_home }}/.config/autostart/xscreensaver.desktop"
 
 - name: Let {{ kiosk_user }} suspend without a polkit prompt nobody is there to answer
+  when: kiosk_suspend_seconds | int > 0
   ansible.builtin.template:
     src: 46-platebunken-suspend.rules.j2
     dest: /etc/polkit-1/rules.d/46-platebunken-suspend.rules
@@ -93,6 +136,7 @@
   # §4.3: real suspend at kiosk_suspend_seconds — see platebunken-idle-watch.sh.j2 for what
   # stops it from ever cutting off a record mid-track. Blanking itself is back to plain xset
   # in kiosk.sh.j2, no package needed for that half.
+  when: kiosk_suspend_seconds | int > 0
   tags: [packages]
   ansible.builtin.apt:
     name:
@@ -132,6 +176,9 @@
 
 - name: Chromium managed policy
   # §8: DeveloperToolsAvailability 2, URLBlocklist ["*"] + an allowlist of exactly one page.
+  # While kiosk_remote_debugging_port is on it is 1 instead: at 2 the debug port opens but
+  # every page answers "Target is not inspectable". The price is that F12 / Ctrl+Shift+I open
+  # DevTools on the kiosk itself, so it goes back to 2 the moment the port is turned off.
   # ForceEphemeralProfiles stays FALSE on purpose — an ephemeral profile wipes the cover
   # cache on every reboot, and warm covers are what keep a held-down arrow key from showing
   # black squares.

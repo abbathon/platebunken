@@ -5,8 +5,7 @@
 # day: a hard freeze, ~27s into a boot, with no kernel panic, no GPU error and no clean
 # shutdown logged — correlated with xscreensaver's own session daemon, not proven against it,
 # but there was no coredump tool installed to get further and this runs a child's device. Back
-# to the plain xset blanking that had run for weeks without incident. Suspend at 30 minutes
-# (platebunken-idle-watch.sh) is unaffected — nothing in the freeze implicated it.
+# to the plain xset blanking that had run for weeks without incident.
 xset s blank
 xset s {{ kiosk_screensaver_seconds }}
 xset dpms {{ kiosk_screensaver_seconds }} {{ kiosk_screensaver_seconds }} {{ kiosk_screensaver_seconds }}
@@ -15,8 +14,10 @@ xset dpms {{ kiosk_screensaver_seconds }} {{ kiosk_screensaver_seconds }} {{ kio
 # black root window means the gap shows nothing rather than a desktop he could poke at.
 xsetroot -solid black
 
-# There is no mouse in this product. Hide the pointer rather than leaving it parked on a sleeve.
-unclutter -idle 0 -root &
+# Hide the pointer while it is still, rather than leaving it parked on a sleeve; the trackpad
+# brings it back on the first touch. This is unclutter-xfixes: the classic unclutter gave up at
+# every login ("someone created a sub-window to my sub-window!") and left the pointer showing.
+unclutter --timeout 1 &
 
 # Chromium's "didn't shut down correctly" bar would sit over the crate after any power cut,
 # and the flags that suppressed it were removed from source. Patch the profile instead.
@@ -67,6 +68,16 @@ SECURE_ORIGIN_FLAG=''
 # behind it. Nothing on this kiosk needs an encrypted password store; this tells Chromium to
 # keep its own unencrypted one instead of asking gnome-keyring at all.
 
+{% if kiosk_remote_debugging_port | int > 0 %}
+# The page freezes every few days while X and the desktop stay alive; the logs show nothing
+# from Chromium. This exposes the DevTools protocol on loopback only, so a frozen page can be
+# inspected over an SSH tunnel (ssh -L {{ kiosk_remote_debugging_port }}:127.0.0.1:{{ kiosk_remote_debugging_port }}) instead of guessed at.
+# Nothing on the LAN can reach it. Set kiosk_remote_debugging_port: 0 once the freeze is found.
+DEBUG_FLAGS='--remote-debugging-address=127.0.0.1 --remote-debugging-port={{ kiosk_remote_debugging_port }}'
+{% else %}
+DEBUG_FLAGS=''
+{% endif %}
+
 # Restart always, with no rate limit. systemd gives up after ~5 rapid restarts by default,
 # which is the failure mode that looks like "the screen just went black and stayed black".
 while true; do
@@ -82,6 +93,7 @@ while true; do
     --autoplay-policy=no-user-gesture-required \
     --check-for-update-interval=31536000 \
     --password-store=basic \
-    $SECURE_ORIGIN_FLAG
+    $SECURE_ORIGIN_FLAG \
+    $DEBUG_FLAGS
   sleep 2
 done
