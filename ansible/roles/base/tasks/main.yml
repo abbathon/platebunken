@@ -65,3 +65,19 @@
     - { key: HandleLidSwitchDocked, value: ignore }
     - { key: HandleLidSwitchExternalPower, value: ignore }
   notify: restart logind
+
+- name: Battery charge limit unit
+  # It never leaves the charger, so let it rest well short of full. A no-op on hardware
+  # without charge_control_* (the unit skips batteries it cannot write).
+  ansible.builtin.template:
+    src: platebunken-battery-limit.service.j2
+    dest: /etc/systemd/system/platebunken-battery-limit.service
+    mode: "0644"
+  register: battery_limit_unit
+
+- name: Battery charge limit is applied now and at every boot
+  ansible.builtin.systemd:
+    name: platebunken-battery-limit.service
+    enabled: true
+    daemon_reload: "{{ battery_limit_unit.changed }}"
+    state: "{{ 'restarted' if battery_limit_unit.changed else 'started' }}"
