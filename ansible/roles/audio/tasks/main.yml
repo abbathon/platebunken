@@ -66,3 +66,27 @@
     enabled: true
     state: started
     daemon_reload: true
+
+# squeezelite opens the sound card directly (hw:), which is exclusive. PulseAudio, started by
+# the desktop session, keeps its own sink on the same card, and whenever anything plays through
+# it, it takes the card and squeezelite gets "Device or resource busy". That was seen on
+# 2026-11-14 during an outage. Nothing on this kiosk needs PulseAudio: the music is squeezelite
+# and the page makes no sound. So it is masked for every user and never autospawned.
+- name: PulseAudio never starts for any user
+  ansible.builtin.command: systemctl --global mask pulseaudio.service pulseaudio.socket
+  args:
+    creates: /etc/systemd/user/pulseaudio.service
+
+- name: PulseAudio is never autospawned by a client either
+  ansible.builtin.copy:
+    dest: /etc/pulse/client.conf.d/50-platebunken.conf
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/audio. squeezelite owns the card.
+      autospawn = no
+    mode: "0644"
+
+- name: Stop the one already running
+  ansible.builtin.command: pkill -u {{ kiosk_user }} -x pulseaudio
+  register: pulse_kill
+  changed_when: pulse_kill.rc == 0
+  failed_when: false
