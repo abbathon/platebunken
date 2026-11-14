@@ -213,3 +213,24 @@
       autologin-user={{ kiosk_user }}
       autologin-session=xfce
     mode: "0644"
+
+- name: The machine report (battery, patches, freezes)
+  ansible.builtin.template:
+    src: platebunken-kiosk-report.sh.j2
+    dest: /usr/local/bin/platebunken-kiosk-report.sh
+    mode: "0755"
+
+- name: Its service and timer
+  ansible.builtin.template:
+    src: "platebunken-kiosk-report.{{ item }}.j2"
+    dest: "/etc/systemd/system/platebunken-kiosk-report.{{ item }}"
+    mode: "0644"
+  loop: [service, timer]
+  register: kiosk_report_units
+
+- name: Report the machine every 15 minutes
+  ansible.builtin.systemd:
+    name: platebunken-kiosk-report.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ kiosk_report_units.changed }}"

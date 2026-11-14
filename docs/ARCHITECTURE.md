@@ -833,29 +833,42 @@ What is kept from the cage plan: Chromium restarting always with **no start rate
 this product does not use; it buys a surface to debug the machine from, which matters while it
 is still being built. Revisit only if that session proves to cost something measurable.
 
-- **Open question — keyboard-first conflicts with the input lock.** The plan was a
-  `LIBINPUT_IGNORE_DEVICE="1"` udev rule on the keyboard and trackpad, which is the real
-  lock; browser flags are cosmetic. But arrows and Enter are now the primary input, so the
-  keyboard cannot simply be disabled. A laptop keyboard is also ~80 keys of which 6 matter,
-  and several of the rest are escape hatches (Ctrl+Alt+F1, Alt+Tab, Super).
-  - **Preferred: a USB numeric keypad, ~€15.** With NumLock off it emits exactly what this
-    app needs and nothing else: `8 4 6 2` are the arrow keys, `Enter` is a double-height
-    key, and `+`/`−` are oversized in their own column. No letters, no Ctrl/Alt/Super, no
-    function keys, **no route to a TTY**. The laptop keyboard stays disabled at the udev
-    level and the lock is unchanged.
-  - **Fallback: remap at evdev level** so the built-in keyboard emits only those keycodes.
-    Weaker, since it is software standing between a four-year-old and a TTY.
-- The trackpad rule is unaffected and still applies.
-- `cage` without `-s`: VT switching off by default.
-- `HandleLidSwitch=ignore`, `NAutoVTs=0`, `ReserveVT=0`, sleep targets masked.
-- `Restart=always` **and `StartLimitIntervalSec=0`** — start rate-limiting is on by default and
-  will permanently give up after ~5 rapid restarts.
-- Patch `exited_cleanly`/`exit_type` in Chromium's Preferences on each launch, then make it
-  read-only; the flags for this were removed from source.
+- **Input: the laptop's own keyboard and trackpad, both live.** This was an open question
+  (a udev rule disabling both, and a USB numeric keypad as the only input), and the machine
+  settled it the other way: the child uses the built-in keyboard and the trackpad. The keypad
+  is still a good idea if the keyboard proves a problem, but nothing here depends on it. With
+  ~80 keys live the lock is layered instead of one udev rule:
+  - every XFCE and xfwm shortcut cleared (Alt+Tab, Alt+F4, Super, Ctrl+Alt+Del, workspaces);
+  - `DontVTSwitch` + `DontZap` in `xorg.conf.d`, so Ctrl+Alt+F1…F12 and Ctrl+Alt+Backspace do
+    nothing (`kiosk_lock_vt`);
+  - the page itself swallows F12, Ctrl+Shift+I/J/C/K, Ctrl+U and the right-click menu.
+    Chromium hands those keys to the page before acting on them. This matters while the
+    DevTools port is on (below), when the policy has to allow DevTools.
+- `HandleLidSwitch=ignore` (all three variants), sleep targets masked.
+- **Chromium restarts always, with no rate limit:** the launcher (`kiosk.sh.j2`) is a plain
+  `while true` loop. systemd's start limit would give up after ~5 rapid restarts.
+- Patch `exited_cleanly`/`exit_type` in Chromium's Preferences **before every start**, not
+  only at login; the flags for this were removed from source.
 - `--disable-features=OverscrollHistoryNavigation,TouchpadOverscrollHistoryNavigation`.
-  Policies: `DeveloperToolsAvailability: 2`, `URLBlocklist: ["*"]` + `URLAllowlist`.
+  Policies: `DeveloperToolsAvailability: 2`, `URLBlocklist: ["*"]` + `URLAllowlist`. While
+  `kiosk_remote_debugging_port` is on (the freeze investigation) the policy is 1 instead,
+  because at 2 the port answers "Target is not inspectable".
+- **A frozen page heals itself.** `platebunken-freeze-watch.py` (root cron, every minute)
+  probes the page over the loopback DevTools port. After three unanswered minutes in a row it
+  saves evidence (per-thread kernel state, gdb backtraces, the journal) under
+  `/var/log/platebunken-freeze/` and restarts Chromium. It does not reboot the machine, and
+  squeezelite keeps playing throughout.
+- **Security updates install themselves** at 03:30 (unattended-upgrades, stock origins, no
+  automatic reboot). Debian ships Chromium through the security archive; the freeze watch
+  moves a running Chromium onto a new binary between 03:00 and 05:00.
+- **The kiosk reports itself.** Every 15 minutes a timer POSTs battery (charge, health, charge
+  limit), patch status (last upgrade, updates waiting, kernel waiting for a reboot, Chromium
+  version) and freeze recoveries to `/api/device/report` (`src/server/machine.ts`, kept in
+  memory). The parent sees it on the Device tab and at the top of `/admin` → Statistikk. Red
+  marks what needs them, including a laptop that has stopped reporting.
+- **The battery rests at 55–60 %** (`roles/base`): the laptop never leaves the charger.
 - **Never incognito** — it wipes the cover cache every reboot.
-- Parent's way in: **SSH + Tailscale.** There is no key combo; the keyboard is disabled.
+- Parent's way in: **SSH over the LAN** (Tailscale not yet set up). There is no key combo.
 - **No screensaver and no locker** — purged, not disabled, so a desktop update cannot bring one
   back. XFCE's own power manager is told not to blank either: two things owning blanking means
   neither is predictable, and §4.3 gives the job to `xset`.

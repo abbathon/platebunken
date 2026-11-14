@@ -53,6 +53,33 @@ export interface DeviceInfo {
   expected: string | null;
   matches: boolean | null;
   maHost: string;
+  /** The kiosk laptop as it last reported itself. Absent from an older server. */
+  machine?: MachineInfo | null;
+}
+export interface BatteryInfo {
+  level: number;
+  status: string;
+  health: number | null;
+  cycles: number | null;
+  limitStart: number | null;
+  limitEnd: number | null;
+}
+export interface SystemInfo {
+  lastUpgrade: string | null;
+  pending: number | null;
+  pendingSecurity: number | null;
+  rebootNeeded: boolean;
+  kernel: string | null;
+  chromium: string | null;
+  uptimeSec: number | null;
+  recoveries7d: number | null;
+  lastRecovery: string | null;
+}
+export interface MachineInfo {
+  battery: BatteryInfo | null;
+  system: SystemInfo | null;
+  at: string;
+  ageMin: number;
 }
 
 /** Parent surface only, behind the keypad. The child's crate never asks MA what it has got. */

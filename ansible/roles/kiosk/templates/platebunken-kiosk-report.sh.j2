@@ -1,0 +1,56 @@
+#!/bin/sh
+# Managed by Ansible — platebunken/ansible/roles/kiosk. Hand edits will be overwritten.
+#
+# Tells the server how this laptop is doing (src/server/machine.ts): its battery, whether it
+# is keeping itself patched, and whether the freeze watch has had to restart Chromium. The
+# parent sees it on the Device tab and in /admin → Statistikk.
+# Run as root by platebunken-kiosk-report.timer every 15 minutes. Fails quietly: a missed
+# report just shows up as stale.
+
+r() { cat "$1" 2>/dev/null; }
+
+# ── battery ──────────────────────────────────────────────────────────
+battery=null
+for b in /sys/class/power_supply/BAT*; do
+  [ -r "$b/capacity" ] || continue
+  full=$(r "$b/energy_full"); design=$(r "$b/energy_full_design")
+  [ -n "$full" ] || { full=$(r "$b/charge_full"); design=$(r "$b/charge_full_design"); }
+  health=""
+  [ -n "$full" ] && [ -n "$design" ] && [ "$design" -gt 0 ] && health=$((full * 100 / design))
+  cycles=$(r "$b/cycle_count"); [ "${cycles:--1}" -ge 0 ] 2>/dev/null || cycles=""
+  battery=$(printf '{"level":"%s","status":"%s","health":"%s","cycles":"%s","limitStart":"%s","limitEnd":"%s"}' \
+    "$(r "$b/capacity")" "$(r "$b/status")" "$health" "$cycles" \
+    "$(r "$b/charge_control_start_threshold")" "$(r "$b/charge_control_end_threshold")")
+  break
+done
+
+# ── patches ──────────────────────────────────────────────────────────
+# The End-Date of the newest apt run that upgraded something, manual or unattended. Oldest
+# log first (logrotate gzips them), so the last match is the newest.
+last=$(zcat -f $(ls -tr /var/log/apt/history.log* 2>/dev/null) 2>/dev/null |
+  awk '/^Start-Date:/{up=0} /^Upgrade:/{up=1} /^End-Date:/{if(up) d=$2" "$3} END{print d}')
+[ -n "$last" ] && last=$(date -d "$last" -Iseconds 2>/dev/null)
+upgradable=$(apt list --upgradable 2>/dev/null | grep -v '^Listing')
+pending=$(printf '%s' "$upgradable" | grep -c .)
+security=$(printf '%s' "$upgradable" | grep -c -- '-security')
+# Debian kernels do not create /run/reboot-required, so compare: newest installed vs running.
+running=$(uname -r)
+newest=$(ls /boot/vmlinuz-* 2>/dev/null | sed 's|/boot/vmlinuz-||' | sort -V | tail -1)
+reboot=0
+{ [ -n "$newest" ] && [ "$newest" != "$running" ]; } || [ -e /run/reboot-required ] && reboot=1
+chromium=$(dpkg-query -W -f='${Version}' chromium 2>/dev/null)
+uptime=$(cut -d. -f1 /proc/uptime)
+
+# ── freezes ──────────────────────────────────────────────────────────
+log={{ kiosk_freeze_watch_log }}
+since=$(date -d '7 days ago' +%Y-%m-%dT%H:%M:%S)
+recoveries=$(awk -v s="$since" '/ RECOVERED:/ && substr($1,1,19) >= s' "$log" 2>/dev/null | wc -l)
+lastrec=$(grep ' RECOVERED:' "$log" 2>/dev/null | tail -1 | cut -d' ' -f1)
+[ -n "$lastrec" ] && lastrec=$(printf '%s' "$lastrec" | sed 's/\([+-][0-9][0-9]\)\([0-9][0-9]\)$/\1:\2/')
+
+system=$(printf '{"lastUpgrade":"%s","pending":"%s","pendingSecurity":"%s","rebootNeeded":"%s","kernel":"%s","chromium":"%s","uptimeSec":"%s","recoveries7d":"%s","lastRecovery":"%s"}' \
+  "$last" "$pending" "$security" "$reboot" "$running" "$chromium" "$uptime" "$recoveries" "$lastrec")
+
+exec curl -sf --max-time 10 -H 'Content-Type: application/json' \
+  -d "{\"battery\":$battery,\"system\":$system}" \
+  "{{ kiosk_origin }}/api/device/report" >/dev/null
