@@ -147,6 +147,26 @@ def usage():
     return " ".join(f"{k}={m}MB/{c:.0f}%" for k, (c, m) in sorted(totals.items())) or "chromium=absent"
 
 
+def audio():
+    """Is the card playing, and is squeezelite connected to Music Assistant (slimproto, 3483)?
+
+    One word each per minute, so an outage reads as a timeline: which side stopped first."""
+    try:
+        state = open("/proc/asound/card0/pcm0p/sub0/status").readline().split()[-1]
+    except (OSError, IndexError):
+        state = "?"
+    slim = "down"
+    try:
+        for line in open("/proc/net/tcp").readlines()[1:]:
+            f = line.split()
+            if f[2].endswith(":0D9B") and f[3] == "01":   # remote port 3483, ESTABLISHED
+                slim = "up"
+                break
+    except OSError:
+        slim = "?"
+    return f"audio={state} slim={slim}"
+
+
 def log(line):
     if os.path.exists(LOG) and os.path.getsize(LOG) > LOG_MAX:
         keep = open(LOG, "rb").read()[-LOG_MAX // 2:]
@@ -285,7 +305,7 @@ def main():
 
     n = strikes() + 1 if page == "TIMEOUT" else 0
     strikes(n)
-    log(f"page={page} frame={frame} {usage()}" + (f" strike={n}/{RECOVER_AFTER}" if n else ""))
+    log(f"page={page} frame={frame} {audio()} {usage()}" + (f" strike={n}/{RECOVER_AFTER}" if n else ""))
 
     if n >= RECOVER_AFTER:
         out = save_evidence()
