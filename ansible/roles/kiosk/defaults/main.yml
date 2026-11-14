@@ -41,3 +41,12 @@ kiosk_health_url: "{{ kiosk_origin }}/healthz"
 # only here: one machine, one origin, one LAN, no WAN, no other site ever loaded. Turn it off
 # the day the stack serves TLS. Leaving it on with a public server would be a mistake.
 kiosk_treat_as_secure_origin: true
+
+# The visualiser (ARCHITECTURE §4.3): squeezelite -v (roles/audio) exports its samples, and
+# platebunken-vis.py serves a spectrum to the page on ws://127.0.0.1:kiosk_vis_port. The page
+# draws it only when the parent has picked a style and the laptop itself is playing. false
+# removes the feed and squeezelite's -v.
+kiosk_visualiser: true
+kiosk_vis_port: 8786
+kiosk_vis_fps: 30
+kiosk_vis_bands: 48

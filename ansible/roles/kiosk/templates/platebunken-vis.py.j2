@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+# Managed by Ansible — platebunken/ansible/roles/kiosk. Hand edits will be overwritten.
+#
+# The visualiser's data (ARCHITECTURE §4.3). squeezelite, started with -v (VISEXPORT), copies
+# every sample it hands to ALSA into a ring buffer in /dev/shm/squeezelite-<mac>. This reads the
+# newest ~46 ms of it {{ kiosk_vis_fps }} times a second, turns it into {{ kiosk_vis_bands }} log-spaced spectrum
+# bands and a 64-point waveform, and serves those to the kiosk page over a WebSocket on
+# 127.0.0.1:{{ kiosk_vis_port }}. Loopback only, and only to the kiosk's own origin.
+#
+# Only the laptop's own output has samples here. When Music Assistant plays to another
+# speaker squeezelite is idle, the flag byte says so, and the page shows no visualiser.
+#
+# Frame (binary, one per tick while anyone is connected):
+#   byte 0           1 if squeezelite is outputting audio, else 0
+#   bytes 1..B       band levels, 0–255, bass first
+#   bytes B+1..B+64  waveform, 0–255, 128 is silence
+import asyncio, base64, glob, hashlib, math, mmap, struct, time
+
+import numpy as np
+
+PORT = {{ kiosk_vis_port }}
+FPS = {{ kiosk_vis_fps }}
+BANDS = {{ kiosk_vis_bands }}
+ORIGIN = "{{ kiosk_origin }}"
+WAVE = 64
+FFT = 2048                 # frames: ~46 ms at 44.1 kHz, ~21 Hz bins
+FLOOR_DB, CEIL_DB = -72.0, -6.0
+
+# squeezelite output_vis.c, x86_64: pthread_rwlock_t (56 bytes), u32 buf_size, u32 buf_index,
+# bool running (padded to 4), u32 rate, time_t updated, then s16 buffer[16384] interleaved
+# stereo. Read without its lock: a torn frame is one wrong picture for 33 ms.
+HEAD = struct.Struct("<IIBxxxIq")
+HEAD_AT, BUF_AT = 56, 80
+
+window = np.hanning(FFT).astype(np.float32)
+
+
+class Shm:
+    def __init__(self):
+        self.mm, self.path = None, None
+
+    def read(self):
+        """(running, rate, frames[FFT] mono float32) or None if squeezelite has no buffer."""
+        if self.mm is None:
+            paths = glob.glob("/dev/shm/squeezelite-*")
+            if not paths:
+                return None
+            self.path = paths[0]
+            with open(self.path, "rb") as f:
+                self.mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        try:
+            size, index, running, rate, updated = HEAD.unpack_from(self.mm, HEAD_AT)
+            buf = np.frombuffer(self.mm, dtype=np.int16, count=size, offset=BUF_AT)
+        except (ValueError, struct.error):
+            self.mm = None     # squeezelite restarted and made a new one
+            return None
+        n = FFT * 2
+        start = (index - n) % size
+        raw = np.concatenate((buf[start:], buf[:index])) if start + n > size else buf[start:start + n]
+        if raw.size < n:
+            raw = np.concatenate((buf[size - (n - raw.size):], raw))
+        frames = raw.reshape(-1, 2).astype(np.float32).mean(axis=1) / 32768.0
+        # running stays 1 through a pause on some builds; a buffer that has not moved is silence.
+        fresh = running and (time.time() - updated) < 2
+        return bool(fresh), rate or 44100, frames
+
+
+def band_edges(rate):
+    lo, hi = 40.0, min(16000.0, rate / 2 * 0.95)
+    hz = lo * (hi / lo) ** (np.arange(BANDS + 1) / BANDS)
+    bins = np.maximum(1, np.round(hz / (rate / FFT)).astype(int))
+    for i in range(1, len(bins)):          # every band gets at least one bin of its own
+        bins[i] = max(bins[i], bins[i - 1] + 1)
+    return bins
+
+
+def frame(shm, edges_cache):
+    got = shm.read()
+    if got is None:
+        return bytes(1 + BANDS) + bytes([128]) * WAVE
+    running, rate, x = got
+    if not running:
+        return bytes(1 + BANDS) + bytes([128]) * WAVE
+    edges = edges_cache.get(rate)
+    if edges is None:
+        edges = edges_cache[rate] = band_edges(rate)
+    spec = np.abs(np.fft.rfft(x * window)) / (FFT / 4)
+    out = np.empty(BANDS, dtype=np.float32)
+    for i in range(BANDS):
+        a, b = edges[i], edges[i + 1]
+        out[i] = spec[a:b].max() if b > a else spec[a]
+    db = 20 * np.log10(out + 1e-9)
+    # +3 dB per octave above 40 Hz, as analysers do, so treble is not a flat line.
+    db += 3.0 * np.log2(np.maximum(1, edges[:-1]) * (rate / FFT) / 40.0)
+    levels = np.clip((db - FLOOR_DB) / (CEIL_DB - FLOOR_DB), 0, 1)
+    wave = x[-1024:].reshape(WAVE, -1).mean(axis=1)
+    wave = np.clip(wave * 2.5, -1, 1)
+    return (bytes([1]) + (levels * 255).astype(np.uint8).tobytes()
+            + ((wave + 1) * 127.5).astype(np.uint8).tobytes())
+
+
+clients = set()
+
+
+async def serve(reader, writer):
+    try:
+        head = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)).decode("latin-1")
+    except Exception:
+        writer.close()
+        return
+    headers = {k.strip().lower(): v.strip() for k, _, v in
+               (line.partition(":") for line in head.split("\r\n")[1:] if ":" in line)}
+    key = headers.get("sec-websocket-key")
+    if not key or headers.get("origin") not in (ORIGIN, "null"):
+        writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+        writer.close()
+        return
+    accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+    writer.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                 b"Sec-WebSocket-Accept: " + accept + b"\r\n\r\n")
+    clients.add(writer)
+    try:
+        while await reader.read(1024):     # the page sends nothing; this just notices it leaving
+            pass
+    finally:
+        clients.discard(writer)
+        writer.close()
+
+
+async def pump():
+    shm, edges = Shm(), {}
+    period = 1 / FPS
+    while True:
+        t = time.monotonic()
+        if clients:
+            payload = frame(shm, edges)
+            msg = bytes([0x82, len(payload)]) if len(payload) < 126 else \
+                bytes([0x82, 126]) + struct.pack(">H", len(payload))
+            for w in list(clients):
+                if w.transport.get_write_buffer_size() > 64_000:
+                    continue                # a stuck page does not get a backlog
+                w.write(msg + payload)
+        await asyncio.sleep(max(0, period - (time.monotonic() - t)))
+
+
+async def main():
+    server = await asyncio.start_server(serve, "127.0.0.1", PORT)
+    async with server:
+        await asyncio.gather(server.serve_forever(), pump())
+
+
+asyncio.run(main())

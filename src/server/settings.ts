@@ -31,6 +31,10 @@ export type FavouriteMark = (typeof FAVOURITE_MARKS)[number];
 export const THEME_ROTATIONS = ["off", "15m", "1h", "1d"] as const;
 export type ThemeRotation = (typeof THEME_ROTATIONS)[number];
 
+/** The visualiser behind the now-playing view (src/ui/src/visualiser.ts), or off. */
+export const VIS_MODES = ["off", "regnbue", "signal", "puls"] as const;
+export type VisMode = (typeof VIS_MODES)[number];
+
 export interface StoredSettings {
   lang: "nb" | "en";
   theme: string;
@@ -47,6 +51,7 @@ export interface StoredSettings {
   favouritesShown: boolean;
   tricklePerDay: number;
   themeRotation: ThemeRotation;
+  visualiser: VisMode;
   sources: { listenbrainz: boolean; lastfm: boolean; deezer: boolean; charts: boolean };
   /** The MA player the crate plays to. Null means "whatever .env says". */
   playerId: string | null;
@@ -84,6 +89,7 @@ export const DEFAULTS: StoredSettings = {
   favouritesShown: true,
   tricklePerDay: 1,
   themeRotation: "off",
+  visualiser: "regnbue",
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   playerId: null,
   playerName: null,
@@ -115,6 +121,8 @@ export function load(db: DatabaseSync): StoredSettings {
     tricklePerDay: Number.isFinite(s.tricklePerDay) ? Number(s.tricklePerDay) : DEFAULTS.tricklePerDay,
     themeRotation: (THEME_ROTATIONS as readonly string[]).includes(s.themeRotation as string)
       ? s.themeRotation as ThemeRotation : DEFAULTS.themeRotation,
+    visualiser: (VIS_MODES as readonly string[]).includes(s.visualiser as string)
+      ? s.visualiser as VisMode : DEFAULTS.visualiser,
     sources: {
       listenbrainz: bool(src.listenbrainz, true),
       lastfm: bool(src.lastfm, true),

@@ -234,3 +234,51 @@
     enabled: true
     state: started
     daemon_reload: "{{ kiosk_report_units.changed }}"
+
+- name: numpy, for the visualiser's spectrum
+  tags: [packages]
+  when: kiosk_visualiser
+  ansible.builtin.apt:
+    name: python3-numpy
+    state: present
+
+- name: The visualiser feed
+  ansible.builtin.template:
+    src: platebunken-vis.py.j2
+    dest: /usr/local/bin/platebunken-vis.py
+    mode: "0755"
+  when: kiosk_visualiser
+  register: vis_script
+
+- name: Its service
+  ansible.builtin.template:
+    src: platebunken-vis.service.j2
+    dest: /etc/systemd/system/platebunken-vis.service
+    mode: "0644"
+  when: kiosk_visualiser
+  register: vis_unit
+
+- name: The visualiser feed runs
+  when: kiosk_visualiser
+  ansible.builtin.systemd:
+    name: platebunken-vis.service
+    enabled: true
+    daemon_reload: "{{ vis_unit.changed }}"
+    state: "{{ 'restarted' if (vis_script.changed or vis_unit.changed) else 'started' }}"
+
+- name: No visualiser feed when it is off
+  when: not kiosk_visualiser
+  block:
+    - name: Stop it
+      ansible.builtin.systemd:
+        name: platebunken-vis.service
+        enabled: false
+        state: stopped
+      failed_when: false
+    - name: Remove it
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/platebunken-vis.service
+        - /usr/local/bin/platebunken-vis.py

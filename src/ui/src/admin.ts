@@ -52,6 +52,8 @@ export interface Settings {
   tricklePerDay: number;
   /** How often the kiosk changes theme on its own: "off", "15m", "1h" or "1d" (at 06:00). */
   themeRotation: "off" | "15m" | "1h" | "1d";
+  /** The visualiser behind the now-playing view, or off. See visualiser.ts. */
+  visualiser: "off" | "regnbue" | "signal" | "puls";
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -66,6 +68,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   tricklePerDay: 1,
   themeRotation: "off",
+  visualiser: "regnbue",
 };
 
 type Dict = Record<string, [nb: string, en: string]>;
@@ -188,6 +191,13 @@ const STRINGS: Dict = {
   rotationHelp: ["Rommet skifter farge av seg selv. Ingenting flytter seg — et tema har ingen plasseringer. Daglig skjer klokka seks, sammen med morgenens nye plate.",
                  "The room changes colour on its own. Nothing moves — a theme holds no positions. Daily happens at six, together with the morning's new record."],
   rotOff:       ["Av", "Off"],
+  visualiser:   ["Visualiser", "Visualiser"],
+  visualiserHelp:["Fargesøyler bak plata som spiller, i takt med musikken. Bare når laptopen selv spiller — ikke via Sonos.",
+                 "Coloured bars behind the playing record, in time with the music. Only when the laptop itself plays — not via Sonos."],
+  visOff:       ["Av", "Off"],
+  visRegnbue:   ["Regnbue", "Rainbow"],
+  visSignal:    ["Signal", "Signal"],
+  visPuls:      ["Puls", "Pulse"],
   rot15:        ["Hvert kvarter", "Every 15 min"],
   rot1h:        ["Hver time", "Hourly"],
   rot1d:        ["Hver morgen", "Every morning"],
@@ -659,6 +669,13 @@ function panel(ctx: AdminContext): HTMLElement {
         { value: "1h" as const, label: t("rot1h", lang) },
         { value: "1d" as const, label: t("rot1d", lang) },
       ], s.themeRotation, (v) => set({ themeRotation: v }))));
+    pane.append(row(t("visualiser", lang), t("visualiserHelp", lang), choice(
+      [
+        { value: "off" as const, label: t("visOff", lang) },
+        { value: "regnbue" as const, label: t("visRegnbue", lang) },
+        { value: "signal" as const, label: t("visSignal", lang) },
+        { value: "puls" as const, label: t("visPuls", lang) },
+      ], s.visualiser, (v) => set({ visualiser: v }))));
     pane.append(row(t("numerals", lang), t("numeralsHelp", lang), choice(
       NUMERAL_FACES.map((f) => ({ value: f.id, label: f.label })), s.numeralFace, (v) => set({ numeralFace: v }))));
     const face = NUMERAL_FACES.find((f) => f.id === s.numeralFace)!;

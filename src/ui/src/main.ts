@@ -12,6 +12,7 @@ import { DEFAULT_SETTINGS, adminView, type Settings } from "./admin";
 import { numeralFace, numeralVars } from "../../theme/fonts.ts";
 import { speaker, speakerConfig, speakerPlayers, deviceInfo,
   type PlayerOption, type DeviceInfo } from "./speaker";
+import { syncVisualiser } from "./visualiser";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
 const ICON = {
@@ -1471,6 +1472,7 @@ addEventListener("contextmenu", (e) => e.preventDefault());
 addEventListener("keydown", onKey);
 
 function render() {
+  syncVisualiser(state.settings.visualiser ?? "off", state.view.name === "album");
   const oldList = app.querySelector<HTMLElement>(".tracks");
   const keep = oldList && app.querySelector(".np") ? { album: String(oldList.dataset.album), top: oldList.scrollTop } : null;
   app.replaceChildren();
