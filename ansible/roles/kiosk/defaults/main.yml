@@ -14,8 +14,12 @@ kiosk_suspend_seconds: 0
 kiosk_remote_debugging_port: 9222
 
 # While the port is on, platebunken-freeze-watch.py logs once a minute whether the page still
-# answers on it, and what each Chromium process is using.
+# answers on it, and what each Chromium process is using. After kiosk_freeze_recover_after
+# unanswered minutes in a row it saves evidence under kiosk_freeze_evidence_dir and restarts
+# Chromium (not the machine), so a freeze heals itself in about three minutes.
 kiosk_freeze_watch_log: /var/log/platebunken-freeze-watch.log
+kiosk_freeze_evidence_dir: /var/log/platebunken-freeze
+kiosk_freeze_recover_after: 3
 
 # Disable Ctrl+Alt+F1..F12 (VT switching).
 #

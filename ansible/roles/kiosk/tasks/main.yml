@@ -92,6 +92,15 @@
     state: absent
   when: kiosk_remote_debugging_port | int <= 0
 
+- name: gdb, for backtraces in the freeze evidence
+  # Library-level frames only (no Chromium debug symbols), enough to tell a V8 hang from a
+  # Mesa/i915 one from a lock wait.
+  tags: [packages]
+  when: kiosk_remote_debugging_port | int > 0
+  ansible.builtin.apt:
+    name: gdb
+    state: present
+
 - name: No leftover xscreensaver config from the reverted attempt
   # ansible/roles/kiosk/templates/kiosk.sh.j2 explains the revert: a hard freeze ~27s into a
   # boot, correlated with xscreensaver's session daemon on this machine's old i915 GPU, with

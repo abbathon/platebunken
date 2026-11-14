@@ -11,12 +11,19 @@
     regexp: '^127\.0\.1\.1\s'
     line: "127.0.1.1\t{{ kiosk_hostname }}"
 
-- name: Timezone
+- name: Current timezone
   # timedatectl rather than community.general.timezone, so this playbook needs no Galaxy
   # collections at all — one machine, one purpose, nothing to install before it runs.
-  ansible.builtin.command: "timedatectl set-timezone {{ kiosk_timezone }}"
-  when: kiosk_timezone is defined
+  # Read first, so a dry run reports a wrong zone instead of skipping the check.
+  ansible.builtin.command: timedatectl show --property=Timezone --value
+  register: current_timezone
   changed_when: false
+  check_mode: false
+  when: kiosk_timezone is defined
+
+- name: Timezone
+  ansible.builtin.command: "timedatectl set-timezone {{ kiosk_timezone }}"
+  when: kiosk_timezone is defined and current_timezone.stdout != kiosk_timezone
 
 - name: Packages
   # `--check` on this task needs python3-apt present on the target; a real run auto-installs
@@ -34,6 +41,60 @@
     state: present
     update_cache: true
     cache_valid_time: 3600
+
+- name: Security updates install themselves
+  # It was 237 packages behind when first checked, Chromium included. Debian ships Chromium
+  # through the security archive, so this is mostly about the browser. Unattended-upgrades'
+  # stock origins (stable + security), no automatic reboot: a kernel waits for a human. At
+  # 03:30 rather than apt's default ~06:00 ± 1 h, so the freeze watch's 03–05 window can move
+  # Chromium onto the new binary while nobody is up.
+  tags: [packages]
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+
+- name: Turn on the daily update and upgrade
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      // Managed by Ansible — platebunken/ansible/roles/base.
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+    mode: "0644"
+
+- name: Unattended-upgrades never reboots
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/51platebunken-unattended
+    content: |
+      // Managed by Ansible — platebunken/ansible/roles/base.
+      Unattended-Upgrade::Automatic-Reboot "false";
+    mode: "0644"
+
+- name: apt-daily-upgrade timer drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/apt-daily-upgrade.timer.d
+    state: directory
+    mode: "0755"
+
+- name: Upgrades run at 03:30
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/apt-daily-upgrade.timer.d/platebunken.conf
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/base.
+      [Timer]
+      OnCalendar=
+      OnCalendar=*-*-* 03:30
+      RandomizedDelaySec=0
+    mode: "0644"
+  register: upgrade_timer
+
+- name: Reload the timer
+  when: upgrade_timer.changed
+  ansible.builtin.systemd:
+    name: apt-daily-upgrade.timer
+    daemon_reload: true
+    state: restarted
 
 - name: unclutter is started by the kiosk launcher, not by Xsession
   # unclutter-xfixes also starts itself from /etc/X11/Xsession.d with legacy flags, which left

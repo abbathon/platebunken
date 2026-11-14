@@ -1,65 +1,97 @@
 #!/usr/bin/env python3
 # Managed by Ansible — platebunken/ansible/roles/kiosk. Hand edits will be overwritten.
 #
-# The kiosk page freezes every few days while X and the desktop stay alive, and it gets
-# power-buttoned and rebooted before anyone can look at it. This leaves a trail that survives
-# the reboot: once a minute, one line in {{ kiosk_freeze_watch_log }} saying whether the page
-# still answers over the DevTools port, and how much CPU and memory each kind of Chromium
-# process is using right now. A freeze then reads as "page=TIMEOUT" from a given minute, with
-# the process that was spinning (renderer? gpu-process?) on the same line.
+# The kiosk page freezes every few days while X and the desktop stay alive, and until now it
+# got power-buttoned and rebooted before anyone could look at it. Once a minute (root's cron)
+# this:
 #
-#   platebunken-freeze-watch.py            log one line (what cron runs)
+#   1. logs one line to {{ kiosk_freeze_watch_log }}: does the page's JavaScript still answer
+#      over the DevTools port (page=...), does it still get animation frames (frame=...), and
+#      what each kind of Chromium process is using right now;
+#   2. after {{ kiosk_freeze_recover_after }} TIMEOUTs in a row, saves what a frozen Chromium
+#      looks like from the outside to {{ kiosk_freeze_evidence_dir }}/<time>/ and then restarts
+#      Chromium only — the launcher's loop brings the crate back, no reboot, no parent;
+#   3. between 03:00 and 05:00, restarts Chromium if apt has replaced its binary since it
+#      started (unattended-upgrades runs at 03:30). Chromium on Linux misbehaves after an
+#      in-place upgrade: new renderers no longer match the running browser.
+#
+# frame=stalled is logged but never acted on: with the screen blanked by DPMS a healthy page
+# can stop getting frames too.
+#
+#   platebunken-freeze-watch.py            one round (what cron runs)
 #   platebunken-freeze-watch.py '<js>'     evaluate an expression in the page and print it
 #
-# Standard library only: nothing extra to install on the kiosk.
-import json, os, socket, struct, sys, time, urllib.request
+# Standard library only, plus gdb if it is installed (for backtraces in the evidence).
+import fcntl, json, os, shutil, signal, socket, struct, subprocess, sys, time, urllib.error, urllib.request
 
 PORT = {{ kiosk_remote_debugging_port }}
 LOG = "{{ kiosk_freeze_watch_log }}"
 LOG_MAX = 5_000_000
+EVIDENCE = "{{ kiosk_freeze_evidence_dir }}"
+EVIDENCE_KEEP = 10
+RECOVER_AFTER = {{ kiosk_freeze_recover_after }}
+STATE = "/var/lib/platebunken-freeze-watch"
+CHROMIUM_BIN = "/usr/lib/chromium/chromium"
+UPGRADE_RESTART_HOURS = range(3, 5)
 PROBE = ("JSON.stringify({up: Math.round(performance.now() / 1000),"
          " heapMB: Math.round(performance.memory.usedJSHeapSize / 1e6),"
          " nodes: document.getElementsByTagName('*').length})")
+FRAME_PROBE = "new Promise(r => requestAnimationFrame(() => r('ok')))"
 
 
-def evaluate(expression, timeout=5):
-    """Runtime.evaluate in the kiosk page. Raises on refusal; times out if the page is stuck."""
-    targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json/list", timeout=timeout))
+class Timeout(Exception):
+    pass
+
+
+def evaluate(expression, timeout=5, await_promise=False):
+    """Runtime.evaluate in the kiosk page. Raises Timeout if the page (or browser) is stuck."""
+    try:
+        targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json/list", timeout=timeout))
+    except (socket.timeout, TimeoutError) as e:
+        raise Timeout() from e
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, (socket.timeout, TimeoutError)):
+            raise Timeout() from e
+        raise
     page = next(t for t in targets if t["type"] == "page")
     path = page["webSocketDebuggerUrl"].split(str(PORT), 1)[1]
-    s = socket.create_connection(("127.0.0.1", PORT), timeout=timeout)
-    s.send((f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nUpgrade: websocket\r\n"
-            "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
-            "Sec-WebSocket-Version: 13\r\n\r\n").encode())
-    head = s.recv(4096)
-    if b" 101 " not in head.split(b"\r\n")[0]:
-        raise RuntimeError(head.decode(errors="replace").splitlines()[-1])
+    try:
+        s = socket.create_connection(("127.0.0.1", PORT), timeout=timeout)
+        s.send((f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nUpgrade: websocket\r\n"
+                "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                "Sec-WebSocket-Version: 13\r\n\r\n").encode())
+        head = s.recv(4096)
+        if b" 101 " not in head.split(b"\r\n")[0]:
+            raise RuntimeError(head.decode(errors="replace").splitlines()[-1])
 
-    def read(n):
-        d = b""
-        while len(d) < n:
-            chunk = s.recv(n - len(d))
-            if not chunk:
-                raise RuntimeError("connection closed")
-            d += chunk
-        return d
+        def read(n):
+            d = b""
+            while len(d) < n:
+                chunk = s.recv(n - len(d))
+                if not chunk:
+                    raise RuntimeError("connection closed")
+                d += chunk
+            return d
 
-    body = json.dumps({"id": 1, "method": "Runtime.evaluate",
-                       "params": {"expression": expression, "returnByValue": True}}).encode()
-    mask = os.urandom(4)
-    size = bytes([0x80 | len(body)]) if len(body) < 126 else bytes([0x80 | 126]) + struct.pack(">H", len(body))
-    s.send(bytes([0x81]) + size + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(body)))
-    while True:
-        h = read(2)
-        n = h[1] & 0x7F
-        if n == 126:
-            n = struct.unpack(">H", read(2))[0]
-        elif n == 127:
-            n = struct.unpack(">Q", read(8))[0]
-        msg = json.loads(read(n))
-        if msg.get("id") == 1:
-            result = msg.get("result", {}).get("result", {})
-            return result.get("value", result.get("description"))
+        body = json.dumps({"id": 1, "method": "Runtime.evaluate",
+                           "params": {"expression": expression, "returnByValue": True,
+                                      "awaitPromise": await_promise}}).encode()
+        mask = os.urandom(4)
+        size = bytes([0x80 | len(body)]) if len(body) < 126 else bytes([0x80 | 126]) + struct.pack(">H", len(body))
+        s.send(bytes([0x81]) + size + mask + bytes(c ^ mask[i % 4] for i, c in enumerate(body)))
+        while True:
+            h = read(2)
+            n = h[1] & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", read(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", read(8))[0]
+            msg = json.loads(read(n))
+            if msg.get("id") == 1:
+                result = msg.get("result", {}).get("result", {})
+                return result.get("value", result.get("description"))
+    except (socket.timeout, TimeoutError) as e:
+        raise Timeout() from e
 
 
 def chromium_processes():
@@ -67,9 +99,12 @@ def chromium_processes():
     procs = {}
     for pid in filter(str.isdigit, os.listdir("/proc")):
         try:
-            args = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+            raw = open(f"/proc/{pid}/cmdline", "rb").read()
         except OSError:
             continue
+        # Chromium rewrites its own process title, so its arguments arrive joined by spaces,
+        # not NULs. Split on both.
+        args = raw.replace(b"\0", b" ").split()
         if not args or not args[0].endswith(b"/chromium"):
             continue
         kind = next((a[7:].decode() for a in args if a.startswith(b"--type=")), "browser")
@@ -112,22 +147,154 @@ def usage():
     return " ".join(f"{k}={m}MB/{c:.0f}%" for k, (c, m) in sorted(totals.items())) or "chromium=absent"
 
 
-def main():
-    if len(sys.argv) > 1:
-        print(evaluate(sys.argv[1], timeout=15))
-        return
-    try:
-        page = evaluate(PROBE)
-    except socket.timeout:
-        page = "TIMEOUT"
-    except Exception as e:
-        page = f"ERROR({type(e).__name__}: {e})"
-    line = f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} page={page} {usage()}\n"
+def log(line):
     if os.path.exists(LOG) and os.path.getsize(LOG) > LOG_MAX:
         keep = open(LOG, "rb").read()[-LOG_MAX // 2:]
         open(LOG, "wb").write(keep[keep.find(b"\n") + 1:])
     with open(LOG, "a") as f:
-        f.write(line)
+        f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {line}\n")
+
+
+def strikes(value=None):
+    path = f"{STATE}/strikes"
+    if value is None:
+        try:
+            return int(open(path).read())
+        except (OSError, ValueError):
+            return 0
+    open(path, "w").write(str(value))
+
+
+def run(cmd, timeout=60):
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return p.stdout + p.stderr
+    except Exception as e:
+        return f"[{' '.join(cmd)}: {e}]\n"
+
+
+def save_evidence():
+    """What a frozen Chromium looks like from the outside, before it is killed."""
+    out = f"{EVIDENCE}/{time.strftime('%Y%m%dT%H%M%S')}"
+    os.makedirs(out, exist_ok=True)
+    procs = chromium_processes()
+    with open(f"{out}/processes.txt", "w") as f:
+        for pid, kind in sorted(procs.items()):
+            f.write(f"=== {pid} {kind}\n")
+            for name in ("status", "wchan", "stack"):
+                try:
+                    f.write(f"--- {name}\n{open(f'/proc/{pid}/{name}').read()}\n")
+                except OSError as e:
+                    f.write(f"--- {name}: {e}\n")
+            f.write("--- threads (tid state wchan comm)\n")
+            for tid in sorted(os.listdir(f"/proc/{pid}/task"), key=int):
+                try:
+                    stat = open(f"/proc/{pid}/task/{tid}/stat").read()
+                    comm = stat[stat.index("(") + 1:stat.rindex(")")]
+                    state = stat.rsplit(")", 1)[1].split()[0]
+                    wchan = open(f"/proc/{pid}/task/{tid}/wchan").read()
+                    f.write(f"{tid} {state} {wchan or '-'} {comm}\n")
+                except OSError:
+                    pass
+            f.write("\n")
+    if shutil.which("gdb"):
+        # Library-level frames only (no Chromium debug symbols installed), which is still enough
+        # to tell V8 from Mesa/i915 from a lock wait.
+        for pid, kind in procs.items():
+            if kind in ("browser", "renderer", "gpu-process"):
+                with open(f"{out}/gdb-{kind}-{pid}.txt", "w") as f:
+                    f.write(run(["gdb", "-p", str(pid), "-batch", "-nx",
+                                 "-ex", "thread apply all bt 30"], timeout=90))
+    with open(f"{out}/system.txt", "w") as f:
+        for cmd in (["uptime"], ["free", "-m"], ["xrandr", "--version"],
+                    ["dmesg", "--ctime"], ["journalctl", "-b", "-n", "300", "--no-pager"]):
+            f.write(f"$ {' '.join(cmd)}\n{run(cmd)}\n")
+    try:
+        lines = open(LOG).read().splitlines()[-60:]
+        open(f"{out}/watch-log-tail.txt", "w").write("\n".join(lines) + "\n")
+    except OSError:
+        pass
+    for old in sorted(os.listdir(EVIDENCE))[:-EVIDENCE_KEEP]:
+        shutil.rmtree(f"{EVIDENCE}/{old}", ignore_errors=True)
+    return out
+
+
+def restart_chromium():
+    """Kill the browser process; platebunken-kiosk.sh's loop starts a fresh one."""
+    procs = chromium_processes()
+    for pid, kind in procs.items():
+        if kind == "browser":
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+    for _ in range(10):
+        time.sleep(1)
+        if not chromium_processes():
+            return
+    for pid in chromium_processes():
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def browser_older_than_binary():
+    """True if apt has replaced Chromium's binary since the running browser started."""
+    try:
+        binary = os.stat(CHROMIUM_BIN).st_mtime
+    except OSError:
+        return False
+    boot = time.time() - float(open("/proc/uptime").read().split()[0])
+    hz = os.sysconf("SC_CLK_TCK")
+    for pid, kind in chromium_processes().items():
+        if kind == "browser":
+            try:
+                started = boot + int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[19]) / hz
+            except OSError:
+                continue
+            return binary > started
+    return False
+
+
+def main():
+    if len(sys.argv) > 1:
+        print(evaluate(sys.argv[1], timeout=15))
+        return
+    os.makedirs(STATE, exist_ok=True)
+    os.makedirs(EVIDENCE, exist_ok=True)
+    lock = open(f"{STATE}/lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return  # the previous round is still saving evidence
+
+    frame = "-"
+    try:
+        page = evaluate(PROBE)
+        try:
+            frame = evaluate(FRAME_PROBE, timeout=3, await_promise=True)
+        except Timeout:
+            frame = "stalled"
+        except Exception:
+            frame = "?"
+    except Timeout:
+        page = "TIMEOUT"
+    except Exception as e:
+        page = f"ERROR({type(e).__name__}: {e})"
+
+    n = strikes() + 1 if page == "TIMEOUT" else 0
+    strikes(n)
+    log(f"page={page} frame={frame} {usage()}" + (f" strike={n}/{RECOVER_AFTER}" if n else ""))
+
+    if n >= RECOVER_AFTER:
+        out = save_evidence()
+        restart_chromium()
+        strikes(0)
+        log(f"RECOVERED: restarted Chromium after {n} minutes frozen; evidence in {out}")
+    elif page != "TIMEOUT" and time.localtime().tm_hour in UPGRADE_RESTART_HOURS and browser_older_than_binary():
+        restart_chromium()
+        log("UPGRADED: restarted Chromium onto the binary apt installed")
 
 
 main()

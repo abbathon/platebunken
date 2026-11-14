@@ -20,11 +20,15 @@ xsetroot -solid black
 unclutter --timeout 1 &
 
 # Chromium's "didn't shut down correctly" bar would sit over the crate after any power cut,
-# and the flags that suppressed it were removed from source. Patch the profile instead.
+# and the flags that suppressed it were removed from source. Patch the profile instead —
+# before EVERY start, not just at login: the freeze watch kills a frozen Chromium and this
+# loop restarts it, and that restart must come back to the crate, not to a "Restore?" bar.
 PREFS="$HOME/.config/chromium/Default/Preferences"
-if [ -f "$PREFS" ]; then
-  sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[^"]*"/"exit_type":"Normal"/' "$PREFS"
-fi
+mark_clean_exit() {
+  if [ -f "$PREFS" ]; then
+    sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[^"]*"/"exit_type":"Normal"/' "$PREFS"
+  fi
+}
 
 # Wait for the server before opening the page.
 #
@@ -82,6 +86,7 @@ DEBUG_FLAGS=''
 # which is the failure mode that looks like "the screen just went black and stayed black".
 while true; do
   wait_for_server
+  mark_clean_exit
   chromium \
     --kiosk \
     --app="{{ kiosk_url }}" \
