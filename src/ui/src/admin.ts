@@ -108,6 +108,32 @@ const STRINGS: Dict = {
   devIpOk:      ["Stemmer med reservasjonen", "Matches the reservation"],
   devIpBad:     ["Stemmer IKKE med reservasjonen", "Does NOT match the reservation"],
   devMa:        ["Music Assistant", "Music Assistant"],
+  devBattery:   ["Batteri", "Battery"],
+  batCharging:  ["lader", "charging"],
+  batResting:   ["hviler på laderen", "resting on the charger"],
+  batOnBattery: ["går på batteri", "running on battery"],
+  batHealth:    ["helse", "health"],
+  batLimit:     ["lader til", "charges to"],
+  batStale:     ["sist hørt for", "last heard"],
+  batNone:      ["Laptopen har ikke meldt fra ennå.", "The laptop has not reported yet."],
+  batHelp:      ["Helse er hvor mye batteriet rommer nå mot da det var nytt. Under 50 % holder det ikke lenge ved et strømbrudd.",
+                 "Health is how much the battery holds now compared with new. Below 50 % it will not last long in a power cut."],
+  devUpdates:   ["Oppdateringer", "Updates"],
+  updLast:      ["sist", "last"],
+  updNever:     ["aldri registrert", "never recorded"],
+  updPending:   ["venter", "waiting"],
+  updSecurity:  ["sikkerhet", "security"],
+  updNone:      ["ingen venter", "none waiting"],
+  updReboot:    ["trenger omstart for ny kjerne", "needs a restart for a new kernel"],
+  updHelp:      ["Sikkerhetsoppdateringer installeres selv kl. 03:30. Maskinen starter aldri om av seg selv — en ny kjerne venter på deg.",
+                 "Security updates install themselves at 03:30. The machine never restarts on its own — a new kernel waits for you."],
+  devUptime:    ["Oppe i", "Up for"],
+  devChromium:  ["Chromium", "Chromium"],
+  devFreezes:   ["Frys siste 7 dager", "Freezes, last 7 days"],
+  frzNone:      ["ingen", "none"],
+  frzLast:      ["sist", "last"],
+  frzHelp:      ["En frossen side startes på nytt av seg selv etter tre minutter. Spor lagres på laptopen i /var/log/platebunken-freeze.",
+                 "A frozen page restarts itself after three minutes. Evidence is kept on the laptop in /var/log/platebunken-freeze."],
   curation:     ["Forslagskilder", "Suggestion sources"],
   curationHelp: ["Forslag havner alltid i kø for godkjenning. Ingenting når barnet uten at et menneske har sett det.",
                  "Suggestions always land in the review queue. Nothing reaches the child without a person having seen it."],
@@ -195,6 +221,7 @@ export interface DeviceInfo {
   expected: string | null;
   matches: boolean | null;
   maHost: string;
+  machine?: import("./speaker").MachineInfo | null;
 }
 
 export interface AdminContext {
@@ -393,7 +420,73 @@ function devicePane(ctx: AdminContext): HTMLElement {
   }
   pane.append(line(t("devServer", lang), `${d.hostname}${d.serverAddresses.length ? ` · ${d.serverAddresses.join(", ")}` : ""}`));
   pane.append(line(t("devMa", lang), d.maHost || "—"));
+  pane.append(machineLines(d.machine ?? null, lang, line));
   return pane;
+}
+
+/** "14. nov 08:12" / "14 Nov 08:12", in the kiosk's own clock. */
+function when(iso: string, lang: Lang): string {
+  return new Date(iso).toLocaleString(lang === "nb" ? "nb-NO" : "en-GB",
+    { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function span(sec: number, lang: Lang): string {
+  const d = Math.floor(sec / 86_400), h = Math.floor((sec % 86_400) / 3600);
+  return lang === "nb" ? (d ? `${d} d ${h} t` : `${h} t`) : (d ? `${d} d ${h} h` : `${h} h`);
+}
+
+/**
+ * The kiosk laptop as it reports itself every 15 minutes (server/machine.ts): battery, patch
+ * status and freeze recoveries. "bad" marks what needs the parent: a battery wearing out or
+ * running down, security updates piling up, a kernel waiting for a restart, the page freezing,
+ * or the laptop having stopped reporting at all.
+ */
+function machineLines(m: import("./speaker").MachineInfo | null, lang: Lang,
+  line: (label: string, value: string, state?: "ok" | "bad") => HTMLElement): HTMLElement {
+  const wrap = el(`<div></div>`);
+  if (!m) {
+    wrap.append(line(t("devBattery", lang), t("batNone", lang)));
+    return wrap;
+  }
+  const stale = m.ageMin > 60;
+  const staleNote = stale ? ` · ${t("batStale", lang)} ${Math.round(m.ageMin / 60)} ${lang === "nb" ? "t" : "h"}` : "";
+
+  const b = m.battery;
+  if (b) {
+    const how = b.status === "Charging" ? t("batCharging", lang)
+      : b.status === "Discharging" ? t("batOnBattery", lang) : t("batResting", lang);
+    const parts = [`${b.level} %`, how];
+    if (b.health !== null) parts.push(`${t("batHealth", lang)} ${b.health} %`);
+    if (b.limitEnd !== null) parts.push(`${t("batLimit", lang)} ${b.limitEnd} %`);
+    const bad = stale || (b.health !== null && b.health < 50) || (b.status === "Discharging" && b.level < 30);
+    wrap.append(line(t("devBattery", lang), parts.join(" · ") + staleNote, bad ? "bad" : "ok"));
+    wrap.append(el(`<p class="set__help">${esc(t("batHelp", lang))}</p>`));
+  }
+
+  const s = m.system;
+  if (s) {
+    const parts = [s.lastUpgrade ? `${t("updLast", lang)} ${when(s.lastUpgrade, lang)}` : t("updNever", lang)];
+    if (s.pending === 0) parts.push(t("updNone", lang));
+    else if (s.pending !== null) {
+      parts.push(`${s.pending} ${t("updPending", lang)}` + (s.pendingSecurity ? ` (${s.pendingSecurity} ${t("updSecurity", lang)})` : ""));
+    }
+    if (s.rebootNeeded) parts.push(t("updReboot", lang));
+    const weekAgo = Date.now() - 7 * 86_400_000;
+    const old = !s.lastUpgrade || Date.parse(s.lastUpgrade) < weekAgo;
+    const bad = stale || s.rebootNeeded || ((s.pendingSecurity ?? 0) > 0 && old);
+    wrap.append(line(t("devUpdates", lang), parts.join(" · ") + (b ? "" : staleNote), bad ? "bad" : "ok"));
+    wrap.append(el(`<p class="set__help">${esc(t("updHelp", lang))}</p>`));
+
+    if (s.recoveries7d !== null) {
+      const v = s.recoveries7d === 0 ? t("frzNone", lang)
+        : `${s.recoveries7d}${s.lastRecovery ? ` · ${t("frzLast", lang)} ${when(s.lastRecovery, lang)}` : ""}`;
+      wrap.append(line(t("devFreezes", lang), v, s.recoveries7d > 0 ? "bad" : "ok"));
+      wrap.append(el(`<p class="set__help">${esc(t("frzHelp", lang))}</p>`));
+    }
+    if (s.uptimeSec !== null) wrap.append(line(t("devUptime", lang), span(s.uptimeSec, lang)));
+    if (s.chromium) wrap.append(line(t("devChromium", lang), s.chromium));
+  }
+  return wrap;
 }
 
 /**

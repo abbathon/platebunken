@@ -24,6 +24,7 @@ import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
 import { adminHtml } from "./admin.ts";
 import { cacheOne } from "./tracks.ts";
 import * as speaker from "./speaker.ts";
+import { machineNow, parseMachineReport, recordMachine } from "./machine.ts";
 
 /**
  * A failure reaching Music Assistant is a 502 and a log line, never an exception that takes
@@ -72,6 +73,8 @@ export function createApp(db: DatabaseSync) {
       expected,
       matches: expected && client ? client === expected : null,
       maHost: config.ma.host,
+      /** The kiosk laptop as it last reported itself (machine.ts). null until it has. */
+      machine: machineNow(),
     };
   }
 
@@ -126,6 +129,23 @@ export function createApp(db: DatabaseSync) {
         if (!uri || !Number.isInteger(trackN)) return json(res, 400, { ok: false, error: "uri and track required" });
         if (typeof payload.on !== "boolean") return json(res, 400, { ok: false, error: "on must be a boolean" });
         return json(res, 200, { ok: setManualFavourite(db, profileId, uri, trackN, payload.on) });
+      }
+
+      /**
+       * The kiosk laptop reporting itself (machine.ts): battery, patch status, freeze
+       * recoveries, every 15 minutes from a timer on the laptop. Unauthenticated like
+       * /api/played: the worst a forged report can do is show the parent wrong numbers until
+       * the next real one, and every field is validated to a number, a date or a version.
+       */
+      if (route === "/api/device/report" && method === "POST") {
+        const report = parseMachineReport(await body(req));
+        if (!report) return json(res, 400, { ok: false, error: "battery or system required" });
+        recordMachine(report);
+        return json(res, 200, { ok: true });
+      }
+
+      if (route === "/api/device/report" && method === "GET") {
+        return json(res, 200, { machine: machineNow() });
       }
 
       /**

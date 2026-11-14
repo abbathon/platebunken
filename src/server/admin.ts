@@ -1684,8 +1684,56 @@ const ADMIN_HTML = `<!doctype html>
     catch (e) { return d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear(); }
   }
 
+  /* The kiosk laptop as it reports itself (server/machine.ts), above the numbers: battery,
+   * patch status, freeze recoveries. Not listening data, but this is the tab a parent opens on
+   * a phone, and a worn battery or a machine that stopped patching is something to see before
+   * it matters rather than after. Red marks what needs them. */
+  function machineNote() {
+    var box = el("div", "since");
+    box.style.margin = "0 0 1.2rem";
+    function row(text, bad) {
+      var p = el("p", null, text);
+      p.style.margin = "0.15rem 0";
+      if (bad) p.style.color = "var(--hot)";
+      box.appendChild(p);
+    }
+    function when(iso) {
+      return new Date(iso).toLocaleString("nb-NO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    }
+    getJSON("/api/device/report").then(function (r) {
+      var m = r && r.machine;
+      if (!m) { row("Laptopen har ikke meldt fra ennå.", false); return; }
+      var stale = m.ageMin > 60;
+      if (stale) row("Laptopen har ikke meldt fra på " + Math.round(m.ageMin / 60) + " t.", true);
+      var b = m.battery;
+      if (b) {
+        var how = b.status === "Charging" ? "lader" : b.status === "Discharging" ? "går på batteri" : "hviler på laderen";
+        var parts = ["Batteri " + b.level + " %", how];
+        if (b.health !== null) parts.push("helse " + b.health + " %");
+        if (b.limitEnd !== null) parts.push("lader til " + b.limitEnd + " %");
+        row(parts.join(" · "), (b.health !== null && b.health < 50) || (b.status === "Discharging" && b.level < 30));
+      }
+      var s = m.system;
+      if (s) {
+        var u = [s.lastUpgrade ? "Oppdatert " + when(s.lastUpgrade) : "Oppdateringer: aldri registrert"];
+        if (s.pending === 0) u.push("ingen venter");
+        else if (s.pending !== null) u.push(s.pending + " venter" + (s.pendingSecurity ? " (" + s.pendingSecurity + " sikkerhet)" : ""));
+        if (s.rebootNeeded) u.push("trenger omstart for ny kjerne");
+        var old = !s.lastUpgrade || Date.parse(s.lastUpgrade) < Date.now() - 7 * 864e5;
+        row(u.join(" · "), s.rebootNeeded || ((s.pendingSecurity || 0) > 0 && old));
+        if (s.recoveries7d !== null) {
+          row(s.recoveries7d === 0 ? "Ingen frys siste 7 dager"
+            : "Frøs " + s.recoveries7d + " gang" + (s.recoveries7d === 1 ? "" : "er") + " siste 7 dager, startet seg selv på nytt"
+              + (s.lastRecovery ? " · sist " + when(s.lastRecovery) : ""), s.recoveries7d > 0);
+        }
+      }
+    }).catch(function () { box.textContent = ""; });
+    return box;
+  }
+
   function renderStats(s) {
     statsBody.textContent = "";
+    statsBody.appendChild(machineNote());
     if (!s.plays || !s.plays.all) {
       var e = el("p", "empty");
       e.appendChild(el("b", null, "Ingen avspillinger ennå"));

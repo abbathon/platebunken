@@ -1,0 +1,9 @@
+# Managed by Ansible — platebunken/ansible/roles/kiosk.
+[Unit]
+Description=Platebunken: report the machine to the server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/platebunken-kiosk-report.sh

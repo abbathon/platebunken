@@ -1,0 +1,10 @@
+# Managed by Ansible — platebunken/ansible/roles/kiosk.
+[Unit]
+Description=Platebunken: report the machine every 15 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
