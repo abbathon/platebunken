@@ -1,0 +1,21 @@
+# Managed by Ansible — platebunken/ansible/roles/base.
+# Caps charging at {{ battery_charge_end }}% (resuming below {{ battery_charge_start }}%). Written at every
+# boot because the firmware may forget it after a full power loss.
+[Unit]
+Description=Platebunken battery charge limit
+After=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Start goes to 0 first: the kernel refuses an end below the current start, so this order
+# works whichever way the window moves. Batteries without the files are skipped.
+ExecStart=/bin/sh -c 'for b in /sys/class/power_supply/BAT*; do \
+  [ -w "$b/charge_control_end_threshold" ] || continue; \
+  echo 0 > "$b/charge_control_start_threshold" 2>/dev/null; \
+  echo {{ battery_charge_end }} > "$b/charge_control_end_threshold" && \
+  echo {{ battery_charge_start }} > "$b/charge_control_start_threshold" || echo "$b: threshold write failed"; \
+done; true'
+
+[Install]
+WantedBy=multi-user.target

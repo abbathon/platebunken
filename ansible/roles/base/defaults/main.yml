@@ -1,0 +1,7 @@
+---
+# Charge window for a laptop that is plugged in for life. Sitting at 100% is what wears a
+# lithium cell fastest; 60% still leaves enough to ride out a short power cut mid-song.
+# Charging resumes only once the battery has fallen below the start value, so it is not
+# topped up a few percent at a time all day.
+battery_charge_start: 55
+battery_charge_end: 60
