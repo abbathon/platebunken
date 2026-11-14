@@ -12,6 +12,8 @@ Wants=network-online.target
 StartLimitIntervalSec=0
 
 [Service]
+# -v: VISEXPORT. squeezelite copies what it sends to ALSA into /dev/shm/squeezelite-<mac>,
+# which platebunken-vis.py turns into a spectrum for the page's visualiser (ARCHITECTURE §4.3).
 # -o  the ALSA device: THIS is the phono-out switch. Analog jack vs USB Klipsch.
 # -V  the mixer control, so Music Assistant's volume moves real hardware — which is what
 #     makes PRODUCT.md's volume ceiling a safety measure rather than a number in a web page.
@@ -21,6 +23,9 @@ ExecStart=/usr/bin/squeezelite \
   -s {{ ma_host }} \
   -o {{ squeezelite_output_device }} \
   -V {{ squeezelite_mixer }} \
+{% if kiosk_visualiser | default(true) %}
+  -v \
+{% endif %}
   -C 5
 Restart=always
 RestartSec=3

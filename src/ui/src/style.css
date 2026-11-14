@@ -1003,3 +1003,17 @@ html, body {
   .picker { display: grid; grid-template-columns: repeat(2, var(--target)); }
   .stage { padding-left: 280px; }
 }
+
+/* ── the visualiser (visualiser.ts) ──────────────────────────────────
+   Full-screen behind #app (which is z-index 1). The bars run at full saturation, so while they
+   are drawing the now-playing text sits on a plain semi-opaque panel. No backdrop-filter: an
+   old i915 cannot afford it at 60 fps. */
+canvas.vis { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+body[data-vis] .np__side {
+  background: color-mix(in oklab, var(--bg) 84%, transparent);
+  border-radius: 18px; padding: 18px 20px;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--edge) 60%, transparent);
+}
+body[data-vis] .np__art .cover {
+  box-shadow: 0 0 0 10px color-mix(in oklab, var(--bg) 70%, transparent), 0 18px 40px rgb(0 0 0 / 0.7);
+}

@@ -355,8 +355,18 @@ The track list, rendered as a number line — the best-evidenced pedagogic featu
   like a failure, and he has no way to tell the two apart. He lands where choosing happens,
   and the selection is the only record he has of what he just heard. On the kiosk the trigger
   is Music Assistant reporting an empty queue; the behaviour is the same function.
-- **The host owns idle behaviour, not the app.** The app implements no idle timer, no dim, no
-  clock and no visualiser — none of that changed with what follows.
+- **The host owns idle behaviour, not the app.** The app implements no idle timer, no dim and
+  no clock — none of that changed with what follows.
+- **A visualiser, reversed in on the parent's say-so (v0.8.0).** This section used to say "no
+  visualiser". There is now one, and it stays the parent's choice: Utseende → Visualiser picks
+  Regnbue, Signal or Puls, or turns it off. It draws full-screen behind the now-playing view
+  only, never on the crate, and only while the laptop itself is playing. squeezelite runs with
+  `-v` and exports its samples to shared memory. `platebunken-vis.py` (roles/kiosk) turns them
+  into 48 spectrum bands and a waveform and serves them on `ws://127.0.0.1:8786`. Chromium's
+  policy allows that one loopback URL. When Music Assistant plays to Sonos there are no samples,
+  and the page draws nothing rather than something fake. The cost budget is the old i915:
+  canvas 2D, about 50 rectangles a frame, no blur or filters. The text gets a plain scrim
+  while bars are behind it.
 - Music keeps playing while the screen is dark, because playback lives in Music Assistant (or
   squeezelite, for the laptop-jack path) and not in the page. The browser therefore holds no
   wake lock and never fights the host's screen state — a free consequence of §3's decision to
