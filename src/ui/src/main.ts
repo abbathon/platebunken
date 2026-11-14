@@ -1452,6 +1452,22 @@ function settleTrackList(prev: { album: string; top: number } | null): void {
   list.dispatchEvent(new Event("scroll"));   // the more-above / more-below hints follow it
 }
 
+/**
+ * No way out of the crate through the browser itself. While the kiosk's DevTools port is on
+ * for the freeze investigation, Chromium's policy has to allow DevTools (ansible/roles/kiosk,
+ * chromium-policy.json.j2), so F12, Ctrl+Shift+I/J/C and the trackpad's right-click "Inspect"
+ * all opened it on the child's screen. Chromium hands these keys to the page before acting on
+ * them, so the page can swallow them; the right-click menu (Back, Reload, Inspect) goes too.
+ */
+addEventListener("keydown", (e) => {
+  const k = e.key.toLowerCase();
+  if (e.key === "F12" || (e.ctrlKey && e.shiftKey && "ijck".includes(k)) || (e.ctrlKey && k === "u")) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+}, { capture: true });
+addEventListener("contextmenu", (e) => e.preventDefault());
+
 addEventListener("keydown", onKey);
 
 function render() {
