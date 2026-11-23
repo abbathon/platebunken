@@ -10,8 +10,8 @@ import { coverSvg } from "./cover";
 import { THEMES, applyTheme, emblemSvg, frameEl, nextRotationTheme, setEntryDirection, themeById, themeFromUrl, themePicker, type Theme } from "./theme";
 import { DEFAULT_SETTINGS, adminView, type Settings } from "./admin";
 import { numeralFace, numeralVars } from "../../theme/fonts.ts";
-import { speaker, speakerConfig, speakerPlayers, deviceInfo,
-  type PlayerOption, type DeviceInfo } from "./speaker";
+import { speaker, speakerConfig, speakerPlayers, deviceInfo, speakerNow, lastCommandAt,
+  type PlayerOption, type DeviceInfo, type SpeakerPosition } from "./speaker";
 import { syncVisualiser } from "./visualiser";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
@@ -1112,6 +1112,78 @@ function togglePlay(): void {
   render();
 }
 
+/**
+ * How far into the track he is — a bar that fills along the bottom of the playing row.
+ *
+ * Length as geometry, the same idea as the number line itself: no clock, no "2:31", nothing to
+ * read. A long song is a slow bar and a short one a quick bar, and that is the whole lesson.
+ *
+ * The position comes from Music Assistant through `/api/speaker/now`, never from a timer the
+ * page started on its own: a guess would drift through every pause, buffer and parent pressing
+ * pause in Home Assistant, and a bar that lies is worse than none. Polled every couple of
+ * seconds while something is on; between polls the bar is ONE compositor transition of
+ * `transform`, which the old i915 does for free, rather than a frame loop.
+ *
+ * The same answer also keeps the page's idea of WHICH track is playing honest. `state.now` is
+ * a copy of what was pressed, and autoplay moves the real track underneath it — without this,
+ * the highlight sat on track 1 while track 4 played, and the bar would fill on the wrong row.
+ * It is only accepted when it describes the record the page thinks is on, and never in the few
+ * seconds after the page itself just sent a command the poll may not have seen yet.
+ */
+let POS: { p: SpeakerPosition; at: number } | null = null;
+
+const posMatches = (p: SpeakerPosition, album: Album): boolean =>
+  p.albumUri === album.uri || album.tracks.some((t) => t.uri !== null && t.uri === p.trackUri);
+
+async function pollPosition(): Promise<void> {
+  if (!SPEAKER?.configured || !state.now || state.view.name === "admin") { POS = null; return; }
+  const p = await speakerNow();
+  if (p === undefined) return;            // the ask failed: keep drawing what we had
+  const now = state.now;
+  if (!p || !now || !posMatches(p, now.album)) { POS = null; paintProgress(); return; }
+  POS = { p, at: performance.now() };
+
+  let redraw = false;
+  if (Date.now() - lastCommandAt > 4000) {
+    if (p.trackNumber !== null && p.trackNumber !== now.track && now.album.tracks.some((t) => t.n === p.trackNumber)) {
+      state.now = { album: now.album, track: p.trackNumber };
+      // The focused row follows the music only if it was on the old playing row; if he has
+      // walked the cursor elsewhere, it stays where his hand put it.
+      if (state.focusTrack === now.track) state.focusTrack = p.trackNumber;
+      // The crate wall does not draw track numbers, so a track change there is not a reason
+      // to rebuild the grid under his hand. The billboard and the album view do draw them.
+      if (state.view.name === "album" || state.shelf === "played") redraw = true;
+    }
+    // Play/pause is drawn on every child screen, so a pause from elsewhere always redraws.
+    if (p.playing !== state.playing) { state.playing = p.playing; redraw = true; }
+  }
+  if (redraw) render(); else paintProgress();
+}
+setInterval(() => { void pollPosition(); }, 2_000);
+
+function paintProgress(): void {
+  const row = app.querySelector<HTMLElement>('.track[aria-current="true"]');
+  if (!row) return;
+  let bar = row.querySelector<HTMLElement>(".track__progress");
+  const now = state.now;
+  const p = POS?.p;
+  const ok = p && now && (p.trackNumber === null || p.trackNumber === now.track);
+  if (!ok) { bar?.remove(); return; }
+  if (!bar) {
+    bar = el(`<span class="track__progress" aria-hidden="true"></span>`);
+    row.append(bar);
+  }
+  const elapsed = p.elapsedSec + (p.playing ? (performance.now() - POS!.at) / 1000 : 0);
+  const frac = Math.min(1, Math.max(0, elapsed / p.durationSec));
+  bar.style.transition = "none";
+  bar.style.transform = `scaleX(${frac})`;
+  if (p.playing && frac < 1) {
+    void bar.offsetWidth;                 // commit the start before the transition begins
+    bar.style.transition = `transform ${(p.durationSec - elapsed).toFixed(2)}s linear`;
+    bar.style.transform = "scaleX(1)";
+  }
+}
+
 /** Skip forward. Past the last track is not a dead press — it is the end of the record. */
 function skipTrack(album: Album, track: number): void {
   if (SPEAKER?.configured) speaker.next();
@@ -1564,5 +1636,6 @@ function render() {
   if (state.view.name !== "admin") app.append(switcher());
 
   settleTrackList(keep);
+  paintProgress();
 }
 render();

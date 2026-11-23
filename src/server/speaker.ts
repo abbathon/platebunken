@@ -15,6 +15,7 @@
  */
 import { MassClient } from "../ma/client.ts";
 import { createListenTracker, type Listen, type ListenTracker, type NowPlaying } from "../ma/listens.ts";
+import { positionOf, type Position } from "../ma/position.ts";
 import { createScrobbler } from "./scrobble.ts";
 import { config, maConfigured } from "./config.ts";
 
@@ -103,6 +104,16 @@ function trackerFor(queueId: string): ListenTracker {
 /** What is on now, or null. The now-playing screen's honest answer. */
 export function nowPlaying(): NowPlaying | null {
   return tracker?.current() ?? null;
+}
+
+/**
+ * How far into the track the chosen speaker is, for the playing row's progress bar. Read from
+ * the client's cached queue and never connects by itself: a page polling this must not be what
+ * opens the MA socket.
+ */
+export function position(): Position | null {
+  if (!client) return null;
+  return positionOf(client.queue(target()), Date.now() / 1000);
 }
 
 export async function ma(): Promise<MassClient> {

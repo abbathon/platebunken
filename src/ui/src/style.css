@@ -316,6 +316,16 @@ html, body {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .track[aria-current="true"] { background: var(--glow); border-radius: 6px; border-bottom-color: transparent; }
+/* How far into the playing track he is (main.ts, paintProgress). Absolutely positioned so it
+   never changes the row's height or the grid's columns; animated with `transform` only, so the
+   compositor does it and the old i915 never repaints the row. */
+.track { position: relative; }
+.track__progress {
+  position: absolute; left: 10px; right: 10px; bottom: 8px; height: 8px;
+  border-radius: 4px; background: var(--on-glow); opacity: 0.55;
+  transform-origin: left center; transform: scaleX(0); will-change: transform;
+  pointer-events: none;
+}
 .track[aria-current="true"] .track__n { color: var(--on-glow); }
 .track[aria-current="true"] .track__t { color: var(--on-glow-dim); }
 @media (hover: hover) { .track:hover:not([aria-current="true"]) { background: var(--bg-raised); border-radius: 6px; } }
