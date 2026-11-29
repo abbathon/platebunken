@@ -601,7 +601,7 @@ itself. Qobuz's ToS licenses streaming *"without authorization to download"*. Co
 `src/store/` — SQLite via Node's built-in `node:sqlite`. No dependency: a kiosk expected to run
 for a decade should not carry a native addon that needs rebuilding on every Node upgrade.
 
-Seven tables. `album` is everything we know of; `candidate` is the review queue; `flag` holds
+Thirteen tables (v7 added `profile_setting` and `block`). `album` is everything we know of; `candidate` is the review queue; `flag` holds
 advisory annotations; `approved` is the crate. The gate is a function that refuses:
 `approve()` throws on an album that was never suggested, so no code path can reach the child's
 crate without a person having seen the album first.
@@ -660,6 +660,16 @@ principle 2. One empty tile is cheap. Re-flowing costs the child everything he h
 years older, and the schema exists now because adding it later would mean renumbering an
 append-only structure, which the triggers correctly refuse. The child's UI never mentions it and
 never asks who is using the device.
+
+**Since schema v7 a profile carries its gate** (`docs/plans/2026-11-29-studio-and-sibling.md`
+§5). The default profile, `PROFILE_ID`, is `approval`: everything above holds for it unchanged,
+and a trigger (`approved_needs_review`) now also refuses an `approved` row for it that has no
+approved candidacy. A second profile may be `open-with-review`. Its child pins records herself
+(`pin()`), a second trigger refuses any record not marked clean (absent is never clean), and
+the parent reviews afterwards and can block. The block list (`block`) applies to both children
+and filters on the way out, so it never moves a position. Gates are set only with `pb profile`.
+A kiosk is bound to a profile by its launch URL (`/?profile=<id>`). Without one, it is the
+default profile.
 
 **Album identity.** `uri` is the Music Assistant handle and the thing we play, but a `library://`
 uri is a row id in MA's own database. `artist`, `title` and `mbid` are stored alongside it so an
