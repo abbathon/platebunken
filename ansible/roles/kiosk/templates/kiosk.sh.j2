@@ -98,6 +98,9 @@ while true; do
     --autoplay-policy=no-user-gesture-required \
     --check-for-update-interval=31536000 \
     --password-store=basic \
+{% if kiosk_device_scale_factor %}
+    --force-device-scale-factor={{ kiosk_device_scale_factor }} \
+{% endif %}
     $SECURE_ORIGIN_FLAG \
     $DEBUG_FLAGS
   sleep 2

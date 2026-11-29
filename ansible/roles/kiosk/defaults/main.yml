@@ -57,3 +57,7 @@ kiosk_vis_bands: 48
 kiosk_studio: false
 kiosk_studio_port: 8787
 kiosk_studio_rescan_seconds: 2
+
+# Chromium's device scale factor, for a high-DPI panel. Empty leaves Chromium to decide, which is
+# what kiosk 1 has always done. A 15.6" 3840×2160 panel wants 2, so the page lays out at 1920×1080.
+kiosk_device_scale_factor: ""
