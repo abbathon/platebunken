@@ -13,8 +13,8 @@ import assert from "node:assert/strict";
 import { isClean, policyFor } from "./gate.ts";
 import type { BlockList } from "../store/blocks.ts";
 
-const none: BlockList = { size: 0, isBlocked: () => false };
-const blocking = (artist: string): BlockList => ({ size: 1, isBlocked: (a) => a.artist === artist });
+const none: BlockList = { size: 0, isBlocked: () => false, matching: () => [] };
+const blocking = (artist: string): BlockList => ({ size: 1, isBlocked: (a) => a.artist === artist, matching: () => [] });
 
 const a = (artist: string, explicit: boolean | null) => ({ artist, title: `${artist} LP`, explicit });
 
