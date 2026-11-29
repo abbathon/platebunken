@@ -316,6 +316,16 @@ html, body {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .track[aria-current="true"] { background: var(--glow); border-radius: 6px; border-bottom-color: transparent; }
+/* How far into the playing track he is (main.ts, paintProgress). Absolutely positioned so it
+   never changes the row's height or the grid's columns; animated with `transform` only, so the
+   compositor does it and the old i915 never repaints the row. */
+.track { position: relative; }
+.track__progress {
+  position: absolute; left: 10px; right: 10px; bottom: 8px; height: 8px;
+  border-radius: 4px; background: var(--on-glow); opacity: 0.55;
+  transform-origin: left center; transform: scaleX(0); will-change: transform;
+  pointer-events: none;
+}
 .track[aria-current="true"] .track__n { color: var(--on-glow); }
 .track[aria-current="true"] .track__t { color: var(--on-glow-dim); }
 @media (hover: hover) { .track:hover:not([aria-current="true"]) { background: var(--bg-raised); border-radius: 6px; } }
@@ -1013,6 +1023,17 @@ html, body {
    are drawing the now-playing text sits on a plain semi-opaque panel. No backdrop-filter: an
    old i915 cannot afford it at 60 fps. */
 canvas.vis { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+/* On the crate the covers are the interface; the bars play underneath at reduced strength. */
+body[data-view="crate"] canvas.vis { opacity: 0.55; }
+/* The unfocused covers are dimmed by opacity (.wall__grid), which would let the bars show
+   through the artwork. Each slot gets the page colour behind it, so a dimmed cover darkens
+   instead of turning see-through. */
+body[data-view="crate"][data-vis] .wall__grid .slot { background: var(--bg); }
+/* The caption under the crate sits on a plain panel while bars run behind it, like .np__side. */
+body[data-view="crate"][data-vis] .caption {
+  background: color-mix(in oklab, var(--bg) 84%, transparent);
+  border-radius: 12px; padding-inline: 14px;
+}
 body[data-vis] .np__side {
   background: color-mix(in oklab, var(--bg) 84%, transparent);
   border-radius: 18px; padding: 18px 20px;

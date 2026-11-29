@@ -10,6 +10,9 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 The music studio (off until switched on), a second child's profile with her own home screen, and kiosk hardware care. See `docs/plans/2026-11-29-studio-and-sibling.md`. The prototypes that led here are kept on the branches `prototype/studio`, `prototype/studio-v2`, `prototype/shelves` and `prototype/shelves-v2`.
 
 ### Added
+- A bar on the playing row shows how far into the track he is (served at `/api/speaker/position`).
+- The visualiser also runs behind the crate while a record plays, dimmed so the covers stay the
+  hero; covers and the caption get a solid backing while it draws.
 - Plan for a music studio inside Platebunken (pads, keyboard, guitar) and for a second child's profile.
 - This changelog.
 - Ansible: an `audio_stack` switch (`alsa` | `pipewire`). The default, `alsa`, is unchanged

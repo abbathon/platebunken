@@ -17,6 +17,7 @@ import { MassClient } from "../ma/client.ts";
 import type { PlaybackState } from "../ma/types.ts";
 import type { Listen, NowPlaying } from "../ma/listens.ts";
 import { createListenRouter } from "./listenRouter.ts";
+import { positionOf, type Position } from "../ma/position.ts";
 import { config, maConfigured } from "./config.ts";
 
 let client: MassClient | null = null;
@@ -104,6 +105,16 @@ export const scrobbleStatus = (profileId: string = config.profile.id) => router.
 /** What is on now on this player (the default profile's by default), or null. */
 export function nowPlaying(player: string = target()): NowPlaying | null {
   return router.current(player);
+}
+
+/**
+ * How far into the track the chosen speaker is, for the playing row's progress bar. Read from
+ * the client's cached queue and never connects by itself: a page polling this must not be what
+ * opens the MA socket.
+ */
+export function position(): Position | null {
+  if (!client) return null;
+  return positionOf(client.queue(target()), Date.now() / 1000);
 }
 
 export async function ma(): Promise<MassClient> {

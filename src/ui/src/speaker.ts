@@ -11,7 +11,15 @@
  * (vite.config.ts) is what talks to Music Assistant, and `src/server/` will replace it
  * without this file changing.
  */
+/**
+ * When the page last told the speaker to do something. A poll of `/api/speaker/position` taken in
+ * the next few seconds may still describe the world before that command, so the page does not
+ * let one overrule what it just did.
+ */
+export let lastCommandAt = 0;
+
 const post = async (route: string, payload: Record<string, unknown> = {}): Promise<void> => {
+  lastCommandAt = Date.now();
   try {
     const res = await fetch(`/api/speaker/${route}`, {
       method: "POST",
@@ -97,6 +105,24 @@ export async function deviceInfo(): Promise<DeviceInfo | null> {
     const res = await fetch("/api/speaker/device");
     return res.ok ? ((await res.json()) as DeviceInfo) : null;
   } catch { return null; }
+}
+
+/** Mirrors `Position` in src/ma/position.ts. */
+export interface SpeakerPosition {
+  albumUri: string | null;
+  trackUri: string | null;
+  trackNumber: number | null;
+  elapsedSec: number;
+  durationSec: number;
+  playing: boolean;
+}
+
+/** Where in the track the speaker is. `undefined` means the ask failed, `null` means nothing. */
+export async function speakerNow(): Promise<SpeakerPosition | null | undefined> {
+  try {
+    const res = await fetch("/api/speaker/position");
+    return res.ok ? (((await res.json()) as { position: SpeakerPosition | null }).position) : undefined;
+  } catch { return undefined; }
 }
 
 export const speaker = {
