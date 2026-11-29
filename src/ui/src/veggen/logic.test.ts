@@ -61,3 +61,24 @@ test("the bar moves between polls only while playing, and stops at the end", () 
   assert.equal(elapsedNow(np, 0, 5000), 12);
   assert.equal(elapsedNow({ ...np, state: "paused" }, 0, 5000), 10);
 });
+
+// ── themes and rest (2026-11-29) ─────────────────────────────────────
+import { IDLE_MS, TEMA, restFor, temaFor } from "./logic.ts";
+
+test("her saved theme wins over the parent's default, and nonsense falls back to Puss", () => {
+  assert.equal(temaFor(null, ""), "puss");
+  assert.equal(temaFor(null, "?tema=salvie"), "salvie");
+  assert.equal(temaFor("papir", "?tema=salvie"), "papir");
+  assert.equal(temaFor("neon", "?tema=salvie"), "salvie");
+  assert.equal(temaFor("neon", "?tema=disco"), "puss");
+  assert.ok(TEMA.every((t) => t.id === t.id.toLowerCase() && t.name.length > 0));
+  assert.equal(new Set(TEMA.map((t) => t.id)).size, TEMA.length);
+});
+
+test("the wall rests after a quiet minute: it drifts, or listens if something is playing", () => {
+  assert.equal(restFor(IDLE_MS - 1, true, false), "awake");
+  assert.equal(restFor(IDLE_MS, false, false), "drift");
+  assert.equal(restFor(IDLE_MS, true, false), "lytt");
+  // Never while she is in the middle of something: the palette or the theme picker.
+  assert.equal(restFor(IDLE_MS * 5, true, true), "awake");
+});

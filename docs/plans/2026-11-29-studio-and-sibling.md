@@ -499,3 +499,9 @@ Variant A of `prototype/shelves-v2`, rebuilt against the server.
   themes have no night behaviour to follow.
 - **Keys:** arrows, Enter plays, Esc back to the top of the wall, Space pauses, `/` or `s`
   searches, `+`/`−` volume. The device asks her nothing; refused pins quietly do not happen.
+- **Motion and themes (2026-11-29, `feature/veggen-motion`).** The parent found the wall pretty
+  but static. Chosen: always-on, very slow ambient motion (theme light drifting; a sun whose
+  position turns the sleeves' shadows), a drift after a quiet minute, and while something plays,
+  a listening scene with a visualiser more refined than the crate's ("Silke", `veggen/sound.ts`,
+  same loopback feed). Themes are her own light wall paints, "less childish, prettier", each with
+  a dusk; she chooses (T), and `?tema=` in the kiosk URL is the parent's default.

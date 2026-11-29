@@ -86,3 +86,41 @@ export function elapsedNow(np: NowPlaying, polledAt: number, now: number): numbe
   const e = np.state === "playing" ? np.elapsed + (now - polledAt) / 1000 : np.elapsed;
   return np.duration ? Math.min(np.duration, e) : e;
 }
+
+/**
+ * Her themes: wall materials, not costumes. Each is a paint a grown-up would put on a real
+ * bedroom wall, with its own dusk for after 19:00 (style.css holds both). She picks one herself
+ * (T, or the swatch in the top bar); a parent's default rides in the kiosk URL as `?tema=`.
+ * A theme is chrome only: it never touches a cover, and it moves nothing.
+ */
+export const TEMA = [
+  { id: "puss", name: "Puss" },
+  { id: "leire", name: "Leire" },
+  { id: "salvie", name: "Salvie" },
+  { id: "rose", name: "Rosé" },
+  { id: "papir", name: "Papir" },
+  { id: "indigo", name: "Indigo" },
+] as const;
+export type TemaId = (typeof TEMA)[number]["id"];
+
+const isTema = (s: string | null | undefined): s is TemaId => TEMA.some((t) => t.id === s);
+
+/** What she chose, else the parent's `?tema=`, else Puss. */
+export function temaFor(saved: string | null, search: string): TemaId {
+  if (isTema(saved)) return saved;
+  const p = new URLSearchParams(search).get("tema");
+  return isTema(p) ? p : "puss";
+}
+
+/**
+ * Rest. After a quiet minute the wall stops waiting for her: with nothing on it drifts, like
+ * a screensaver that is still her wall; with a record on it turns to the listening scene. Never
+ * while a palette or picker is open — that is her in the middle of something, not away.
+ */
+export const IDLE_MS = 60_000;
+export type Rest = "awake" | "drift" | "lytt";
+
+export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
+  if (busy || idleMs < IDLE_MS) return "awake";
+  return playing ? "lytt" : "drift";
+}

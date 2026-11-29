@@ -5,6 +5,16 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- Veggen moves: the theme's light drifts over the wall, the sun crosses the room in four minutes
+  and every hung sleeve's shadow turns with it. After a quiet minute the wall drifts slowly, or,
+  with something playing, gives way to a listening scene: the record hung on silk drawn from the
+  music (the kiosk's own visualiser feed), with a ring leaving it on each beat. Any key brings
+  the wall back; under reduced motion none of it runs.
+- Veggen themes: Puss, Leire, Salvie, Rosé, Papir and Indigo, each with its own dusk. She picks
+  one herself (T, or Tema in the top bar; arrows preview, Enter keeps, Esc undoes); a parent's
+  default rides in the kiosk URL as `?tema=`. `?hvile=drift|lytt` holds the rest states for review.
+
 ### Changed
 - The crate's Docker volume is external, so `docker compose down -v` can never delete it.
 
