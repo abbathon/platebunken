@@ -1,0 +1,265 @@
+/**
+ * The older child's home through the real routes: which page a kiosk gets, her search, her
+ * listening shelves and her now-playing bar (docs/plans/2026-11-29-studio-and-sibling.md §2).
+ *
+ *   node --test src/server/
+ *
+ * The contract this file defends above all: **an explicit, unmarked or blocked record never
+ * leaves the server**. The fake Music Assistant below answers every search with all of them
+ * mixed in, and the tests look at the raw response body, not at a parsed and filtered view of
+ * it — if a dropped record's title or uri appears anywhere in the bytes, that is a failure.
+ *
+ * And the other side: the default profile (his) gets the crate page byte for byte, and a 403
+ * with no results from search, before MA is asked anything.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import type { Album, PlayerQueue } from "../ma/types.ts";
+
+const pub = mkdtempSync(join(tmpdir(), "platebunken-her-"));
+writeFileSync(join(pub, "index.html"), "<!doctype html><title>crate</title>");
+writeFileSync(join(pub, "her.html"), "<!doctype html><title>veggen</title>");
+test.after(() => rmSync(pub, { recursive: true, force: true }));
+process.env.PUBLIC_DIR = pub;
+delete process.env.MA_HOST;
+delete process.env.MA_TOKEN;
+
+const { openStore } = await import("../store/db.ts");
+const crateStore = await import("../store/crate.ts");
+const { createProfile } = await import("../store/profiles.ts");
+const { block } = await import("../store/blocks.ts");
+const { addToShelf } = await import("../store/shelves.ts");
+const { setProfileSettings } = await import("../store/profiles.ts");
+const { createApp } = await import("./app.ts");
+const { forgetSearches } = await import("./openSearch.ts");
+const { config } = await import("./config.ts");
+
+const KID = config.profile.id;
+const SIS = "child_b";
+/** Open gate, but without the switches: the crate page, and no search. */
+const QUIET = "child_c";
+
+const image = { type: "thumb", path: "x", provider: "qobuz", remotely_accessible: true, proxy_id: "p" };
+const result = (n: number, explicit: boolean | null | undefined, extra: Partial<Album> = {}): Album => ({
+  item_id: String(n), provider: "qobuz", uri: `qobuz://album/${n}`, name: `Title${n}x`, version: "",
+  artists: [{ item_id: `a${n}`, name: `Artist${n}x` }],
+  metadata: explicit === undefined ? { images: [image] } : { images: [image], explicit },
+  ...extra,
+});
+
+/** 1 clean, 2 explicit, 3 marked null, 4 with no marking at all, 5 clean but blocked, 6 clean. */
+const CATALOGUE: Album[] = [
+  result(1, false), result(2, true), result(3, null), result(4, undefined), result(5, false), result(6, false),
+];
+const DROPPED = [2, 3, 4, 5];
+
+interface FakeMa {
+  calls: string[];
+  queue?: PlayerQueue;
+}
+
+function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
+  return async () => ({
+    async command<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+      state.calls.push(cmd);
+      if (cmd === "music/search") return { albums: CATALOGUE } as T;
+      if (cmd === "music/item_by_uri") {
+        const it = items[String(args.uri)];
+        if (!it) throw new Error("not found");
+        return it as T;
+      }
+      if (cmd === "music/podcasts/podcast_episodes") return (items[`episodes:${args.item_id}`] ?? []) as T;
+      throw new Error(`unexpected ${cmd}`);
+    },
+    queue: (id: string) => (state.queue && state.queue.queue_id === id ? state.queue : undefined),
+  });
+}
+
+async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}) {
+  forgetSearches();
+  const db = openStore(":memory:");
+  crateStore.ensureProfile(db, KID, "child A");
+  createProfile(db, { id: SIS, label: "child B", gate: "open-with-review", text: true, search: true });
+  createProfile(db, { id: QUIET, label: "child C", gate: "open-with-review" });
+  block(db, { kind: "artist", artist: "Artist5x", title: null, uri: null });
+  const ma: FakeMa = { calls: [] };
+  const server: Server = createServer(createApp(db, { ma: fakeMa(ma, items) }));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = async (path: string, opts: { body?: unknown; profile?: string; cookie?: string } = {}) => {
+    const headers: Record<string, string> = {};
+    if (opts.body !== undefined) headers["content-type"] = "application/json";
+    if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
+    if (opts.cookie) headers.cookie = opts.cookie;
+    const r = await fetch(base + path, {
+      method: opts.body !== undefined ? "POST" : "GET",
+      headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+    const text = await r.text();
+    return { status: r.status, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })() };
+  };
+  return { db, ma, call };
+}
+
+/* ── which page ───────────────────────────────────────────────────────── */
+
+test("the default kiosk gets the crate page; her launch URL and her cookie get Veggen", async (t) => {
+  const { call } = await serve(t);
+  assert.match((await call("/")).text, /<title>crate<\/title>/);
+  assert.match((await call("/index.html")).text, /<title>crate<\/title>/);
+  assert.match((await call(`/?profile=${SIS}`)).text, /<title>veggen<\/title>/);
+  assert.match((await call("/", { cookie: `pb_profile=${SIS}` })).text, /<title>veggen<\/title>/);
+});
+
+test("an open profile without both switches, and an unknown one, get the crate page", async (t) => {
+  const { call } = await serve(t);
+  assert.match((await call(`/?profile=${QUIET}`)).text, /<title>crate<\/title>/);
+  assert.match((await call("/?profile=nobody")).text, /<title>crate<\/title>/);
+});
+
+/* ── search ───────────────────────────────────────────────────────────── */
+
+test("her search: only records Qobuz marked clean and nobody blocked leave the server", async (t) => {
+  const { call } = await serve(t);
+  const r = await call("/api/search?q=artist", { profile: SIS });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.results.map((x: { uri: string }) => x.uri), ["qobuz://album/1", "qobuz://album/6"]);
+  for (const n of DROPPED) {
+    assert.ok(!r.text.includes(`qobuz://album/${n}"`), `album ${n}'s uri is not in the bytes`);
+    assert.ok(!r.text.includes(`Title${n}x`), `album ${n}'s title is not in the bytes`);
+    assert.ok(!r.text.includes(`Artist${n}x`), `album ${n}'s artist is not in the bytes`);
+  }
+  assert.ok(!/explicit/i.test(r.text), "nothing on the wire even mentions it");
+});
+
+test("search for the default profile is a 403 with no results, and MA is never asked", async (t) => {
+  const { ma, call } = await serve(t);
+  const r = await call("/api/search?q=artist");
+  assert.equal(r.status, 403);
+  assert.deepEqual(r.json, { results: [] });
+  assert.equal((await call("/api/search?q=artist", { profile: QUIET })).status, 403, "search switch off");
+  assert.deepEqual(ma.calls, []);
+});
+
+test("a dropped search result cannot be pinned or played by uri either", async (t) => {
+  const { db, call } = await serve(t);
+  await call("/api/search?q=artist", { profile: SIS });
+  for (const n of DROPPED) {
+    const uri = `qobuz://album/${n}`;
+    assert.equal((await call("/api/pin", { profile: SIS, body: { uri } })).status, 403);
+    assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri } })).status, 403);
+    assert.equal(crateStore.getAlbum(db, uri), null, "never even written down");
+  }
+});
+
+test("a clean result she saw can be pinned with the existing /api/pin, and lands on her wall", async (t) => {
+  const { db, call } = await serve(t);
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/1" } })).status, 403, "unseen: unknown");
+  await call("/api/search?q=artist", { profile: SIS });
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/1" } })).json.ok, true);
+  crateStore.setTracks(db, "qobuz://album/1", [{ n: 1, title: "One" }]);
+  const wall = (await call("/api/crate", { profile: SIS })).json;
+  assert.deepEqual(wall.slots.map((s: { album: { uri: string } }) => s.album.uri), ["qobuz://album/1"]);
+  const again = (await call("/api/search?q=artist", { profile: SIS })).json.results;
+  assert.equal(again.find((x: { uri: string }) => x.uri === "qobuz://album/1").pinned, true);
+});
+
+test("searching writes nothing to the store, so his curation still sees those records as new", async (t) => {
+  const { db, call } = await serve(t);
+  await call("/api/search?q=artist", { profile: SIS });
+  assert.deepEqual(crateStore.knownReleases(db), []);
+});
+
+test("a result remembered for her is not admitted for another profile", async (t) => {
+  const { db, call } = await serve(t);
+  await call("/api/search?q=artist", { profile: SIS });
+  assert.equal((await call("/api/pin", { profile: QUIET, body: { uri: "qobuz://album/1" } })).status, 403);
+  assert.equal(crateStore.getAlbum(db, "qobuz://album/1"), null);
+});
+
+/* ── listening shelves ────────────────────────────────────────────────── */
+
+const RADIO = "radiobrowser://radio/p1";
+const POD = "podcastfeed://podcast/sn";
+const BOOK = "audiobookshelf://audiobook/b1";
+const ITEMS = {
+  [RADIO]: { item_id: "p1", provider: "radiobrowser", uri: RADIO, name: "Station One", metadata: { images: [image] } },
+  [POD]: { item_id: "sn", provider: "podcastfeed", uri: POD, name: "A Podcast", publisher: "A Publisher", metadata: {} },
+  "episodes:sn": [
+    { item_id: "e2", provider: "podcastfeed", uri: "podcastfeed://podcast_episode/e2", name: "Done", fully_played: true, duration: 600 },
+    { item_id: "e1", provider: "podcastfeed", uri: "podcastfeed://podcast_episode/e1", name: "Halfway", resume_position_ms: 120_000, duration: 600 },
+  ],
+  [BOOK]: { item_id: "b1", provider: "audiobookshelf", uri: BOOK, name: "A Book", authors: ["An Author"], resume_position_ms: 3_600_000, duration: 7200 },
+};
+
+test("no shelves chosen: empty lists, MA not asked, nothing that looks like an error", async (t) => {
+  const { ma, call } = await serve(t, ITEMS);
+  const r = await call("/api/listen-shelves", { profile: SIS });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { radio: [], podcast: [], audiobook: [] });
+  assert.deepEqual(ma.calls, []);
+});
+
+test("chosen shelves come back as MA describes them; a uri MA does not know is left out", async (t) => {
+  const { db, call } = await serve(t, ITEMS);
+  addToShelf(db, SIS, "radio", RADIO);
+  addToShelf(db, SIS, "radio", "radiobrowser://radio/gone");
+  addToShelf(db, SIS, "podcast", POD);
+  addToShelf(db, SIS, "audiobook", BOOK);
+  const r = (await call("/api/listen-shelves", { profile: SIS })).json;
+  assert.deepEqual(r.radio.map((x: { title: string }) => x.title), ["Station One"]);
+  assert.equal(r.podcast[0].uri, "podcastfeed://podcast_episode/e1", "the episode she is part-way through");
+  assert.equal(r.podcast[0].position, 120);
+  assert.equal(r.audiobook[0].position, 3600);
+  assert.equal(r.audiobook[0].sub, "An Author");
+});
+
+test("the default profile never gets shelves, even with uris stored under it", async (t) => {
+  const { db, ma, call } = await serve(t, ITEMS);
+  setProfileSettings(db, SIS, {});
+  // Written past the CLI's refusal, to prove the route does not depend on it.
+  db.prepare(`INSERT INTO profile_setting (profile_id, key, value, updated_at) VALUES (?, ?, ?, ?)`)
+    .run(KID, "listenShelf.radio", JSON.stringify([RADIO]), new Date().toISOString());
+  assert.deepEqual((await call("/api/listen-shelves")).json, { radio: [], podcast: [], audiobook: [] });
+  assert.deepEqual(ma.calls, []);
+});
+
+test("she can start what a parent put on a shelf, and nothing else that is not an album", async (t) => {
+  const { db, call } = await serve(t, ITEMS);
+  addToShelf(db, SIS, "radio", RADIO);
+  addToShelf(db, SIS, "podcast", POD);
+  await call("/api/listen-shelves", { profile: SIS });
+  // Past the gate means the speaker check is next: no player is configured, so 503 — not 403.
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: RADIO } })).status, 503);
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "podcastfeed://podcast_episode/e1" } })).status, 503);
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "radiobrowser://radio/other" } })).status, 403);
+});
+
+/* ── now playing ──────────────────────────────────────────────────────── */
+
+test("now playing is idle without a speaker, and reads her own speaker's queue", async (t) => {
+  const { db, ma, call } = await serve(t);
+  assert.equal((await call("/api/speaker/now", { profile: SIS })).json.state, "idle");
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = {
+    queue_id: "her-speaker", display_name: "", active: true, available: true, items: 3, state: "paused",
+    current_index: 0, index_in_buffer: 0, elapsed_time: 42, elapsed_time_last_updated: 0,
+    current_item: { queue_item_id: "q", name: "x", media_item: {
+      item_id: "t", uri: "qobuz://track/1", name: "Song", track_number: 2, duration: 200, metadata: {},
+      album: { item_id: "1", name: "Record", uri: "qobuz://album/1" }, artists: [{ item_id: "a", name: "Singer" }],
+    } },
+    next_item: null, flow_mode: false, shuffle_enabled: false, repeat_mode: "off",
+  };
+  const now = (await call("/api/speaker/now", { profile: SIS })).json;
+  assert.equal(now.state, "paused");
+  assert.equal(now.title, "Song");
+  assert.equal(now.sub, "Singer · Record");
+  assert.equal(now.uri, "qobuz://album/1");
+  assert.equal(now.elapsed, 42, "paused: the snapshot does not advance");
+});

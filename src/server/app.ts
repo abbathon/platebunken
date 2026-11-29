@@ -9,6 +9,8 @@
  *   /imageproxy/*         cover bytes, so the page only ever talks to its own origin.
  *   /api/pin              the open gate's only way onto a wall. Refused for an approval profile.
  *   /api/blocks           the parent's block list, for both children.
+ *   /api/search           the open gate's catalogue search, filtered here (openSearch.ts).
+ *   /api/listen-shelves   the radio, podcasts and books a parent chose for a profile.
  *
  * Every child route is scoped to one profile (`surfaceOf`, below). A request that names none
  * is the default profile and gets exactly what it got before profiles existed.
@@ -22,7 +24,7 @@ import { body, json, routeOf } from "./http.ts";
 import { staticServer } from "./static.ts";
 import { wireCrate } from "./crate.ts";
 import { wireStats } from "./stats.ts";
-import { appendPlay, getAlbum, recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
+import { appendPlay, crateAlphabetical, getAlbum, recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
 import { block, blockList, blocks, unblock } from "../store/blocks.ts";
 import { load, load as loadSettings, save, wireSettings } from "./settings.ts";
@@ -37,6 +39,12 @@ import { cacheOne } from "./tracks.ts";
 import * as speaker from "./speaker.ts";
 import { machineNow, parseMachineReport, recordMachine } from "./machine.ts";
 import { assignments, ownerOf, takenMessage } from "./assignments.ts";
+import type { MassClient } from "../ma/client.ts";
+import { HOME_FILE, homeFor } from "./home.ts";
+import { admit, openSearch } from "./openSearch.ts";
+import { createShelfCache, EMPTY_SHELVES, shelfUris } from "./listenShelves.ts";
+import { shelves as chosenShelves } from "../store/shelves.ts";
+import { IDLE, nowFrom } from "./nowPlaying.ts";
 
 /**
  * A failure reaching Music Assistant is a 502 and a log line, never an exception that takes
@@ -61,13 +69,28 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
 function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
+    || route === "/api/search" || route === "/api/listen-shelves"
     || route.startsWith("/api/speaker/")) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
 }
 
-export function createApp(db: DatabaseSync) {
+/**
+ * What the routes below need from Music Assistant beyond the speaker module: a catalogue
+ * search, the listening shelves and the queues. The tests pass a fake; the server passes
+ * nothing, and gets the shared connection when MA is configured and null when it is not.
+ */
+export interface AppDeps {
+  ma?: () => Promise<Pick<MassClient, "command" | "queue">>;
+}
+
+export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const serveStatic = staticServer(config.publicDir);
+  const maFor: () => Promise<Pick<MassClient, "command" | "queue">> | null =
+    deps.ma ?? (() => (maConfigured() ? speaker.ma() : null));
+  /** MA, or null when it is not configured or will not answer. Never throws. */
+  const maOrNull = async () => { try { return (await maFor()) ?? null; } catch { return null; } };
+  const shelfCache = createShelfCache();
 
   /**
    * The default profile is PROFILE_ID, as it has been since schema v1. `index.ts` makes sure
@@ -219,6 +242,8 @@ export function createApp(db: DatabaseSync) {
         const payload = await body(req);
         const uri = String(payload.uri ?? "");
         if (!uri) return json(res, 400, { ok: false, error: "no album uri" });
+        // A record she found in search is written down now, and then judged like any other.
+        if (policy.gate !== "approval") admit(db, profileId, uri);
         if (!policy.maySelfPin(getAlbum(db, uri), blockList(db))) {
           return json(res, 403, { ok: false, error: "not allowed on this wall" });
         }
@@ -451,6 +476,50 @@ export function createApp(db: DatabaseSync) {
         }
       }
 
+      /**
+       * Her search (openSearch.ts). Refused outright for a profile whose search switch is off
+       * or whose gate is the approval gate, before Music Assistant is asked anything: his crate
+       * has one door, and a result list would be a second one.
+       */
+      if (route === "/api/search" && method === "GET") {
+        if (policy.gate === "approval" || !profile.search) return json(res, 403, { results: [] });
+        const q = new URL(req.url ?? "/", "http://localhost").searchParams.get("q") ?? "";
+        const client = await maOrNull();
+        // Nothing to search with is an empty answer, not an error: the child never sees one.
+        if (!client) return json(res, 200, { results: [] });
+        try {
+          const pinned = new Set(crateAlphabetical(db, profileId).map((a) => a.uri));
+          return json(res, 200, { results: await openSearch(db, client, profileId, policy, q, pinned) });
+        } catch (e) {
+          console.error(`[search] ${(e as Error).message}`);
+          return json(res, 200, { results: [] });
+        }
+      }
+
+      /**
+       * The radio, podcasts and books a parent chose (store/shelves.ts), as MA describes them
+       * now. Empty, never an error, when nothing is chosen or MA cannot say: the page hides a
+       * shelf with nothing on it. Only her home has these shelves; his crate never asks.
+       */
+      if (route === "/api/listen-shelves" && method === "GET") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, EMPTY_SHELVES);
+        const chosen = chosenShelves(db, profileId);
+        if (!chosen.radio.length && !chosen.podcast.length && !chosen.audiobook.length) return json(res, 200, EMPTY_SHELVES);
+        return json(res, 200, await shelfCache.get(profileId, await maOrNull(), chosen));
+      }
+
+      /**
+       * What is on this profile's speaker now, for her now-playing bar. From the queue MA last
+       * pushed (nowPlaying.ts): no round trip, and idle whenever anything is missing.
+       */
+      if (route === "/api/speaker/now" && method === "GET") {
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        if (!client) return json(res, 200, IDLE);
+        const coverFor = (uri: string) => getAlbum(db, uri)?.coverProxyId ?? null;
+        return json(res, 200, nowFrom(client.queue(out), Date.now() / 1000, coverFor));
+      }
+
       /* ── settings ─────────────────────────────────────────────────────── */
       if (route === "/api/settings" && method === "GET") {
         return json(res, 200, wireSettings(db, profileId));
@@ -577,7 +646,10 @@ export function createApp(db: DatabaseSync) {
           payload = await body(req);
           const uri = String(payload.uri ?? "");
           if (!uri) return json(res, 400, { error: "no album uri" });
-          if (!policy.mayPlay(getAlbum(db, uri), blockList(db))) {
+          admit(db, profileId, uri);
+          // A clean album, or something a parent put on her listening shelves.
+          const fromShelf = () => shelfUris(chosenShelves(db, profileId), shelfCache.last(profileId)).has(uri);
+          if (!policy.mayPlay(getAlbum(db, uri), blockList(db)) && !fromShelf()) {
             return json(res, 403, { error: "not allowed on this wall" });
           }
         }
@@ -633,6 +705,11 @@ export function createApp(db: DatabaseSync) {
         if (route === "/" || route === "/index.html") {
           const bind = bindingCookie(req.url);
           if (bind) res.setHeader("set-cookie", bind);
+          // Which home this kiosk gets (home.ts). The crate unless the bound profile is hers;
+          // an unknown id gets the crate too, whose every call then answers 404 (sleepy).
+          const id = requestedProfile(req, "child");
+          const home = homeFor(!id || id === config.profile.id ? defaultProfile() : getProfile(db, id));
+          if (home !== "crate" && await serveStatic(HOME_FILE[home], res)) return;
         }
         if (await serveStatic(route, res)) return;
         // Single page, no client-side router: anything else is genuinely not here. Do NOT
