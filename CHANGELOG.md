@@ -45,7 +45,24 @@ Nothing here is deployed. See `docs/plans/2026-11-29-studio-and-sibling.md`.
   page and for the parent's weekly digest. The page does not use them yet.
 - `pb profiles` and `pb profile <id> --label --gate [--text] [--search]`, the only way to set a
   gate.
+- The parent's answers on profiles are in the plan's §5.8 (`feature/profiles-followup`).
+- Listens are followed on every profile's speaker, not only the default profile's. Each listen
+  is stored under the profile whose speaker it was heard on and sent to that profile's own
+  ListenBrainz account: `LISTENBRAINZ_TOKEN` for the default profile, as before, and
+  `LISTENBRAINZ_TOKEN__<ID>` for any other (`.env.example`). No token means nothing is sent for
+  that profile. A token copied from another profile, or a variable that two profile ids map to,
+  is refused and the boot log says so. The boot log also says, per profile, which speaker it
+  has and whether ListenBrainz is on. There is still no loved feedback, for either profile.
+- `/admin` → Søk shows blocked records marked "blokkert", with an unblock button instead of
+  "Legg til". A request for a blocked record is refused with a reason.
+- `/admin` → Uke, a tab that appears only when an open-with-review profile exists: what was
+  pinned and played in the last 7 days, with buttons to block the record or the artist, or to
+  undo a block. The digest data now includes the block keys (`blocks`).
 
 ### Changed
+- Two profiles can no longer share a speaker. Choosing one that another profile uses (the
+  default profile's is the server-wide speaker) is a 409 that names that profile, from both
+  `PUT /api/settings` and `POST /api/speaker/target`. The kiosk's speaker list shows such a
+  speaker greyed out, with "brukes av …". Nothing changes for a household with one profile.
 - Docs: the kiosk's speaker is a Marshall Stanmore (RCA), not the Klipsch R-14PM.
 - Docs: the time-of-day volume ceiling is dropped; instruments get a limiter instead.

@@ -136,6 +136,10 @@ Built and tested; `src/server/scrobble.ts`, 15 tests in `scrobble.test.ts`.
 **Not enabled.** `LISTENBRAINZ_TOKEN` is empty, and an empty token disables submission entirely
 — silent, not broken. It stays that way until the operator creates the account and fills it in.
 
+**A second child, a second account** (2026-11-29, plan §5.8). Each other profile has its own
+generic account in `LISTENBRAINZ_TOKEN__<ID>`, with the same rules: never named in this repo,
+public by design, no loved feedback. A token copied from another profile is refused.
+
 **Not yet verified end to end**, because that requires both a token and a record actually
 playing, and nothing in this project has ever made a sound. The first real submission should be
 watched: confirm a 200, then confirm the listen appears on the account with the right artist,
