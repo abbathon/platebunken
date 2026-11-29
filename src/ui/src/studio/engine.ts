@@ -1,0 +1,216 @@
+/**
+ * The studio's sound: pads and keys played in Web Audio, in the kiosk page.
+ *
+ *   pad / key voices ─► inst ─► filter (knob 1) ─┬──────────────► sum ─► compressor ─► ceiling ─► analyser ─► out
+ *                                                └► echo (knob 0) ┘        (limiter)   (WaveShaper)  (visualiser tap)
+ *
+ * The record does NOT pass through here. It plays from squeezelite, outside the browser, so
+ * mix/duck/pause are done to it by the server (src/server/studio.ts), and this graph only ever
+ * carries what the child plays.
+ *
+ * **The limiter is the reason this graph has a shape** (plan §0): a drum pad hit at full
+ * velocity is a sharp peak a record never has, and twenty of them at once is a child with both
+ * hands on the pads. Two stages:
+ *   1. A DynamicsCompressor set as hard as it goes — no knee, ratio 20, 1 ms attack. It does the
+ *      musical part, but it is not a brickwall: its attack lets the first milliseconds of a
+ *      transient through, and Chromium adds automatic makeup gain after it.
+ *   2. So a WaveShaper after it, whose curve (voices.ts `ceilingCurve`) is the identity at
+ *      ordinary levels and bends into −1 dBFS. A WaveShaper cannot output more than its curve's
+ *      end points, so this is the guarantee, and it is tested where it can be: in voices.test.ts.
+ *
+ * Under `audio_stack: pipewire` this reaches the Scarlett through PipeWire beside squeezelite.
+ * Under `alsa` the kiosk's browser user has no sound device at all (ARCHITECTURE §7.2), so the
+ * studio is silent there: it needs the PipeWire switch.
+ */
+import type { Bank, StudioEvent } from "./midi.ts";
+import { DRUMS, FUN, NOTES, POLYSYNTH, type HeldVoice, type KeyInstrument, type PadKit, type VoiceKit } from "./synth.ts";
+import {
+  CEILING, KNOBS, MAX_KEY_VOICES, MAX_ONE_SHOTS, VoicePool, ceilingCurve, knobStep, toBands, velocityGain,
+} from "./voices.ts";
+
+export interface EngineOptions {
+  /** Bank 1, 2, 3. Defaults to the synthesised drums, fun sounds and pentatonic mallet. */
+  kits?: readonly [PadKit, PadKit, PadKit];
+  keys?: KeyInstrument;
+  /** For a test or a page that already owns one. Otherwise the engine makes its own. */
+  context?: AudioContext;
+}
+
+/** The instrument bus's level before the limiter: headroom for a few pads at once. */
+const INST_LEVEL = 0.7;
+const ECHO_S = 0.28;
+
+export class StudioEngine {
+  readonly ctx: AudioContext;
+  /** After the limiter: exactly what the speaker gets from the studio. For the visualiser. */
+  readonly analyser: AnalyserNode;
+
+  readonly #kits: readonly [PadKit, PadKit, PadKit];
+  readonly #keys: KeyInstrument;
+  readonly #inst: GainNode;
+  readonly #filter: BiquadFilterNode;
+  readonly #echoWet: GainNode;
+  readonly #echoFeedback: GainNode;
+  readonly #noise: AudioBuffer;
+  readonly #pool = new VoicePool<HeldVoice>(MAX_KEY_VOICES);
+  readonly #knobs: number[] = KNOBS.map((k) => k.initial);
+  #sounding = 0;
+  #detune = 0;
+  #bins: Uint8Array<ArrayBuffer>;
+  #time: Uint8Array<ArrayBuffer>;
+  #closed = false;
+
+  constructor(opts: EngineOptions = {}) {
+    this.#kits = opts.kits ?? [DRUMS, FUN, NOTES];
+    this.#keys = opts.keys ?? POLYSYNTH;
+    // "interactive" asks for the smallest buffer the device allows; latency is the feel.
+    const ctx = (this.ctx = opts.context ?? new AudioContext({ latencyHint: "interactive" }));
+
+    this.#inst = ctx.createGain();
+    this.#inst.gain.value = INST_LEVEL;
+    this.#filter = ctx.createBiquadFilter();
+    this.#filter.type = "lowpass";
+    this.#filter.Q.value = 2;
+    const sum = ctx.createGain();
+    const delay = ctx.createDelay(1);
+    delay.delayTime.value = ECHO_S;
+    this.#echoFeedback = ctx.createGain();
+    this.#echoWet = ctx.createGain();
+
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -10;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.1;
+    const ceiling = ctx.createWaveShaper();
+    ceiling.curve = ceilingCurve(2049, CEILING);
+    // Oversampled, so the bend into the ceiling does not alias into a fizz on loud hits.
+    ceiling.oversample = "2x";
+
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 1024;
+    this.analyser.smoothingTimeConstant = 0.55;
+    this.#bins = new Uint8Array(this.analyser.frequencyBinCount);
+    this.#time = new Uint8Array(this.analyser.fftSize);
+
+    this.#inst.connect(this.#filter);
+    this.#filter.connect(sum);
+    this.#filter.connect(delay);
+    delay.connect(this.#echoFeedback).connect(delay);
+    delay.connect(this.#echoWet).connect(sum);
+    sum.connect(limiter).connect(ceiling).connect(this.analyser).connect(ctx.destination);
+
+    const noise = (this.#noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate));
+    const ch = noise.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1;
+
+    for (let i = 0; i < KNOBS.length; i++) this.#applyKnob(i);
+  }
+
+  /**
+   * Resume a suspended context. The kiosk runs Chromium with
+   * `--autoplay-policy=no-user-gesture-required`, so this is a formality there; anywhere else
+   * a context made before a tap starts suspended, and the first tap must wake it.
+   */
+  wake(): void {
+    if (this.ctx.state === "suspended" && !this.#closed) void this.ctx.resume().catch(() => {});
+  }
+
+  /** True while anything is sounding or held — what counts as "he is playing". */
+  get busy(): boolean { return this.#pool.size > 0 || this.#sounding > 0; }
+  get held(): boolean { return this.#pool.size > 0; }
+
+  play(e: StudioEvent): void {
+    if (this.#closed) return;
+    this.wake();
+    if (e.kind === "pad") this.pad(e.bank, e.index, e.velocity);
+    else if (e.kind === "key") e.on ? this.keyOn(e.note, e.velocity) : this.keyOff(e.note);
+    else this.knob(e);
+  }
+
+  pad(bank: Bank, index: number, velocity: number): void {
+    const hit = this.#kits[bank]?.pads[index];
+    if (!hit || this.#sounding >= MAX_ONE_SHOTS) return;
+    hit(this.#voiceKit(), this.#inst, this.ctx.currentTime, velocityGain(velocity));
+  }
+
+  keyOn(note: number, velocity: number): void {
+    const t = this.ctx.currentTime;
+    const voice = this.#keys.start(this.#voiceKit(), this.#inst, note, velocityGain(velocity), t);
+    this.#pool.add(note, voice)?.voice.stop(t);
+  }
+
+  keyOff(note: number): void {
+    this.#pool.remove(note)?.stop(this.ctx.currentTime);
+  }
+
+  /** Let go of every held key. For a lost connection or the studio being turned off. */
+  allOff(): void {
+    const t = this.ctx.currentTime;
+    for (const v of this.#pool.clear()) v.stop(t);
+  }
+
+  knob(e: Extract<StudioEvent, { kind: "knob" }>): void {
+    if (e.index < 0 || e.index >= this.#knobs.length) return;
+    this.#knobs[e.index] = knobStep(this.#knobs[e.index], e);
+    this.#applyKnob(e.index);
+  }
+
+  /**
+   * Fill `bands` (0..1, log-spaced) and `wave` (−1..1) from what the studio is playing, in the
+   * shape visualiser.ts draws. Returns false when there is nothing audible.
+   */
+  readBands(bands: Float32Array, wave: Float32Array): boolean {
+    if (this.#closed) return false;
+    this.analyser.getByteFrequencyData(this.#bins);
+    const any = toBands(this.#bins, this.ctx.sampleRate, bands);
+    if (any) {
+      this.analyser.getByteTimeDomainData(this.#time);
+      const step = this.#time.length / wave.length;
+      for (let i = 0; i < wave.length; i++) wave[i] = (this.#time[Math.floor(i * step)] - 128) / 128;
+    }
+    return any;
+  }
+
+  async close(): Promise<void> {
+    if (this.#closed) return;
+    this.allOff();
+    this.#closed = true;
+    await this.ctx.close().catch(() => {});
+  }
+
+  #applyKnob(i: number): void {
+    const v = this.#knobs[i], t = this.ctx.currentTime;
+    switch (KNOBS[i].name) {
+      case "echo":
+        // Feedback stops at 0.55 so the echo always dies away; it never runs into a howl.
+        this.#echoWet.gain.setTargetAtTime(v * 0.5, t, 0.03);
+        this.#echoFeedback.gain.setTargetAtTime(v * 0.55, t, 0.03);
+        break;
+      case "filter":
+        // 350 Hz to 18 kHz, exponential: closed is muffled but still clearly playing.
+        this.#filter.frequency.setTargetAtTime(350 * (18_000 / 350) ** v, t, 0.03);
+        break;
+      case "pitch":
+        // ±1 octave, applied to voices that start from now on.
+        this.#detune = Math.round((v - 0.5) * 2400);
+        break;
+    }
+  }
+
+  #voiceKit(): VoiceKit {
+    return {
+      ctx: this.ctx,
+      noise: this.#noise,
+      detune: this.#detune,
+      started: (src) => {
+        this.#sounding++;
+        src.onended = () => {
+          this.#sounding--;
+          src.disconnect();
+        };
+      },
+    };
+  }
+}

@@ -14,6 +14,7 @@
  * now: `vite dev` proxies to this server, so what is developed against is what ships.
  */
 import { MassClient } from "../ma/client.ts";
+import type { PlaybackState } from "../ma/types.ts";
 import { createListenTracker, type Listen, type ListenTracker, type NowPlaying } from "../ma/listens.ts";
 import { createScrobbler } from "./scrobble.ts";
 import { config, maConfigured } from "./config.ts";
@@ -240,6 +241,25 @@ export async function setVolume(step: unknown, steps: unknown): Promise<number |
 }
 
 export const playPause = async () => { await (await ma()).playPause(target()); };
+
+/**
+ * For the studio's duck and pause (studio.ts), which act on a player by id rather than on
+ * `target()`: what it ducked must be put back on the same speaker even if the parent has
+ * switched output in between. State and volume come from MA's PLAYER_UPDATED events, which
+ * the client keeps, so reading them costs no round trip.
+ */
+export async function playerNow(id: string): Promise<{ state: PlaybackState; volume: number | null } | null> {
+  const p = (await ma()).player(id);
+  if (!p) return null;
+  return { state: p.playback_state, volume: p.volume_level };
+}
+export const setPlayerVolume = async (id: string, level: number) => { await (await ma()).setVolume(id, level); };
+export const pausePlayer = async (id: string) => { await (await ma()).pause(id); };
+/**
+ * A toggle, not a play: `players/cmd/play_pause` is the command this project already uses and
+ * has watched work. The caller checks that the player is paused first, so the toggle resumes.
+ */
+export const resumePlayer = async (id: string) => { await (await ma()).playPause(id); };
 export const next = async () => { await (await ma()).next(target()); };
 
 /**

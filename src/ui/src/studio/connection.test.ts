@@ -1,0 +1,191 @@
+/**
+ * The page's link to the kiosk's MIDI helper, and what it tells the server.
+ *
+ * Both run with a fake socket and a fake clock, so the timing rules can be checked exactly:
+ * the reconnect backoff that keeps a dev laptop with no helper quiet, and the activity reports
+ * the server uses to duck or pause the record — which must always end in an "idle", or the
+ * record stays quiet.
+ *
+ *   node --test src/ui/
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { backoffMs, studioConnection, type SocketLike } from "./connection.ts";
+import { ActivityReporter, IDLE_MS, REPORT_MS } from "./activity.ts";
+import type { StudioEvent } from "./midi.ts";
+
+function clock() {
+  let now = 0, seq = 0;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  return {
+    now: () => now,
+    setTimeout: (fn: () => void, ms: number) => { const id = ++seq; timers.set(id, { at: now + ms, fn }); return id; },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    advance(ms: number) {
+      const end = now + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        timers.delete(due[0]);
+        now = due[1].at;
+        due[1].fn();
+      }
+      now = end;
+    },
+    pending: () => timers.size,
+  };
+}
+
+class FakeSocket implements SocketLike {
+  static all: FakeSocket[] = [];
+  binaryType = "";
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  closed = false;
+  readonly url: string;
+  constructor(url: string) { this.url = url; FakeSocket.all.push(this); }
+  close() { this.closed = true; }
+  open() { this.onopen?.(); }
+  drop() { this.onclose?.(); }
+  send(data: unknown) { this.onmessage?.({ data }); }
+}
+
+function setup() {
+  FakeSocket.all = [];
+  const c = clock();
+  const events: StudioEvent[] = [];
+  const conn = studioConnection({
+    onEvent: (e) => events.push(e),
+    socket: (url) => new FakeSocket(url),
+    setTimeout: c.setTimeout, clearTimeout: c.clearTimeout,
+  });
+  return { c, events, conn, last: () => FakeSocket.all[FakeSocket.all.length - 1] };
+}
+
+test("the backoff doubles from two seconds and stops at thirty", () => {
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 10, 50].map(backoffMs), [2000, 4000, 8000, 16000, 30000, 30000, 30000, 30000]);
+});
+
+test("nothing connects until it is started, and nothing after it is stopped", () => {
+  const { c, conn } = setup();
+  assert.equal(FakeSocket.all.length, 0);
+  conn.start();
+  assert.equal(FakeSocket.all.length, 1);
+  assert.equal(FakeSocket.all[0].url, "ws://127.0.0.1:8787");
+  conn.stop();
+  assert.equal(FakeSocket.all[0].closed, true);
+  c.advance(120_000);
+  assert.equal(FakeSocket.all.length, 1, "a stopped connection never comes back by itself");
+});
+
+test("a missing helper is retried with backoff, and a success resets it", () => {
+  const { c, conn, last } = setup();
+  conn.start();
+  last().drop();
+  c.advance(1999);
+  assert.equal(FakeSocket.all.length, 1);
+  c.advance(1);
+  assert.equal(FakeSocket.all.length, 2);
+  last().drop();
+  c.advance(4000);
+  assert.equal(FakeSocket.all.length, 3);
+  last().open();
+  last().drop();
+  c.advance(2000);
+  assert.equal(FakeSocket.all.length, 4, "after an open, the next retry is the short one again");
+  conn.stop();
+});
+
+test("frames become studio events; the device list decides who is the pads", () => {
+  const { conn, events, last } = setup();
+  conn.start();
+  last().open();
+  last().send('{"devices":[{"index":0,"id":"JP1","name":"JAMJUM JP-1"},{"index":1,"id":"A50","name":"PSS-A50"}]}');
+  last().send(new Uint8Array([0, 0x90, 36, 127]).buffer);
+  last().send(new Uint8Array([1, 0x90, 60, 127]).buffer);
+  assert.deepEqual(events, [
+    { kind: "pad", bank: 0, index: 0, velocity: 1 },
+    { kind: "key", note: 60, velocity: 1, on: true },
+  ]);
+  conn.stop();
+});
+
+test("losing the helper lets go of held keys", () => {
+  const { conn, events, last } = setup();
+  conn.start();
+  last().open();
+  last().send('{"devices":[{"index":1,"id":"A50","name":"PSS-A50"}]}');
+  last().send(new Uint8Array([1, 0x90, 60, 127]).buffer);
+  last().drop();
+  assert.deepEqual(events.at(-1), { kind: "key", note: 60, velocity: 0, on: false });
+  conn.stop();
+});
+
+test("stopping lets go of held keys too", () => {
+  const { conn, events, last } = setup();
+  conn.start();
+  last().open();
+  last().send(new Uint8Array([3, 0x90, 64, 100]).buffer);
+  conn.stop();
+  assert.deepEqual(events.at(-1), { kind: "key", note: 64, velocity: 0, on: false });
+});
+
+function reporter(held = () => false) {
+  const c = clock();
+  const sent: { at: number; playing: boolean }[] = [];
+  const r = new ActivityReporter({
+    send: (playing) => sent.push({ at: c.now(), playing }),
+    held, now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout,
+  });
+  return { c, r, sent };
+}
+
+test("the first hit is reported at once", () => {
+  const { r, sent } = reporter();
+  r.played();
+  assert.deepEqual(sent, [{ at: 0, playing: true }]);
+});
+
+test("a flurry of hits is reported at most every half second", () => {
+  const { c, r, sent } = reporter();
+  for (let t = 0; t < 2000; t += 50) { r.played(); c.advance(50); }
+  const playing = sent.filter((s) => s.playing);
+  assert.ok(playing.length >= 4 && playing.length <= 5, `${playing.length} reports`);
+  for (let i = 1; i < playing.length; i++) assert.ok(playing[i].at - playing[i - 1].at >= REPORT_MS);
+});
+
+test("idle is reported once, after 2.5 s with nothing played", () => {
+  const { c, r, sent } = reporter();
+  r.played();
+  c.advance(IDLE_MS - 1);
+  assert.equal(sent.filter((s) => !s.playing).length, 0);
+  c.advance(600);
+  assert.deepEqual(sent.filter((s) => !s.playing).length, 1);
+  c.advance(60_000);
+  assert.equal(sent.filter((s) => !s.playing).length, 1, "and only once");
+  assert.equal(c.pending(), 0, "with no timer left running");
+});
+
+test("a held key keeps him playing, with a heartbeat so the server does not time out", () => {
+  let held = true;
+  const { c, r, sent } = reporter(() => held);
+  r.played();
+  c.advance(10_000);
+  assert.equal(sent.filter((s) => !s.playing).length, 0);
+  assert.ok(sent.filter((s) => s.playing).length >= 4, "heartbeats while held");
+  held = false;
+  c.advance(IDLE_MS + 600);
+  assert.equal(sent.at(-1)!.playing, false);
+});
+
+test("stop sends idle if he was playing, so turning the studio off never leaves the record ducked", () => {
+  const { c, r, sent } = reporter();
+  r.played();
+  r.stop();
+  assert.deepEqual(sent.at(-1), { at: 0, playing: false });
+  assert.equal(c.pending(), 0);
+  r.stop();
+  assert.equal(sent.length, 2, "a second stop says nothing");
+});
