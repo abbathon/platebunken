@@ -156,6 +156,17 @@ Two prototype rounds; the first was rejected as generic. In round two the parent
 The prototypes stay on `prototype/studio-v2` and `prototype/shelves-v2` as the primary source. Their
 design briefs are in `.impeccable/surfaces/`.
 
+## 2d. Older child: practice, games and scoring are allowed (2026-11-29)
+
+The parent knowingly reversed "the device never asks the child a question" **for the older child's
+profile only**:
+- **Keyboard practice (K7):** all three modes are allowed. "Follow the lights" plays on regardless,
+  "wait mode" pauses at each note until the right key is pressed, and scoring is a mode. Gamification
+  is welcome.
+- **Karaoke (K8):** pitch scoring exists as a mode she can choose.
+- **The younger child keeps the absolute rule:** no questions, scores, streaks or rewards. The
+  switches are per profile, and his profile has no way to turn them on.
+
 ## 3. Open, to grill later
 
 - Her laptop and the school session.
