@@ -183,3 +183,47 @@
     daemon_reload: "{{ cpu_epp_unit.changed }}"
     state: "{{ 'restarted' if cpu_epp_unit.changed else 'started' }}"
   when: ((cpu_energy_preference | length > 0) or (acpi_platform_profile | length > 0)) and not ansible_check_mode
+
+- name: The built-in camera's driver never loads
+  tags: [privacy]
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/platebunken-no-webcam.conf
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/base. No camera in a child's bedroom.
+      blacklist uvcvideo
+      install uvcvideo /bin/false
+    mode: "0644"
+  when: kiosk_disable_webcam
+
+- name: Unload it now if it is loaded
+  tags: [privacy]
+  ansible.builtin.command: modprobe -r uvcvideo
+  register: uvc_unload
+  changed_when: uvc_unload.rc == 0
+  failed_when: false
+  when: kiosk_disable_webcam and not ansible_check_mode
+
+- name: The camera block is gone when the setting is off
+  tags: [privacy]
+  ansible.builtin.file:
+    path: /etc/modprobe.d/platebunken-no-webcam.conf
+    state: absent
+  when: not kiosk_disable_webcam
+
+- name: Built-in microphone off unit
+  tags: [privacy]
+  ansible.builtin.template:
+    src: platebunken-no-internal-mic.service.j2
+    dest: /etc/systemd/system/platebunken-no-internal-mic.service
+    mode: "0644"
+  register: nomic_unit
+  when: kiosk_disable_internal_mic
+
+- name: Built-in microphone is off now and at every boot
+  tags: [privacy]
+  ansible.builtin.systemd:
+    name: platebunken-no-internal-mic.service
+    enabled: true
+    daemon_reload: "{{ nomic_unit.changed }}"
+    state: "{{ 'restarted' if nomic_unit.changed else 'started' }}"
+  when: kiosk_disable_internal_mic and not ansible_check_mode
