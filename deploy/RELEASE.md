@@ -15,8 +15,8 @@ be deployed.
   - Rollback: put the previous tag back in `.env` and run `up -d`. The old image still reads
     a v7 store, so no restore is needed unless data is damaged.
 - **`.env` keys:**
-  - **Check, don't change:** `PROFILE_ID`. The existing child's data is keyed by it, so it must
-    keep its current value. If it is unset, the code default applies; keep it unset.
+  - **Check, don't change:** `PROFILE_ID`. It is set to `child_a` on the host (checked
+    2026-11-29). The existing child's data is keyed by it, so it must keep that value.
   - **Add:** `LISTENBRAINZ_TOKEN__<PROFILE ID>`, the second child's ListenBrainz token. The
     profile id is written upper-cased, with `-` as `_`. The value lives in Bitwarden `mgmt`. It must
     not equal `LISTENBRAINZ_TOKEN`; the server refuses a copied token. After the restart, the boot
