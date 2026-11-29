@@ -47,12 +47,30 @@ Nothing here is deployed. See `docs/plans/2026-11-29-studio-and-sibling.md`.
   off. Back up with `pb backup` before deploying.
 - A kiosk is bound to a profile by its launch URL, `/?profile=<id>`, which sets a cookie. A
   request that names no profile gets the default profile (`PROFILE_ID`), exactly as before.
-- The open gate: plays and pins (`POST /api/pin`) only records Qobuz marks clean. An unmarked
-  record counts as explicit.
+- The open gate: plays and pins (`POST /api/pin`) only what passes the profile's explicit
+  filter and is not blocked. The filter is the parent's, `pb profile <id> --explicit
+  strict|marked|off` (schema v7 column `explicit_filter`, default `marked`): strict passes only
+  records marked clean, marked hides only records a provider marked explicit, off filters
+  nothing. Under strict, a provider with no explicit metadata (Qobuz never says "clean") is
+  invisible. See the plan's §5.9.
 - A block list for both children (`/api/blocks`). It hides an artist or a record from crates,
   shelves, the review queue, pins and her play path. Unblocking puts everything back.
-- `GET /api/profile`, `GET /api/profiles`, `GET /api/review/digest?profile=&days=`: data for her
-  page and for the parent's weekly digest. The page does not use them yet.
+- `GET /api/profile` (now with `explicitFilter`), `GET /api/profiles`,
+  `GET /api/review/digest?profile=&days=`: data for her page and for the parent's weekly digest.
+- Her home, **Veggen** (plan §5.10): a kiosk bound to a profile with the open gate and text and
+  search on is served `her.html` instead of the crate. A light wall of the records she pinned,
+  radio as round buttons and hørespill/podcasts/books with a resume bar below, a floating
+  now-playing bar (pause, next, volume) and a search palette on `/`. Fully keyboard-driven.
+  Dims to a dusk variant from 19:00 to 07:00. The crate's page and its default kiosk are
+  unchanged.
+- `GET /api/search`: her search, across every Music Assistant provider, filtered by her explicit
+  filter and the block list before it leaves the server. A release any provider marked explicit
+  is dropped in every copy. 403 with no results for an approval profile or with search off.
+- `GET /api/listen-shelves` and `pb profile <id> --shelf radio|podcast|audiobook
+  [list | add <uri> | remove <uri>]`: the stations, podcasts and audiobooks a parent chose for
+  her, resolved through Music Assistant with resume positions. Empty, never an error, until the
+  MA providers are set up.
+- `GET /api/speaker/now`: what is playing on the profile's speaker, for her now-playing bar.
 - `pb profiles` and `pb profile <id> --label --gate [--text] [--search]`, the only way to set a
   gate.
 - The parent's answers on profiles are in the plan's §5.8 (`feature/profiles-followup`).

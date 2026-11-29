@@ -10,7 +10,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isClean, policyFor } from "./gate.ts";
+import { isClean, passesExplicit, policyFor } from "./gate.ts";
 import type { BlockList } from "../store/blocks.ts";
 
 const none: BlockList = { size: 0, isBlocked: () => false, matching: () => [] };
@@ -35,8 +35,27 @@ test("approval: the child never pins, never searches, and play is unchanged", ()
   assert.equal(p.mayPlay(null, none), true);
 });
 
-test("open-with-review: plays and pins only what is clean and not blocked", () => {
+test("the three explicit filters", () => {
+  for (const [f, clean, marked, unmarked] of [["strict", true, false, false], ["marked", true, false, true], ["off", true, true, true]] as const) {
+    assert.equal(passesExplicit(f, false), clean, `${f}: clean`);
+    assert.equal(passesExplicit(f, true), marked, `${f}: marked explicit`);
+    assert.equal(passesExplicit(f, null), unmarked, `${f}: unmarked`);
+    assert.equal(passesExplicit(f, undefined), unmarked, `${f}: no field at all`);
+  }
+  assert.throws(() => passesExplicit("loose" as never, false));
+});
+
+test("the default open filter is marked: unmarked passes, marked explicit does not", () => {
   const p = policyFor("open-with-review");
+  assert.equal(p.explicitFilter, "marked");
+  assert.equal(p.mayPlay(a("A", null), none), true);
+  assert.equal(p.mayPlay(a("A", true), none), false);
+  assert.equal(p.mayPlay(a("A", false), blocking("A")), false, "the block list applies in every mode");
+  assert.equal(policyFor("open-with-review", "off").mayPlay(a("A", true), blocking("A")), false, "even with the filter off");
+});
+
+test("open-with-review, strict: plays and pins only what is clean and not blocked", () => {
+  const p = policyFor("open-with-review", "strict");
   assert.equal(p.mayPlay(a("A", false), none), true);
   assert.equal(p.mayPlay(a("A", true), none), false);
   assert.equal(p.mayPlay(a("A", null), none), false, "absent is never clean");
@@ -47,8 +66,15 @@ test("open-with-review: plays and pins only what is clean and not blocked", () =
   assert.equal(p.maySelfPin(a("A", null), none), false);
 });
 
-test("open-with-review: search hides explicit, unmarked and blocked results, in order", () => {
-  const p = policyFor("open-with-review");
+test("approval ignores the filter entirely", () => {
+  for (const f of ["strict", "marked", "off"] as const) {
+    assert.deepEqual(policyFor("approval", f).filterSearch([a("A", false)], none), []);
+    assert.equal(policyFor("approval", f).maySelfPin(a("A", false), none), false);
+  }
+});
+
+test("open-with-review, strict: search hides explicit, unmarked and blocked results, in order", () => {
+  const p = policyFor("open-with-review", "strict");
   const results = [a("A", false), a("B", true), a("C", null), a("D", false), a("E", false)];
   assert.deepEqual(p.filterSearch(results, blocking("D")).map((r) => r.artist), ["A", "E"]);
 });
@@ -56,4 +82,5 @@ test("open-with-review: search hides explicit, unmarked and blocked results, in 
 test("an unknown gate is refused rather than defaulted", () => {
   // A typo must not quietly become the open gate — or the closed one, which would hide the bug.
   assert.throws(() => policyFor("open" as never));
+  assert.throws(() => policyFor("open-with-review", "loose" as never));
 });

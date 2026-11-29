@@ -9,18 +9,25 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getAlbum } from "./crate.ts";
 import { blockList } from "./blocks.ts";
+import { passesExplicit } from "../server/gate.ts";
 
 export const GATES = ["approval", "open-with-review"] as const;
 export type Gate = (typeof GATES)[number];
+
+/** How the open gate treats the explicit flag (server/gate.ts, schema v7). */
+export const EXPLICIT_FILTERS = ["strict", "marked", "off"] as const;
+export type ExplicitFilter = (typeof EXPLICIT_FILTERS)[number];
 
 export interface Profile {
   id: string;
   label: string;
   gate: Gate;
-  /** Words on screen. The page does not read this yet. */
+  /** Words on screen. Her page (Veggen) needs this and search both on (server/home.ts). */
   text: boolean;
-  /** A search box. The page does not read this yet. */
+  /** A search box. */
   search: boolean;
+  /** The open gate's explicit filter, set by the parent. Unused for an approval profile. */
+  explicitFilter: ExplicitFilter;
 }
 
 const toProfile = (r: Record<string, unknown>): Profile => ({
@@ -29,6 +36,7 @@ const toProfile = (r: Record<string, unknown>): Profile => ({
   gate: r.gate as Gate,
   text: r.text_on === 1,
   search: r.search_on === 1,
+  explicitFilter: (r.explicit_filter ?? "marked") as ExplicitFilter,
 });
 
 export function getProfile(db: DatabaseSync, id: string): Profile | null {
@@ -52,6 +60,8 @@ export interface ProfileInput {
   gate: Gate;
   text?: boolean;
   search?: boolean;
+  /** Left as it is on an existing profile when not given; `marked` for a new one. */
+  explicitFilter?: ExplicitFilter;
 }
 
 /**
@@ -65,11 +75,17 @@ export interface ProfileInput {
 export function createProfile(db: DatabaseSync, p: ProfileInput): Profile {
   if (!PROFILE_ID.test(p.id)) throw new Error(`Profile id "${p.id}" must be 1-32 of A-Z a-z 0-9 _ -.`);
   if (!GATES.includes(p.gate)) throw new Error(`Unknown gate "${p.gate}". Use ${GATES.join(" or ")}.`);
+  if (p.explicitFilter !== undefined && !EXPLICIT_FILTERS.includes(p.explicitFilter)) {
+    throw new Error(`Unknown explicit filter "${p.explicitFilter}". Use ${EXPLICIT_FILTERS.join(", ")}.`);
+  }
+  // An update that does not name a filter keeps the one the parent set before.
+  const keep = p.explicitFilter === undefined ? 1 : 0;
   db.prepare(
-    `INSERT INTO profile (id, label, created_at, gate, text_on, search_on) VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO profile (id, label, created_at, gate, text_on, search_on, explicit_filter) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET label = excluded.label, gate = excluded.gate,
-       text_on = excluded.text_on, search_on = excluded.search_on`,
-  ).run(p.id, p.label, new Date().toISOString(), p.gate, p.text ? 1 : 0, p.search ? 1 : 0);
+       text_on = excluded.text_on, search_on = excluded.search_on,
+       explicit_filter = CASE WHEN ? THEN profile.explicit_filter ELSE excluded.explicit_filter END`,
+  ).run(p.id, p.label, new Date().toISOString(), p.gate, p.text ? 1 : 0, p.search ? 1 : 0, p.explicitFilter ?? "marked", keep);
   return getProfile(db, p.id)!;
 }
 
@@ -82,6 +98,15 @@ export function createProfile(db: DatabaseSync, p: ProfileInput): Profile {
  */
 export function setProfileGate(db: DatabaseSync, id: string, gate: Gate): boolean {
   return Number(db.prepare(`UPDATE profile SET gate = ? WHERE id = ?`).run(gate, id).changes) > 0;
+}
+
+/**
+ * Change only a profile's explicit filter (server/gate.ts). Like a gate change it never
+ * touches what is already on a wall; it only decides what can be added and played from now on.
+ */
+export function setExplicitFilter(db: DatabaseSync, id: string, filter: ExplicitFilter): boolean {
+  if (!EXPLICIT_FILTERS.includes(filter)) throw new Error(`Unknown explicit filter "${filter}".`);
+  return Number(db.prepare(`UPDATE profile SET explicit_filter = ? WHERE id = ?`).run(filter, id).changes) > 0;
 }
 
 /* ── settings for a profile that is not the default one ──────────────────
@@ -139,8 +164,8 @@ export interface PinResult {
  * chose this one herself a second ago. Positions are still permanent and still never reused,
  * so everything the crate's triggers defend holds for her wall too.
  *
- * Refused for an approval profile, an album the store has never seen, an album that is not
- * marked clean, and a blocked one. The first two are also refused by the database
+ * Refused for an approval profile, an album the store has never seen, an album her explicit
+ * filter hides (server/gate.ts), and a blocked one. The first two are also refused by the database
  * (`approved_needs_review`, `approved_open_needs_clean`); the checks here are for the answer,
  * not the defence.
  */
@@ -150,7 +175,7 @@ export function pin(db: DatabaseSync, profileId: string, uri: string): PinResult
   if (p.gate !== "open-with-review") return { ok: false, error: "this profile's crate is filled by the review queue" };
   const a = getAlbum(db, uri);
   if (!a) return { ok: false, error: "unknown album" };
-  if (a.explicit !== false) return { ok: false, error: "explicit or unmarked" };
+  if (!passesExplicit(p.explicitFilter, a.explicit)) return { ok: false, error: `explicit for the ${p.explicitFilter} filter` };
   if (blockList(db).isBlocked(a)) return { ok: false, error: "blocked" };
 
   const row = db.prepare(`SELECT position, withdrawn_at FROM approved WHERE profile_id = ? AND uri = ?`)

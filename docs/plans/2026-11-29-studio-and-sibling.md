@@ -256,16 +256,17 @@ per profile**; nothing in those tables moves. Schema **v7** adds:
 | Change | Default for existing rows | Why |
 |---|---|---|
 | `profile.gate` `'approval' \| 'open-with-review'` | `'approval'` | The gate policy is a property of the child, not a setting. |
-| `profile.text_on`, `profile.search_on` (0/1) | `0` | The older child's switches. The page does not read them yet. |
+| `profile.text_on`, `profile.search_on` (0/1) | `0` | The older child's switches. Both on means her home, Veggen (§5.10). |
+| `profile.explicit_filter` `'strict' \| 'marked' \| 'off'` | `'marked'` | How the open gate reads the explicit flag (§5.9). Added to v7 in place before it shipped. |
 | `profile_setting(profile_id, key, value)` | empty | Settings for every profile **except** the default one. |
 | `block(kind, key, artist, title, uri)` | empty | One block list for both children. |
 | trigger `approved_needs_review` | — | An approval profile's crate row needs an approved candidacy. |
-| trigger `approved_open_needs_clean` | — | An open profile's wall row needs `album.explicit = 0`. |
+| trigger `approved_open_needs_clean` | — | An open profile's wall row must pass its `explicit_filter` (strict: `explicit = 0`; marked: not `1`; off: anything). |
 
 **The gate stays in the database.** Two triggers, in the same spirit as v1's: an
 `'approval'` profile cannot get an `approved` row unless the album has an approved candidacy,
 so `pin()` (below) or any future code path cannot write past the review queue by mistake; and an
-`'open-with-review'` profile cannot get one for an album that is explicit or unmarked.
+`'open-with-review'` profile cannot get one for an album its explicit filter hides (§5.9).
 
 **The gate is changed only by `pb profile`, inside the container.** Not by `/api/settings`,
 which a four-digit child gate guards on the kiosk itself. A gate a phone can loosen is a setting,
@@ -330,14 +331,15 @@ Decided (P4, §5.8): this is settled in Ansible when her laptop arrives.
 | | `approval` | `open-with-review` |
 |---|---|---|
 | What reaches the wall | `approve()` from the review queue, then the trickle | `pin()` by the child, placed immediately |
-| May it play a uri? | unchanged: the page only has crate uris | known to the store, `explicit === false`, not blocked |
-| Search results | none (search off) | `explicit === false` and not blocked |
+| May it play a uri? | unchanged: the page only has crate uris | known to the store, passes her explicit filter, not blocked; or on a listening shelf a parent chose |
+| Search results | none (search off) | passes her explicit filter and not blocked, across every MA provider |
 | Self-pin | never | when it may play |
 
-**Explicit filter:** `isClean(explicit)` is `explicit === false`. `null` (Qobuz said nothing)
-is treated as explicit, so **absent is never clean**. That rule comes from
-`docs/research/03` §4 and the schema v1 comment, and this is the first place it decides
-anything. For the approval child the flag stays advisory, as §5 of ARCHITECTURE says.
+**Explicit filter:** per profile since §5.9. `strict` is the original rule: `isClean(explicit)`
+is `explicit === false`, and `null` (the provider said nothing) is treated as explicit, so
+absent is never clean (`docs/research/03` §4). `marked`, the default, hides only
+`explicit === true`. `off` filters nothing. For the approval child the flag stays advisory, as
+§5 of ARCHITECTURE says.
 
 ### 5.6 The block list
 
@@ -353,9 +355,10 @@ anything. For the approval child the flag stays advisory, as §5 of ARCHITECTURE
 
 ### 5.7 Deliberately left for later
 
-- Her UI: the shelves, search and text. The page does not read `text`/`search` yet.
-- A search route for her. `gate.filterSearch` is the seam it will call.
-- Radio, podcasts, hørespill and Audiobookshelf providers.
+- ~~Her UI: the shelves, search and text.~~ Built in §5.10.
+- ~~A search route for her.~~ Built in §5.10 (`GET /api/search`).
+- Radio, podcasts, hørespill and Audiobookshelf **providers in Music Assistant**: a parent/infra
+  task (`deploy/RELEASE.md`). The seam that reads them is built (§5.10).
 - Delivering the weekly digest (email or HA notification). The /admin view and its block
   buttons are built (§5.8).
 - ~~Listen tracking and scrobbling for her player.~~ Built in §5.8, with her own token.
@@ -407,3 +410,68 @@ Built on `feature/profiles-followup` unless it says otherwise.
   open-with-review profile exists. It shows what she pinned and played in the last 7 days, from
   `GET /api/review/digest`, with block buttons for the record and for the artist. Delivery by
   email or notification is still for later.
+
+### 5.9 The explicit filter is the parent's (decided 2026-11-29, `feature/her-home`)
+
+The parent: "explicit is not that important". So the open gate's explicit rule is a per-profile
+setting, `profile.explicit_filter`, set with `pb profile <id> --explicit strict|marked|off`
+and reported by `GET /api/profile`:
+
+- **`strict`**: only `explicit === false` passes; unmarked counts as explicit.
+- **`marked`** (default): only `explicit === true` is hidden; clean and unmarked pass.
+- **`off`**: no explicit filtering.
+
+The block list applies in every mode, and the approval profile ignores the filter. v7 had not
+shipped, so it was amended in place (one more column, and `approved_open_needs_clean` reads the
+profile's mode) rather than adding v8. The mode is a column, not a `profile_setting` row,
+precisely so the trigger can read it. Changing it never touches what is already on her wall.
+
+**Why not strict.** Her search spans every Music Assistant provider, and providers disagree.
+Read from MA's `dev` branch on 2026-11-29 (provider sources, not docs):
+
+| Provider | Albums | Tracks |
+|---|---|---|
+| Qobuz | `True` only when `parental_warning`; never `False` | same |
+| Spotify | `True` only when flagged | `True` and `False` |
+| Tidal | `True` and `False` (default `False`) | same |
+| Deezer | `True` / `False` / `None` from the API | `True` / `False` |
+| YouTube Music | `True` / `False` when `isExplicit` is present | same |
+| Apple Music | `True` / `False` when `contentRating` is present | same |
+| Plex | `True` / `False` when a content rating is present | same |
+| OpenSubsonic | never | `True` only when flagged |
+| SoundCloud, Jellyfin, local files | never | never |
+
+Under `strict`, everything from Qobuz (the household's catalogue) is unmarked and so invisible,
+along with every provider in the last two rows. **That is the named consequence of `strict`: a
+provider without explicit metadata is invisible to her.** Under `marked` they are visible, and
+only what a provider flagged is hidden. One more rule closes the gap that opens: in search, a
+release that **any** provider in the answer marked explicit is dropped in **every** copy
+(matched by `releaseKey`), so a provider that never marks anything cannot show what Qobuz or
+Spotify flagged. A per-provider allowlist is possible later if `marked` lets too much through.
+
+### 5.10 Her home, Veggen (built 2026-11-29, `feature/her-home`)
+
+Variant A of `prototype/shelves-v2`, rebuilt against the server.
+
+- **Which page.** The server picks it when it serves `/` (`src/server/home.ts`): a profile with
+  the open gate and **both** `text` and `search` on gets `her.html`; everything else, including
+  a request with no profile and an unknown one, gets `index.html`. The crate's page never
+  learns a second home exists, and the two pages share no module.
+- **Her wall** is `/api/crate` for her profile: what she pinned, alphabetical like his.
+- **Search** (`GET /api/search`): MA's global search, through her explicit filter and the block
+  list before anything leaves the server. Results are remembered in memory and written to the
+  store only when she plays or pins one, because `album` rows are what curation treats as
+  "already seen" for her brother. Pinning uses `POST /api/pin`. An approval profile, or search
+  off, is a 403 with no results before MA is asked.
+- **Listening shelves** (`GET /api/listen-shelves`): radio, podcasts/hørespill and audiobooks a
+  parent chose with `pb profile <id> --shelf radio|podcast|audiobook add|remove|list <uri>`,
+  resolved through MA (`music/item_by_uri`, `music/podcasts/podcast_episodes`), with resume
+  positions. Empty when nothing is chosen or MA cannot say; the page hides an empty row. Her
+  play path accepts these uris as well as albums.
+- **Now playing** (`GET /api/speaker/now`): her speaker's queue as MA last pushed it, polled by
+  the page every 2.5 s. Pause and next use the existing `/api/speaker/*` routes.
+- **Evening.** The comp was light only. After 19:00 and until 07:00 the wall turns to dusk
+  (`logic.ts`), because a pale wall is the brightest thing in a dark bedroom and the kiosk
+  themes have no night behaviour to follow.
+- **Keys:** arrows, Enter plays, Esc back to the top of the wall, Space pauses, `/` or `s`
+  searches, `+`/`−` volume. The device asks her nothing; refused pins quietly do not happen.
