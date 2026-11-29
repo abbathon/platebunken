@@ -5,6 +5,9 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Changed
+- The crate's Docker volume is external, so `docker compose down -v` can never delete it.
+
 ## [0.9.0] — 2026-11-29
 
 The music studio (off until switched on), a second child's profile with her own home screen, and kiosk hardware care. See `docs/plans/2026-11-29-studio-and-sibling.md`. The prototypes that led here are kept on the branches `prototype/studio`, `prototype/studio-v2`, `prototype/shelves` and `prototype/shelves-v2`.
