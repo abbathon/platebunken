@@ -7,3 +7,13 @@ kiosk:
       ansible_host: 10.0.0.0
       ansible_user: CHANGEME
       ansible_become: true
+
+# Preferred since 2026-11-29: hosts are the SSH aliases the infra repo writes to ~/.ssh/config
+# (kiosk-1, kiosk-2), with no ansible_host here, so addresses live in one place. Access is the
+# `claude` user with the claude-agent key and NOPASSWD sudo:
+#
+# kiosk:
+#   hosts:
+#     kiosk-2:
+#       ansible_user: claude
+#       ansible_become: true
