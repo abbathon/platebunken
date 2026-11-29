@@ -11,10 +11,17 @@
 // and an empty shelf is simply not drawn.
 //
 // Keys: arrows move to the nearest thing that way · Enter plays · Space pauses · / searches ·
-// Esc goes back · + and − set the volume. The mouse works too, but nothing needs it.
+// T picks a theme · Esc goes back · + and − set the volume. The mouse works too, but nothing
+// needs it.
+//
+// The wall is never quite still (2026-11-29, the parent's ask): the theme's light drifts over
+// the paint, the sun crosses the room and the sleeves' shadows turn with it (style.css). After a
+// quiet minute it rests — drifting, or with a record on, the listening scene: the record hangs
+// on silk drawn from the music itself (sound.ts). Any key brings her wall straight back.
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
-import { KIND_NAME, clock, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf } from "./logic.ts";
+import { KIND_NAME, TEMA, clock, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, temaFor, type Rest, type TemaId } from "./logic.ts";
+import { startSilk } from "./sound.ts";
 
 // ── icons: drawn, one weight ─────────────────────────────────────────
 const I = {
@@ -116,23 +123,39 @@ function tint(): void {
   if (c) vg().style.setProperty("--tint", c);
 }
 
+/** The playing record's colour, for the listening scene, where nothing has focus. */
+function tintFromDock(): void {
+  const img = dock.querySelector<HTMLImageElement>("img.vg-img");
+  const c = img && sample(img);
+  if (c) vg().style.setProperty("--tint", c);
+}
+
 // ── the page ─────────────────────────────────────────────────────────
 const app = document.getElementById("app")!;
-app.innerHTML = `<div class="vg" id="vg">
+app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
+  <div class="vg-aura" aria-hidden="true"><i></i><i></i><i></i></div>
+  <canvas class="vg-silk" id="vg-silk" aria-hidden="true"></canvas>
   <div class="vg-home" id="vg-home">
     <header class="vg-top">
       <h1 class="vg-title">Veggen min</h1>
-      <button class="vg-find" type="button" data-nav data-key="find" data-open-search>
-        ${I.search}<span>Søk etter musikk, radio og bøker</span><kbd>/</kbd>
-      </button>
+      <div class="vg-top__end">
+        <button class="vg-tema-btn" type="button" data-nav data-key="tema" data-open-tema aria-label="Velg tema">
+          <span class="vg-tema-btn__dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Tema</span><kbd>T</kbd>
+        </button>
+        <button class="vg-find" type="button" data-nav data-key="find" data-open-search>
+          ${I.search}<span>Søk etter musikk, radio og bøker</span><kbd>/</kbd>
+        </button>
+      </div>
     </header>
     <main class="vg-wall" id="vg-wall">
       <section class="vg-grid" id="vg-grid" aria-label="Musikken min"></section>
       <div class="vg-lower" id="vg-lower"></div>
     </main>
   </div>
+  <div class="vg-lytt" id="vg-lytt" aria-hidden="true"></div>
   <div class="vg-dock" id="vg-dock"></div>
   <div id="vg-pal-host"></div>
+  <div id="vg-tema-host"></div>
 </div>`;
 const vg = () => document.getElementById("vg")!;
 const home = document.getElementById("vg-home")!;
@@ -140,6 +163,8 @@ const grid = document.getElementById("vg-grid")!;
 const lower = document.getElementById("vg-lower")!;
 const dock = document.getElementById("vg-dock")!;
 const palHost = document.getElementById("vg-pal-host")!;
+const lyttHost = document.getElementById("vg-lytt")!;
+const temaHost = document.getElementById("vg-tema-host")!;
 
 /** Redraw a region without losing her place: focus goes back to the same key if it survives. */
 function keepFocus(region: HTMLElement, draw: () => void): void {
@@ -242,6 +267,7 @@ function renderDock(): void {
           ${volumePips()}`;
     });
     markPlaying();
+    renderLytt();
   }
   tick();
 }
@@ -254,6 +280,8 @@ function tick(): void {
   if (bar && np.duration) bar.style.transform = `scaleX(${Math.min(1, e / np.duration).toFixed(4)})`;
   const t = dock.querySelector<HTMLElement>("[data-np-time]");
   if (t) t.textContent = np.duration ? `${clock(e)} / ${clock(np.duration)}` : clock(e);
+  const lb = lyttHost.querySelector<HTMLElement>("[data-lytt-bar]");
+  if (lb && np.duration) lb.style.transform = `scaleX(${Math.min(1, e / np.duration).toFixed(4)})`;
 }
 
 function markPlaying(): void {
@@ -504,9 +532,10 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-play],[data-pin],[data-toggle],[data-next],[data-open-search],[data-close]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-play],[data-pin],[data-toggle],[data-next],[data-open-search],[data-open-tema],[data-close]");
   if (!t) return;
   if (t.dataset.close !== undefined) return closePalette();
+  if (t.dataset.openTema !== undefined) return openTema();
   if (t.dataset.openSearch !== undefined) return openPalette();
   if (t.dataset.toggle !== undefined) return togglePause();
   if (t.dataset.next !== undefined) return next();
@@ -533,9 +562,16 @@ const VOL_UP = new Set(["+", "=", "AudioVolumeUp"]);
 const VOL_DOWN = new Set(["-", "_", "AudioVolumeDown"]);
 
 document.addEventListener("keydown", (e) => {
+  const was = rest;
+  wake();
   if (state.open) return paletteKey(e);
+  if (temaOpen) return temaKey(e);
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  // From the listening scene the first key only brings the wall back — except the ones that
+  // answer the music itself, which work from anywhere.
+  if (was === "lytt" && !(e.key === " " || VOL_UP.has(e.key) || VOL_DOWN.has(e.key))) { e.preventDefault(); return; }
   if (e.key === "/" || e.key === "s" || e.key === "S") { e.preventDefault(); openPalette(); return; }
+  if (e.key === "t" || e.key === "T") { e.preventDefault(); openTema(); return; }
   if (e.key === " ") { e.preventDefault(); togglePause(); return; }
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
@@ -556,6 +592,142 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keyup", (e) => { if (e.key === " " && !state.open) e.preventDefault(); });
 document.addEventListener("focusin", () => tint());
 
+// ── themes: hers to choose ───────────────────────────────────────────
+const TEMA_KEY = "veggen.tema";
+let tema: TemaId = "puss";
+let temaOpen = false;
+let temaBefore: TemaId = "puss";
+
+function applyTema(id: TemaId): void {
+  document.documentElement.dataset.tema = id;
+}
+
+function openTema(): void {
+  if (temaOpen || state.open) return;
+  temaOpen = true;
+  temaBefore = tema;
+  state.returnTo = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
+  home.inert = true;
+  dock.inert = true;
+  temaHost.innerHTML = `<div class="vg-scrim vg-scrim--clear" data-close-tema></div>
+    <div class="vg-tema" role="dialog" aria-modal="true" aria-labelledby="vg-tema-h">
+      <h2 class="vg-tema__h" id="vg-tema-h">Hvilken farge skal veggen ha?</h2>
+      <div class="vg-tema__row" role="radiogroup" aria-labelledby="vg-tema-h">${TEMA.map((t) => `
+        <button class="vg-swatch" type="button" role="radio" data-tema="${t.id}" data-pick-tema="${t.id}"
+          aria-checked="${t.id === tema}"${t.id === tema ? " data-on" : ""}>
+          <span class="vg-swatch__wall" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
+          <span class="vg-swatch__name">${esc(t.name)}</span>
+        </button>`).join("")}
+      </div>
+      <footer class="vg-tema__foot"><span><kbd>←</kbd><kbd>→</kbd> prøv</span><span><kbd>Enter</kbd> velg</span><span><kbd>Esc</kbd> angre</span></footer>
+    </div>`;
+  temaHost.querySelector<HTMLElement>(`[data-pick-tema="${tema}"]`)?.focus();
+}
+
+/** keep: she chose what she is looking at. Otherwise the wall goes back to what it was. */
+function closeTema(keep: boolean): void {
+  if (!temaOpen) return;
+  temaOpen = false;
+  if (keep) {
+    tema = (document.documentElement.dataset.tema as TemaId) ?? tema;
+    try { localStorage.setItem(TEMA_KEY, tema); } catch { /* the parent's default next time */ }
+  } else {
+    applyTema(temaBefore);
+  }
+  temaHost.innerHTML = "";
+  home.inert = false;
+  dock.inert = false;
+  const back = state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]`) : null;
+  focus(back ?? firstOnWall());
+  tint();
+}
+
+function temaKey(e: KeyboardEvent): void {
+  const all = Array.from(temaHost.querySelectorAll<HTMLElement>("[data-pick-tema]"));
+  const i = all.indexOf(document.activeElement as HTMLElement);
+  if (e.key === "Escape" || e.key === "t" || e.key === "T") { e.preventDefault(); closeTema(false); return; }
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); closeTema(true); return; }
+  const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+  if (!d) return;
+  e.preventDefault();
+  const n = all[Math.max(0, Math.min(all.length - 1, (i < 0 ? 0 : i) + d))];
+  n.focus();
+}
+
+// Trying a theme is looking at it: focus (by key or by mouse) paints the wall.
+temaHost.addEventListener("focusin", (e) => {
+  const id = (e.target as HTMLElement).closest<HTMLElement>("[data-pick-tema]")?.dataset.pickTema as TemaId | undefined;
+  if (id) applyTema(id);
+});
+temaHost.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest("[data-close-tema]")) return closeTema(false);
+  const sw = t.closest<HTMLElement>("[data-pick-tema]");
+  if (sw) { applyTema(sw.dataset.pickTema as TemaId); closeTema(true); }
+});
+
+// ── rest ─────────────────────────────────────────────────────────────
+let lastInputAt = Date.now();
+let rest: Rest = "awake";
+
+function setRest(r: Rest): void {
+  if (r === rest) return;
+  const from = rest;
+  rest = r;
+  if (from === "drift") settleHome();
+  if (r === "lytt") { renderLytt(); tintFromDock(); }
+  vg().dataset.rest = r;
+  if (r === "awake") tint();
+}
+
+/** Leaving the drift: ease the wall home from wherever the breath had it, never a jump. */
+function settleHome(): void {
+  const now = getComputedStyle(home).transform;
+  if (!now || now === "none") return;
+  home.animate([{ transform: now }, { transform: "none" }], { duration: 650, easing: "cubic-bezier(.16, 1, .3, 1)" });
+}
+
+function wake(): void {
+  lastInputAt = Date.now();
+  setRest("awake");
+}
+
+/** `?hvile=drift` or `?hvile=lytt` holds the wall at rest, for screenshots and for the parent to look. */
+const restPin = new URLSearchParams(location.search).get("hvile");
+
+function checkRest(): void {
+  if (restPin === "drift" || restPin === "lytt") return setRest(restPin);
+  setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", state.open || temaOpen));
+}
+
+let lyttShape = "";
+function renderLytt(): void {
+  const np = shown();
+  const shape = `${np.uri}|${np.title}|${np.sub}|${np.cover?.lg ?? ""}|${!!np.duration}`;
+  if (shape === lyttShape) return;
+  lyttShape = shape;
+  lyttHost.innerHTML = np.state === "idle" ? "" : `
+    <div class="vg-lytt__rec">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
+    <div class="vg-lytt__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
+      ${np.duration ? `<span class="vg-lytt__bar"><i data-lytt-bar></i></span>` : `<span class="vg-lytt__live"><i></i>Direkte</span>`}</div>`;
+  tick();
+}
+
+/** Where the rings leave from: the record in the listening scene, or its sleeve on the wall. */
+function ringOrigin(): { x: number; y: number } | null {
+  const el = rest === "lytt"
+    ? lyttHost.querySelector<HTMLElement>(".vg-lytt__rec")
+    : document.querySelector<HTMLElement>(".vg-cover[data-playing], .vg-radio[data-playing] .vg-radio__art");
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > innerHeight) return null;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+for (const ev of ["pointermove", "pointerdown", "wheel"] as const) {
+  document.addEventListener(ev, () => wake(), { passive: true });
+}
+
 // ── light ────────────────────────────────────────────────────────────
 function applyLight(): void {
   document.documentElement.dataset.lys = lightFor(location.search, new Date());
@@ -564,6 +736,21 @@ function applyLight(): void {
 // ── boot ─────────────────────────────────────────────────────────────
 applyLight();
 setInterval(applyLight, 60_000);
+
+try { tema = temaFor(localStorage.getItem(TEMA_KEY), location.search); } catch { tema = temaFor(null, location.search); }
+applyTema(tema);
+setInterval(checkRest, 1000);
+startSilk({
+  canvas: document.getElementById("vg-silk") as HTMLCanvasElement,
+  origin: ringOrigin,
+  stage: () => (rest === "lytt" ? "lytt" : "wall"),
+  wallLine: () => {
+    const r = grid.getBoundingClientRect();
+    const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight * 0.75);
+    return bottom > top ? (top + bottom) / 2 : innerHeight * 0.4;
+  },
+  palette: vg(),
+});
 
 void (async () => {
   // Served only to her profile (server/home.ts); a stale tab on another profile goes home.
