@@ -156,16 +156,23 @@ Two prototype rounds; the first was rejected as generic. In round two the parent
 The prototypes stay on `prototype/studio-v2` and `prototype/shelves-v2` as the primary source. Their
 design briefs are in `.impeccable/surfaces/`.
 
-## 2d. Older child: practice, games and scoring are allowed (2026-11-29)
+## 2d. Practice, games and scoring: optional, per profile (2026-11-29)
 
-The parent knowingly reversed "the device never asks the child a question" **for the older child's
-profile only**:
-- **Keyboard practice (K7):** all three modes are allowed. "Follow the lights" plays on regardless,
-  "wait mode" pauses at each note until the right key is pressed, and scoring is a mode. Gamification
-  is welcome.
-- **Karaoke (K8):** pitch scoring exists as a mode she can choose.
-- **The younger child keeps the absolute rule:** no questions, scores, streaks or rewards. The
-  switches are per profile, and his profile has no way to turn them on.
+The parent knowingly loosened "the device never asks the child a question" **for both children, as
+an option**:
+- **Keyboard practice (K7):** three modes. "Follow the lights" plays on regardless. "Wait mode"
+  pauses at each note until the right key is pressed. Scoring is a mode. Gamification is welcome.
+- **Karaoke (K8):** pitch scoring is a mode.
+- **Everything is optional, set per profile in the parent's setup, and off by default.** Off, the
+  child's screen behaves exactly as today: no questions, scores or streaks.
+- **Hardware decides what can appear.** Each feature is only offered when its hardware is there:
+  - light-guided practice needs a keyboard whose keys the computer can light;
+  - karaoke and its scoring need a microphone;
+  - the pads and keys need their MIDI devices.
+
+  A profile switch that is on, without the hardware, shows nothing. It never shows an error or an
+  empty mode. The kiosk helper's device list (platebunken-studio) is what tells the page what is
+  plugged in.
 
 ## 3. Open, to grill later
 
