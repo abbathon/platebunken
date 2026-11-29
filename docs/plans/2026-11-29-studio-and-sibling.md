@@ -245,6 +245,21 @@ an option**:
 3. **Bought 2026-11-29:** 2 × MIC VOX and 2 × TP-Link UH700, one of each per room. Her room
    still needs the 3.5 mm to RCA cable from the XPS headphone jack to the Stanmore III.
 
+### Veggen ideas, all accepted by the parent (2026-11-29), to grill one by one
+
+1. Lyrics in the listening scene ("Synge" under the big cover, LRCLIB cached on the server).
+2. Sing-along in the same scene: her voice as a second line of light beside the music's silk.
+3. "Nylig spilt": her last records as a row above the radio.
+4. Shelves she builds herself ("Dansemusikk", "Rolig"), pinned from search like the wall.
+5. Sleep timer: "stop after this record" or 30 min, the wall dimming as it runs down.
+6. Morning greeting: at 07:00 dusk eases to day with "God morgen".
+7. Record of the week: one cover a parent chose, hung apart with a short note.
+8. Album page: → on a cover shows its tracks, so she can start from a favourite song.
+9. The moving sun and shadows on his crate too, quieter for his dark themes.
+10. **An alarm clock, integrated with Home Assistant** so the parent can change it there and build
+    automations on it (asked 2026-11-29). Needs grilling first: who owns the time, what wakes
+    her, whether she can set it, which profiles. Entity IDs and tokens stay in `.env`, never in git.
+
 ## 3. Open, to grill later
 
 - Her laptop and the school session.
