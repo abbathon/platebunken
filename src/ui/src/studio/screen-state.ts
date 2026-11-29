@@ -47,16 +47,18 @@ export const BANK_SHAPES = ["circle", "triangle", "square"] as const;
 
 /**
  * What each knob is for, as the colour role it is drawn in. The three that change the sound
- * now (echo, filter, pitch: voices.ts KNOBS) wear the three instrument colours; the five
- * spares, meant for the guitar amp, are drawn in the machine's print colour until they mean
- * something. They still turn: a knob that ignores the hand would look broken.
+ * now (echo, filter, pitch: voices.ts KNOBS) wear the three instrument colours. The next two,
+ * the amp's gain and tone when the guitar arrives (plan §1), are the keys' white, as in the
+ * comp; the last three are printed in the machine's own colour. All of them still turn: a knob
+ * that ignores the hand would look broken.
  */
-export type KnobTone = "k1" | "k2" | "k3" | "print";
+export type KnobTone = "k1" | "k2" | "k3" | "w" | "print";
 export const knobTone = (i: number): KnobTone => {
   switch (KNOBS[i]?.name) {
     case "echo": return "k2";
     case "filter": return "k3";
     case "pitch": return "k1";
+    case "spare3": case "spare4": return "w";
     default: return "print";
   }
 };
@@ -106,12 +108,24 @@ export type Hit =
 const PAD_FALL = 5;
 const KNOB_FALL = 2;
 
+/**
+ * Safe flashing for the pads themselves. A pad hit again within this gap is being drummed, and
+ * dark-to-full on every hit would be a flash per hit at whatever rate he drums. So while hits
+ * keep coming that fast the pad does not fall below PAD_FLOOR: a run of hits reads as a pad
+ * that stays lit and brightens, not as dark/light pairs.
+ */
+export const PAD_REPEAT_S = 1 / 3;
+export const PAD_FLOOR = 0.5;
+
 export class ScreenState {
   bank: Bank = 0;
   readonly knobs: number[] = KNOBS.map((k) => k.initial);
   readonly pad = new Float32Array(16);
   readonly key = new Float32Array(KEY_COUNT);
   readonly knob = new Float32Array(KNOBS.length);
+  /** Seconds since each pad's last hit, and how long its floor still holds. */
+  readonly #since = new Float32Array(16).fill(Infinity);
+  readonly #hold = new Float32Array(16);
   /** Held notes, as played (unfolded), so a release finds the note it is releasing. */
   readonly #held = new Set<number>();
 
@@ -133,6 +147,8 @@ export class ScreenState {
       if (e.index < 0 || e.index >= 16) return null;
       this.bank = e.bank;
       this.pad[e.index] = 1;
+      if (this.#since[e.index] < PAD_REPEAT_S) this.#hold[e.index] = PAD_REPEAT_S;
+      this.#since[e.index] = 0;
       return { kind: "pad", bank: e.bank, index: e.index, velocity: e.velocity };
     }
     if (e.kind === "key") {
@@ -174,6 +190,14 @@ export class ScreenState {
       }
     };
     fall(this.pad, pf);
+    for (let i = 0; i < 16; i++) {
+      this.#since[i] += dt;
+      if (this.#hold[i] > 0) {
+        this.#hold[i] = Math.max(0, this.#hold[i] - dt);
+        this.pad[i] = Math.max(this.pad[i], PAD_FLOOR);
+        any = true;
+      }
+    }
     fall(this.key, pf, held);
     fall(this.knob, kf);
     return any;

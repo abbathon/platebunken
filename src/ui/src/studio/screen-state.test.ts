@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   KEY_COUNT, KEY_HI, KEY_LO, MAX_BURSTS, PULSE_GAP_MS, PulseGate, ScreenState, entersStudio, isBlack, keyIndex,
-  knobTone, padAt, recordDisplay,
+  PAD_FLOOR, PAD_REPEAT_S, knobTone, padAt, recordDisplay,
 } from "./screen-state.ts";
 import { KNOBS } from "./voices.ts";
 
@@ -119,7 +119,31 @@ test("knobs follow the JP-1, absolute or endless, and stay inside 0..1", () => {
 
 test("knob colours: the three that change the sound wear the three instrument colours", () => {
   assert.deepEqual([0, 1, 2].map(knobTone).sort(), ["k1", "k2", "k3"]);
-  for (let i = 3; i < 8; i++) assert.equal(knobTone(i), "print");
+  assert.deepEqual([3, 4].map(knobTone), ["w", "w"], "the amp's two, in the keys' white");
+  for (let i = 5; i < 8; i++) assert.equal(knobTone(i), "print");
+});
+
+test("safe flashing: a pad drummed fast stays lit instead of flashing dark and light", () => {
+  const s = new ScreenState();
+  const hit = () => s.apply({ kind: "pad", bank: 0, index: 7, velocity: 1 });
+  hit();
+  let lowest = 1;
+  // Eight hits a second for two seconds, in 1/60 s frames.
+  for (let f = 1; f <= 120; f++) {
+    s.decay(1 / 60);
+    if (f % 8 === 0) hit();
+    else if (f > 8) lowest = Math.min(lowest, s.pad[7]);
+  }
+  assert.ok(lowest >= PAD_FLOOR, `fell to ${lowest.toFixed(2)} between hits`);
+  // A single hit, left alone, still falls all the way back.
+  const t = new ScreenState();
+  t.apply({ kind: "pad", bank: 0, index: 1, velocity: 1 });
+  for (let i = 0; i < 120; i++) t.decay(1 / 60);
+  assert.equal(t.pad[1], 0);
+  // And a drummed pad goes dark once the drumming stops.
+  for (let i = 0; i < 180; i++) s.decay(1 / 60);
+  assert.equal(s.pad[7], 0);
+  assert.ok(PAD_REPEAT_S >= 1 / 3);
 });
 
 test("the disc says what the record is doing", () => {
