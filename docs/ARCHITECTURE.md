@@ -738,6 +738,12 @@ invisible until it has already cost the child his map of his own music.
 
 ## 7. Audio out
 
+> **Correction (2026-11-29):** the speaker on the kiosk is a first-generation **Marshall Stanmore**
+> (RCA / 3.5 mm / Bluetooth, no USB input), not the Klipsch R-14PM this section was written
+> for. The time-of-day ceiling (§7.3) is dropped by parent decision, and instruments get a limiter
+> instead. The studio plan moves squeezelite onto PipeWire behind a switch. See
+> `plans/2026-11-29-studio-and-sibling.md`.
+
 Two independent paths with different failure modes. Built one at a time; Klipsch likely primary.
 
 **A — Klipsch R-14PM**, wired to the laptop over **USB** (class-compliant, no driver, better than
