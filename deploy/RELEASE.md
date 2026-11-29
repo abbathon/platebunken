@@ -22,9 +22,12 @@ be deployed.
     not equal `LISTENBRAINZ_TOKEN`; the server refuses a copied token. After the restart, the boot
     log shows `listens  <id>: <speaker>, ListenBrainz on`.
 - **Compose changes:** none.
+- **Secret mapping (Bitwarden `mgmt` → host `.env`):**
+  - `LISTENBRAINZ_TOKEN__RNRNSOD1` → `LISTENBRAINZ_TOKEN__RNRNSOD1` (same name). Profile id
+    `rnrnsod1`. The id is not secret; the account behind the token is never named here.
 - **After deploy:**
   - Create the second profile inside the container:
-    `pb profile <id> --label <label> --gate open-with-review --text --search`
+    `pb profile rnrnsod1 --label <label> --gate open-with-review --text --search`
   - Assign its speaker. It must differ from the first profile's speaker.
 - **Kiosk (Ansible, run from this repo, separate from the server deploy):** nothing required.
   The new switches `audio_stack` (default `alsa`) and `kiosk_studio` (default `false`) change
