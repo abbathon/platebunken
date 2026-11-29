@@ -1,0 +1,217 @@
+/**
+ * Profiles through the real routes (docs/plans/2026-11-29-studio-and-sibling.md §5).
+ *
+ *   node --test src/server/
+ *
+ * The first test is the contract with the existing kiosk: a request that names no profile gets
+ * byte for byte what it got before profiles existed. Everything after that is the second
+ * profile, and the ways it must not reach the first.
+ *
+ * A real HTTP server on a free port, a store in memory and a page in a temp directory. Music
+ * Assistant is not configured, so nothing here can reach a speaker.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+
+const pub = mkdtempSync(join(tmpdir(), "platebunken-app-"));
+writeFileSync(join(pub, "index.html"), "<!doctype html><title>crate</title>");
+test.after(() => rmSync(pub, { recursive: true, force: true }));
+// config.ts reads the environment once, at import, so this has to be set before it is loaded.
+process.env.PUBLIC_DIR = pub;
+delete process.env.MA_HOST;
+delete process.env.MA_TOKEN;
+
+const { openStore } = await import("../store/db.ts");
+const crateStore = await import("../store/crate.ts");
+const { createProfile } = await import("../store/profiles.ts");
+const { createApp } = await import("./app.ts");
+const { wireCrate } = await import("./crate.ts");
+const { wireSettings } = await import("./settings.ts");
+const { config } = await import("./config.ts");
+
+const KID = config.profile.id;
+const SIS = "child_b";
+
+const album = (n: number, explicit: boolean | null) => ({
+  uri: `qobuz://album/${n}`, provider: "qobuz", itemId: String(n),
+  artist: `Artist ${n}`, title: `Album ${n}`, year: 1990 + n, coverProxyId: `cover-${n}`, explicit,
+});
+
+function fixture() {
+  const db = openStore(":memory:");
+  crateStore.ensureProfile(db, KID, "child A");
+  createProfile(db, { id: SIS, label: "child B", gate: "open-with-review", search: true });
+  // His crate: one record, explicit, approved by a person — explicit is advisory for him.
+  for (const [n, explicit] of [[1, true], [2, false], [3, true], [4, null]] as const) {
+    crateStore.upsertAlbum(db, album(n, explicit));
+    crateStore.setTracks(db, album(n, explicit).uri, [{ n: 1, title: "One" }]);
+  }
+  crateStore.suggest(db, album(1, true).uri, "seed");
+  crateStore.approve(db, KID, album(1, true).uri);
+  crateStore.release(db, KID, 1);
+  return db;
+}
+
+async function serve(t: { after: (fn: () => void) => void }) {
+  const db = fixture();
+  const server: Server = createServer(createApp(db));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = async (path: string, opts: { method?: string; body?: unknown; profile?: string; cookie?: string } = {}) => {
+    const headers: Record<string, string> = {};
+    if (opts.body !== undefined) headers["content-type"] = "application/json";
+    if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
+    if (opts.cookie) headers.cookie = opts.cookie;
+    const r = await fetch(base + path, {
+      method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
+      headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+    const text = await r.text();
+    return { status: r.status, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })(), headers: r.headers };
+  };
+  return { db, call };
+}
+
+/* ── the existing child: nothing he can observe changes ────────────────── */
+
+test("no profile in the request: the crate, settings and stats are exactly the default profile's", async (t) => {
+  const { db, call } = await serve(t);
+  assert.equal((await call("/api/crate")).text, JSON.stringify(wireCrate(db, KID)));
+  assert.equal((await call("/api/settings")).text, JSON.stringify(wireSettings(db)));
+  assert.equal((await call("/api/stats?days=30")).status, 200);
+  assert.equal((await call("/api/review")).status, 200);
+});
+
+test("the page itself, served without ?profile=, sets no cookie", async (t) => {
+  const { call } = await serve(t);
+  const r = await call("/");
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("set-cookie"), null);
+});
+
+test("pinning is refused for the approval profile, and his crate does not change", async (t) => {
+  const { db, call } = await serve(t);
+  const before = JSON.stringify(wireCrate(db, KID));
+  const r = await call("/api/pin", { body: { uri: album(2, false).uri } });
+  assert.equal(r.status, 403);
+  assert.equal(r.json.ok, false);
+  assert.equal(JSON.stringify(wireCrate(db, KID)), before);
+});
+
+test("his profile is reported as approval, with text and search off", async (t) => {
+  const { call } = await serve(t);
+  assert.deepEqual((await call("/api/profile")).json, { id: KID, gate: "approval", text: false, search: false });
+});
+
+/* ── the second profile ───────────────────────────────────────────────── */
+
+test("a kiosk bound by ?profile= gets a cookie, and the cookie selects her wall", async (t) => {
+  const { call } = await serve(t);
+  const page = await call("/?profile=" + SIS);
+  const cookie = (page.headers.get("set-cookie") ?? "").split(";")[0]!;
+  assert.equal(cookie, `pb_profile=${SIS}`);
+  assert.deepEqual((await call("/api/crate", { cookie })).json.slots, [], "her wall starts empty");
+  assert.equal((await call("/api/profile", { cookie })).json.gate, "open-with-review");
+});
+
+test("an unknown profile is a 404, never a fallback to his crate", async (t) => {
+  const { call } = await serve(t);
+  assert.equal((await call("/api/crate", { profile: "nobody" })).status, 404);
+  assert.equal((await call("/api/played", { profile: "nobody", body: { uri: album(1, true).uri } })).status, 404);
+});
+
+test("she pins a clean record; an explicit or unmarked one is refused", async (t) => {
+  const { db, call } = await serve(t);
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(2, false).uri } })).json.ok, true);
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(3, true).uri } })).status, 403);
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(4, null).uri } })).status, 403);
+  const wall = (await call("/api/crate", { profile: SIS })).json;
+  assert.deepEqual(wall.slots.map((s: { album: { uri: string } }) => s.album.uri), [album(2, false).uri]);
+  assert.equal((await call("/api/crate")).text, JSON.stringify(wireCrate(db, KID)), "his crate is untouched");
+});
+
+test("her settings are her own", async (t) => {
+  const { db, call } = await serve(t);
+  const his = JSON.stringify(wireSettings(db));
+  const r = await call("/api/settings", { method: "PUT", profile: SIS, body: { theme: "hav" } });
+  assert.equal(r.json.theme, "hav");
+  assert.equal((await call("/api/settings", { profile: SIS })).json.theme, "hav");
+  assert.equal(JSON.stringify(wireSettings(db)), his);
+});
+
+test("her plays are logged for a clean record she has not pinned, never for an explicit one", async (t) => {
+  const { db, call } = await serve(t);
+  assert.equal((await call("/api/played", { profile: SIS, body: { uri: album(2, false).uri, track: 1 } })).json.ok, true);
+  assert.equal((await call("/api/played", { profile: SIS, body: { uri: album(3, true).uri, track: 1 } })).json.ok, false);
+  const plays = db.prepare(`SELECT profile_id, uri FROM play ORDER BY rowid`).all();
+  assert.deepEqual(plays.map((p) => ({ ...p })), [{ profile_id: SIS, uri: album(2, false).uri }]);
+});
+
+test("her speaker refuses an explicit record before it would touch a room", async (t) => {
+  const { call } = await serve(t);
+  const r = await call("/api/speaker/play", { profile: SIS, body: { uri: album(3, true).uri, step: 1, steps: 5 } });
+  assert.equal(r.status, 403);
+  // A clean one gets as far as "no speaker" — the gate passed, and MA is not configured here.
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: album(2, false).uri, step: 1, steps: 5 } })).status, 503);
+});
+
+/* ── the block list ───────────────────────────────────────────────────── */
+
+test("a block hides the artist from both children, and an unblock puts everything back", async (t) => {
+  const { db, call } = await serve(t);
+  const before = JSON.stringify(wireCrate(db, KID));
+  await call("/api/pin", { profile: SIS, body: { uri: album(2, false).uri } });
+
+  const b = await call("/api/blocks", { body: { kind: "artist", artist: "Artist 1" } });
+  assert.equal(b.json.ok, true);
+  assert.deepEqual((await call("/api/crate")).json.slots, [], "gone from his crate");
+  await call("/api/blocks", { body: { kind: "album", artist: "Artist 2", title: "Album 2" } });
+  assert.deepEqual((await call("/api/crate", { profile: SIS })).json.slots, [], "and from her wall");
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(2, false).uri } })).status, 403);
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: album(2, false).uri, step: 1, steps: 5 } })).status, 403);
+
+  const list = (await call("/api/blocks")).json.blocks as { kind: string; key: string }[];
+  assert.equal(list.length, 2);
+  for (const x of list) assert.equal((await call("/api/blocks/remove", { body: { kind: x.kind, key: x.key } })).json.ok, true);
+  assert.equal((await call("/api/crate")).text, before, "unblocked: his crate is byte for byte what it was");
+});
+
+test("a blocked album cannot be approved, and leaves the review queue", async (t) => {
+  const { db, call } = await serve(t);
+  crateStore.suggest(db, album(3, true).uri, "similar");
+  assert.equal((await call("/api/review")).json.pending.length, 1);
+  await call("/api/blocks", { body: { kind: "artist", artist: "Artist 3" } });
+  assert.equal((await call("/api/review")).json.pending.length, 0);
+  const r = await call("/api/review/decide", { body: { uri: album(3, true).uri, decision: "approved" } });
+  assert.equal(r.json.ok, false);
+});
+
+test("a malformed block is a 400", async (t) => {
+  const { call } = await serve(t);
+  assert.equal((await call("/api/blocks", { body: { kind: "label", artist: "x" } })).status, 400);
+  assert.equal((await call("/api/blocks", { body: { kind: "album", artist: "x" } })).status, 400);
+});
+
+/* ── the parent's view of her ─────────────────────────────────────────── */
+
+test("the digest says what she pinned and played this week, and what is blocked", async (t) => {
+  const { call } = await serve(t);
+  await call("/api/pin", { profile: SIS, body: { uri: album(2, false).uri } });
+  await call("/api/played", { profile: SIS, body: { uri: album(2, false).uri, track: 1 } });
+  const d = (await call(`/api/review/digest?profile=${SIS}&days=7`)).json;
+  assert.deepEqual(d.pinned.map((x: { uri: string }) => x.uri), [album(2, false).uri]);
+  assert.deepEqual(d.played.map((x: { uri: string; plays: number }) => [x.uri, x.plays]), [[album(2, false).uri, 1]]);
+  assert.equal(d.pinned[0].blocked, false);
+});
+
+test("the parent's profile list names both, with their gates", async (t) => {
+  const { call } = await serve(t);
+  const ps = (await call("/api/profiles")).json.profiles as { id: string; gate: string; default: boolean }[];
+  assert.deepEqual(ps.map((p) => [p.id, p.gate, p.default]), [[KID, "approval", true], [SIS, "open-with-review", false]]);
+});
