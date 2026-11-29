@@ -158,3 +158,122 @@ Guitar ─► Scarlett in ─► PipeWire filter-chain/mod-host (LV2 amp)  ─�
 
 Both are throwaway work. Before merging, move them to a `prototype/*` branch and keep only the
 decisions they settled.
+
+## 5. Profiles — design (decided 2026-11-29, on `feature/profiles`)
+
+Context: §2 settles one server with a profile per child. This section is how that lands in the
+code without changing anything the younger child can observe. ADR-style: decision, then why.
+
+### 5.1 What a profile is
+
+A row in `profile`, which has existed since schema v1 and already keys `approved`, `play`,
+`listen` and `manual_favourite`. So the crate, the wall, plays, listens and likes are **already
+per profile**; nothing in those tables moves. Schema **v7** adds:
+
+| Change | Default for existing rows | Why |
+|---|---|---|
+| `profile.gate` `'approval' \| 'open-with-review'` | `'approval'` | The gate policy is a property of the child, not a setting. |
+| `profile.text_on`, `profile.search_on` (0/1) | `0` | The older child's switches. The page does not read them yet. |
+| `profile_setting(profile_id, key, value)` | empty | Settings for every profile **except** the default one. |
+| `block(kind, key, artist, title, uri)` | empty | One block list for both children. |
+| trigger `approved_needs_review` | — | An approval profile's crate row needs an approved candidacy. |
+| trigger `approved_open_needs_clean` | — | An open profile's wall row needs `album.explicit = 0`. |
+
+**The gate stays in the database.** Two triggers, in the same spirit as v1's: an
+`'approval'` profile cannot get an `approved` row unless the album has an approved candidacy,
+so `pin()` (below) or any future code path cannot write past the review queue by mistake; and an
+`'open-with-review'` profile cannot get one for an album that is explicit or unmarked.
+
+**The gate is changed only by `pb profile`, inside the container.** Not by `/api/settings`,
+which a four-digit child gate guards on the kiosk itself. A gate a phone can loosen is a setting,
+and §2 principle 6 says it is not one.
+
+### 5.2 Migration
+
+- No profile is renamed, and no row moves. The existing child's data is keyed by whatever
+  `PROFILE_ID` the deployment has always used. Renaming it to a literal `'default'` would mean
+  updating `approved.profile_id`, which `approved_identity_frozen` correctly refuses. So **"the
+  default profile" means `PROFILE_ID`**. It has meant that since v1, and nothing changes for it.
+- Every existing profile row gets `gate = 'approval'`, `text_on = 0`, `search_on = 0`.
+- **The default profile's settings stay in `setting`**, which is the old global table. Only other
+  profiles use `profile_setting`. Nothing is copied, so a rollback to 0.8.0 still reads every
+  setting the parent changed after the upgrade. The cost is one branch in `settings.ts`.
+- An additive migration, in one transaction (`migrate()`): `ALTER TABLE … ADD COLUMN` with
+  defaults, two new tables, two triggers. A 0.8.0 image opened on a v7 store does nothing:
+  its migration loop starts past its own last entry, and it ignores the new columns and
+  tables. **Before deploying, back up with `pb backup`** (never `cp`), the same as for any
+  migration.
+
+### 5.3 How a kiosk picks its profile
+
+Precedence, first match wins, for the **child routes** (`/api/crate`, `/api/played`,
+`/api/favourite`, `/api/stats`, `/api/settings`, `/api/speaker/*`, `/api/profile`):
+
+1. header `x-platebunken-profile` (for a future page, or for curl);
+2. query `?profile=`;
+3. cookie `pb_profile`. The server sets it when it serves the page with `?profile=<id>`, so
+   **the kiosk is bound by its launch URL** (`kiosk_url: http://…:8080/?profile=<id>`) and
+   **the page does not change**: the browser sends the cookie with every same-origin fetch;
+4. otherwise the default profile, which is today's behaviour exactly.
+
+An id that names no profile is a **404 on the API**, not a fallback to the default. A
+misconfigured kiosk then shows the sleepy crate (principle 2), not her brother's records, and
+her plays do not land in his numbers. **Parent routes** (`/api/review/*`) ignore the cookie
+and take only `?profile=`, so `/admin` on a phone that once opened her kiosk URL still shows
+his queue. Before setting up her kiosk, check that Chromium's `URLAllowlist` matches a
+`kiosk_url` that has a query string. Chromium URL filters can match on query parameters, so
+the allowlist entry may need to stay query-free. Not tested; no Ansible change on this branch.
+
+### 5.4 API changes (all additive)
+
+- Every existing route keeps its shape. Without a profile in the request it does exactly what
+  it did.
+- `GET /api/profile`: the resolved profile's `{ id, gate, text, search }`, for her page later.
+- `GET /api/profiles`: the parent's list.
+- `GET /api/blocks`, `POST /api/blocks` `{kind, artist, title?, uri?}`,
+  `POST /api/blocks/remove` `{kind, key}`: the block list.
+- `POST /api/pin` `{uri}`: an open profile pins a known, clean, unblocked album to her own
+  wall. On an approval profile it is a 403. There is no other answer.
+- `GET /api/review/digest?profile=&days=7`: what she pinned and played, as data. Delivery is
+  for later.
+- `/api/speaker/*` for a non-default profile plays to **that profile's stored player**. The
+  default profile still uses the process-wide target, byte for byte.
+
+### 5.5 The gate-policy seam
+
+`src/server/gate.ts`. One small strategy per policy, chosen by `profile.gate`:
+
+| | `approval` | `open-with-review` |
+|---|---|---|
+| What reaches the wall | `approve()` from the review queue, then the trickle | `pin()` by the child, placed immediately |
+| May it play a uri? | unchanged: the page only has crate uris | known to the store, `explicit === false`, not blocked |
+| Search results | none (search off) | `explicit === false` and not blocked |
+| Self-pin | never | when it may play |
+
+**Explicit filter:** `isClean(explicit)` is `explicit === false`. `null` (Qobuz said nothing)
+is treated as explicit, so **absent is never clean**. That rule comes from
+`docs/research/03` §4 and the schema v1 comment, and this is the first place it decides
+anything. For the approval child the flag stays advisory, as §5 of ARCHITECTURE says.
+
+### 5.6 The block list
+
+- Rows are `artist` (key: the folded artist name) or `album` (key: `releaseKey(artist, title)`,
+  so a remaster under another Qobuz id is blocked too). The folding is the same as the
+  curation worker's. A name that folds to nothing (non-Latin script) keeps its lower-cased
+  raw form, so it cannot match every other such name.
+- **Applies to both children.** Blocked albums are filtered from the crate and its shelves,
+  from search results, from the review queue, from `pin()` and from her play path. Positions
+  are untouched: a block is a filter on the way out, not a withdrawal, so unblocking (a
+  parent's undo for a mis-tap) puts everything back where it was.
+- "Permanent" means it never expires. Only a parent's explicit unblock removes it.
+
+### 5.7 Deliberately left for later
+
+- Her UI: the shelves, search and text. The page does not read `text`/`search` yet.
+- A search route for her. `gate.filterSearch` is the seam it will call.
+- Radio, podcasts, hørespill and Audiobookshelf providers.
+- Delivering the weekly digest (email or HA notification). Block buttons in `/admin`.
+- Listen tracking and scrobbling for her player. `speaker.ts` follows one queue, the default
+  profile's.
+- Curation and the trickle for a second approval profile (the review queue is global).
+- A per-profile volume ceiling. `VOLUME_CEILING` applies to every room.
