@@ -10,6 +10,7 @@
     "start": "node src/server/index.ts",
     "prototype": "node --env-file=.env scripts/dev.ts",
     "proto:studio": "vite src/ui --open '/prototype-studio.html?variant=A'",
+    "proto:shelves": "vite src/ui --open '/prototype-shelves.html?variant=A'",
     "smoke": "node --env-file=.env scripts/smoke.ts",
     "typecheck": "tsc --noEmit",
     "ma:user": "node --env-file=.env scripts/ma-user.ts",
