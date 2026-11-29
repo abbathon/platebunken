@@ -9,8 +9,6 @@
     "serve": "node --env-file=.env src/server/index.ts",
     "start": "node src/server/index.ts",
     "prototype": "node --env-file=.env scripts/dev.ts",
-    "proto:studio": "vite src/ui --open '/prototype-studio.html?variant=A'",
-    "proto:shelves": "vite src/ui --open '/prototype-shelves.html?variant=A'",
     "smoke": "node --env-file=.env scripts/smoke.ts",
     "typecheck": "tsc --noEmit",
     "ma:user": "node --env-file=.env scripts/ma-user.ts",
@@ -24,5 +22,5 @@
     "vite": "^6.0.0",
     "@types/node": "^24.0.0"
   },
-  "version": "0.8.0"
+  "version": "0.9.0"
 }
