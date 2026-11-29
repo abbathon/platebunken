@@ -22,7 +22,7 @@
 #   platebunken-freeze-watch.py '<js>'     evaluate an expression in the page and print it
 #
 # Standard library only, plus gdb if it is installed (for backtraces in the evidence).
-import fcntl, json, os, shutil, signal, socket, struct, subprocess, sys, time, urllib.error, urllib.request
+import fcntl, json, os, shutil, signal, socket, struct, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 PORT = {{ kiosk_remote_debugging_port }}
 LOG = "{{ kiosk_freeze_watch_log }}"
@@ -323,6 +323,52 @@ def browser_older_than_binary():
     return False
 
 
+# Textfile metrics for the lab monitor (prometheus-node-exporter, owned by the infra repo). Names
+# agreed with it 2026-11-29. Written every run, atomically, only if the collector's directory
+# exists. page_ok is the page probe alone: frame=stalled is normal behind a blanked screen.
+METRICS_DIR = "/var/lib/prometheus/node-exporter"
+PROFILE = (urllib.parse.parse_qs(urllib.parse.urlsplit("{{ kiosk_url }}").query).get("profile") or ["default"])[0]
+
+
+def freezes(add=0):
+    path = f"{STATE}/freezes_total"
+    try:
+        n = int(open(path).read())
+    except (OSError, ValueError):
+        # First run with metrics: count the recoveries the evidence directory still remembers.
+        n = len([d for d in os.listdir(EVIDENCE) if os.path.isdir(os.path.join(EVIDENCE, d))]) if os.path.isdir(EVIDENCE) else 0
+    n += add
+    open(path, "w").write(str(n))
+    return n
+
+
+def write_metrics(page_ok, freezes_total):
+    if not os.path.isdir(METRICS_DIR):
+        return
+    body = (
+        "# HELP platebunken_kiosk_heartbeat_timestamp_seconds Last run of the freeze watch.\n"
+        "# TYPE platebunken_kiosk_heartbeat_timestamp_seconds gauge\n"
+        f"platebunken_kiosk_heartbeat_timestamp_seconds {int(time.time())}\n"
+        "# HELP platebunken_kiosk_page_ok 1 if the kiosk page answered the DevTools probe.\n"
+        "# TYPE platebunken_kiosk_page_ok gauge\n"
+        f"platebunken_kiosk_page_ok {1 if page_ok else 0}\n"
+        "# HELP platebunken_kiosk_freezes_total Freezes recovered by restarting Chromium.\n"
+        "# TYPE platebunken_kiosk_freezes_total counter\n"
+        f"platebunken_kiosk_freezes_total {freezes_total}\n"
+        "# HELP platebunken_kiosk_info The profile this kiosk shows.\n"
+        "# TYPE platebunken_kiosk_info gauge\n"
+        'platebunken_kiosk_info{profile="' + PROFILE + '"} 1\n'
+    )
+    tmp = f"{METRICS_DIR}/platebunken.prom.tmp"
+    try:
+        with open(tmp, "w") as f:
+            f.write(body)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, f"{METRICS_DIR}/platebunken.prom")
+    except OSError:
+        pass
+
+
 def main():
     if len(sys.argv) > 1:
         print(evaluate(sys.argv[1], timeout=15))
@@ -352,12 +398,17 @@ def main():
     n = strikes() + 1 if page == "TIMEOUT" else 0
     strikes(n)
     log(f"page={page} frame={frame} {audio()} {usage()}" + (f" strike={n}/{RECOVER_AFTER}" if n else ""))
+    ok = not (page == "TIMEOUT" or str(page).startswith("ERROR"))
+    if n < RECOVER_AFTER:
+        write_metrics(ok, freezes())
 
     if n >= RECOVER_AFTER:
         out = save_evidence()
         restart_chromium()
         strikes(0)
         log(f"RECOVERED: restarted Chromium after {n} minutes frozen; evidence in {out}")
+        write_metrics(False, freezes(1))
+        return
     elif page != "TIMEOUT" and time.localtime().tm_hour in UPGRADE_RESTART_HOURS and browser_older_than_binary():
         restart_chromium()
         log("UPGRADED: restarted Chromium onto the binary apt installed")
