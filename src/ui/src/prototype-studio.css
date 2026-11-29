@@ -1,0 +1,137 @@
+/* PROTOTYPE — throwaway. Branch prototype/studio; never merge into main.
+   Styles for src/ui/prototype-studio.html only. Tokens come from style.css (the natt theme,
+   or ?theme=…); the four instrument colours below are the prototype's own. */
+:root {
+  --drums:  #ff5a4e;
+  --fun:    #4ea8ff;
+  --notes:  #3fdc84;
+  --keys:   #ffb84d;
+  --guitar: #c58bff;
+}
+
+#app { display: block; position: relative; height: 100%; }
+.view { position: absolute; inset: 0; overflow: hidden; }
+.fill-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+.icon { display: block; }
+.icon svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+button { font: inherit; -webkit-tap-highlight-color: transparent; }
+
+/* ── the record chip: what the record is doing, without a word ─────── */
+.chip {
+  position: absolute; z-index: 3; display: flex; align-items: center; gap: 12px;
+  padding: 8px 16px 8px 8px; border-radius: 20px;
+  background: rgb(20 19 23 / 0.82); border: 1px solid var(--edge);
+}
+.chip .mini { width: 76px; height: 76px; flex: none; }
+.chip .state { width: 52px; height: 52px; color: var(--ink); }
+.chip .mode  { width: 36px; height: 36px; color: var(--ink-dim); }
+.chip[data-state="off"] .mini,
+.chip[data-state="paused"] .mini { opacity: 0.45; }
+.chip[data-state="ducked"] .mini { opacity: 0.7; }
+
+/* ── A · Scene ─────────────────────────────────────────────────── */
+.v-scene {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
+  padding: 32px 40px 104px; gap: 4vmin;
+}
+.v-scene .col {
+  position: relative; z-index: 1; height: 100%;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5vmin;
+}
+.station {
+  --lit: 0;
+  position: relative; isolation: isolate;
+  width: clamp(96px, 17vmin, 180px); aspect-ratio: 1;
+  border: 0; padding: 4vmin; border-radius: 50%;
+  background: var(--bg-raised); color: var(--c);
+  transform: scale(calc(1 + var(--lit) * 0.22));
+  transition: opacity 200ms, box-shadow 200ms;
+}
+.station::before {
+  content: ""; position: absolute; inset: -35%; border-radius: 50%; z-index: -1; pointer-events: none;
+  background: radial-gradient(circle, var(--c) 0%, transparent 62%);
+  opacity: calc(var(--lit) * 0.85);
+}
+.station.active { box-shadow: 0 0 0 6px var(--c); }
+.station.dim { opacity: 0.32; }
+.scene-cover {
+  position: relative; z-index: 1;
+  width: min(52vmin, 44vw); aspect-ratio: 1; margin-bottom: 70px;
+}
+.scene-cover > .cover { width: 100%; height: 100%; }
+/* Below the sleeve, never on it: a theme or a badge may not overlay the artwork (ARCHITECTURE §4.7). */
+.scene-cover .chip { top: calc(100% + 12px); left: 50%; transform: translateX(-50%); padding: 6px 14px 6px 6px; }
+
+/* ── B · Mirror of the pad ─────────────────────────────────────── */
+.v-mirror {
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: 28px 40px 100px; gap: 22px;
+}
+.tabs { display: flex; gap: 20px; justify-content: center; }
+.tab {
+  width: clamp(120px, 18vw, 230px); height: clamp(84px, 12vmin, 116px);
+  border: 0; border-radius: 22px; padding: 12px;
+  background: var(--c); color: #0a0a0c; opacity: 0.26;
+  display: grid; place-items: center;
+  transition: opacity 160ms, transform 160ms, box-shadow 160ms;
+}
+.tab .icon { width: clamp(56px, 9vmin, 88px); height: clamp(56px, 9vmin, 88px); }
+.tab.active { opacity: 1; transform: translateY(-4px); box-shadow: 0 12px 26px -12px rgb(0 0 0 / 0.85); }
+.mirror-main { position: relative; min-height: 0; display: grid; place-items: center; }
+.pads {
+  height: 100%; aspect-ratio: 1; max-width: 100%;
+  display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, 1fr); gap: 2vmin;
+}
+.pad {
+  --lit: 0;
+  position: relative; overflow: hidden;
+  min-width: var(--target); min-height: var(--target);
+  border: 0; border-radius: 16px; background: var(--bg-raised);
+  transform: scale(calc(1 - var(--lit) * 0.04));
+}
+.pad::before { content: ""; position: absolute; inset: 0; background: var(--c); opacity: calc(0.2 + var(--lit) * 0.8); }
+.pad::after {
+  content: ""; position: absolute; inset: -25%;
+  background: radial-gradient(circle, #fff 0%, transparent 58%); opacity: calc(var(--lit) * 0.6);
+}
+.mirror-main .chip { top: 0; right: 0; }
+/* The keyboard strip mirrors the PSS-A50; it is a display, not a control (keys < 76 px). */
+.keybed { position: relative; height: 70px; width: min(100%, 1100px); margin: 0 auto; display: flex; pointer-events: none; }
+.wk { flex: 1; margin: 0 1px; border-radius: 0 0 7px 7px; background: #e6e1d6; transition: background 120ms; }
+.bk {
+  position: absolute; top: 0; height: 60%; width: calc(100% / 22 * 0.6);
+  transform: translateX(-50%); border-radius: 0 0 5px 5px; background: #121115; transition: background 120ms;
+}
+.wk.on, .bk.on { background: var(--keys); transition: none; }
+
+/* ── C · Stage ─────────────────────────────────────────────────── */
+.stage-icons {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  display: flex; align-items: center; justify-content: center; gap: 5vmin;
+}
+.stage-icon {
+  --a: 0;
+  width: 17vmin; aspect-ratio: 1; color: var(--c);
+  opacity: var(--a); transform: scale(calc(0.6 + var(--a) * 0.4));
+}
+.v-stage .chip { top: 28px; left: 28px; }
+
+/* ── prototype chrome: parent/dev only, not child controls ──────────── */
+.proto-pill {
+  position: fixed; left: 50%; bottom: 18px; z-index: 10; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px; padding: 6px;
+  border-radius: 999px; background: rgb(20 19 23 / 0.9); border: 1px solid var(--edge);
+  font: 600 15px/1 Archivo, system-ui, sans-serif; color: var(--ink-dim);
+}
+.proto-pill button {
+  width: 44px; height: 44px; border-radius: 50%; border: 0;
+  background: var(--bg-raised); color: var(--ink); font-size: 20px;
+}
+.proto-pill .lbl { min-width: 170px; text-align: center; }
+.proto-debug {
+  position: fixed; top: 12px; right: 12px; z-index: 11; max-width: 62vw;
+  padding: 10px 12px; border-radius: 8px; border: 1px solid var(--edge);
+  background: rgb(5 5 6 / 0.9); color: #cfe8dc;
+  font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; pointer-events: none;
+}
+.proto-debug[hidden] { display: none; }
