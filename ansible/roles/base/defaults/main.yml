@@ -14,3 +14,10 @@ cpu_energy_preference: ""
 # ACPI platform profile (firmware thermal mode), e.g. "quiet" on Dell. Empty leaves the firmware's
 # own choice. Only on machines that offer /sys/firmware/acpi/platform_profile.
 acpi_platform_profile: ""
+
+# A child's bedroom: the built-in camera's driver is blocked, and the built-in microphone's capture
+# is switched off at the mixer. USB microphones and audio interfaces are separate cards and keep
+# working (karaoke, the studio). Decided by the parent 2026-11-29, for both kiosks.
+kiosk_disable_webcam: true
+kiosk_disable_internal_mic: true
+internal_mic_card: PCH

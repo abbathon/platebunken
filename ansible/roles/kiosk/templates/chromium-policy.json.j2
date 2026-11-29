@@ -3,6 +3,7 @@
   "DeveloperToolsAvailability": {{ 1 if kiosk_remote_debugging_port | int > 0 else 2 }},
   "IncognitoModeAvailability": 1,
   "URLBlocklist": ["*"],
+  "VideoCaptureAllowed": false,
   "URLAllowlist": ["{{ kiosk_url | regex_replace('\\?.*$', '') }}"{% if kiosk_visualiser %}, "ws://127.0.0.1:{{ kiosk_vis_port }}"{% endif %}{% if kiosk_studio | default(false) %}, "ws://127.0.0.1:{{ kiosk_studio_port }}"{% endif %}],
 {% if kiosk_visualiser or kiosk_studio | default(false) %}
   "LocalNetworkAccessAllowedForUrls": ["{{ kiosk_origin }}"],

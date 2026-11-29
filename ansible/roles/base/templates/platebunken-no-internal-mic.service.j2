@@ -1,0 +1,16 @@
+# Managed by Ansible — platebunken/ansible/roles/base.
+# Switches off capture on the built-in sound card ({{ internal_mic_card }}) at every boot, after
+# alsa-restore has put back whatever state was saved. Other cards (USB mics, the audio interface)
+# are not touched.
+[Unit]
+Description=Platebunken: built-in microphone off
+After=sound.target alsa-restore.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'amixer -q -c {{ internal_mic_card }} sset Capture 0 nocap || echo "no Capture control on {{ internal_mic_card }}"; \
+  for c in "Internal Mic Boost" "Headset Mic Boost" "Headphone Mic Boost" "Mic Boost"; do amixer -q -c {{ internal_mic_card }} sset "$c" 0 2>/dev/null; done; true'
+
+[Install]
+WantedBy=multi-user.target
