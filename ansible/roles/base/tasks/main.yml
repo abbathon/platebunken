@@ -42,6 +42,22 @@
     update_cache: true
     cache_valid_time: 3600
 
+- name: The clock keeps itself right
+  # Neither kiosk had time sync. Kiosk 1 had drifted 15 s by 2026-11-29; kiosk 2 arrived more
+  # than 8 days behind, and apt then rejected Debian's signatures. A wrong clock also breaks TLS to
+  # the server and puts unattended-upgrades' 03:30 run in the middle of the day.
+  tags: [packages]
+  ansible.builtin.apt:
+    name: systemd-timesyncd
+    state: present
+
+- name: Time sync is on
+  ansible.builtin.systemd:
+    name: systemd-timesyncd
+    enabled: true
+    state: started
+  when: not ansible_check_mode
+
 - name: Security updates install themselves
   # It was 237 packages behind when first checked, Chromium included. Debian ships Chromium
   # through the security archive, so this is mostly about the browser. Unattended-upgrades'
