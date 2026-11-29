@@ -1140,6 +1140,7 @@ body[data-vis] .np__art .cover {
 .studio .knob[data-tone="k1"] { --kc: var(--k1); }
 .studio .knob[data-tone="k2"] { --kc: var(--k2); }
 .studio .knob[data-tone="k3"] { --kc: var(--k3); }
+.studio .knob[data-tone="w"] { --kc: var(--key-w); }
 .studio .knob svg { width: 100%; height: 100%; overflow: visible; }
 .studio .knob__track, .studio .knob__arc {
   fill: none; stroke-width: 7; stroke-linecap: round;
@@ -1193,9 +1194,11 @@ body[data-vis] .np__art .cover {
 
 /* Guitar and microphone. In their places now, so nothing moves when they arrive; inert and
    dimmed until their sound paths exist, because a control that makes no sound must not look
-   as if it should. */
+   as if it should. So they have no key body yet: the amps' waves and the voices' faces are
+   printed on the module face as legends, in the places their keys will take. */
 .studio .sm[data-inert] > * { opacity: 0.4; }
 .studio .sm[data-inert] button { pointer-events: none; }
+.studio .sm[data-inert] .amp, .studio .sm[data-inert] .voice { background: none; --ft: var(--body); }
 
 .studio .sm-gtr { grid-area: gtr; display: flex; flex-direction: column; justify-content: center; gap: 26px; padding: 26px 34px; }
 .studio .strings { height: calc(var(--ps) * 1.36); }

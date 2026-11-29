@@ -408,7 +408,9 @@ inactivity. **No back button** — "back" is a stack concept and he does not hav
 The studio screen (when the parent has turned the studio on) keeps the same target in the same
 corner, and returns to the crate by itself after two minutes with nothing played. Its way in is
 the instrument itself: a pad hit or a key pressed on the crate or a record's page brings it up
-(plan `2026-11-29-studio-and-sibling.md` §2c).
+(plan `2026-11-29-studio-and-sibling.md` §2c). It is the one child screen without the rails and
+the top bar of §4.6: the machine fills the screen, the mark is printed small on its top-left
+corner like a maker's name, and the way to settings is from the crate, one tap away.
 
 ### 4.5 Hard interaction rules
 

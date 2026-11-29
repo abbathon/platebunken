@@ -357,7 +357,9 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     g.beginPath();
     if (kind === 0) g.arc(0, 0, r, 0, Math.PI * 2);
     else if (kind === 1) { g.moveTo(0, -r); g.lineTo(r * 0.92, r * 0.72); g.lineTo(-r * 0.92, r * 0.72); g.closePath(); }
-    else g.roundRect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7, r * 0.25);
+    else if (kind === 2) g.roundRect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7, r * 0.25);
+    // A key: a key cap, tall and narrow, so a key's burst is never mistaken for a drum's circle.
+    else g.roundRect(-r * 0.5, -r, r, r * 2, r * 0.3);
     g.fill();
     // One line weight, in the machine's own well colour: the shape stays legible over a pad
     // lit in the same colour, and over the white keys.
@@ -387,7 +389,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, canvas.width, canvas.height);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.lineWidth = 3;
+      g.lineWidth = 2;   // the machine's one line weight (--line)
       g.lineJoin = "round";
       g.strokeStyle = colours.edge;
       for (let i = bursts.length - 1; i >= 0; i--) {
@@ -396,12 +398,11 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
         if (b.age < 0) continue;
         const p = Math.min(1, b.age / b.life);
         if (p >= 1) { bursts.splice(i, 1); if (b.lead) land(b.color, t); continue; }
-        // Leaves the pad briskly, slows over the top, and is drawn down into the record.
-        const e = p * p * (3 - 2 * p), u = 1 - e;
+        // Thrown: off the pad in the first frames (cubic ease-out), then settling into the record.
+        const e = 1 - (1 - p) ** 3, u = 1 - e;
         const x = u * u * b.x0 + 2 * u * e * b.cx + e * e * b.x1;
         const y = u * u * b.y0 + 2 * u * e * b.cy + e * e * b.y1;
         g.fillStyle = b.color;
-        g.globalAlpha = p < 0.08 ? p / 0.08 : 1;
         drawShape(b.shape, x, y, b.r * (1 - 0.65 * e), b.age * b.spin);
       }
       g.globalAlpha = 1;
@@ -434,7 +435,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
       const k = keys[x.key].getBoundingClientRect();
       // From the top of the key, where his finger is not.
       const from = new DOMRect(k.left, k.top, k.width, Math.min(k.height, 24));
-      launch(from, 0, colours.kk, 9 + 5 * x.velocity);
+      launch(from, 3, colours.kk, 9 + 5 * x.velocity);
     }
   }
 
