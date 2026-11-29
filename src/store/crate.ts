@@ -660,12 +660,22 @@ export function recordPlay(
     `SELECT 1 FROM approved WHERE profile_id = ? AND uri = ? AND position IS NOT NULL AND withdrawn_at IS NULL`,
   ).get(profileId, uri);
   if (!inCrate) return false;
+  appendPlay(db, profileId, uri, trackN);
+  return true;
+}
+
+/**
+ * The append itself, with no gate. `recordPlay` above is the approval gate's caller; the open
+ * gate's caller is `app.ts`, which asks `gate.ts` first, because the older child may play a
+ * clean record she has not pinned and the parent's weekly digest needs to see that she did.
+ * Nothing else may call this.
+ */
+export function appendPlay(db: DatabaseSync, profileId: string, uri: string, trackN?: number | null): void {
   // A track number that is not a positive integer is stored as unknown rather than coerced.
   // Null is not zero here: an invented track 1 would invent a favourite nobody played.
   const n = Number.isInteger(trackN) && (trackN as number) > 0 ? (trackN as number) : null;
   db.prepare(`INSERT INTO play (profile_id, uri, played_at, track_n) VALUES (?, ?, ?, ?)`)
     .run(profileId, uri, now(), n);
-  return true;
 }
 
 /**

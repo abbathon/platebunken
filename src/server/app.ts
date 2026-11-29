@@ -7,6 +7,11 @@
  *   /api/speaker/play     a uri the page already had. Never a search, never a browse.
  *   /api/speaker/players  the one call that asks MA what it has got — a PARENT surface.
  *   /imageproxy/*         cover bytes, so the page only ever talks to its own origin.
+ *   /api/pin              the open gate's only way onto a wall. Refused for an approval profile.
+ *   /api/blocks           the parent's block list, for both children.
+ *
+ * Every child route is scoped to one profile (`surfaceOf`, below). A request that names none
+ * is the default profile and gets exactly what it got before profiles existed.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
@@ -17,9 +22,14 @@ import { body, json, routeOf } from "./http.ts";
 import { staticServer } from "./static.ts";
 import { wireCrate } from "./crate.ts";
 import { wireStats } from "./stats.ts";
-import { recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
-import { load as loadSettings, save, wireSettings } from "./settings.ts";
+import { appendPlay, getAlbum, recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
+import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
+import { block, blockList, blocks, unblock } from "../store/blocks.ts";
+import { load, load as loadSettings, save, wireSettings } from "./settings.ts";
 import { createRecordGuard, type Pending } from "./studio.ts";
+import { policyFor } from "./gate.ts";
+import { bindingCookie, requestedProfile, type Surface } from "./profile.ts";
+import { wireDigest } from "./digest.ts";
 import { decide, recommend, releaseNow, reopen, setInCrate, wireCrateAdmin, wireReview } from "./review.ts";
 import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
 import { adminHtml } from "./admin.ts";
@@ -39,9 +49,40 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
   json(res, 502, { error: message });
 }
 
+/**
+ * Which routes take a profile, and from where (docs/plans/2026-11-29-studio-and-sibling.md §5.3).
+ *
+ * Child routes are what a kiosk calls; they honour the kiosk's binding cookie. Parent routes
+ * take only an explicit `?profile=`, so /admin means the default profile unless asked
+ * otherwise. Routes in neither list — health, the device report, covers, the page — have no
+ * profile at all.
+ */
+function surfaceOf(route: string): Surface | null {
+  if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
+    || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
+    || route.startsWith("/api/speaker/")) return "child";
+  if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
+  return null;
+}
+
 export function createApp(db: DatabaseSync) {
   const serveStatic = staticServer(config.publicDir);
-  const profileId = config.profile.id;
+
+  /**
+   * The default profile is PROFILE_ID, as it has been since schema v1. `index.ts` makes sure
+   * its row exists; the fallback is for a store that was opened without it, where the routes
+   * must behave exactly as they did before profiles existed rather than answer 404.
+   */
+  const defaultProfile = (): Profile => getProfile(db, config.profile.id) ?? {
+    id: config.profile.id, label: config.profile.label, gate: "approval", text: false, search: false,
+  };
+
+  /** null when the request names a profile that does not exist. Never a silent fallback. */
+  function profileFor(req: IncomingMessage, surface: Surface): Profile | null {
+    const id = requestedProfile(req, surface);
+    if (!id || id === config.profile.id) return defaultProfile();
+    return getProfile(db, id);
+  }
 
   /**
    * The studio's duck and pause (studio.ts). What it has done to the record is kept in the
@@ -105,6 +146,20 @@ export function createApp(db: DatabaseSync) {
     const method = req.method ?? "GET";
 
     try {
+      /* ── whose request this is ───────────────────────────────────────
+       * Resolved once, before any route. An unknown profile is a 404 rather than the default
+       * profile: a kiosk bound to a typo shows the sleepy crate, not her brother's records, and
+       * her plays never land in his numbers.
+       */
+      const surface = surfaceOf(route);
+      const profile = surface ? profileFor(req, surface) : defaultProfile();
+      if (!profile) return json(res, 404, { ok: false, error: "unknown profile" });
+      const profileId = profile.id;
+      const isDefault = profileId === config.profile.id;
+      const policy = policyFor(profile.gate);
+      /** The speaker this profile plays to: the process-wide target for the default profile. */
+      const player = () => (isDefault ? speaker.target() : load(db, profileId).playerId ?? "");
+
       /* ── health ──────────────────────────────────────────────────────
        * Asks the app, not the port. A container whose socket is open but whose store will not
        * open is a container that must not be reported healthy — it will serve an empty crate,
@@ -133,9 +188,40 @@ export function createApp(db: DatabaseSync) {
         // The track number is what makes a favourite possible. It is optional on the wire so
         // that a caller which genuinely does not know one records the album play regardless.
         const trackN = Number(payload.track);
-        return json(res, 200, {
-          ok: recordPlay(db, profileId, uri, Number.isFinite(trackN) ? trackN : null),
-        });
+        const n = Number.isFinite(trackN) ? trackN : null;
+        if (policy.gate === "approval") {
+          return json(res, 200, { ok: recordPlay(db, profileId, uri, n) });
+        }
+        // The open gate: a clean record she has not pinned still counts, because the parent's
+        // digest has to see what she played. Anything the gate would not play is not logged.
+        if (!policy.mayPlay(getAlbum(db, uri), blockList(db))) return json(res, 200, { ok: false });
+        appendPlay(db, profileId, uri, n);
+        return json(res, 200, { ok: true });
+      }
+
+      /** Whose wall this is, and what it may show. For her page, later; his page never asks. */
+      if (route === "/api/profile" && method === "GET") {
+        return json(res, 200, { id: profile.id, gate: profile.gate, text: profile.text, search: profile.search });
+      }
+
+      /**
+       * The older child pinning a record to her own wall (`pin()` in the store). The approval
+       * profile is refused before anything is read: his crate has one door and this is not it.
+       * 403 rather than 200-with-ok:false so a page cannot mistake the refusal for a hiccup.
+       */
+      if (route === "/api/pin" && method === "POST") {
+        const payload = await body(req);
+        const uri = String(payload.uri ?? "");
+        if (!uri) return json(res, 400, { ok: false, error: "no album uri" });
+        if (!policy.maySelfPin(getAlbum(db, uri), blockList(db))) {
+          return json(res, 403, { ok: false, error: "not allowed on this wall" });
+        }
+        const out = pin(db, profileId, uri);
+        if (!out.ok) return json(res, 403, out);
+        // The wall draws only records with a number line, same as his crate. Fetch it now,
+        // not awaited; the half-hourly sweep is the retry.
+        if (maConfigured()) void cacheOne(db, speaker.ma, uri);
+        return json(res, 200, out);
       }
 
       /**
@@ -197,6 +283,53 @@ export function createApp(db: DatabaseSync) {
 
       if (route === "/api/review" && method === "GET") {
         return json(res, 200, wireReview(db, profileId));
+      }
+
+      /** What an open-gate profile pinned and played lately, for the parent. Data only. */
+      if (route === "/api/review/digest" && method === "GET") {
+        const days = Number(new URL(req.url ?? "/", "http://localhost").searchParams.get("days") ?? 7);
+        return json(res, 200, wireDigest(db, profileId, days));
+      }
+
+      /** The parent's list of profiles. Gates are changed with `pb profile`, never from here. */
+      if (route === "/api/profiles" && method === "GET") {
+        return json(res, 200, {
+          profiles: listProfiles(db).map((p) => ({ ...p, default: p.id === config.profile.id })),
+        });
+      }
+
+      /* ── the block list (src/store/blocks.ts), for both children ─────── */
+      if (route === "/api/blocks" && method === "GET") {
+        return json(res, 200, { blocks: blocks(db) });
+      }
+
+      if (route === "/api/blocks" && method === "POST") {
+        const payload = await body(req);
+        const kind = String(payload.kind ?? "");
+        if (kind !== "artist" && kind !== "album") {
+          return json(res, 400, { ok: false, error: "kind must be artist or album" });
+        }
+        try {
+          const b = block(db, {
+            kind,
+            artist: String(payload.artist ?? ""),
+            title: typeof payload.title === "string" ? payload.title : null,
+            uri: typeof payload.uri === "string" ? payload.uri : null,
+          });
+          return json(res, 200, { ok: true, block: b });
+        } catch (e) {
+          return json(res, 400, { ok: false, error: (e as Error).message });
+        }
+      }
+
+      if (route === "/api/blocks/remove" && method === "POST") {
+        const payload = await body(req);
+        const kind = String(payload.kind ?? "");
+        const key = String(payload.key ?? "");
+        if ((kind !== "artist" && kind !== "album") || !key) {
+          return json(res, 400, { ok: false, error: "kind and key required" });
+        }
+        return json(res, 200, { ok: unblock(db, kind, key) });
       }
 
       /**
@@ -314,27 +447,30 @@ export function createApp(db: DatabaseSync) {
 
       /* ── settings ─────────────────────────────────────────────────────── */
       if (route === "/api/settings" && method === "GET") {
-        return json(res, 200, wireSettings(db));
+        return json(res, 200, wireSettings(db, profileId));
       }
 
       if (route === "/api/settings" && method === "PUT") {
         const patch = await body(req);
         // The speaker is a setting like any other, but it also has to take effect NOW rather
-        // than at the next boot, so the write and the live switch happen together.
+        // than at the next boot, so the write and the live switch happen together. Another
+        // profile's speaker is validated and stored, never switched to: the process-wide target
+        // is the default profile's (speaker.ts, `playerName`).
         if (typeof patch.playerId === "string" && patch.playerId) {
-          const named = await speaker.setTarget(patch.playerId).catch(() => null);
+          const id = patch.playerId;
+          const named = await (isDefault ? speaker.setTarget(id) : speaker.playerName(id)).catch(() => null);
           patch.playerName = named;
           if (!named) {
             return json(res, 400, { error: "unknown player" });
           }
         }
-        save(db, patch);
+        save(db, patch, profileId);
         // A studio switch or a new mode puts the record back at once, rather than leaving it
         // ducked or paused under rules that no longer apply.
         if (Object.keys(patch).some((k) => k.startsWith("studio"))) recordGuard.reset();
         // Return the whole settled state, not an echo of the patch: the store validates on the
         // way out, so this is what the page will actually get next time it asks.
-        return json(res, 200, wireSettings(db));
+        return json(res, 200, wireSettings(db, profileId));
       }
 
       /* ── the studio ──────────────────────────────────────────────────────
@@ -351,7 +487,7 @@ export function createApp(db: DatabaseSync) {
       /* ── the speaker ─────────────────────────────────────────────────── */
       if (route === "/api/speaker/config" && method === "GET") {
         return json(res, 200, {
-          configured: speaker.canPlay(),
+          configured: isDefault ? speaker.canPlay() : speaker.playable(maConfigured(), player()),
           ceiling: config.volume.ceiling,
           start: config.volume.start,
         });
@@ -369,7 +505,7 @@ export function createApp(db: DatabaseSync) {
           return json(res, 503, { error: "MA_HOST or MA_TOKEN is not configured", players: [] });
         }
         try {
-          return json(res, 200, { players: await speaker.players() });
+          return json(res, 200, { players: await speaker.players(player()) });
         } catch (e) {
           console.error(`[speaker] players: ${(e as Error).message}`);
           return json(res, 502, { error: (e as Error).message, players: [] });
@@ -397,21 +533,39 @@ export function createApp(db: DatabaseSync) {
         const id = String(payload.playerId ?? "");
         let name: string | null;
         try {
-          name = await speaker.setTarget(id);
+          // Another profile's speaker is validated and stored, never switched to: the
+          // process-wide target stays the default profile's (speaker.ts, `playerName`).
+          name = await (isDefault ? speaker.setTarget(id) : speaker.playerName(id));
           if (!name) return json(res, 400, { error: "unknown player" });
         } catch (e) {
           return maFailed(res, route, e);
         }
         // Persist both, so the choice AND its label survive the next redeploy.
-        save(db, { playerId: id, playerName: name });
+        save(db, { playerId: id, playerName: name }, profileId);
         return json(res, 200, { ok: true, id, name });
       }
 
       if (route.startsWith("/api/speaker/") && method === "POST") {
-        if (!speaker.canPlay()) {
+        const out = player();
+        let payload: Record<string, unknown> | null = null;
+        /**
+         * The open gate, checked before anything else — before "is there a speaker", so a
+         * refusal never depends on whether the room happens to be reachable. The approval
+         * profile skips this: the page only holds uris from his crate, and what he presses
+         * today plays exactly as it did.
+         */
+        if (policy.gate !== "approval" && route === "/api/speaker/play") {
+          payload = await body(req);
+          const uri = String(payload.uri ?? "");
+          if (!uri) return json(res, 400, { error: "no album uri" });
+          if (!policy.mayPlay(getAlbum(db, uri), blockList(db))) {
+            return json(res, 403, { error: "not allowed on this wall" });
+          }
+        }
+        if (!(isDefault ? speaker.canPlay() : speaker.playable(maConfigured(), out))) {
           return json(res, 503, { error: "no player selected, or MA host/token not configured" });
         }
-        const payload = await body(req);
+        payload ??= await body(req);
         try {
           switch (route) {
             case "/api/speaker/play": {
@@ -425,22 +579,22 @@ export function createApp(db: DatabaseSync) {
                 steps: payload.steps,
                 startIndex: payload.startIndex,
                 startUri: payload.startUri ? String(payload.startUri) : undefined,
-              });
+              }, out);
               return json(res, 200, { ok: true, level });
             }
             case "/api/speaker/volume": {
-              const level = await speaker.setVolume(payload.step, payload.steps);
+              const level = await speaker.setVolume(payload.step, payload.steps, out);
               if (level === null) return json(res, 400, { error: "step and steps required" });
               return json(res, 200, { ok: true, level });
             }
             case "/api/speaker/playpause":
-              await speaker.playPause();
+              await speaker.playPause(out);
               return json(res, 200, { ok: true });
             case "/api/speaker/next":
-              await speaker.next();
+              await speaker.next(out);
               return json(res, 200, { ok: true });
             case "/api/speaker/previous":
-              await speaker.previous();
+              await speaker.previous(out);
               return json(res, 200, { ok: true });
           }
         } catch (e) {
@@ -455,6 +609,12 @@ export function createApp(db: DatabaseSync) {
 
       /* ── the page ────────────────────────────────────────────────────── */
       if (method === "GET" || method === "HEAD") {
+        // A kiosk launched at /?profile=<id> is bound to that profile from here on (profile.ts).
+        // The existing kiosk's URL has no query, so for it this sets nothing.
+        if (route === "/" || route === "/index.html") {
+          const bind = bindingCookie(req.url);
+          if (bind) res.setHeader("set-cookie", bind);
+        }
         if (await serveStatic(route, res)) return;
         // Single page, no client-side router: anything else is genuinely not here. Do NOT
         // fall back to index.html — a typo'd asset path silently returning HTML is how a

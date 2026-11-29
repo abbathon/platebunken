@@ -17,10 +17,11 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import {
-  approve, crateEntries, heldForTracks, recentlyRejected, reject, release, reopenRejected, restore,
+  approve, crateEntries, getAlbum, heldForTracks, recentlyRejected, reject, release, reopenRejected, restore,
   reviewQueue, setRecommended, tracks, waitingToRelease, withdraw, type QueueEntry, type WaitingAlbum,
 } from "../store/crate.ts";
 import { coverPath } from "../ma/images.ts";
+import { blockList } from "../store/blocks.ts";
 
 /** A phone, held in one hand. Bigger than the crate tile, smaller than a desktop hero. */
 const cover = (proxyId: string | null) =>
@@ -107,8 +108,11 @@ const wireWaiting = (a: WaitingAlbum): WireWaiting => ({
 });
 
 export function wireReview(db: DatabaseSync, profileId: string): WireReview {
+  // A blocked record is not a question any more: the parent already answered it, for both
+  // children. Left out of the queue rather than shown with a ✓ that `decide` would refuse.
+  const blocks = blockList(db);
   return {
-    pending: reviewQueue(db).map((e) => wire(db, e)),
+    pending: reviewQueue(db).filter((e) => !blocks.isBlocked(e.album)).map((e) => wire(db, e)),
     waiting: waitingToRelease(db, profileId).map(wireWaiting),
     held: heldForTracks(db, profileId).map(wireWaiting),
     rejected: recentlyRejected(db, 10).map((e) => wire(db, e)),
@@ -168,7 +172,14 @@ export interface DecideResult {
  */
 export function decide(db: DatabaseSync, profileId: string, uri: string, decision: Decision): DecideResult {
   try {
-    if (decision === "approved") approve(db, profileId, uri);
+    if (decision === "approved") {
+      // The block list outranks a ✓ from a stale tab: blocked means never, for both children.
+      const a = getAlbum(db, uri);
+      if (a && blockList(db).isBlocked(a)) {
+        return { ok: false, error: "Albumet eller artisten er blokkert." };
+      }
+      approve(db, profileId, uri);
+    }
     else reject(db, uri);
     return { ok: true };
   } catch (e) {
