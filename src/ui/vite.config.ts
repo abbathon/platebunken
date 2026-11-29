@@ -27,6 +27,22 @@ export default defineConfig({
     // every build so a renamed asset cannot linger and be served from a stale index.
     outDir: "../../dist/public",
     emptyOutDir: true,
+    // Two pages, no shared modules: the crate (index.html) and the older child's wall
+    // (her.html, chosen by the server in src/server/home.ts). Veggen imports nothing from the
+    // crate, so the crate's bundle is the same with or without it. The prototype pages are
+    // deliberately not inputs.
+    //
+    // No modulepreload polyfill. With two entries Vite would split it into a chunk of its own
+    // and add an import of it to the crate's bundle; Chromium supports modulepreload natively
+    // (one known browser, PRODUCT.md), so the polyfill was dead code and the crate's bundle is
+    // now its own code and nothing else.
+    modulePreload: { polyfill: false },
+    rollupOptions: {
+      input: {
+        index: new URL("./index.html", import.meta.url).pathname,
+        her: new URL("./her.html", import.meta.url).pathname,
+      },
+    },
   },
   esbuild: { target: "es2022" },
   server: {
