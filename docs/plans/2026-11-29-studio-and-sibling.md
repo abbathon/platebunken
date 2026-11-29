@@ -226,6 +226,7 @@ and take only `?profile=`, so `/admin` on a phone that once opened her kiosk URL
 his queue. Before setting up her kiosk, check that Chromium's `URLAllowlist` matches a
 `kiosk_url` that has a query string. Chromium URL filters can match on query parameters, so
 the allowlist entry may need to stay query-free. Not tested; no Ansible change on this branch.
+Decided (P4, §5.8): this is settled in Ansible when her laptop arrives.
 
 ### 5.4 API changes (all additive)
 
@@ -275,8 +276,54 @@ anything. For the approval child the flag stays advisory, as §5 of ARCHITECTURE
 - Her UI: the shelves, search and text. The page does not read `text`/`search` yet.
 - A search route for her. `gate.filterSearch` is the seam it will call.
 - Radio, podcasts, hørespill and Audiobookshelf providers.
-- Delivering the weekly digest (email or HA notification). Block buttons in `/admin`.
-- Listen tracking and scrobbling for her player. `speaker.ts` follows one queue, the default
-  profile's.
+- Delivering the weekly digest (email or HA notification). The /admin view and its block
+  buttons are built (§5.8).
+- ~~Listen tracking and scrobbling for her player.~~ Built in §5.8, with her own token.
 - Curation and the trickle for a second approval profile (the review queue is global).
-- A per-profile volume ceiling. `VOLUME_CEILING` applies to every room.
+- A per-profile volume ceiling. `VOLUME_CEILING` applies to every room (decided, P3).
+
+### 5.8 Decided 2026-11-29 (the parent's answers to the profile questions)
+
+Built on `feature/profiles-followup` unless it says otherwise.
+
+- **P1, can a block be undone? Yes.** `POST /api/blocks/remove` already exists, and /admin now has
+  the button. "Permanent" means only that a block never expires on its own (§5.6).
+- **P2, do her pins wait for a parent? No.** They land on her wall at once, as built. The weekly
+  digest is the review.
+- **P3, a volume ceiling per room? Not now.** One `VOLUME_CEILING` for both rooms.
+- **P4, Chromium's `URLAllowlist` and a launch URL with `?profile=`.** Handled in Ansible when her
+  laptop arrives. No Ansible change until then; the warning in §5.3 stands.
+- **P5, may two profiles share a speaker? No, refused.** Choosing a player that another profile
+  already uses is a `409` with a sentence that says which profile has it, from both
+  `PUT /api/settings` and `POST /api/speaker/target`, for every profile. The default profile's
+  player is the server-wide target (`speaker.target()`, which falls back to
+  `PLAYER_ID_PRIMARY`). The check comes before Music Assistant is asked anything. The kiosk's
+  speaker list shows a taken player greyed out. Why: a speaker is how a listen is attributed
+  (below). Two profiles on one queue would put her listens in his numbers, or on his
+  ListenBrainz account.
+- **P6, blocked records in /admin's search.** They are shown, marked "blokkert", with an
+  "Opphev" (unblock) button instead of "Legg til". Hiding them would make a mis-tap block
+  impossible to find again. A request for a blocked record is refused with a reason, because it
+  would sit in the review queue invisibly (the queue filters blocks out).
+- **New: she gets her own ListenBrainz account.** The default profile keeps
+  `LISTENBRAINZ_TOKEN` unchanged. Any other profile reads `LISTENBRAINZ_TOKEN__<ID>`, where `<ID>`
+  is the profile id upper-cased with `-` turned into `_` (environment variable names cannot hold
+  a dash in a shell or a compose file). An empty or missing variable means nothing is submitted
+  for that profile. Three guards, each tested:
+  - two profile ids that map to the same variable (`a-b` and `a_b`, or a near-twin of the
+    default id) get **no** token, because the variable cannot say which of them it was meant for;
+  - a non-default profile whose token is the same string as another profile's gets none (the
+    default profile keeps its own);
+  - the default profile never reads a `__<ID>` variable.
+  The boot log says, per profile, its speaker and "ListenBrainz on/off", never a token.
+  The repository still names no account (`scrobble.ts` header). "No loved feedback" holds for
+  both profiles.
+- **New: listen tracking for her player.** `speaker.ts`, through `listenRouter.ts`, follows a
+  queue for every profile that has a player, not only the default one. Each listen is attributed to the profile whose player
+  it was heard on, stored under that profile, and submitted with that profile's token. A queue
+  that no profile owns is not tracked. When a profile changes speaker, the listen open on its
+  old speaker is closed and kept as that profile's.
+- **New: the weekly digest in /admin.** A fifth tab, "Uke", appears only when an
+  open-with-review profile exists. It shows what she pinned and played in the last 7 days, from
+  `GET /api/review/digest`, with block buttons for the record and for the artist. Delivery by
+  email or notification is still for later.

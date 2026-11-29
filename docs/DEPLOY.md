@@ -67,7 +67,8 @@ Only two are needed. The image carries the application.
 
 `.env` is built from `.env.example`, which documents every key. The ones without a sensible
 default are `MA_HOST`, `MA_TOKEN`, `PLAYER_ID_PRIMARY`, `SEED_PLAYLIST_ID`, and — if
-scrobbling is wanted — `LISTENBRAINZ_TOKEN`.
+scrobbling is wanted — `LISTENBRAINZ_TOKEN`, and for each other profile its own
+`LISTENBRAINZ_TOKEN__<ID>` (see `.env.example`; a separate generic account per child).
 
 **Check the host port is free before you start anything:**
 
