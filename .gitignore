@@ -48,3 +48,7 @@ ansible/*.retry
 # Site-specific secret-scan patterns. NEVER commit: the strings most worth catching are
 # the ones that must not appear in a public repository. See scripts/scan-secrets.sh.
 .secret-patterns.local
+
+# Per-machine settings for each kiosk (hostname, user, address, output, profile URL). Never committed.
+ansible/host_vars/*
+!ansible/host_vars/*.example.yml
