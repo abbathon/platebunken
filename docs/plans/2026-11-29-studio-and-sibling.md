@@ -141,6 +141,21 @@ Guitar ─► Scarlett in ─► PipeWire filter-chain/mod-host (LV2 amp)  ─�
   - **Her room:** a USB microphone, bought with her laptop.
 - **Disco light:** parked on the roadmap (see §3).
 
+## 2c. Screens chosen (2026-11-29)
+
+Two prototype rounds; the first was rejected as generic. In round two the parent chose:
+- **Studio: A "Maskin".** The whole screen is one Teenage Engineering-style device face with fixed
+  places for the cover, eight knobs, the 4×4 pads with bank buttons, the guitar amps, the voice
+  effects and the 37 keys. Colour comes from the active kiosk theme, and only where something
+  lights. A record disc behind the cover shows playing, ducked and paused. Known weakness: a hit
+  only lights the pad, so the celebration needs to be stronger.
+- **Older child's home: A "Veggen".** A light, calm wall of her covers. Below it, radio as round
+  buttons and hørespill and books with a resume bar. A floating now-playing bar, and a search
+  palette over everything on `/`. Fully keyboard-driven.
+
+The prototypes stay on `prototype/studio-v2` and `prototype/shelves-v2` as the primary source. Their
+design briefs are in `.impeccable/surfaces/`.
+
 ## 3. Open, to grill later
 
 - Her laptop and the school session.
