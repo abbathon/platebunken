@@ -10,6 +10,7 @@ Nothing here is deployed. See `docs/plans/2026-11-29-studio-and-sibling.md`.
 ### Added
 - Plan for a music studio inside Platebunken (pads, keyboard, guitar) and for a second child's profile.
 - This changelog.
+- Prototype: three home screens for the older child's profile (`npm run proto:shelves`) — throwaway.
 
 ### Changed
 - Docs: the kiosk's speaker is a Marshall Stanmore (RCA), not the Klipsch R-14PM.
