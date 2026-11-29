@@ -36,6 +36,7 @@ import { adminHtml } from "./admin.ts";
 import { cacheOne } from "./tracks.ts";
 import * as speaker from "./speaker.ts";
 import { machineNow, parseMachineReport, recordMachine } from "./machine.ts";
+import { assignments, ownerOf, takenMessage } from "./assignments.ts";
 
 /**
  * A failure reaching Music Assistant is a 502 and a log line, never an exception that takes
@@ -159,6 +160,11 @@ export function createApp(db: DatabaseSync) {
       const policy = policyFor(profile.gate);
       /** The speaker this profile plays to: the process-wide target for the default profile. */
       const player = () => (isDefault ? speaker.target() : load(db, profileId).playerId ?? "");
+      /**
+       * Who else already plays to this speaker (assignments.ts, P5). Asked before Music
+       * Assistant is, so a refusal never depends on whether MA happens to answer.
+       */
+      const takenBy = (id: string) => ownerOf(assignments(db, config.profile.id, speaker.target()), id, profileId);
 
       /* ── health ──────────────────────────────────────────────────────
        * Asks the app, not the port. A container whose socket is open but whose store will not
@@ -458,6 +464,8 @@ export function createApp(db: DatabaseSync) {
         // is the default profile's (speaker.ts, `playerName`).
         if (typeof patch.playerId === "string" && patch.playerId) {
           const id = patch.playerId;
+          const owner = takenBy(id);
+          if (owner) return json(res, 409, { error: takenMessage(owner) });
           const named = await (isDefault ? speaker.setTarget(id) : speaker.playerName(id)).catch(() => null);
           patch.playerName = named;
           if (!named) {
@@ -505,7 +513,12 @@ export function createApp(db: DatabaseSync) {
           return json(res, 503, { error: "MA_HOST or MA_TOKEN is not configured", players: [] });
         }
         try {
-          return json(res, 200, { players: await speaker.players(player()) });
+          // Each player says which other profile has it, so the parent's list can grey it out
+          // rather than offer a tap the server would refuse.
+          const taken = assignments(db, config.profile.id, speaker.target());
+          const list = (await speaker.players(player()))
+            .map((p) => ({ ...p, takenBy: ownerOf(taken, p.id, profileId)?.label ?? null }));
+          return json(res, 200, { players: list });
         } catch (e) {
           console.error(`[speaker] players: ${(e as Error).message}`);
           return json(res, 502, { error: (e as Error).message, players: [] });
@@ -526,11 +539,14 @@ export function createApp(db: DatabaseSync) {
        * against MA's own player list, so this cannot store a speaker that does not exist.
        */
       if (route === "/api/speaker/target" && method === "POST") {
+        const payload = await body(req);
+        const id = String(payload.playerId ?? "");
+        // One speaker, one profile (P5). Before the MA check: the answer is the store's alone.
+        const owner = id ? takenBy(id) : null;
+        if (owner) return json(res, 409, { error: takenMessage(owner) });
         if (!maConfigured()) {
           return json(res, 503, { error: "MA_HOST or MA_TOKEN is not configured" });
         }
-        const payload = await body(req);
-        const id = String(payload.playerId ?? "");
         let name: string | null;
         try {
           // Another profile's speaker is validated and stored, never switched to: the
