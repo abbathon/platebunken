@@ -83,9 +83,21 @@ export function blocks(db: DatabaseSync): Block[] {
     }));
 }
 
+/** Which block row hides a record: enough to undo it with `unblock(kind, key)`. */
+export interface BlockMatch {
+  kind: BlockKind;
+  key: string;
+}
+
 export interface BlockList {
   readonly size: number;
   isBlocked(a: { artist: string; title: string }): boolean;
+  /**
+   * Every block that hides this record, the artist's first: an album block under an artist
+   * block changes nothing until the artist block is gone. Empty when it is not blocked.
+   * For /admin's search (P6), which shows a blocked record with its unblock button.
+   */
+  matching(a: { artist: string; title: string }): BlockMatch[];
 }
 
 /**
@@ -100,5 +112,12 @@ export function blockList(db: DatabaseSync): BlockList {
   return {
     size: artists.size + albums.size,
     isBlocked: (a) => artists.has(artistKey(a.artist)) || albums.has(albumKey(a.artist, a.title)),
+    matching: (a) => {
+      const out: BlockMatch[] = [];
+      const ak = artistKey(a.artist), rk = albumKey(a.artist, a.title);
+      if (artists.has(ak)) out.push({ kind: "artist", key: ak });
+      if (albums.has(rk)) out.push({ kind: "album", key: rk });
+      return out;
+    },
   };
 }

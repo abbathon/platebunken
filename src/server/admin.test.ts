@@ -57,6 +57,25 @@ test("the page is self-contained: no external script or stylesheet", () => {
   assert.equal(/<link[^>]+stylesheet/.test(page), false);
 });
 
+test("the page's script is valid JavaScript", () => {
+  // A syntax error here is a blank queue on the parent's phone, and nothing else would say so.
+  const page = adminHtml("1234");
+  const script = page.slice(page.indexOf("<script>") + 8, page.lastIndexOf("</script>"));
+  assert.doesNotThrow(() => new Function(script));
+});
+
+test("the weekly digest tab starts hidden, so a one-child household sees the page as before", () => {
+  const page = adminHtml("1234");
+  assert.match(page, /<button class="tab" role="tab" id="tab-week" data-tab="week" hidden>/);
+  assert.ok(page.includes("/api/review/digest?days=7&profile="), "it reads the digest for a named profile");
+});
+
+test("blocked records are drawn with an undo, in Søk and in Uke", () => {
+  const page = adminHtml("1234");
+  assert.ok(page.includes('"chip blocked", "blokkert"'), "the mark");
+  assert.equal((page.match(/\/api\/blocks\/remove/g) ?? []).length, 2, "and an unblock in both places");
+});
+
 test("the hidden attribute is made to actually hide things", () => {
   // `hidden` is only display:none in the UA stylesheet, so any author display rule beats it.
   // `.gate` is display:grid, so hiding it did nothing: the gate stayed on screen behind the

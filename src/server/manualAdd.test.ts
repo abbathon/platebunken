@@ -20,6 +20,7 @@ import {
 import type { MassClient } from "../ma/client.ts";
 import type { Album, Track } from "../ma/types.ts";
 import { requestAlbum, searchCatalogue, statusByRelease } from "./manualAdd.ts";
+import { albumKey, artistKey, block, unblock } from "../store/blocks.ts";
 
 const KID = "child_a";
 
@@ -86,6 +87,30 @@ test("a release already known under a different uri is flagged, not hidden", () 
     assert.equal(out.length, 1);
     assert.equal(out[0].known, true);
   });
+});
+
+test("a blocked record is shown, not hidden, with the block that hides it (P6)", async () => {
+  const db = store();
+  block(db, { kind: "album", artist: "Artist 1", title: "Album 1" });
+  block(db, { kind: "artist", artist: "artist 2" });
+  const out = await searchCatalogue(db, fakeMa([searchResult(1), searchResult(2), searchResult(3)]), KID, "x");
+  assert.deepEqual(out.map((r) => r.title), ["Album 1", "Album 2", "Album 3"], "all three still there");
+  assert.deepEqual(out.map((r) => r.blocked), [
+    [{ kind: "album", key: albumKey("Artist 1", "Album 1") }],
+    [{ kind: "artist", key: artistKey("Artist 2") }],
+    [],
+  ]);
+});
+
+test("the unblock the search offers is the one that actually lifts the block", async () => {
+  const db = store();
+  block(db, { kind: "artist", artist: "Artist 1" });
+  block(db, { kind: "album", artist: "Artist 1", title: "Album 1" });
+  const [hit] = await searchCatalogue(db, fakeMa([searchResult(1)]), KID, "x");
+  assert.deepEqual(hit!.blocked.map((b) => b.kind), ["artist", "album"], "the artist's first");
+  for (const b of hit!.blocked) unblock(db, b.kind, b.key);
+  const [again] = await searchCatalogue(db, fakeMa([searchResult(1)]), KID, "x");
+  assert.deepEqual(again!.blocked, []);
 });
 
 /* ── search status ────────────────────────────────────────────────── */
@@ -178,4 +203,13 @@ test("a request is refused for a release already in the crate, even under a diff
     assert.match(out.error ?? "", /allerede/);
     assert.equal(reviewQueue(db).length, 0, "must not have queued a second copy of it");
   });
+});
+
+test("a request for a blocked record is refused, and says to unblock it first", async () => {
+  const db = store();
+  block(db, { kind: "artist", artist: "Artist 1" });
+  const out = await requestAlbum(db, fakeMa([]), KID, album(1));
+  assert.equal(out.ok, false);
+  assert.match(out.error ?? "", /blokkert/);
+  assert.equal(reviewQueue(db).length, 0);
 });

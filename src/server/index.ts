@@ -22,9 +22,10 @@ import { CURATE_HOUR, runCuration } from "./curation.ts";
 import { BACKUP_HOUR, existingBackups, backupDir, runBackup } from "./backup.ts";
 import { enabledSources } from "../curate/worker.ts";
 import { sweepTracks } from "./tracks.ts";
-import { config } from "./config.ts";
+import { config, listenbrainzTokens } from "./config.ts";
 import { createApp } from "./app.ts";
-import { canPlay, closeMa, ma, restoreTarget, storeListensWith, target } from "./speaker.ts";
+import { canPlay, closeMa, ma, restoreTarget, routeListensWith, target } from "./speaker.ts";
+import { assignments, ownerOf, profileOfQueue } from "./assignments.ts";
 import { recordListen } from "../store/stats.ts";
 import { load as loadSettings, save as saveSettings } from "./settings.ts";
 
@@ -35,8 +36,21 @@ ensureProfile(db, config.profile.id, config.profile.label);
 // every restart, which with a container means every redeploy.
 restoreTarget(loadSettings(db).playerId);
 
-// What he actually heard, for the parent's listening time. recordListen never throws.
-storeListensWith((l) => recordListen(db, config.profile.id, l));
+/**
+ * What each child actually heard, under that child's profile, and on that child's ListenBrainz
+ * account (plan §5.8). A queue belongs to the profile whose speaker it is (assignments.ts); a
+ * token to the profile its variable names (config.ts). Both are looked up per event rather
+ * than once, so a speaker chosen or a profile added after boot is right at once.
+ * recordListen never throws.
+ */
+const profileTokens = () => listenbrainzTokens(
+  config.listenbrainz.token, config.listenbrainz.profileTokens, config.profile.id, listProfiles(db).map((p) => p.id),
+);
+routeListensWith({
+  profileOf: (queueId) => profileOfQueue(assignments(db, config.profile.id, target()), queueId),
+  tokenFor: (profileId) => profileTokens().tokens.get(profileId) ?? "",
+  store: (profileId, l) => recordListen(db, profileId, l),
+});
 
 const server = createServer(createApp(db));
 
@@ -109,6 +123,25 @@ function announce(): void {
     // The common and correct state on a fresh deployment, so it must not read as a fault.
     console.warn(`  ! no speaker chosen yet: the crate will run SILENT until one is picked at`);
     console.warn(`    /admin → Høyttaler. PLAYER_ID_PRIMARY sets the default; it may stay empty.`);
+  }
+  /**
+   * Whose listens go where. Per profile: its speaker, and whether its listens are submitted.
+   * Never the token itself, and never an account: this line is read in logs that get pasted.
+   */
+  const { tokens, warnings } = profileTokens();
+  const speakers = assignments(db, config.profile.id, target());
+  for (const p of listProfiles(db)) {
+    const on = speakers.find((a) => a.profileId === p.id)?.playerId ?? "no speaker";
+    console.log(`  listens  ${p.id}: ${on}, ListenBrainz ${tokens.get(p.id) ? "on" : "off"}`);
+  }
+  for (const w of warnings) console.warn(`  ! ${w}`);
+  // A clash can only come from a store written before the rule, or PLAYER_ID_PRIMARY changed
+  // under a stored choice. The first in the list (the default profile) keeps the listens.
+  for (const a of speakers) {
+    const first = ownerOf(speakers, a.playerId);
+    if (first && first.profileId !== a.profileId) {
+      console.warn(`  ! ${a.profileId} shares ${a.playerId} with ${first.profileId}; its listens there are not tracked. Pick another speaker.`);
+    }
   }
   if (!process.env.VOLUME_CEILING) {
     console.warn(`  ! VOLUME_CEILING is not set; defaulting to ${config.volume.ceiling}. It is a hearing-safety`);
