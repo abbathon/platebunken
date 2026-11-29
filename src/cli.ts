@@ -39,7 +39,10 @@ import { MassClient } from "./ma/client.ts";
 import type { Track } from "./ma/types.ts";
 import { backupTo, openStore } from "./store/db.ts";
 import { counts, crate } from "./store/crate.ts";
-import { createProfile, GATES, listProfiles, type Gate } from "./store/profiles.ts";
+import {
+  createProfile, EXPLICIT_FILTERS, GATES, getProfile, listProfiles, setExplicitFilter, type ExplicitFilter, type Gate,
+} from "./store/profiles.ts";
+import { shelfCommand } from "./store/shelves.ts";
 import { seedCrate, type SeedSource } from "./store/seed.ts";
 import { curate } from "./curate/worker.ts";
 import { config, maConfigured } from "./server/config.ts";
@@ -53,6 +56,11 @@ const USAGE = `platebunken maintenance
   pb profiles                every profile, its gate and its switches
   pb profile <id> --label <label> --gate <approval|open-with-review> [--text] [--search]
                              add a profile, or change one (the only way to set a gate)
+                             [--explicit strict|marked|off]  the open gate's explicit filter;
+                             marked (the default) hides only what a provider marked explicit
+  pb profile <id> --shelf <radio|podcast|audiobook> [list | add <uri> | remove <uri>]
+                             the stations, podcasts and books on her wall, as Music
+                             Assistant uris (radiobrowser://radio/…, library://podcast/…)
 
 Without --write, curate and seed do every lookup and change nothing.
 The store is ${config.databasePath} (DATABASE_PATH).
@@ -236,8 +244,9 @@ function cmdProfiles(): void {
   const db = openStore(config.databasePath);
   for (const p of listProfiles(db)) {
     const flags = [p.text ? "text" : "", p.search ? "search" : ""].filter(Boolean).join(", ") || "no text, no search";
+    const filter = p.gate === "open-with-review" ? `  explicit: ${p.explicitFilter}` : "";
     const mark = p.id === config.profile.id ? "  (default, PROFILE_ID)" : "";
-    console.log(`${p.id.padEnd(16)} ${p.gate.padEnd(17)} ${flags}  "${p.label}"${mark}`);
+    console.log(`${p.id.padEnd(16)} ${p.gate.padEnd(17)} ${flags}${filter}  "${p.label}"${mark}`);
   }
   db.close();
 }
@@ -248,8 +257,22 @@ function cmdProfile(): void {
     const i = argv.indexOf(name);
     return i > 0 ? argv[i + 1] : undefined;
   };
+  if (argv.includes("--shelf")) return cmdShelf(id, argv.slice(argv.indexOf("--shelf") + 1));
   const label = opt("--label");
   const gate = opt("--gate") as Gate | undefined;
+  const explicit = opt("--explicit") as ExplicitFilter | undefined;
+  if (argv.includes("--explicit") && !EXPLICIT_FILTERS.includes(explicit!)) {
+    die(`--explicit must be ${EXPLICIT_FILTERS.join(", ")}.`);
+  }
+  // `pb profile <id> --explicit marked` on its own changes only the filter.
+  if (explicit && !label && !gate) {
+    const db = openStore(config.databasePath);
+    const ok = !!id && setExplicitFilter(db, id, explicit);
+    db.close();
+    if (!ok) die("No such profile. See pb profiles.");
+    console.log(`${id}: explicit filter ${explicit}`);
+    return;
+  }
   if (!id || id.startsWith("--") || !label || !gate) {
     die(`pb profile needs an id, --label and --gate.\n\n${USAGE}`);
   }
@@ -264,14 +287,27 @@ function cmdProfile(): void {
   }
   const db = openStore(config.databasePath);
   try {
-    const p = createProfile(db, { id: id!, label: label!, gate: gate!, text: argv.includes("--text"), search: argv.includes("--search") });
-    console.log(`${p.id}: ${p.gate}, text ${p.text ? "on" : "off"}, search ${p.search ? "on" : "off"}`);
+    const p = createProfile(db, { id: id!, label: label!, gate: gate!, text: argv.includes("--text"), search: argv.includes("--search"), explicitFilter: explicit });
+    console.log(`${p.id}: ${p.gate}, text ${p.text ? "on" : "off"}, search ${p.search ? "on" : "off"}, explicit filter ${p.explicitFilter}`);
     console.log(`bind a kiosk to it with kiosk_url: http://<server>:<port>/?profile=${p.id}`);
   } catch (e) {
     db.close();
     die((e as Error).message);
   }
   db.close();
+}
+
+/**
+ * The listening shelves on her wall (store/shelves.ts). An adapter like the rest: the rules —
+ * which profile may have shelves, what a uri looks like — live in `shelfCommand`, tested.
+ */
+function cmdShelf(id: string | undefined, rest: string[]): void {
+  if (!id || id.startsWith("--")) die(`pb profile needs an id.\n\n${USAGE}`);
+  const db = openStore(config.databasePath);
+  const out = shelfCommand(db, getProfile(db, id!), config.profile.id, rest);
+  db.close();
+  if (!out.ok) die(out.message);
+  console.log(out.message);
 }
 
 switch (verb) {

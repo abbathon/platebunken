@@ -21,7 +21,7 @@ import {
   type AlbumInput,
 } from "./crate.ts";
 import {
-  createProfile, getProfile, listProfiles, pin, profileSettings, setProfileGate, setProfileSettings,
+  createProfile, getProfile, listProfiles, pin, profileSettings, setExplicitFilter, setProfileGate, setProfileSettings,
 } from "./profiles.ts";
 import { artistKey, blockList, blocks, block, unblock } from "./blocks.ts";
 
@@ -97,6 +97,7 @@ test("v6 → v7: every row the child has stays exactly as it was, and he keeps t
   assert.equal(p.gate, "approval", "the existing child keeps the full approval gate");
   assert.equal(p.text, false);
   assert.equal(p.search, false);
+  assert.equal(p.explicitFilter, "marked", "the column default; advisory for an approval profile");
   assert.equal(p.label, "label", "and his label is not rewritten");
 
   // His settings are still read from where they always were, so nothing is copied — and a
@@ -160,16 +161,46 @@ test("an approval profile's crate cannot be written past the review queue, even 
   approve(db, KID, album(1).uri);
 });
 
-test("an open profile's wall refuses an explicit or unmarked album, even in raw SQL", () => {
+const rawInsert = (db: ReturnType<typeof store>, profile: string, uri: string) =>
+  db.prepare(`INSERT INTO approved (profile_id, uri, approved_at) VALUES (?, ?, 'x')`).run(profile, uri);
+
+test("an open profile is created with the marked filter", () => {
+  assert.equal(getProfile(store(), SIS)!.explicitFilter, "marked");
+});
+
+test("marked (the default): the wall refuses a marked-explicit album even in raw SQL, takes an unmarked one", () => {
   const db = store();
   upsertAlbum(db, album(1, { explicit: true }));
+  upsertAlbum(db, album(2));                       // unmarked
+  assert.throws(() => rawInsert(db, SIS, album(1).uri), /explicit/);
+  rawInsert(db, SIS, album(2).uri);
+});
+
+test("strict: the wall refuses an explicit or unmarked album, even in raw SQL", () => {
+  const db = store();
+  setExplicitFilter(db, SIS, "strict");
+  upsertAlbum(db, album(1, { explicit: true }));
   upsertAlbum(db, album(2));                       // unknown: absent is never clean
-  for (const n of [1, 2]) {
-    assert.throws(
-      () => db.prepare(`INSERT INTO approved (profile_id, uri, approved_at) VALUES (?, ?, 'x')`).run(SIS, album(n).uri),
-      /explicit/,
-    );
-  }
+  for (const n of [1, 2]) assert.throws(() => rawInsert(db, SIS, album(n).uri), /explicit/);
+});
+
+test("off: the trigger checks nothing about explicit", () => {
+  const db = store();
+  setExplicitFilter(db, SIS, "off");
+  upsertAlbum(db, album(1, { explicit: true }));
+  rawInsert(db, SIS, album(1).uri);
+});
+
+test("the filter is the parent's: kept across a profile update that does not name it, refused when unknown", () => {
+  const db = store();
+  setExplicitFilter(db, SIS, "strict");
+  createProfile(db, { id: SIS, label: "child B", gate: "open-with-review", text: true, search: true });
+  assert.equal(getProfile(db, SIS)!.explicitFilter, "strict");
+  createProfile(db, { id: SIS, label: "child B", gate: "open-with-review", explicitFilter: "off" });
+  assert.equal(getProfile(db, SIS)!.explicitFilter, "off");
+  assert.throws(() => createProfile(db, { id: SIS, label: "x", gate: "open-with-review", explicitFilter: "loose" as never }));
+  assert.throws(() => db.prepare(`UPDATE profile SET explicit_filter = 'loose' WHERE id = ?`).run(SIS), /CHECK/);
+  assert.equal(setExplicitFilter(db, "nobody", "off"), false);
 });
 
 /* ── pinning ─────────────────────────────────────────────────────────── */
@@ -196,8 +227,9 @@ test("pinning twice is one pin; pinning a withdrawn one puts it back in its own 
   assert.deepEqual(crate(db, SIS).map((s) => [s.position, s.album?.uri]), [[0, album(1).uri]]);
 });
 
-test("pin refuses an approval profile, an unknown album and an unclean one, in words", () => {
+test("pin refuses an approval profile, an unknown album and (strict) an unclean one, in words", () => {
   const db = store();
+  setExplicitFilter(db, SIS, "strict");
   upsertAlbum(db, album(1, { explicit: false }));
   upsertAlbum(db, album(2, { explicit: null }));
   assert.equal(pin(db, KID, album(1).uri).ok, false, "his crate has only one door, and it is not this");

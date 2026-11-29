@@ -28,7 +28,7 @@ delete process.env.MA_TOKEN;
 
 const { openStore } = await import("../store/db.ts");
 const crateStore = await import("../store/crate.ts");
-const { createProfile } = await import("../store/profiles.ts");
+const { createProfile, setExplicitFilter } = await import("../store/profiles.ts");
 const { createApp } = await import("./app.ts");
 const { wireCrate } = await import("./crate.ts");
 const { wireSettings } = await import("./settings.ts");
@@ -106,7 +106,7 @@ test("pinning is refused for the approval profile, and his crate does not change
 
 test("his profile is reported as approval, with text and search off", async (t) => {
   const { call } = await serve(t);
-  assert.deepEqual((await call("/api/profile")).json, { id: KID, gate: "approval", text: false, search: false });
+  assert.deepEqual((await call("/api/profile")).json, { id: KID, gate: "approval", text: false, search: false, explicitFilter: "marked" });
 });
 
 /* ── the second profile ───────────────────────────────────────────────── */
@@ -126,13 +126,28 @@ test("an unknown profile is a 404, never a fallback to his crate", async (t) => 
   assert.equal((await call("/api/played", { profile: "nobody", body: { uri: album(1, true).uri } })).status, 404);
 });
 
-test("she pins a clean record; an explicit or unmarked one is refused", async (t) => {
+test("she pins a clean or unmarked record; a marked-explicit one is refused (the default filter)", async (t) => {
   const { db, call } = await serve(t);
   assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(2, false).uri } })).json.ok, true);
   assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(3, true).uri } })).status, 403);
-  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(4, null).uri } })).status, 403);
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(4, null).uri } })).json.ok, true, "unmarked passes in marked");
   const wall = (await call("/api/crate", { profile: SIS })).json;
-  assert.deepEqual(wall.slots.map((s: { album: { uri: string } }) => s.album.uri), [album(2, false).uri]);
+  assert.deepEqual(wall.slots.map((s: { album: { uri: string } }) => s.album.uri), [album(2, false).uri, album(4, null).uri]);
+  assert.equal((await call("/api/crate")).text, JSON.stringify(wireCrate(db, KID)), "his crate is untouched");
+});
+
+test("with the strict filter, an unmarked record is refused too", async (t) => {
+  const { db, call } = await serve(t);
+  setExplicitFilter(db, SIS, "strict");
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(4, null).uri } })).status, 403);
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(2, false).uri } })).json.ok, true);
+  assert.equal((await call("/api/profile", { profile: SIS })).json.explicitFilter, "strict");
+});
+
+test("with the filter off, a marked-explicit record can be pinned", async (t) => {
+  const { db, call } = await serve(t);
+  setExplicitFilter(db, SIS, "off");
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: album(3, true).uri } })).json.ok, true);
   assert.equal((await call("/api/crate")).text, JSON.stringify(wireCrate(db, KID)), "his crate is untouched");
 });
 

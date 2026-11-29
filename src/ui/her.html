@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Platebunken</title>
+    <!-- Veggen: the older child's home (docs/plans/2026-11-29-studio-and-sibling.md §2c). The
+         server serves this at / to a kiosk bound to a profile with the open gate and text and
+         search on (src/server/home.ts); every other kiosk gets index.html, untouched. Self-hosted
+         fonts for the same reason as index.html: the kiosk has no WAN. -->
+    <link rel="preload" href="/fonts/lexend-600-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/veggen/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./src/veggen/main.ts"></script>
+  </body>
+</html>
