@@ -1,0 +1,104 @@
+/**
+ * The block list: artists and records a parent never wants either child to see again.
+ *
+ * It exists for the older child's open gate (docs/plans/2026-11-29-studio-and-sibling.md §5.6).
+ * She plays anything clean and the parent reviews afterwards, so the parent needs a way to say
+ * "never this again" that outlasts the next search. It applies to BOTH children, because a
+ * parent who blocks an artist for one is not asking for it to keep turning up for the other.
+ *
+ * Matching is on folded names, not uris. Qobuz gives one record several ids (a remaster, a
+ * territory variant), and a block that only caught the uri the parent happened to see would
+ * let the same cover back in a week later. The folding is the curation worker's (`foldName`),
+ * so "The Beatles" and "beatles" are one artist here exactly as they are there.
+ *
+ * A block is a filter on the way OUT, never a withdrawal. Nothing in `approved` changes, so the
+ * append-only crate keeps every position, and an unblock — the undo for a mis-tap on a phone —
+ * puts everything back exactly where it was.
+ */
+import type { DatabaseSync } from "node:sqlite";
+import { foldName } from "../curate/sources.ts";
+
+export type BlockKind = "artist" | "album";
+
+export interface BlockInput {
+  kind: BlockKind;
+  artist: string;
+  /** Required for an album block. */
+  title?: string | null;
+  /** The uri the parent was looking at. Kept for the list only; matching ignores it. */
+  uri?: string | null;
+}
+
+export interface Block {
+  kind: BlockKind;
+  key: string;
+  artist: string;
+  title: string | null;
+  uri: string | null;
+  blockedAt: string;
+}
+
+/**
+ * A name folded for matching, or its lower-cased self when folding leaves nothing.
+ *
+ * `foldName` keeps only a-z and 0-9, so a name written entirely in another script folds to "".
+ * Without this fallback, blocking one such artist would block every other one too.
+ */
+const fold = (s: string): string => foldName(s) || s.trim().toLowerCase();
+
+export const artistKey = (artist: string): string => fold(artist);
+
+/** The same shape as `releaseKey` in curate/worker.ts, with the fallback above. */
+export const albumKey = (artist: string, title: string): string => `${fold(artist)}|${fold(title)}`;
+
+export function block(db: DatabaseSync, b: BlockInput): Block {
+  const artist = b.artist.trim();
+  const title = (b.title ?? "").trim();
+  if (!artist) throw new Error("A block needs an artist.");
+  if (b.kind === "album" && !title) throw new Error("An album block needs a title.");
+  const key = b.kind === "artist" ? artistKey(artist) : albumKey(artist, title);
+  const at = new Date().toISOString();
+  // DO NOTHING on a repeat: the first block is the one the parent made, and a second tap from a
+  // digest that is a week old must not rewrite when it happened.
+  db.prepare(
+    `INSERT INTO block (kind, key, artist, title, uri, blocked_at) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(kind, key) DO NOTHING`,
+  ).run(b.kind, key, artist, b.kind === "album" ? title : null, b.uri ?? null, at);
+  return blocks(db).find((x) => x.kind === b.kind && x.key === key)!;
+}
+
+export function unblock(db: DatabaseSync, kind: BlockKind, key: string): boolean {
+  return Number(db.prepare(`DELETE FROM block WHERE kind = ? AND key = ?`).run(kind, key).changes) > 0;
+}
+
+export function blocks(db: DatabaseSync): Block[] {
+  return (db.prepare(`SELECT * FROM block ORDER BY blocked_at DESC, key`).all() as Record<string, unknown>[])
+    .map((r) => ({
+      kind: r.kind as BlockKind,
+      key: r.key as string,
+      artist: r.artist as string,
+      title: (r.title as string | null) ?? null,
+      uri: (r.uri as string | null) ?? null,
+      blockedAt: r.blocked_at as string,
+    }));
+}
+
+export interface BlockList {
+  readonly size: number;
+  isBlocked(a: { artist: string; title: string }): boolean;
+}
+
+/**
+ * The list, loaded once, as a matcher. Read per request rather than cached in the process: a
+ * block pressed on the parent's phone must take effect on the next thing either child sees,
+ * and the table is a handful of rows.
+ */
+export function blockList(db: DatabaseSync): BlockList {
+  const artists = new Set<string>();
+  const albums = new Set<string>();
+  for (const b of blocks(db)) (b.kind === "artist" ? artists : albums).add(b.key);
+  return {
+    size: artists.size + albums.size,
+    isBlocked: (a) => artists.has(artistKey(a.artist)) || albums.has(albumKey(a.artist, a.title)),
+  };
+}

@@ -265,4 +265,70 @@ export const MIGRATIONS: readonly string[] = [
 
   CREATE INDEX listen_recent ON listen(profile_id, started_at);
   `,
+
+  /* v7 ─────────────────────────────────────────────────────────────────── */ `
+  -- Profiles become real: one server, a gate per child (docs/plans/2026-11-29-studio-and-sibling.md
+  -- section 5). Additive only. No profile is renamed and no row moves: the crate, plays, likes and
+  -- listens were keyed by profile from the start, and approved_identity_frozen would refuse a
+  -- rename anyway. The existing child is whatever PROFILE_ID the deployment always used.
+  --
+  -- The gate policy is a column on the child, not a setting. 'approval' is the existing child's
+  -- product: nothing reaches his crate unless a parent approved it. 'open-with-review' is the
+  -- older child's: she plays and pins anything clean, and the parent blocks after the fact.
+  -- Every existing row becomes 'approval', which is exactly what it has always been.
+  ALTER TABLE profile ADD COLUMN gate TEXT NOT NULL DEFAULT 'approval'
+    CHECK (gate IN ('approval', 'open-with-review'));
+
+  -- The older child reads. Per-profile, off by default, and not read by the page yet. Neither
+  -- switch lets the device ask a question; they only allow words on screen and a search box.
+  ALTER TABLE profile ADD COLUMN text_on   INTEGER NOT NULL DEFAULT 0 CHECK (text_on IN (0, 1));
+  ALTER TABLE profile ADD COLUMN search_on INTEGER NOT NULL DEFAULT 0 CHECK (search_on IN (0, 1));
+
+  -- Settings for every profile EXCEPT the default one, which keeps the v3 setting table. Nothing
+  -- is copied: a copy would be two sources for one value, and a rollback to an image that only
+  -- knows setting would quietly lose every change made since the upgrade.
+  CREATE TABLE profile_setting (
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    key        TEXT NOT NULL,
+    value      TEXT NOT NULL,   -- JSON, like setting
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, key)
+  ) STRICT;
+
+  -- One block list for both children. key is folded the way the curation worker folds names
+  -- (src/store/blocks.ts), so a block on a record also catches its remaster under another uri.
+  -- artist, title and uri are what the parent saw when they pressed it, kept for the list.
+  -- Deleted on unblock, like a manual like: a preference, not a record of what happened.
+  CREATE TABLE block (
+    kind       TEXT NOT NULL CHECK (kind IN ('artist', 'album')),
+    key        TEXT NOT NULL,
+    artist     TEXT NOT NULL,
+    title      TEXT,
+    uri        TEXT,
+    blocked_at TEXT NOT NULL,
+    PRIMARY KEY (kind, key)
+  ) STRICT;
+
+  -- The approval gate, as a constraint. Until now it lived in approve(), which refuses an album
+  -- that was never reviewed. With a second, open gate in the same table, a function is no longer
+  -- enough: a pin meant for her, called with his id, must be refused by the database itself.
+  -- approve() marks the candidacy approved BEFORE inserting, in one transaction, so it passes.
+  CREATE TRIGGER approved_needs_review
+  BEFORE INSERT ON approved
+  WHEN (SELECT gate FROM profile WHERE id = NEW.profile_id) = 'approval'
+   AND NOT EXISTS (SELECT 1 FROM candidate c WHERE c.uri = NEW.uri AND c.decision = 'approved')
+  BEGIN
+    SELECT RAISE(ABORT, 'approval gate: an album reaches this crate only through the review queue');
+  END;
+
+  -- The open gate's one hard rule. explicit is 0 only when Qobuz said so; NULL is unknown, and
+  -- absent is never clean (docs/research/03 section 4).
+  CREATE TRIGGER approved_open_needs_clean
+  BEFORE INSERT ON approved
+  WHEN (SELECT gate FROM profile WHERE id = NEW.profile_id) = 'open-with-review'
+   AND COALESCE((SELECT explicit FROM album WHERE uri = NEW.uri), 1) <> 0
+  BEGIN
+    SELECT RAISE(ABORT, 'open gate: an explicit or unmarked album never reaches this wall');
+  END;
+  `,
 ];
