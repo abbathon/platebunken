@@ -1,0 +1,15 @@
+# Settings that differ per laptop. Copy to host_vars/<inventory host name>.yml (gitignored) and
+# add the host under `kiosk:` in inventory.yml. Anything not set here comes from
+# group_vars/kiosk.yml, which holds what both kiosks share (Wi-Fi, Music Assistant, the audio stack).
+#
+# The first kiosk needs no file: its values already live in group_vars/kiosk.yml.
+
+kiosk_hostname: kiosk-2            # not a child's name: it shows up on the network
+kiosk_user: kiosk2                 # likewise
+kiosk_expected_ip: 192.168.x.y     # the router's DHCP reservation for this laptop
+squeezelite_output_device: "hw:CARD=PCH,DEV=0"   # find it with --tags audio-list --limit <host>
+squeezelite_mixer: "Master"
+squeezelite_player_name: platebunken-kiosk-2     # must differ from every other kiosk's
+# The profile is chosen by the launch URL (server binds it with a cookie). The Chromium allowlist
+# strips the query, so the profile parameter does not need its own entry.
+kiosk_url: "https://platebunken.example/?profile=<profile id>"
