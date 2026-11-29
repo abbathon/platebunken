@@ -1,0 +1,22 @@
+# Managed by Ansible — platebunken/ansible/roles/base.
+# Sets the CPU's energy/performance preference{% if acpi_platform_profile %} and the firmware's
+# thermal profile ({{ acpi_platform_profile }}){% endif %} at every boot, so
+# the fans stay quiet in a bedroom. A kiosk showing covers needs nowhere near full turbo.
+[Unit]
+Description=Platebunken CPU energy preference
+After=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+{% if cpu_energy_preference %}
+ExecStart=/bin/sh -c 'for f in /sys/devices/system/cpu/cpufreq/policy*/energy_performance_preference; do \
+  [ -w "$f" ] && echo {{ cpu_energy_preference }} > "$f" || echo "$f: not writable"; \
+done; true'
+{% endif %}
+{% if acpi_platform_profile %}
+ExecStart=/bin/sh -c 'f=/sys/firmware/acpi/platform_profile; [ -w "$f" ] && echo {{ acpi_platform_profile }} > "$f" || echo "$f: not writable"; true'
+{% endif %}
+
+[Install]
+WantedBy=multi-user.target
