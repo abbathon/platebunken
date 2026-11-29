@@ -1,0 +1,462 @@
+/**
+ * The studio screen — variant A, "Maskin" (plan §2c). The whole screen is one music machine,
+ * after Teenage Engineering and Chrome Music Lab: a body in the theme's own hue, printed modules
+ * with fixed places, and colour only where something can light.
+ *
+ *   ┌ record ┬──── eight knobs ────┬─ guitar ─┐
+ *   │ cover  │ bank │ 4 × 4 pads   │  amps    │
+ *   │ disc   │      │              ├─ mic ────┤
+ *   │ mode   │      │              │  voices  │
+ *   ├────────┴──────┴──── 37 keys ─┴──────────┤
+ *   └ home ───────────────────────────────────┘
+ *
+ * Every physical thing he owns has its place on the face, and that place never changes. The
+ * pads dominate because the pads are what he hits. What is on screen mirrors the hardware —
+ * the JP-1's pads, bank and knobs, the Yamaha's keys — and the only things here with no
+ * physical twin are the bank buttons (≥ 76 px, for the on-screen pads), the amp presets and the
+ * voice effects. The last two are drawn but inert until the guitar and microphone paths exist
+ * (plan §1, §2b): present, so nothing moves when they arrive, and dimmed, because a control
+ * that makes no sound must not look as if it should.
+ *
+ * Every hit answers twice: the pad or key lights and falls back, and a flat shape of its bank
+ * leaves it and drops into the record behind the cover, which pulses as it lands (at most three
+ * times a second). Nothing accumulates and nothing counts. Under prefers-reduced-motion the
+ * shapes and the pulse are gone, and the pads light in place.
+ *
+ * This module draws from ScreenState (screen-state.ts) and owns no sound: a pad tapped here goes
+ * to `onPad`, which main.ts sends through the studio core like a hit from the JP-1.
+ */
+import type { Bank } from "./midi.ts";
+import {
+  BANK_SHAPES, KEY_COUNT, KEY_LO, MAX_BURSTS, PulseGate, ScreenState, isBlack, knobTone, padAt,
+  type Hit, type RecordDisplay, type RecordMode,
+} from "./screen-state.ts";
+
+export interface StudioScreenOptions {
+  state: ScreenState;
+  /** A pad tapped on screen, already in the engine's numbering. */
+  onPad: (bank: Bank, index: number) => void;
+  /** The cover was pressed: open that record's number line. */
+  onCover: () => void;
+}
+
+export interface StudioModel {
+  /** The record that is on, as a sleeve element main.ts built (its art, its fallback). */
+  record: { id: string; sleeve: () => HTMLElement } | null;
+  display: RecordDisplay;
+  mode: RecordMode;
+}
+
+export interface StudioScreen {
+  readonly el: HTMLElement;
+  /** Bring what is drawn up to date with the page: the record, the disc, the mode, the bank. */
+  sync(model: StudioModel): void;
+  /** Answer one hit. Called after `state.apply` returned it. */
+  hit(h: Hit): void;
+  /** Something changed in the state without a hit (a knob, a key let go): draw it. */
+  wake(): void;
+}
+
+// ── drawings ──────────────────────────────────────────────────────
+// One line weight, flat fills, no glow. Pictograms are drawn, never glyphs.
+
+const svg = (vb: string, body: string, extra = "") =>
+  `<svg viewBox="${vb}" aria-hidden="true" focusable="false"${extra}>${body}</svg>`;
+
+const SHAPE_SVG: Record<(typeof BANK_SHAPES)[number], string> = {
+  circle: `<circle cx="50" cy="50" r="44"/>`,
+  triangle: `<path d="M50 10 92 84H8Z" stroke="currentColor" stroke-width="12" stroke-linejoin="round"/>`,
+  square: `<rect x="10" y="10" width="80" height="80" rx="12"/>`,
+};
+
+/** The record mode the parent set: him (filled) and the record (ring). Shown, never pressed. */
+const MODE_SVG: Record<RecordMode, string> = {
+  mix: `<circle cx="25" cy="32" r="15"/><circle cx="40" cy="32" r="15" fill="none" stroke="currentColor" stroke-width="5"/>`,
+  duck: `<circle cx="24" cy="32" r="18"/><circle cx="50" cy="32" r="7" fill="none" stroke="currentColor" stroke-width="5"/>`,
+  pause: `<circle cx="22" cy="32" r="16"/><rect x="44" y="18" width="6" height="28" rx="2"/><rect x="54" y="18" width="6" height="28" rx="2"/>`,
+};
+
+/** Amp presets as the wave each one makes: smooth, square, jagged. */
+const AMPS = [
+  { id: "ren", label: "Ren", wave: `<path d="M6 32c6.5-15 13-15 19.5 0s13 15 19.5 0 9.5-11 13-9"/>` },
+  { id: "rock", label: "Rock", wave: `<path d="M6 40V22h13v20h13V22h13v20h13"/>` },
+  { id: "metal", label: "Metal", wave: `<path d="M5 44 12 14l6 34 7-38 7 42 7-36 6 32 7-30 5 26"/>` },
+] as const;
+
+/** Voice effects as faces: his voice echoed, as a robot, small and high, big and low. */
+const VOICES = [
+  { id: "echo", label: "Ekko", face: `<circle cx="18" cy="32" r="9" opacity=".3"/><circle cx="29" cy="32" r="13" opacity=".55"/><circle cx="42" cy="32" r="17"/><circle class="ft" cx="36" cy="28" r="2.6"/><circle class="ft" cx="47" cy="28" r="2.6"/><ellipse class="ft" cx="42" cy="39" rx="5" ry="4"/>` },
+  { id: "robot", label: "Robot", face: `<rect x="31" y="5" width="2" height="8" rx="1"/><circle cx="32" cy="6" r="4"/><rect x="12" y="13" width="40" height="38" rx="5"/><rect class="ft" x="20" y="22" width="8" height="8" rx="1"/><rect class="ft" x="36" y="22" width="8" height="8" rx="1"/><rect class="ft" x="20" y="38" width="24" height="6" rx="1"/>` },
+  { id: "chipmunk", label: "Ekorn", face: `<circle cx="22" cy="25" r="7"/><circle cx="42" cy="25" r="7"/><circle cx="32" cy="38" r="15"/><circle class="ft" cx="26" cy="35" r="2.4"/><circle class="ft" cx="38" cy="35" r="2.4"/><rect class="ft" x="28" y="42" width="8" height="7" rx="1.5"/>` },
+  { id: "giant", label: "Kjempe", face: `<circle cx="32" cy="36" r="28"/><rect class="ft" x="14" y="22" width="36" height="6" rx="3"/><circle class="ft" cx="23" cy="33" r="3"/><circle class="ft" cx="41" cy="33" r="3"/><rect class="ft" x="20" y="44" width="24" height="8" rx="4"/>` },
+] as const;
+
+const DISC = svg("0 0 100 100",
+  `<circle class="disc__vinyl" cx="50" cy="50" r="49"/>
+   <g class="disc__grooves" fill="none" stroke-width=".7">${[44, 39, 34, 29, 24].map((r) => `<circle cx="50" cy="50" r="${r}"/>`).join("")}</g>
+   <path class="disc__shine" d="M50 3a47 47 0 0 1 33 14L50 50Z"/>
+   <circle class="disc__label" cx="50" cy="50" r="16"/><circle class="disc__hole" cx="50" cy="50" r="2.2"/>`);
+
+const KNOB = svg("0 0 100 100",
+  `<circle class="knob__track" cx="50" cy="50" r="45" pathLength="100"/>
+   <circle class="knob__arc" cx="50" cy="50" r="45" pathLength="100"/>
+   <circle class="knob__body" cx="50" cy="50" r="34"/>
+   <rect class="knob__ptr" x="46.5" y="20" width="7" height="22" rx="3.5"/>`);
+
+/** The mark, printed on the machine the way a maker's name is. Geometry from brand/mark.svg. */
+const MARK = svg("0 0 64 64", `<g fill="currentColor"><rect x="3" y="50" width="58" height="4.5" rx="1.5"/><rect x="5" y="17" width="3.5" height="33" rx="1"/><rect x="10.5" y="17" width="3.5" height="33" rx="1"/><rect x="16" y="17" width="3.5" height="33" rx="1"/><rect x="21.5" y="17" width="3.5" height="33" rx="1"/><rect x="27" y="17" width="3.5" height="33" rx="1"/><path fill-rule="evenodd" transform="rotate(-6 34 50)" d="M34 23h27v27H34z M47.5 29.9a6.6 6.6 0 1 0 0 13.2 6.6 6.6 0 0 0 0-13.2z"/></g>`);
+
+const STRING_Y = (i: number) => 12 + i * 19;
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, html = ""): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  e.className = cls;
+  if (html) e.innerHTML = html;
+  return e;
+}
+
+/** A four-year-old's tap is a press, not a click: act on the way down. */
+function onPress(e: HTMLElement, fn: () => void): void {
+  e.addEventListener("pointerdown", (ev) => { ev.preventDefault(); fn(); });
+  // Enter or Space on a focused button (a parent with a keyboard) still works.
+  e.addEventListener("click", (ev) => { if (ev.detail === 0) fn(); });
+}
+
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ── the screen ────────────────────────────────────────────────────
+
+interface Burst {
+  x0: number; y0: number; cx: number; cy: number; x1: number; y1: number;
+  r: number; shape: number; color: string; age: number; life: number; spin: number;
+  /** The first of a burst's three shapes: its landing is the one that pulses the record. */
+  lead: boolean;
+}
+
+export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
+  const S = o.state;
+  const root = h("section", "studio");
+  root.setAttribute("aria-label", "Studio");
+  const dev = h("div", "studio__dev");
+  root.append(dev);
+
+  // The record: the real cover, untouched, with the vinyl behind it saying what it is doing.
+  const rec = h("section", "sm sm-rec");
+  const mark = h("span", "sm-rec__mark", `${MARK}<span>Platebunken</span>`);
+  mark.setAttribute("aria-hidden", "true");
+  const sleeve = h("button", "sleeve");
+  sleeve.type = "button";
+  sleeve.setAttribute("aria-label", "Vis platen som spilles");
+  const disc = h("span", "disc", DISC);
+  const window_ = h("span", "sleeve__window");
+  const empty = h("span", "sleeve__empty", MARK);
+  sleeve.append(disc, window_);
+  sleeve.addEventListener("click", () => o.onCover());
+  const modebar = h("div", "modebar");
+  modebar.setAttribute("aria-hidden", "true");
+  const modeSlots = (Object.keys(MODE_SVG) as RecordMode[]).map((m) => {
+    const s = h("span", "modebar__slot", svg("0 0 64 64", MODE_SVG[m]));
+    s.dataset.mode = m;
+    modebar.append(s);
+    return s;
+  });
+  rec.append(mark, sleeve, modebar);
+
+  // Knobs: turned on the JP-1, mirrored here. Never turned by a finger.
+  const knobsM = h("section", "sm sm-knobs");
+  knobsM.setAttribute("aria-hidden", "true");
+  const knobs = S.knobs.map((_, i) => {
+    const k = h("span", "knob", KNOB);
+    k.dataset.tone = knobTone(i);
+    knobsM.append(k);
+    return k;
+  });
+
+  // Pads and the bank buttons. The bank's shape and colour are both on every pad.
+  const padsM = h("section", "sm sm-pads");
+  const banks = h("div", "banks");
+  const bankBtns = ([0, 1, 2] as Bank[]).map((b) => {
+    const x = h("button", "bank", svg("0 0 100 100", SHAPE_SVG[BANK_SHAPES[b]]));
+    x.type = "button";
+    x.dataset.b = String(b);
+    x.setAttribute("aria-label", ["Trommer", "Lyder", "Toner"][b]);
+    onPress(x, () => { S.setBank(b); paintBank(); });
+    banks.append(x);
+    return x;
+  });
+  const grid = h("div", "pads");
+  const pads: HTMLElement[] = new Array(16);
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+    const i = padAt(r, c);
+    const p = h("button", "pad", `<i class="pad__glyph"></i>`);
+    p.type = "button";
+    p.setAttribute("aria-label", `Pad ${i + 1}`);
+    onPress(p, () => o.onPad(S.bank, i));
+    pads[i] = p;
+    grid.append(p);
+  }
+  padsM.append(banks, grid);
+
+  // Guitar and microphone: drawn, in their places, inert until their sound paths exist.
+  const gtr = h("section", "sm sm-gtr");
+  gtr.dataset.inert = "1";
+  const strings = h("div", "strings", svg("0 0 400 120",
+    Array.from({ length: 6 }, (_, i) => `<path class="str" d="M0 ${STRING_Y(i)}H400" stroke-width="${(4.5 - i * 0.55).toFixed(2)}"/>`).join(""),
+    ` preserveAspectRatio="none"`));
+  strings.setAttribute("aria-hidden", "true");
+  const amps = h("div", "amps");
+  for (const a of AMPS) {
+    const b = h("button", "amp", svg("0 0 64 64",
+      `<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">${a.wave}</g>`));
+    b.type = "button";
+    b.disabled = true;
+    b.dataset.amp = a.id;
+    b.setAttribute("aria-label", a.label);
+    amps.append(b);
+  }
+  gtr.append(strings, amps);
+
+  const mic = h("section", "sm sm-mic");
+  mic.dataset.inert = "1";
+  const grille = h("span", "grille");
+  grille.setAttribute("aria-hidden", "true");
+  const voices = h("div", "voices");
+  for (const v of VOICES) {
+    const b = h("button", "voice", svg("0 0 64 64", v.face));
+    b.type = "button";
+    b.disabled = true;
+    b.dataset.voice = v.id;
+    b.setAttribute("aria-label", v.label);
+    voices.append(b);
+  }
+  mic.append(grille, voices);
+
+  // The keyboard: display only. The Yamaha is the instrument, and a key drawn here would be
+  // narrower than the 76 px floor.
+  const keysM = h("section", "sm sm-keys");
+  const kbd = h("div", "kbd");
+  kbd.setAttribute("aria-hidden", "true");
+  const keys: HTMLElement[] = [];
+  const whites = Array.from({ length: KEY_COUNT }, (_, i) => i).filter((i) => !isBlack(KEY_LO + i)).length;
+  {
+    let wi = 0;
+    const blacks: HTMLElement[] = [];
+    for (let i = 0; i < KEY_COUNT; i++) {
+      const black = isBlack(KEY_LO + i);
+      const k = h("span", black ? "key key--b" : "key key--w");
+      if (black) {
+        k.style.left = `calc(${((wi / whites) * 100).toFixed(4)}% - var(--bw) / 2)`;
+        blacks.push(k);
+      } else {
+        k.style.left = `${((wi / whites) * 100).toFixed(4)}%`;
+        k.style.width = `calc(${(100 / whites).toFixed(4)}% - var(--kgap))`;
+        if ((KEY_LO + i) === 60) k.dataset.c = "1";   // middle C, as the Yamaha marks it
+        kbd.append(k);
+        wi++;
+      }
+      keys.push(k);
+    }
+    kbd.append(...blacks);   // black keys last, so they paint over the whites
+  }
+  keysM.append(kbd);
+
+  const canvas = h("canvas", "studio__bursts");
+  canvas.setAttribute("aria-hidden", "true");
+  // Three screws: the fourth corner is the home target's (main.ts draws it, as on every screen).
+  for (const s of ["tl", "tr", "br"]) dev.append(h("i", `screw screw--${s}`));
+  dev.append(rec, knobsM, padsM, gtr, mic, keysM, canvas);
+
+  // ── drawing ─────────────────────────────────────────────────────
+
+  let recordId: string | null = null;
+  let display: RecordDisplay = "off";
+  const last = { pad: new Float32Array(16).fill(-1), key: new Float32Array(KEY_COUNT).fill(-1), knob: new Float32Array(8).fill(-1), v: new Float32Array(8).fill(-1) };
+
+  function paintBank(): void {
+    root.dataset.bank = String(S.bank);
+    bankBtns.forEach((b, i) => b.toggleAttribute("data-on", i === S.bank));
+  }
+
+  function paintLevels(els: HTMLElement[], levels: Float32Array, prev: Float32Array): void {
+    for (let i = 0; i < els.length; i++) {
+      const v = Math.round(levels[i] * 50) / 50;
+      if (v !== prev[i]) { prev[i] = v; els[i].style.setProperty("--l", String(v)); }
+    }
+  }
+
+  function paintKnobs(): void {
+    for (let i = 0; i < knobs.length; i++) {
+      const v = Math.round(S.knobs[i] * 200) / 200;
+      if (v === last.v[i]) continue;
+      last.v[i] = v;
+      knobs[i].style.setProperty("--v", String(v));
+      knobs[i].querySelector<SVGElement>(".knob__arc")!.style.strokeDasharray = `${(v * 75).toFixed(2)} 100`;
+    }
+  }
+
+  // Bursts, on a canvas laid between the machine's face and the record, so a shape flying to
+  // the record passes behind the sleeve and can never cover the artwork.
+  const g = canvas.getContext("2d");
+  const bursts: Burst[] = [];
+  const gate = new PulseGate();
+  let pulse = 0;
+  let colours = { k1: "", k2: "", k3: "", kk: "", edge: "" };
+  let dpr = 1;
+
+  function fit(): void {
+    dpr = Math.min(2, devicePixelRatio || 1);
+    const r = dev.getBoundingClientRect();
+    canvas.width = Math.max(1, Math.round(r.width * dpr));
+    canvas.height = Math.max(1, Math.round(r.height * dpr));
+  }
+  new ResizeObserver(fit).observe(dev);
+
+  /** The theme's colours, resolved for a canvas (the tokens are relative colours). */
+  function readColours(): void {
+    const probe = (name: string) => {
+      const i = document.createElement("i");
+      i.style.cssText = `position:absolute;visibility:hidden;color:var(${name})`;
+      root.append(i);
+      const c = getComputedStyle(i).color;
+      i.remove();
+      return c;
+    };
+    colours = { k1: probe("--k1"), k2: probe("--k2"), k3: probe("--k3"), kk: probe("--kk"), edge: probe("--well") };
+  }
+
+  /** Where a burst lands: the part of the disc that shows above the cover, or the empty sleeve. */
+  function target(base: DOMRect): { x: number; y: number } {
+    const s = window_.getBoundingClientRect();
+    if (display === "off") return { x: s.left + s.width / 2 - base.left, y: s.top + s.height * 0.4 - base.top };
+    const d = disc.getBoundingClientRect();
+    const visible = Math.max(0, s.top - d.top);
+    return { x: d.left + d.width / 2 - base.left, y: s.top - base.top - visible * 0.45 };
+  }
+
+  function launch(from: DOMRect, shape: number, color: string, size: number): void {
+    const base = dev.getBoundingClientRect();
+    const x0 = from.left + from.width / 2 - base.left, y0 = from.top + from.height / 2 - base.top;
+    const { x: x1, y: y1 } = target(base);
+    // Up and over, then down into the record: the control point sits above both ends, so the
+    // path stays clear of the cover's face on its way to the top edge.
+    const cx = (x0 + x1) / 2, cy = Math.max(8, Math.min(y0, y1) - Math.abs(x0 - x1) * 0.35 - 40);
+    const spin = (Math.random() - 0.5) * 5;
+    // A burst is three of the shape, one after another and each smaller: it reads as something
+    // thrown, not as a dot that moved. A negative age is the wait before it leaves.
+    for (let k = 0; k < 3; k++) {
+      if (bursts.length >= MAX_BURSTS) bursts.shift();
+      bursts.push({ x0, y0, cx, cy, x1, y1, r: size * (1 - k * 0.28), shape, color, age: -k * 0.07, life: 0.7, spin, lead: k === 0 });
+    }
+  }
+
+  function drawShape(kind: number, x: number, y: number, r: number, rot: number): void {
+    if (!g) return;
+    g.save();
+    g.translate(x, y);
+    g.rotate(rot);
+    g.beginPath();
+    if (kind === 0) g.arc(0, 0, r, 0, Math.PI * 2);
+    else if (kind === 1) { g.moveTo(0, -r); g.lineTo(r * 0.92, r * 0.72); g.lineTo(-r * 0.92, r * 0.72); g.closePath(); }
+    else g.roundRect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7, r * 0.25);
+    g.fill();
+    // One line weight, in the machine's own well colour: the shape stays legible over a pad
+    // lit in the same colour, and over the white keys.
+    g.stroke();
+    g.restore();
+  }
+
+  function land(color: string, now: number): void {
+    sleeve.style.setProperty("--pulse-c", color);
+    if (gate.take(now)) pulse = 1;
+  }
+
+  let raf = 0, lastT = 0;
+
+  function frame(t: number): void {
+    // A frame's timestamp is when the frame began, which can be a little before the
+    // performance.now() that kicked the loop: never let time run backwards.
+    const dt = Math.max(0, Math.min(0.05, (t - lastT) / 1000));
+    lastT = t;
+    const lit = S.decay(dt);
+    paintLevels(pads, S.pad, last.pad);
+    paintLevels(keys, S.key, last.key);
+    paintLevels(knobs, S.knob, last.knob);
+    paintKnobs();
+
+    if (g) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, canvas.width, canvas.height);
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+      g.lineWidth = 3;
+      g.lineJoin = "round";
+      g.strokeStyle = colours.edge;
+      for (let i = bursts.length - 1; i >= 0; i--) {
+        const b = bursts[i];
+        b.age += dt;
+        if (b.age < 0) continue;
+        const p = Math.min(1, b.age / b.life);
+        if (p >= 1) { bursts.splice(i, 1); if (b.lead) land(b.color, t); continue; }
+        // Leaves the pad briskly, slows over the top, and is drawn down into the record.
+        const e = p * p * (3 - 2 * p), u = 1 - e;
+        const x = u * u * b.x0 + 2 * u * e * b.cx + e * e * b.x1;
+        const y = u * u * b.y0 + 2 * u * e * b.cy + e * e * b.y1;
+        g.fillStyle = b.color;
+        g.globalAlpha = p < 0.08 ? p / 0.08 : 1;
+        drawShape(b.shape, x, y, b.r * (1 - 0.65 * e), b.age * b.spin);
+      }
+      g.globalAlpha = 1;
+    }
+
+    if (pulse > 0) {
+      pulse = pulse < 0.02 ? 0 : pulse * Math.exp(-dt * 7);
+      sleeve.style.setProperty("--pulse", pulse.toFixed(3));
+    }
+
+    if (lit || bursts.length > 0 || pulse > 0) raf = requestAnimationFrame(frame);
+    else raf = 0;
+  }
+
+  function kick(): void {
+    if (raf || !root.isConnected) return;
+    lastT = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+
+  function hit(x: Hit): void {
+    kick();
+    if (x.kind === "pad") paintBank();   // a JP-1 hit says which bank it came from
+    if (reducedMotion() || !g) return;
+    if (x.kind === "pad") {
+      const r = pads[x.index].getBoundingClientRect();
+      const colour = colours[(["k1", "k2", "k3"] as const)[x.bank]];
+      launch(r, x.bank, colour, r.width * (0.2 + 0.1 * x.velocity));
+    } else {
+      const k = keys[x.key].getBoundingClientRect();
+      // From the top of the key, where his finger is not.
+      const from = new DOMRect(k.left, k.top, k.width, Math.min(k.height, 24));
+      launch(from, 0, colours.kk, 9 + 5 * x.velocity);
+    }
+  }
+
+  return {
+    el: root,
+    sync(m) {
+      paintBank();
+      if ((m.record?.id ?? null) !== recordId) {
+        recordId = m.record?.id ?? null;
+        window_.replaceChildren(m.record ? m.record.sleeve() : empty);
+        sleeve.disabled = !m.record;
+      }
+      display = m.display;
+      root.dataset.rec = m.display;
+      root.dataset.mode = m.mode;
+      modeSlots.forEach((s) => s.toggleAttribute("data-on", s.dataset.mode === m.mode));
+      // Colours come from the theme, which can change under the screen (his discs, rotation).
+      queueMicrotask(() => { if (root.isConnected) { readColours(); fit(); } });
+      paintKnobs();
+      kick();
+    },
+    hit,
+    wake: kick,
+  };
+}

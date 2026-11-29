@@ -43,6 +43,9 @@ export class ActivityReporter {
     };
   }
 
+  /** Whether he counts as playing right now — what the server is being told. */
+  get active(): boolean { return this.#playing; }
+
   /** Something was played: a pad hit or a key pressed. */
   played(): void {
     const now = this.#o.now();
