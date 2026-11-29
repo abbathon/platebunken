@@ -35,6 +35,18 @@ export type ThemeRotation = (typeof THEME_ROTATIONS)[number];
 export const VIS_MODES = ["off", "regnbue", "signal", "puls"] as const;
 export type VisMode = (typeof VIS_MODES)[number];
 
+/**
+ * What happens to the record while he plays the studio (plan §1, "Records and instruments").
+ * `mix` leaves it alone; `duck` lowers it; `pause` stops it. Done by the server, to the Music
+ * Assistant player — see studio.ts.
+ */
+export const STUDIO_RECORD_MODES = ["mix", "duck", "pause"] as const;
+export type StudioRecordMode = (typeof STUDIO_RECORD_MODES)[number];
+
+/** How far `duck` lowers the record, as a percentage of its volume. */
+export const DUCK_PERCENTS = [25, 50, 75] as const;
+export type DuckPercent = (typeof DUCK_PERCENTS)[number];
+
 export interface StoredSettings {
   lang: "nb" | "en";
   theme: string;
@@ -52,6 +64,14 @@ export interface StoredSettings {
   tricklePerDay: number;
   themeRotation: ThemeRotation;
   visualiser: VisMode;
+  /**
+   * The studio: pads and a keyboard played in the page (src/ui/src/studio/). Off by default,
+   * and off means the page never opens the MIDI socket or an AudioContext — the record player
+   * he uses today is unchanged until the parent turns this on.
+   */
+  studioEnabled: boolean;
+  studioRecordMode: StudioRecordMode;
+  studioDuckPercent: DuckPercent;
   sources: { listenbrainz: boolean; lastfm: boolean; deezer: boolean; charts: boolean };
   /** The MA player the crate plays to. Null means "whatever .env says". */
   playerId: string | null;
@@ -90,6 +110,9 @@ export const DEFAULTS: StoredSettings = {
   tricklePerDay: 1,
   themeRotation: "off",
   visualiser: "regnbue",
+  studioEnabled: false,
+  studioRecordMode: "mix",
+  studioDuckPercent: 50,
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   playerId: null,
   playerName: null,
@@ -123,6 +146,12 @@ export function load(db: DatabaseSync): StoredSettings {
       ? s.themeRotation as ThemeRotation : DEFAULTS.themeRotation,
     visualiser: (VIS_MODES as readonly string[]).includes(s.visualiser as string)
       ? s.visualiser as VisMode : DEFAULTS.visualiser,
+    // Strictly true, not truthy: a stray value must not switch on a feature nobody chose.
+    studioEnabled: s.studioEnabled === true,
+    studioRecordMode: (STUDIO_RECORD_MODES as readonly string[]).includes(s.studioRecordMode as string)
+      ? s.studioRecordMode as StudioRecordMode : DEFAULTS.studioRecordMode,
+    studioDuckPercent: (DUCK_PERCENTS as readonly number[]).includes(s.studioDuckPercent as number)
+      ? s.studioDuckPercent as DuckPercent : DEFAULTS.studioDuckPercent,
     sources: {
       listenbrainz: bool(src.listenbrainz, true),
       lastfm: bool(src.lastfm, true),
