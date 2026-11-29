@@ -5,3 +5,12 @@
 # topped up a few percent at a time all day.
 battery_charge_start: 55
 battery_charge_end: 60
+
+# CPU energy/performance preference (intel_pstate EPP): "", "balance_power" or "power".
+# Empty leaves the kernel default, which is what kiosk 1 has always run with. A bedroom laptop
+# with fans (kiosk 2, XPS 15) idles at ~2400 RPM on the default balance_performance.
+cpu_energy_preference: ""
+
+# ACPI platform profile (firmware thermal mode), e.g. "quiet" on Dell. Empty leaves the firmware's
+# own choice. Only on machines that offer /sys/firmware/acpi/platform_profile.
+acpi_platform_profile: ""

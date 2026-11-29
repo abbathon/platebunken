@@ -167,3 +167,19 @@
     enabled: true
     daemon_reload: "{{ battery_limit_unit.changed }}"
     state: "{{ 'restarted' if battery_limit_unit.changed else 'started' }}"
+
+- name: CPU and firmware power preference unit
+  ansible.builtin.template:
+    src: platebunken-cpu-epp.service.j2
+    dest: /etc/systemd/system/platebunken-cpu-epp.service
+    mode: "0644"
+  register: cpu_epp_unit
+  when: (cpu_energy_preference | length > 0) or (acpi_platform_profile | length > 0)
+
+- name: CPU energy preference is applied now and at every boot
+  ansible.builtin.systemd:
+    name: platebunken-cpu-epp.service
+    enabled: true
+    daemon_reload: "{{ cpu_epp_unit.changed }}"
+    state: "{{ 'restarted' if cpu_epp_unit.changed else 'started' }}"
+  when: ((cpu_energy_preference | length > 0) or (acpi_platform_profile | length > 0)) and not ansible_check_mode
