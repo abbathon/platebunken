@@ -5,19 +5,41 @@
  * helper, no listener. The record player he uses today is exactly what it was.
  *
  * On, it plays what the pads and the keyboard send, tells the server when he starts and stops
- * playing (for duck/pause), and lends the visualiser what it plays. It adds nothing to the
- * screen: the studio's own screen is not designed yet (three prototype variants are pending),
- * so for now the instruments simply sound, over whatever view is up. Pads never control
- * Platebunken (plan §1).
+ * playing (for duck/pause), and lends the visualiser what it plays. Everything played — from
+ * the hardware, or from a pad tapped on the studio screen (`studioInput`) — goes one way:
+ * engine, activity report, then the page's listeners (`onStudioEvent`), which is how the
+ * studio screen lights up and how a hit on the crate brings the screen up (main.ts).
+ * Pads never control Platebunken's records (plan §1).
  */
 import { StudioEngine } from "./engine.ts";
 import { studioConnection, type StudioConnection } from "./connection.ts";
 import { ActivityReporter } from "./activity.ts";
+import type { StudioEvent } from "./midi.ts";
 import { setExtraSource } from "../visualiser.ts";
 
 let engine: StudioEngine | null = null;
 let conn: StudioConnection | null = null;
 let reporter: ActivityReporter | null = null;
+
+const eventListeners = new Set<(e: StudioEvent) => void>();
+const activityListeners = new Set<(active: boolean) => void>();
+
+/** Hear every instrument event while the studio is on. Returns the unsubscribe. */
+export function onStudioEvent(fn: (e: StudioEvent) => void): () => void {
+  eventListeners.add(fn);
+  return () => eventListeners.delete(fn);
+}
+
+/** Hear when he starts and stops counting as playing (what the server is told). */
+export function onStudioActivity(fn: (active: boolean) => void): () => void {
+  activityListeners.add(fn);
+  return () => activityListeners.delete(fn);
+}
+
+/** Whether he is playing, as the server has been told. False while the studio is off. */
+export const studioActive = (): boolean => reporter?.active ?? false;
+
+let lastActive = false;
 
 /** Fire and forget, like every speaker call: the child never waits on the server. */
 function report(playing: boolean): void {
@@ -28,6 +50,22 @@ function report(playing: boolean): void {
     // So the last "idle" still goes out when the page is being torn down.
     keepalive: true,
   }).catch(() => {});
+  if (playing !== lastActive) {
+    lastActive = playing;
+    for (const fn of activityListeners) fn(playing);
+  }
+}
+
+function handle(ev: StudioEvent): void {
+  if (!engine) return;
+  engine.play(ev);
+  if (ev.kind === "pad" || (ev.kind === "key" && ev.on)) reporter?.played();
+  for (const fn of eventListeners) fn(ev);
+}
+
+/** An event from the studio screen itself: a pad tapped on screen. Nothing when the studio is off. */
+export function studioInput(ev: StudioEvent): void {
+  handle(ev);
 }
 
 /** Off the kiosk a context made before a tap starts suspended; any tap wakes it. */
@@ -45,19 +83,15 @@ export function syncStudio(on: boolean): void {
     }
     const e = engine;
     reporter = new ActivityReporter({ send: report, held: () => e.held });
-    const r = reporter;
-    conn = studioConnection({
-      onEvent: (ev) => {
-        e.play(ev);
-        if (ev.kind === "pad" || (ev.kind === "key" && ev.on)) r.played();
-      },
-    });
+    conn = studioConnection({ onEvent: handle });
     conn.start();
     setExtraSource((bands, wave) => e.readBands(bands, wave));
     addEventListener("pointerdown", wake, { capture: true, passive: true });
   } else {
     removeEventListener("pointerdown", wake, { capture: true });
     setExtraSource(null);
+    // Stopping the connection lets go of every held key, through `handle`, so the screen's
+    // held keys are released too; the engine is still there to hear it.
     conn?.stop();
     reporter?.stop();
     void engine?.close();
