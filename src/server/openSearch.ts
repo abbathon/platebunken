@@ -2,12 +2,20 @@
  * Search for the open gate: the older child typing a name on her own wall
  * (docs/plans/2026-11-29-studio-and-sibling.md §2, §5.5).
  *
- * Music Assistant's catalogue search, through `gate.filterSearch`, **before anything leaves
- * this process**. A record Qobuz did not mark clean — explicit, or unmarked, because absent is
- * never clean — and a blocked record are dropped here and nowhere else. The page receives a
- * list that never contained them, so there is nothing for a page bug, a devtools window or a
- * curious seven-year-old to reveal. Nothing says they were dropped: the device never tells her
- * it is withholding something, and never asks her anything.
+ * Music Assistant's global search — every provider the household has configured (Qobuz, and
+ * whatever else is added: Spotify, Tidal, local files on the NAS…) — through
+ * `gate.filterSearch`, **before anything leaves this process**. What her explicit filter hides
+ * (gate.ts: `strict`, `marked` or `off`) and anything blocked are dropped here and nowhere
+ * else. The page receives a list that never contained them, so there is nothing for a page
+ * bug, a devtools window or a curious seven-year-old to reveal. Nothing says they were
+ * dropped: the device never tells her it is withholding something, and never asks her anything.
+ *
+ * Providers disagree about the flag. Some say explicit and clean, some say only explicit
+ * (Qobuz), some say nothing (SoundCloud, Jellyfin, local files). So one more rule, for every
+ * mode but `off`: **a release that any provider in this answer marked explicit is dropped in
+ * every copy**, matched the way curation matches releases (`releaseKey`). Without it, `marked`
+ * would hide Qobuz's explicit edition and show the same record from a provider that never
+ * marks anything.
  *
  * An approval profile gets nothing at all, by the policy (gate.ts), not by a switch.
  *
@@ -70,17 +78,22 @@ export async function openSearch(
   const q = query.trim().slice(0, 120);
   if (!q || policy.gate === "approval") return [];
 
+  // No `providers` and no `library_only`: MA then searches every configured provider
+  // (docs/research/01: `library_only` is deprecated in favour of `providers`).
   const found = await client.command<{ albums?: Album[] }>("music/search", {
-    search_query: q, media_types: ["album"], limit: 40, library_only: false,
+    search_query: q, media_types: ["album"], limit: 40,
   });
 
+  const all = (found?.albums ?? []).map(fromMassAlbum).map((a) => ({ ...a, explicit: a.explicit ?? null }));
+  // One provider's "explicit" speaks for every copy of that release (see the header).
+  const markedSomewhere = policy.explicitFilter === "off"
+    ? new Set<string>()
+    : new Set(all.filter((a) => a.explicit === true).map((a) => releaseKey(a.artist, a.title)));
   // A cover-art wall cannot show an album with no artwork, the same rule as everywhere else.
-  const withArt = (found?.albums ?? [])
-    .filter((a) => a.metadata?.images?.some((i) => i.proxy_id))
-    .map(fromMassAlbum)
-    .map((a) => ({ ...a, explicit: a.explicit ?? null }));
+  const withArt = all.filter((a, i) => (found!.albums![i].metadata?.images ?? []).some((im) => im.proxy_id)
+    && !markedSomewhere.has(releaseKey(a.artist, a.title)));
 
-  // THE gate. Explicit, unmarked and blocked records stop here.
+  // THE gate. What her filter hides, and anything blocked, stops here.
   const clean = policy.filterSearch(withArt, blockList(db));
 
   const seen = new Set<string>();
