@@ -284,6 +284,17 @@ export const MIGRATIONS: readonly string[] = [
   ALTER TABLE profile ADD COLUMN text_on   INTEGER NOT NULL DEFAULT 0 CHECK (text_on IN (0, 1));
   ALTER TABLE profile ADD COLUMN search_on INTEGER NOT NULL DEFAULT 0 CHECK (search_on IN (0, 1));
 
+  -- How the open gate treats the explicit flag, per child, set by the parent (pb profile).
+  -- 'strict': only a record marked clean (explicit = 0). Unmarked counts as explicit, which in
+  --           practice hides most of the catalogue: Qobuz only ever says "explicit", never "clean".
+  -- 'marked': hide only what a provider marked explicit (explicit = 1). The default, by the
+  --           parent's decision ("explicit is not that important"); the block list does the rest.
+  -- 'off':    no explicit filtering. The block list still applies in every mode.
+  -- A column and not a profile_setting row, so the trigger below can read it. Advisory for an
+  -- approval profile, whose door is the review queue: there a person looked at the cover.
+  ALTER TABLE profile ADD COLUMN explicit_filter TEXT NOT NULL DEFAULT 'marked'
+    CHECK (explicit_filter IN ('strict', 'marked', 'off'));
+
   -- Settings for every profile EXCEPT the default one, which keeps the v3 setting table. Nothing
   -- is copied: a copy would be two sources for one value, and a rollback to an image that only
   -- knows setting would quietly lose every change made since the upgrade.
@@ -321,14 +332,21 @@ export const MIGRATIONS: readonly string[] = [
     SELECT RAISE(ABORT, 'approval gate: an album reaches this crate only through the review queue');
   END;
 
-  -- The open gate's one hard rule. explicit is 0 only when Qobuz said so; NULL is unknown, and
-  -- absent is never clean (docs/research/03 section 4).
+  -- The open gate's explicit rule, as a constraint, in the profile's own mode. explicit is 0 only
+  -- when a provider said clean, 1 when it said explicit, NULL when it said nothing. The mode is
+  -- a column on profile (above) precisely so this can read it; the gate (server/gate.ts) asks
+  -- the same question first, for the answer, and this is the defence. A mode changed later
+  -- never touches rows already on a wall: the trigger is on INSERT only, like a gate change.
   CREATE TRIGGER approved_open_needs_clean
   BEFORE INSERT ON approved
   WHEN (SELECT gate FROM profile WHERE id = NEW.profile_id) = 'open-with-review'
-   AND COALESCE((SELECT explicit FROM album WHERE uri = NEW.uri), 1) <> 0
+   AND CASE (SELECT explicit_filter FROM profile WHERE id = NEW.profile_id)
+         WHEN 'strict' THEN COALESCE((SELECT explicit FROM album WHERE uri = NEW.uri), 1) <> 0
+         WHEN 'marked' THEN COALESCE((SELECT explicit FROM album WHERE uri = NEW.uri), 0) = 1
+         ELSE 0
+       END
   BEGIN
-    SELECT RAISE(ABORT, 'open gate: an explicit or unmarked album never reaches this wall');
+    SELECT RAISE(ABORT, 'open gate: this album is explicit for this profile''s filter');
   END;
   `,
 ];

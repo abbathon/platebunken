@@ -98,7 +98,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
    * must behave exactly as they did before profiles existed rather than answer 404.
    */
   const defaultProfile = (): Profile => getProfile(db, config.profile.id) ?? {
-    id: config.profile.id, label: config.profile.label, gate: "approval", text: false, search: false,
+    id: config.profile.id, label: config.profile.label, gate: "approval", text: false, search: false, explicitFilter: "marked",
   };
 
   /** null when the request names a profile that does not exist. Never a silent fallback. */
@@ -180,7 +180,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (!profile) return json(res, 404, { ok: false, error: "unknown profile" });
       const profileId = profile.id;
       const isDefault = profileId === config.profile.id;
-      const policy = policyFor(profile.gate);
+      const policy = policyFor(profile.gate, profile.explicitFilter);
       /** The speaker this profile plays to: the process-wide target for the default profile. */
       const player = () => (isDefault ? speaker.target() : load(db, profileId).playerId ?? "");
       /**
@@ -230,7 +230,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /** Whose wall this is, and what it may show. For her page, later; his page never asks. */
       if (route === "/api/profile" && method === "GET") {
-        return json(res, 200, { id: profile.id, gate: profile.gate, text: profile.text, search: profile.search });
+        return json(res, 200, { id: profile.id, gate: profile.gate, text: profile.text, search: profile.search, explicitFilter: profile.explicitFilter });
       }
 
       /**

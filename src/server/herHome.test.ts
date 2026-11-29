@@ -4,10 +4,12 @@
  *
  *   node --test src/server/
  *
- * The contract this file defends above all: **an explicit, unmarked or blocked record never
- * leaves the server**. The fake Music Assistant below answers every search with all of them
- * mixed in, and the tests look at the raw response body, not at a parsed and filtered view of
- * it — if a dropped record's title or uri appears anywhere in the bytes, that is a failure.
+ * The contract this file defends above all: **what her explicit filter hides, and anything
+ * blocked, never leaves the server**. The fake Music Assistant below answers every search with
+ * records from several providers — marked clean, marked explicit, marked null, and from a
+ * provider with no explicit field at all — and the tests look at the raw response body, not at
+ * a parsed and filtered view of it: a dropped record's title or uri anywhere in the bytes is a
+ * failure. The filter is the parent's per profile (strict, marked — the default — or off).
  *
  * And the other side: the default profile (his) gets the crate page byte for byte, and a 403
  * with no results from search, before MA is asked anything.
@@ -31,7 +33,7 @@ delete process.env.MA_TOKEN;
 
 const { openStore } = await import("../store/db.ts");
 const crateStore = await import("../store/crate.ts");
-const { createProfile } = await import("../store/profiles.ts");
+const { createProfile, setExplicitFilter } = await import("../store/profiles.ts");
 const { block } = await import("../store/blocks.ts");
 const { addToShelf } = await import("../store/shelves.ts");
 const { setProfileSettings } = await import("../store/profiles.ts");
@@ -52,14 +54,24 @@ const result = (n: number, explicit: boolean | null | undefined, extra: Partial<
   ...extra,
 });
 
-/** 1 clean, 2 explicit, 3 marked null, 4 with no marking at all, 5 clean but blocked, 6 clean. */
+/**
+ * 1 clean, 2 explicit, 3 marked null, 4 from a provider with no explicit field at all, 5 clean
+ * but blocked, 6 clean, 7 the same release as 2 from a provider that never marks anything.
+ */
 const CATALOGUE: Album[] = [
-  result(1, false), result(2, true), result(3, null), result(4, undefined), result(5, false), result(6, false),
+  result(1, false), result(2, true), result(3, null),
+  result(4, undefined, { provider: "soundcloud", uri: "soundcloud://album/4" }),
+  result(5, false), result(6, false),
+  result(7, undefined, { provider: "ytmusic", uri: "ytmusic://album/7", name: "Title2x", artists: [{ item_id: "a2", name: "Artist2x" }] }),
 ];
-const DROPPED = [2, 3, 4, 5];
+const uriOf = (n: number) => CATALOGUE.find((a) => a.item_id === String(n))!.uri;
+/** What leaves the server, per filter, in MA's order. */
+const SHOWN = { marked: [1, 3, 4, 6], strict: [1, 6], off: [1, 2, 3, 4, 6] } as const; // 7 is 2 again: one copy per release
+const DROPPED = [2, 5, 7];
 
 interface FakeMa {
   calls: string[];
+  searchArgs: Record<string, unknown>[];
   queue?: PlayerQueue;
 }
 
@@ -67,7 +79,7 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
   return async () => ({
     async command<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       state.calls.push(cmd);
-      if (cmd === "music/search") return { albums: CATALOGUE } as T;
+      if (cmd === "music/search") { state.searchArgs.push(args); return { albums: CATALOGUE } as T; }
       if (cmd === "music/item_by_uri") {
         const it = items[String(args.uri)];
         if (!it) throw new Error("not found");
@@ -87,7 +99,7 @@ async function serve(t: { after: (fn: () => void) => void }, items: Record<strin
   createProfile(db, { id: SIS, label: "child B", gate: "open-with-review", text: true, search: true });
   createProfile(db, { id: QUIET, label: "child C", gate: "open-with-review" });
   block(db, { kind: "artist", artist: "Artist5x", title: null, uri: null });
-  const ma: FakeMa = { calls: [] };
+  const ma: FakeMa = { calls: [], searchArgs: [] };
   const server: Server = createServer(createApp(db, { ma: fakeMa(ma, items) }));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -125,17 +137,45 @@ test("an open profile without both switches, and an unknown one, get the crate p
 
 /* ── search ───────────────────────────────────────────────────────────── */
 
-test("her search: only records Qobuz marked clean and nobody blocked leave the server", async (t) => {
+test("her search (marked, the default): only what no provider marked explicit, and nothing blocked", async (t) => {
   const { call } = await serve(t);
   const r = await call("/api/search?q=artist", { profile: SIS });
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json.results.map((x: { uri: string }) => x.uri), ["qobuz://album/1", "qobuz://album/6"]);
+  assert.deepEqual(r.json.results.map((x: { uri: string }) => x.uri), SHOWN.marked.map(uriOf));
   for (const n of DROPPED) {
-    assert.ok(!r.text.includes(`qobuz://album/${n}"`), `album ${n}'s uri is not in the bytes`);
-    assert.ok(!r.text.includes(`Title${n}x`), `album ${n}'s title is not in the bytes`);
+    assert.ok(!r.text.includes(`${uriOf(n)}"`), `album ${n}'s uri is not in the bytes`);
     assert.ok(!r.text.includes(`Artist${n}x`), `album ${n}'s artist is not in the bytes`);
   }
+  assert.ok(!r.text.includes("Title2x"), "an explicit release is dropped in every provider's copy");
   assert.ok(!/explicit/i.test(r.text), "nothing on the wire even mentions it");
+});
+
+test("marked: a provider with no explicit field is visible", async (t) => {
+  const { call } = await serve(t);
+  const r = (await call("/api/search?q=artist", { profile: SIS })).json.results;
+  assert.ok(r.some((x: { uri: string }) => x.uri === "soundcloud://album/4"));
+});
+
+test("strict: only records marked clean; a provider with no explicit field is invisible", async (t) => {
+  const { db, call } = await serve(t);
+  setExplicitFilter(db, SIS, "strict");
+  const r = await call("/api/search?q=artist", { profile: SIS });
+  assert.deepEqual(r.json.results.map((x: { uri: string }) => x.uri), SHOWN.strict.map(uriOf));
+  for (const n of [2, 3, 4, 5, 7]) assert.ok(!r.text.includes(`Artist${n}x`), `album ${n} is not in the bytes`);
+});
+
+test("off: no explicit filtering, but the block list still applies", async (t) => {
+  const { db, call } = await serve(t);
+  setExplicitFilter(db, SIS, "off");
+  const r = await call("/api/search?q=artist", { profile: SIS });
+  assert.deepEqual(r.json.results.map((x: { uri: string }) => x.uri), SHOWN.off.map(uriOf));
+  assert.ok(!r.text.includes("Artist5x"), "blocked, in every mode");
+});
+
+test("the search asks every provider: no providers list, no library_only", async (t) => {
+  const { ma, call } = await serve(t);
+  await call("/api/search?q=artist", { profile: SIS });
+  assert.deepEqual(ma.searchArgs.map((a) => Object.keys(a).sort()), [["limit", "media_types", "search_query"]]);
 });
 
 test("search for the default profile is a 403 with no results, and MA is never asked", async (t) => {
@@ -151,7 +191,7 @@ test("a dropped search result cannot be pinned or played by uri either", async (
   const { db, call } = await serve(t);
   await call("/api/search?q=artist", { profile: SIS });
   for (const n of DROPPED) {
-    const uri = `qobuz://album/${n}`;
+    const uri = uriOf(n);
     assert.equal((await call("/api/pin", { profile: SIS, body: { uri } })).status, 403);
     assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri } })).status, 403);
     assert.equal(crateStore.getAlbum(db, uri), null, "never even written down");
