@@ -174,6 +174,21 @@ an option**:
   empty mode. The kiosk helper's device list (platebunken-studio) is what tells the page what is
   plugged in.
 
+## 2e. Karaoke decisions (2026-11-29, see research/11-karaoke.md)
+
+- **K9: lyrics.** The Platebunken server asks LRCLIB directly, with an identifying User-Agent. It
+  fetches ahead for pinned albums and caches locally; nothing goes into git. Self-hosting LRCLIB
+  is being investigated.
+- **K10: pitch scoring** compares against the separated vocal track. It arrives with vocal
+  reduction, and works for Norwegian songs too.
+- **K11: vocal reduction runs on the older child's XPS 15**, on its GTX 1650. That needs the
+  NVIDIA driver; today the kiosk runs nouveau with the card asleep. Jobs run when nobody uses the
+  laptop.
+- **Sources are not only Qobuz.** Music Assistant aggregates many providers. Search goes across
+  all of them. Only items marked explicit = false pass for a profile with an open gate, so a
+  provider without explicit metadata is invisible to that profile until the parent decides
+  otherwise.
+
 ## 3. Open, to grill later
 
 - Her laptop and the school session.
