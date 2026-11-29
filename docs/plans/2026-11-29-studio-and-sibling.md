@@ -520,3 +520,38 @@ Variant A of `prototype/shelves-v2`, rebuilt against the server.
   a listening scene with a visualiser more refined than the crate's ("Silke", `veggen/sound.ts`,
   same loopback feed). Themes are her own light wall paints, "less childish, prettier", each with
   a dusk; she chooses (T), and `?tema=` in the kiosk URL is the parent's default.
+
+## 6. Alarm clock (decided 2026-11-29, not built)
+
+The parent asked for an alarm clock on the kiosks, controllable from Home Assistant so that
+automations can be built on it.
+
+- **Platebunken owns the alarm, one per profile/kiosk,** and announces it to HA with MQTT
+  discovery. This is the first piece of the MQTT bridge in ARCHITECTURE §12.8. It rings even
+  if HA is down.
+- **Entities per profile:**
+  - `time` (the alarm time);
+  - `switch` (on/off);
+  - `select` for the days (hverdager / alle dager / helg);
+  - `button`s for snooze and stop;
+  - a `sensor` for the state (av / venter / lyser / ringer / slumrer);
+  - an `event` (`ringing`, `snoozed`, `stopped`), so HA can, for example, fade up room lights.
+- **Names stay out of git.** Entity names and the broker credentials live in `.env` and
+  Bitwarden, never in git.
+- **What wakes her is her choice, made in Veggen:** a record from her wall or a radio
+  station, "light first" (the wall eases from dusk to day before any sound), or both. The
+  sound fades up gently from almost nothing to her normal level, never above the ceiling.
+- **Her control on the screen:**
+  - a small chip on the wall shows the next alarm;
+  - while it rings, Space snoozes (9 min) and Enter stops.
+  - The time, on/off and days are the parent's, in HA.
+- **A Zigbee button by the bed** (the parent's idea) needs nothing from Platebunken: an HA
+  automation presses the snooze or stop entity.
+- **His kiosk gets the same machinery, off by default.** If it is used, it shows only as a
+  picture, no text (PRODUCT.md).
+- **Before building, confirm:**
+  - that the broker exists, and who issues its credentials;
+  - that neither kiosk suspends at night (idle-watch);
+  - how a ring that arrives while something else is playing behaves;
+  - what happens to a ring that was missed while the server was down: it is skipped, never
+    played late.
