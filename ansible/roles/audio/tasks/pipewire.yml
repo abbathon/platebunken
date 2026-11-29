@@ -1,0 +1,183 @@
+---
+# audio_stack: pipewire — squeezelite plays into PipeWire, so the record, the page's Web Audio
+# (studio pads and keys) and, later, the guitar share one sound card. Plan §1 (2026-11-29).
+#
+# Why squeezelite becomes a systemd USER service of the kiosk user, not a system service with
+# User= set:
+#   PipeWire runs per user, inside that user's systemd manager, and its socket lives in
+#   /run/user/<uid>. A system service with User= gets no XDG_RUNTIME_DIR, so the `pipewire` ALSA
+#   PCM finds no server and squeezelite fails to open its output. Setting XDG_RUNTIME_DIR by
+#   hand only half works: the unit has no ordering against the user's PipeWire, so at boot it
+#   races a socket that does not exist yet, and when the session restarts PipeWire it is left
+#   holding a dead stream. As a user unit it gets XDG_RUNTIME_DIR from its manager, can be
+#   ordered After=pipewire.socket and wireplumber.service, and stops and starts with them.
+#   Lingering (below) starts that manager at boot, before and independently of the desktop
+#   login, so the record plays even when Chromium or XFCE are restarting.
+
+- name: PipeWire packages
+  # pipewire-pulse because Chromium speaks only the PulseAudio API; pipewire-jack for the amp
+  # models later (plan §1: Guitarix in filter-chain or mod-host).
+  tags: [packages]
+  ansible.builtin.apt:
+    name:
+      - pipewire
+      - pipewire-alsa
+      - pipewire-jack
+      - pipewire-pulse
+      - wireplumber
+      # pactl, without the PulseAudio daemon: for the freeze watch's sink= and for a person
+      # at the terminal. It talks to pipewire-pulse like any client.
+      - pulseaudio-utils
+    state: present
+
+- name: PulseAudio stays out of the way
+  # First, so its socket is free before pipewire-pulse takes it.
+  ansible.builtin.import_tasks: pulseaudio.yml
+
+# ── the system squeezelite goes ──
+- name: The system squeezelite stops
+  # It opens hw: exclusively, which would keep the card from PipeWire.
+  ansible.builtin.systemd:
+    name: platebunken-squeezelite
+    enabled: false
+    state: stopped
+  failed_when: false
+
+- name: And its unit is removed
+  # Its absence is also what tasks/alsa.yml recreates on the way back.
+  ansible.builtin.file:
+    path: /etc/systemd/system/platebunken-squeezelite.service
+    state: absent
+  register: audio_system_unit_removed
+
+- name: systemd forgets it
+  when: audio_system_unit_removed.changed
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+# ── PipeWire's clock ──
+- name: PipeWire drop-in directory
+  ansible.builtin.file:
+    path: /etc/pipewire/pipewire.conf.d
+    state: directory
+    mode: "0755"
+
+- name: 48 kHz and a small quantum
+  ansible.builtin.copy:
+    dest: /etc/pipewire/pipewire.conf.d/50-platebunken.conf
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/audio (audio_stack: pipewire).
+      # One clock rate for the card, the records and Web Audio, so nothing resamples between
+      # them, and a short cycle for the guitar. A client asking for more latency still gets it.
+      context.properties = {
+          default.clock.rate          = {{ audio_pipewire_rate }}
+          default.clock.allowed-rates = [ {{ audio_pipewire_rate }} ]
+          default.clock.quantum       = {{ audio_pipewire_quantum }}
+      }
+    mode: "0644"
+  register: audio_pipewire_conf
+
+# ── the kiosk user's session exists from boot ──
+- name: Is the kiosk user already lingering?
+  ansible.builtin.stat:
+    path: "/var/lib/systemd/linger/{{ kiosk_user }}"
+  register: audio_linger
+
+- name: Its systemd manager starts at boot, login or not
+  when: not audio_linger.stat.exists
+  block:
+    - name: Linger
+      ansible.builtin.command: "loginctl enable-linger {{ kiosk_user }}"
+      changed_when: true
+
+    - name: Somewhere to remember it
+      ansible.builtin.file:
+        path: /var/lib/platebunken
+        state: directory
+        mode: "0755"
+
+    - name: Remember that this playbook turned it on, so alsa.yml turns it off again
+      ansible.builtin.copy:
+        dest: /var/lib/platebunken/linger-by-ansible
+        content: "{{ kiosk_user }}\n"
+        mode: "0644"
+
+    - name: Wait for its manager
+      when: not ansible_check_mode
+      ansible.builtin.wait_for:
+        path: "/run/user/{{ audio_kiosk_uid }}/systemd/private"
+        timeout: 30
+
+# ── the session pieces, unmasked and on ──
+- name: User unit directories
+  ansible.builtin.file:
+    path: "{{ audio_kiosk_home }}/{{ item }}"
+    state: directory
+    owner: "{{ kiosk_user }}"
+    group: "{{ kiosk_user }}"
+  # No mode: ~/.config may well be 0700 already, and that is not this role's business.
+  loop:
+    - .config
+    - .config/systemd
+    - .config/systemd/user
+    - .config/systemd/user/default.target.wants
+
+- name: Find any mask a switch back to alsa left
+  ansible.builtin.stat:
+    path: "{{ audio_kiosk_home }}/.config/systemd/user/{{ item }}"
+  loop: "{{ audio_pipewire_session_units }}"
+  register: audio_masks
+
+- name: Lift it
+  # Only links to /dev/null, which is what a mask is. Anything else there is someone's own.
+  when: item.stat.islnk | default(false) and item.stat.lnk_source | default('') == '/dev/null'
+  ansible.builtin.file:
+    path: "{{ item.stat.path }}"
+    state: absent
+  loop: "{{ audio_masks.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: PipeWire, WirePlumber and pipewire-pulse run for the kiosk user
+  # The packages usually enable these for every user already. Enabling them for this user too
+  # costs nothing and does not depend on what a package's install script did.
+  when: not ansible_check_mode
+  ansible.builtin.command: >-
+    {{ audio_user_systemctl }} enable --now
+    pipewire.socket pipewire-pulse.socket wireplumber.service
+  register: audio_pw_enable
+  changed_when: "'Created symlink' in (audio_pw_enable.stdout + audio_pw_enable.stderr)"
+
+- name: A new clock setting needs PipeWire restarted
+  when: audio_pipewire_conf.changed and not ansible_check_mode
+  ansible.builtin.command: "{{ audio_user_systemctl }} restart pipewire.service wireplumber.service pipewire-pulse.service"
+  changed_when: true
+
+# ── squeezelite as the kiosk user's service ──
+- name: Our squeezelite user unit
+  ansible.builtin.template:
+    src: squeezelite-user.service.j2
+    dest: "{{ audio_kiosk_home }}/.config/systemd/user/platebunken-squeezelite.service"
+    owner: "{{ kiosk_user }}"
+    group: "{{ kiosk_user }}"
+    mode: "0644"
+  register: audio_user_unit
+
+- name: Started with the kiosk user's manager
+  # The same link `systemctl --user enable` makes, made directly so it does not depend on the
+  # manager answering.
+  ansible.builtin.file:
+    src: ../platebunken-squeezelite.service
+    dest: "{{ audio_kiosk_home }}/.config/systemd/user/default.target.wants/platebunken-squeezelite.service"
+    state: link
+    force: true
+    owner: "{{ kiosk_user }}"
+    group: "{{ kiosk_user }}"
+
+- name: Running, on the new unit if it changed
+  when: not ansible_check_mode
+  ansible.builtin.shell: >-
+    {{ audio_user_systemctl }} daemon-reload &&
+    {{ audio_user_systemctl }} {{ 'restart' if audio_user_unit.changed else 'start' }}
+    platebunken-squeezelite.service
+  changed_when: audio_user_unit.changed

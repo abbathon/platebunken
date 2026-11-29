@@ -1,0 +1,33 @@
+---
+# Which sound stack squeezelite plays through.
+#
+#   alsa      squeezelite opens the card itself (hw:, exclusive), as a system service. PulseAudio
+#             is masked so it cannot take the card. This is how the kiosk has run since 0.8.0,
+#             and it stays the default: applying the playbook with it changes nothing.
+#   pipewire  squeezelite plays into PipeWire, as a systemd USER service of the kiosk user, so
+#             the record, the page's Web Audio and (later) the guitar can share one card. See
+#             tasks/pipewire.yml for why it is a user service, and ansible/README.md for how to
+#             switch and how to switch back.
+#
+# Rolling back is setting this to alsa and applying again: tasks/alsa.yml undoes what the
+# pipewire path set up before it starts the system service again.
+audio_stack: alsa
+
+# PipeWire's graph clock (pipewire only). 48 kHz is what the Scarlett and Web Audio run at, so
+# nothing between them resamples. 128 frames at 48 kHz is 2.7 ms per cycle, which is what makes
+# a guitar through an amp model feel played rather than echoed (plan §1, about 8–10 ms round
+# trip). Clients can still ask for more; squeezelite and Chromium do, and PipeWire runs the
+# graph at the smallest quantum anyone asks for.
+audio_pipewire_rate: 48000
+audio_pipewire_quantum: 128
+
+# The ALSA device squeezelite opens under pipewire: the `pipewire` PCM that pipewire-alsa
+# installs, which plays to PipeWire's default sink. squeezelite_output_device (group_vars) is
+# used only by the alsa path.
+squeezelite_pipewire_device: pipewire
+
+# A mixer control for squeezelite's -V under pipewire. Empty by default, so squeezelite does
+# Music Assistant's volume itself, in software, on its own stream. A control on the `pipewire`
+# device would move the whole default sink instead, and that is the sink the instruments play
+# through too: turning the record down would turn the drums down with it.
+squeezelite_pipewire_mixer: ""

@@ -1,0 +1,8 @@
+---
+# Not settings. The kiosk user's PipeWire session pieces that the pipewire path turns on and the
+# alsa path masks again: WirePlumber is what opens the card for PipeWire, pipewire-pulse is what
+# Chromium (a PulseAudio client) plays through.
+audio_pipewire_session_units:
+  - wireplumber.service
+  - pipewire-pulse.socket
+  - pipewire-pulse.service

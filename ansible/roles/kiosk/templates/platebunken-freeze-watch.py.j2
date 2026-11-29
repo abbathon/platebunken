@@ -147,6 +147,51 @@ def usage():
     return " ".join(f"{k}={m}MB/{c:.0f}%" for k, (c, m) in sorted(totals.items())) or "chromium=absent"
 
 
+{% if (audio_stack | default('alsa')) == 'pipewire' %}
+def card_state():
+    """The busiest playback state on any card: under PipeWire the card is not always card0 (a
+    USB interface comes after the built-in one), and PipeWire holds it open while anything
+    plays and suspends it a few seconds after everything stops."""
+    import glob
+    states = []
+    for path in glob.glob("/proc/asound/card*/pcm*p/sub*/status"):
+        try:
+            states.append(open(path).readline().split()[-1])
+        except (OSError, IndexError):
+            pass
+    for want in ("RUNNING", "XRUN", "DRAINING", "PREPARED", "PAUSED", "SETUP", "SUSPENDED"):
+        if want in states:
+            return want
+    return "closed" if states else "?"
+
+
+def sink_state():
+    """PipeWire's default sink as the kiosk user's pactl sees it: RUNNING, IDLE or SUSPENDED.
+    The card says whether sound leaves the machine; this says whether PipeWire is up at all."""
+    import pwd
+    try:
+        uid = pwd.getpwnam("{{ kiosk_user }}").pw_uid
+        cmd = ["runuser", "-u", "{{ kiosk_user }}", "--", "env", f"XDG_RUNTIME_DIR=/run/user/{uid}", "pactl"]
+        default = subprocess.run(cmd + ["get-default-sink"], capture_output=True, text=True,
+                                 timeout=5).stdout.strip()
+        sinks = subprocess.run(cmd + ["list", "short", "sinks"], capture_output=True, text=True,
+                               timeout=5).stdout.splitlines()
+    except Exception:
+        return "?"
+    for line in sinks:
+        f = line.split("\t")
+        if len(f) >= 5 and f[1] == default:
+            return f[4]
+    return "none"
+
+
+def audio():
+    """Is the card playing, is PipeWire's sink, and is squeezelite connected to Music Assistant
+    (slimproto, 3483)?
+
+    One word each per minute, so an outage reads as a timeline: which side stopped first."""
+    state = f"{card_state()} sink={sink_state()}"
+{% else %}
 def audio():
     """Is the card playing, and is squeezelite connected to Music Assistant (slimproto, 3483)?
 
@@ -155,6 +200,7 @@ def audio():
         state = open("/proc/asound/card0/pcm0p/sub0/status").readline().split()[-1]
     except (OSError, IndexError):
         state = "?"
+{% endif %}
     slim = "down"
     try:
         for line in open("/proc/net/tcp").readlines()[1:]:

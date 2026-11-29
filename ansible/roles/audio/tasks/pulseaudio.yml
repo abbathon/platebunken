@@ -1,0 +1,34 @@
+---
+# Imported by both stacks: by alsa.yml last, as it always ran; by pipewire.yml first, before
+# pipewire-pulse starts.
+#
+# Under alsa:
+# squeezelite opens the sound card directly (hw:), which is exclusive. PulseAudio, started by
+# the desktop session, keeps its own sink on the same card, and whenever anything plays through
+# it, it takes the card and squeezelite gets "Device or resource busy". That was seen on
+# 2026-11-14 during an outage. Nothing on this kiosk needs PulseAudio: the music is squeezelite
+# and the page makes no sound. So it is masked for every user and never autospawned.
+#
+# Under pipewire it stays masked, for a different reason: pipewire-pulse now answers on the
+# PulseAudio socket (Chromium is a PulseAudio client, and the studio's Web Audio plays through
+# it), and two servers cannot own that socket. Whether apt removed the pulseaudio package when
+# pipewire-pulse came in or not, the daemon must never start again. What pipewire undoes is
+# the silence, not the mask: the pulse API works again, served by PipeWire.
+- name: PulseAudio never starts for any user
+  ansible.builtin.command: systemctl --global mask pulseaudio.service pulseaudio.socket
+  args:
+    creates: /etc/systemd/user/pulseaudio.service
+
+- name: PulseAudio is never autospawned by a client either
+  ansible.builtin.copy:
+    dest: /etc/pulse/client.conf.d/50-platebunken.conf
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/audio. {{ 'squeezelite owns the card.' if audio_stack == 'alsa' else 'pipewire-pulse serves the pulse API.' }}
+      autospawn = no
+    mode: "0644"
+
+- name: Stop the one already running
+  ansible.builtin.command: pkill -u {{ kiosk_user }} -x pulseaudio
+  register: pulse_kill
+  changed_when: pulse_kill.rc == 0
+  failed_when: false
