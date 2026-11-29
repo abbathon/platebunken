@@ -13,8 +13,21 @@
  * read-only, and changing it means changing `.env` and redeploying, on purpose.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { settings as read, setSettings as write } from "../store/crate.ts";
+import { settings as readDefault, setSettings as writeDefault } from "../store/crate.ts";
+import { profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { config } from "./config.ts";
+
+/**
+ * Where a profile's settings live. The default profile (PROFILE_ID) keeps the v3 `setting`
+ * table it has always used, so his settings screen reads and writes the same rows as before
+ * profiles existed. Every other profile has its own rows in `profile_setting` (schema v7).
+ * Omitting the profile means the default one, which is what every caller did until now.
+ */
+export const isDefaultProfile = (profileId?: string): boolean => !profileId || profileId === config.profile.id;
+const read = (db: DatabaseSync, profileId?: string) =>
+  isDefaultProfile(profileId) ? readDefault(db) : profileSettings(db, profileId!);
+const write = (db: DatabaseSync, patch: Record<string, unknown>, profileId?: string) =>
+  isDefaultProfile(profileId) ? writeDefault(db, patch) : setProfileSettings(db, profileId!, patch);
 
 /** The mark drawn beside a track he keeps choosing. `bar` is the quietest: no glyph at all. */
 export const FAVOURITE_MARKS = [
@@ -108,8 +121,8 @@ const str = (v: unknown, fallback: string) => (typeof v === "string" && v ? v : 
  * be able to put an unknown value in front of the child — an unrecognised mark would render as
  * nothing and read as a bug, and an unrecognised theme would render as no theme at all.
  */
-export function load(db: DatabaseSync): StoredSettings {
-  const s = read(db) as Partial<StoredSettings>;
+export function load(db: DatabaseSync, profileId?: string): StoredSettings {
+  const s = read(db, profileId) as Partial<StoredSettings>;
   const src = (s.sources ?? {}) as Partial<StoredSettings["sources"]>;
   return {
     lang: s.lang === "en" ? "en" : "nb",
@@ -135,18 +148,18 @@ export function load(db: DatabaseSync): StoredSettings {
 }
 
 /** Only known keys are written. An unknown key in a PUT is dropped, not stored. */
-export function save(db: DatabaseSync, patch: Record<string, unknown>): StoredSettings {
+export function save(db: DatabaseSync, patch: Record<string, unknown>, profileId?: string): StoredSettings {
   const allowed = new Set(Object.keys(DEFAULTS));
   const clean: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(patch)) if (allowed.has(k)) clean[k] = v;
-  if (Object.keys(clean).length) write(db, clean);
-  return load(db);
+  if (Object.keys(clean).length) write(db, clean, profileId);
+  return load(db, profileId);
 }
 
 /** What the page receives: the stored settings plus the read-only facts from the environment. */
-export function wireSettings(db: DatabaseSync) {
+export function wireSettings(db: DatabaseSync, profileId?: string) {
   return {
-    ...load(db),
+    ...load(db, profileId),
     /** Read-only. Shown so the screen stops disagreeing with what the speaker actually does. */
     volumeCeiling: config.volume.ceiling,
     volumeStart: config.volume.start,

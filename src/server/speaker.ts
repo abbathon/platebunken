@@ -161,9 +161,8 @@ export interface PlayerOption {
  * Universal Player, so the laptop's squeezelite player reports `provider: "universal_player"`
  * and a domain filter misses it entirely. That cost most of an hour and three wrong theories.
  */
-export async function players(): Promise<PlayerOption[]> {
+export async function players(chosen: string = target()): Promise<PlayerOption[]> {
   const c = await ma();
-  const chosen = target();
   return c.players
     .filter((p) => p.available && p.type !== "group")
     .map((p) => ({
@@ -185,12 +184,23 @@ export async function players(): Promise<PlayerOption[]> {
  * to ask MA what exists.
  */
 export async function setTarget(playerId: string): Promise<string | null> {
-  const c = await ma();
-  const p = c.player(playerId);
-  if (!p) return null;
+  const name = await playerName(playerId);
+  if (!name) return null;
   targetOverride = playerId;
   console.log(`[speaker] output switched to ${playerId}`);
-  return p.name ?? playerId;
+  return name;
+}
+
+/**
+ * A player's name, or null when MA does not know that id — WITHOUT switching to it.
+ *
+ * For a profile other than the default one (docs/plans/2026-11-29-studio-and-sibling.md §5.4).
+ * Her speaker is stored in her own settings and passed to each call below; the process-wide
+ * target stays the default profile's, because the listen tracker follows that one queue.
+ */
+export async function playerName(playerId: string): Promise<string | null> {
+  const p = (await ma()).player(playerId);
+  return p ? p.name ?? playerId : null;
 }
 
 export interface PlayRequest {
@@ -210,8 +220,7 @@ export interface PlayRequest {
  * correcting the volume afterwards means the loud moment still happened. So this is not
  * best-effort, and the `await` order below is the whole point of the function.
  */
-export async function play(req: PlayRequest): Promise<number> {
-  const player = target();
+export async function play(req: PlayRequest, player: string = target()): Promise<number> {
   const c = await ma();
 
   const level = levelFor(req.step, req.steps) ?? config.volume.start;
@@ -219,7 +228,9 @@ export async function play(req: PlayRequest): Promise<number> {
 
   // BEFORE the command, not after. MA can report the new queue faster than the command's own
   // reply comes back, and arming afterwards would credit the child's own choice to autoplay.
-  trackerFor(player).expectDeliberate();
+  // Only for the default profile's speaker: the one tracker follows that queue, and asking it
+  // to follow another profile's player would drop his open listen on the floor.
+  if (player === target()) trackerFor(player).expectDeliberate();
   await c.playAlbum(player, req.uri, req.startUri);
 
   // Only reached for an album whose tracks carry no uri — an unseeded or partially tagged
@@ -232,22 +243,22 @@ export async function play(req: PlayRequest): Promise<number> {
   return level;
 }
 
-export async function setVolume(step: unknown, steps: unknown): Promise<number | null> {
+export async function setVolume(step: unknown, steps: unknown, player: string = target()): Promise<number | null> {
   const level = levelFor(step, steps);
   if (level === null) return null;
-  await (await ma()).setVolume(target(), level);
+  await (await ma()).setVolume(player, level);
   return level;
 }
 
-export const playPause = async () => { await (await ma()).playPause(target()); };
-export const next = async () => { await (await ma()).next(target()); };
+export const playPause = async (player: string = target()) => { await (await ma()).playPause(player); };
+export const next = async (player: string = target()) => { await (await ma()).next(player); };
 
 /**
  * Back one track. Asked of Music Assistant rather than re-issued as a play at track n-1,
  * because MA owns the queue and is the only thing that knows where in it the record actually
  * is — the page's idea of the current track is a copy that autoplay can move underneath it.
  */
-export const previous = async () => { await (await ma()).previous(target()); };
+export const previous = async (player: string = target()) => { await (await ma()).previous(player); };
 
 /**
  * Whether this process can actually play anything right now.

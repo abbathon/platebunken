@@ -15,9 +15,10 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import {
-  allTracks, counts, crateAlphabetical, favouriteTracks, manualFavourites, mostPlayed,
+  allTracks, counts, crateAlphabetical, favouriteTracks, getAlbum, manualFavourites, mostPlayed,
   newlyReleased, recentlyPlayed, type StoredAlbum,
 } from "../store/crate.ts";
+import { blockList } from "../store/blocks.ts";
 import { coverPath } from "../ma/images.ts";
 import { wireBillboard } from "./stats.ts";
 
@@ -135,7 +136,7 @@ export function wireCrate(db: DatabaseSync, profileId: string): WireCrate {
     .filter((s): s is WireSlot => !!s)
     .map((s, i) => ({ ...s, position: i }));
 
-  return {
+  const out: WireCrate = {
     slots,
     shelves: {
       new: newlyReleased(db, profileId, SHELF_SIZE),
@@ -144,5 +145,42 @@ export function wireCrate(db: DatabaseSync, profileId: string): WireCrate {
     },
     billboard: wireBillboard(db, profileId),
     counts: counts(db, profileId),
+  };
+  return withoutBlocked(db, out);
+}
+
+/**
+ * The block list, applied on the way out (src/store/blocks.ts), for both children.
+ *
+ * A filter and not a withdrawal: positions and the play log are untouched, so an unblock puts
+ * every record back exactly where it was. With an empty list this returns its input unchanged,
+ * which is what keeps the existing crate byte for byte what it was before blocks existed.
+ * `counts` is left alone on purpose: it is the parent's view of the store, not the child's.
+ */
+function withoutBlocked(db: DatabaseSync, c: WireCrate): WireCrate {
+  const blocks = blockList(db);
+  if (blocks.size === 0) return c;
+  const blocked = new Set<string>();
+  const check = (uri: string) => {
+    const a = getAlbum(db, uri);
+    if (a && blocks.isBlocked(a)) blocked.add(uri);
+  };
+  for (const s of c.slots) check(s.album.uri);
+  for (const uri of [...c.shelves.new, ...c.shelves.recent, ...c.shelves.played, ...c.billboard.albums.map((a) => a.uri),
+    ...c.billboard.tracks.map((t) => t.uri)]) check(uri);
+  if (blocked.size === 0) return c;
+  const keep = (uri: string) => !blocked.has(uri);
+  return {
+    ...c,
+    slots: c.slots.filter((s) => keep(s.album.uri)).map((s, i) => ({ ...s, position: i })),
+    shelves: {
+      new: c.shelves.new.filter(keep),
+      recent: c.shelves.recent.filter(keep),
+      played: c.shelves.played.filter(keep),
+    },
+    billboard: {
+      albums: c.billboard.albums.filter((a) => keep(a.uri)),
+      tracks: c.billboard.tracks.filter((t) => keep(t.uri)),
+    },
   };
 }
