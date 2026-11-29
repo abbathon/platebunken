@@ -49,44 +49,35 @@
     groups: audio
     append: true
 
-- name: Our squeezelite unit
-  ansible.builtin.template:
-    src: squeezelite.service.j2
-    dest: /etc/systemd/system/platebunken-squeezelite.service
-    mode: "0644"
-  notify: restart squeezelite
+# ── one of the two stacks (defaults/main.yml: audio_stack) ──
+# Imported, not included: a static import keeps the role's tags (audio, audio-list) on every
+# task inside, exactly as when they lived in this file.
+- name: Check audio_stack
+  ansible.builtin.assert:
+    that: audio_stack in ['alsa', 'pipewire']
+    fail_msg: "audio_stack is '{{ audio_stack }}'; it must be alsa or pipewire."
+    quiet: true
 
-- name: Enabled and running
-  # Skipped under --check: the unit file is not written in a dry run, so systemd has nothing
-  # to look up and the task fails on a machine that is perfectly fine. The dry run's job is
-  # the diff above, which shows exactly what would be installed.
-  when: not ansible_check_mode
-  ansible.builtin.systemd:
-    name: platebunken-squeezelite
-    enabled: true
-    state: started
-    daemon_reload: true
+- name: The kiosk user's uid and home, for its systemd user manager
+  # Read-only. Both paths need them: pipewire to set up the user service, alsa to take it
+  # down again after a switch back.
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ kiosk_user }}"
 
-# squeezelite opens the sound card directly (hw:), which is exclusive. PulseAudio, started by
-# the desktop session, keeps its own sink on the same card, and whenever anything plays through
-# it, it takes the card and squeezelite gets "Device or resource busy". That was seen on
-# 2026-11-14 during an outage. Nothing on this kiosk needs PulseAudio: the music is squeezelite
-# and the page makes no sound. So it is masked for every user and never autospawned.
-- name: PulseAudio never starts for any user
-  ansible.builtin.command: systemctl --global mask pulseaudio.service pulseaudio.socket
-  args:
-    creates: /etc/systemd/user/pulseaudio.service
+- name: Remember them
+  ansible.builtin.set_fact:
+    audio_kiosk_uid: "{{ ansible_facts.getent_passwd[kiosk_user][1] }}"
+    audio_kiosk_home: "{{ ansible_facts.getent_passwd[kiosk_user][4] }}"
+    # `systemctl --user -M <user>@` reaches that user's own manager from root (systemd 248+),
+    # without su, a login shell, or guessing DBUS_SESSION_BUS_ADDRESS.
+    audio_user_systemctl: "systemctl --user -M {{ kiosk_user }}@"
 
-- name: PulseAudio is never autospawned by a client either
-  ansible.builtin.copy:
-    dest: /etc/pulse/client.conf.d/50-platebunken.conf
-    content: |
-      # Managed by Ansible — platebunken/ansible/roles/audio. squeezelite owns the card.
-      autospawn = no
-    mode: "0644"
+- name: squeezelite straight on the card (alsa)
+  ansible.builtin.import_tasks: alsa.yml
+  when: audio_stack == 'alsa'
 
-- name: Stop the one already running
-  ansible.builtin.command: pkill -u {{ kiosk_user }} -x pulseaudio
-  register: pulse_kill
-  changed_when: pulse_kill.rc == 0
-  failed_when: false
+- name: squeezelite through PipeWire (pipewire)
+  ansible.builtin.import_tasks: pipewire.yml
+  when: audio_stack == 'pipewire'
+

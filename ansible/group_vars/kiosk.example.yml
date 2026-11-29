@@ -27,6 +27,10 @@ squeezelite_output_device: "hw:CARD=PCH,DEV=0"
 squeezelite_mixer: "Master"
 squeezelite_player_name: platebunken-kiosk
 
+# How squeezelite reaches the card: alsa (as it always has) or pipewire (for the studio).
+# See README.md, "Audio — ALSA or PipeWire", for trying it and for rolling back.
+audio_stack: alsa
+
 # ── the page the kiosk opens ─────────────────────────────────────────
 # platebunken-server on the Docker host (ARCHITECTURE.md §3.1), NOT this laptop: the laptop
 # holds no state. A dev machine running `npm run dev` also works while building.

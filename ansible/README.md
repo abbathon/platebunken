@@ -20,7 +20,7 @@ a hostname, an address, an SSID and a PSK. The repo may be made public and carri
 ```
 --tags audio-list    print this machine's ALSA devices and mixers, change nothing
 --tags network       WiFi profile, and check the router's reservation took
---tags audio         squeezelite
+--tags audio         squeezelite, and the ALSA or PipeWire stack under it
 --tags kiosk         Chromium, blanking, autologin
 ```
 
@@ -54,6 +54,55 @@ The built-in analog jack is usually on `hw:CARD=PCH`; the Klipsch over USB appea
 card. `squeezelite_mixer` matters as much — it is what lets Music Assistant move real hardware
 volume, which is what makes the ceiling in `PRODUCT.md` a safety measure rather than a number
 in a web page.
+
+## Audio — ALSA or PipeWire (`audio_stack`)
+
+`audio_stack` picks how squeezelite reaches the sound card. Set it in `group_vars/kiosk.yml`
+(not only as a role default), so the kiosk role's freeze watch sees the same value.
+
+- **`alsa`** (the default) is how the kiosk has always run: squeezelite is a system service
+  that opens the card itself (`squeezelite_output_device`, exclusive), and PulseAudio is masked
+  so it cannot take the card. Applying the playbook with this value changes nothing.
+- **`pipewire`** is for the studio (`docs/plans/2026-11-29-studio-and-sibling.md` §1): the
+  record, the page's Web Audio and later the guitar share one card. It installs PipeWire,
+  WirePlumber, pipewire-pulse/-alsa/-jack, sets the graph to `audio_pipewire_rate` (48000) and
+  `audio_pipewire_quantum` (128), turns on lingering for the kiosk user so its systemd manager
+  runs from boot, and runs squeezelite as that user's **user service**
+  (`~/.config/systemd/user/platebunken-squeezelite.service`) playing to the `pipewire` ALSA
+  device. `-v` stays, so the visualiser works the same. PulseAudio stays masked under both:
+  under pipewire it is pipewire-pulse that answers on the pulse socket. Volume is squeezelite's
+  own software volume on its stream (`squeezelite_pipewire_mixer` is empty), so turning the
+  record down does not turn the instruments down.
+
+Trying PipeWire:
+
+```
+# group_vars/kiosk.yml
+audio_stack: pipewire
+
+ansible-playbook site.yml --tags audio,kiosk --check --diff   # read what it would do
+ansible-playbook site.yml --tags audio,kiosk
+```
+
+Then on the kiosk, as the kiosk user: `systemctl --user status platebunken-squeezelite`,
+`wpctl status` (squeezelite should be a stream on the default sink), play a record from Music
+Assistant, and watch `/var/log/platebunken-freeze-watch.log`: under pipewire its line reads
+`audio=<busiest card state> sink=<default sink state> slim=...`.
+
+Rolling back:
+
+```
+# group_vars/kiosk.yml
+audio_stack: alsa            # or delete the line
+
+ansible-playbook site.yml --tags audio,kiosk
+```
+
+The alsa path notices the user service and undoes the pipewire path first: it stops and removes
+the user squeezelite, masks WirePlumber and pipewire-pulse for the kiosk user, removes the clock
+drop-in, and turns lingering off again if this playbook was what turned it on. Then it puts the
+system service back and starts it. The PipeWire packages stay installed and inert; to remove
+them too, `apt purge pipewire-pulse wireplumber pipewire-jack` afterwards.
 
 ## What this deliberately does not do
 

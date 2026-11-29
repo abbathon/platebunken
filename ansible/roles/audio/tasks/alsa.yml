@@ -1,0 +1,94 @@
+---
+# audio_stack: alsa — squeezelite opens the card itself, as a system service. This is how the
+# kiosk ran before the switch existed, and with nothing left over from pipewire the first
+# block below is skipped entirely, so the tasks that run are the ones that always ran.
+
+# ── coming back from pipewire ──
+# The user service is the sign the pipewire path ran here. Its file is the only thing checked,
+# so a machine that never ran it skips every task in this block.
+- name: Was this machine on pipewire?
+  ansible.builtin.stat:
+    path: "{{ audio_kiosk_home }}/.config/systemd/user/platebunken-squeezelite.service"
+  register: audio_user_squeezelite
+
+- name: Undo the pipewire path
+  when: audio_user_squeezelite.stat.exists
+  block:
+    - name: Stop the user squeezelite
+      # Before anything else: it holds a PipeWire stream, and PipeWire holds the card. The
+      # system service below needs the card free. Allowed to fail when the user manager is not
+      # running (no session, no linger): then nothing of it is running either.
+      ansible.builtin.command: "{{ audio_user_systemctl }} disable --now platebunken-squeezelite.service"
+      failed_when: false
+      changed_when: true
+
+    - name: Remove the user squeezelite
+      ansible.builtin.file:
+        path: "{{ audio_kiosk_home }}/.config/systemd/user/{{ item }}"
+        state: absent
+      loop:
+        - default.target.wants/platebunken-squeezelite.service
+        - platebunken-squeezelite.service
+
+    - name: WirePlumber and pipewire-pulse no longer start for the kiosk user
+      # Masked for this user, by hand-made links rather than `systemctl --user mask`, so it
+      # works with or without a running user manager. These two are the ones that would take
+      # the card (WirePlumber opens it for PipeWire) and the pulse socket. PipeWire's own
+      # daemon is left alone: without a session manager it opens no device, and other
+      # packages (portals) may want it. The packages stay installed; see ansible/README.md.
+      ansible.builtin.file:
+        src: /dev/null
+        dest: "{{ audio_kiosk_home }}/.config/systemd/user/{{ item }}"
+        state: link
+        force: true
+        owner: "{{ kiosk_user }}"
+        group: "{{ kiosk_user }}"
+      loop: "{{ audio_pipewire_session_units }}"
+
+    - name: And the running ones stop
+      ansible.builtin.command: "{{ audio_user_systemctl }} stop {{ audio_pipewire_session_units | join(' ') }} pipewire.service"
+      failed_when: false
+      changed_when: true
+
+    - name: PipeWire's clock drop-in goes
+      ansible.builtin.file:
+        path: /etc/pipewire/pipewire.conf.d/50-platebunken.conf
+        state: absent
+
+    - name: Did the pipewire path turn on lingering?
+      ansible.builtin.stat:
+        path: /var/lib/platebunken/linger-by-ansible
+      register: audio_linger_marker
+
+    - name: Then turn it off again
+      # Only if it was this playbook that turned it on: lingering someone set up by hand stays.
+      when: audio_linger_marker.stat.exists
+      ansible.builtin.command: "loginctl disable-linger {{ kiosk_user }}"
+      changed_when: true
+
+    - name: And forget that it did
+      ansible.builtin.file:
+        path: /var/lib/platebunken/linger-by-ansible
+        state: absent
+
+# ── the player ──
+- name: Our squeezelite unit
+  ansible.builtin.template:
+    src: squeezelite.service.j2
+    dest: /etc/systemd/system/platebunken-squeezelite.service
+    mode: "0644"
+  notify: restart squeezelite
+
+- name: Enabled and running
+  # Skipped under --check: the unit file is not written in a dry run, so systemd has nothing
+  # to look up and the task fails on a machine that is perfectly fine. The dry run's job is
+  # the diff above, which shows exactly what would be installed.
+  when: not ansible_check_mode
+  ansible.builtin.systemd:
+    name: platebunken-squeezelite
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: PulseAudio stays out of the way
+  ansible.builtin.import_tasks: pulseaudio.yml

@@ -1,0 +1,37 @@
+# Managed by Ansible — platebunken/ansible/roles/audio (audio_stack: pipewire).
+# Hand edits will be overwritten. A systemd USER unit of {{ kiosk_user }}: see tasks/pipewire.yml
+# for why, and squeezelite.service.j2 for the system unit the alsa stack uses instead.
+[Unit]
+Description=Platebunken — Music Assistant player (squeezelite, through PipeWire)
+# The user manager has no network-online.target to wait for. squeezelite keeps retrying the
+# server on its own, and Restart= below covers it exiting.
+Requires=pipewire.socket
+Wants=wireplumber.service pipewire-pulse.socket
+After=pipewire.socket pipewire.service wireplumber.service
+# See squeezelite.service.j2: in [Unit], or the restart limit is silently ignored.
+StartLimitIntervalSec=0
+
+[Service]
+# -o {{ squeezelite_pipewire_device }}: pipewire-alsa's PCM, which plays to PipeWire's default sink. It finds
+#    PipeWire through XDG_RUNTIME_DIR, which the user manager sets for this unit.
+# -v VISEXPORT, unchanged: squeezelite still copies what it plays into
+#    /dev/shm/squeezelite-<mac>, as this same user, for platebunken-vis.py.
+# -V only if squeezelite_pipewire_mixer is set. Without it squeezelite applies Music
+#    Assistant's volume to its own stream in software, so the instruments are not turned down
+#    with the record (defaults/main.yml).
+ExecStart=/usr/bin/squeezelite \
+  -n {{ squeezelite_player_name }} \
+  -s {{ ma_host }} \
+  -o {{ squeezelite_pipewire_device }} \
+{% if squeezelite_pipewire_mixer %}
+  -V {{ squeezelite_pipewire_mixer }} \
+{% endif %}
+{% if kiosk_visualiser | default(true) %}
+  -v \
+{% endif %}
+  -C 5
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
