@@ -1021,3 +1021,239 @@ body[data-vis] .np__side {
 body[data-vis] .np__art .cover {
   box-shadow: 0 0 0 10px color-mix(in oklab, var(--bg) 70%, transparent), 0 18px 40px rgb(0 0 0 / 0.7);
 }
+
+/* ── the studio (studio/screen.ts) ───────────────────────────────────
+   Variant A, "Maskin": the screen is one music machine, edge to edge. Every colour comes from
+   the active theme, so his discs change the machine with the room:
+     k1  the theme's glow                      drums, the record mode
+     k2  the glow's hue turned 140°            fun sounds, the echo knob
+     k3  the glow's hue turned 220°            notes, the filter knob
+     kk  the theme's ornament colour           a lit key
+   The body, wells and seams are the glow's hue at low chroma: the machine is made of the
+   theme's own material. One line weight for every printed line, flat fills, no glow halos.
+   The sleeve keeps its lift shadow, the one exception, because it is a real object on top.
+
+   Sizes follow the screen (a 1366×768 or 1920×1080 kiosk): the pads take what the knob row
+   and the keyboard leave, and nothing he can press is ever under the 76 px floor. */
+.studio {
+  --k1: var(--glow);
+  --k2: oklch(from var(--glow) 0.72 0.15 calc(h + 140));
+  --k3: oklch(from var(--glow) 0.80 0.13 calc(h + 220));
+  --kk: var(--frame-orn);
+  --on-k: oklch(from var(--glow) 0.17 0.03 h);
+  --key-w: oklch(from var(--ink) 0.88 0.012 h);
+  --key-b: oklch(from var(--glow) 0.17 0.015 h);
+  --body: oklch(from var(--glow) 0.27 0.022 h);
+  --well: oklch(from var(--glow) 0.19 0.02 h);
+  --seam: oklch(from var(--glow) 0.36 0.025 h);
+  --print: oklch(from var(--glow) 0.58 0.03 h);
+  --line: 2px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --knobs-h: clamp(88px, 12.5vh, 132px);
+  --keys-h: clamp(184px, 26.5vh, 292px);
+  --ps: clamp(76px, calc((100vh - 110px - var(--knobs-h) - var(--keys-h)) / 4), 140px);
+  --pg: calc(var(--ps) * 0.136);
+  --cs: min(22vw, calc(100vh - var(--keys-h) - 200px), 460px);
+  /* The home target's corner, kept clear of the keybed: §4.4's home is where it always is. */
+  --home-w: 112px;
+  position: relative; height: 100%; padding: 10px; overflow: hidden;
+  background: var(--bg);
+}
+.studio svg { display: block; }
+.studio button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; cursor: default; }
+
+.studio__dev {
+  position: relative; height: 100%; border-radius: 30px; overflow: hidden;
+  display: grid; gap: var(--line); background: var(--seam);
+  grid-template-columns: calc(var(--cs) + 62px) auto minmax(0, 1fr);
+  grid-template-rows: var(--knobs-h) 1fr 1fr var(--keys-h);
+  grid-template-areas: "rec knobs gtr" "rec pads gtr" "rec pads mic" "keys keys keys";
+}
+.studio .sm { position: relative; background: var(--body); min-width: 0; min-height: 0; }
+/* Between the face and the record: a shape flying in passes behind the sleeve, never over it. */
+.studio__bursts { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
+
+.studio .screw {
+  position: absolute; z-index: 2; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--well); box-shadow: inset 0 0 0 var(--line) var(--seam); pointer-events: none;
+}
+.studio .screw::after {
+  content: ""; position: absolute; inset: 5px 2px; border-radius: 1px;
+  background: var(--seam); transform: rotate(35deg);
+}
+.studio .screw--tl { top: 14px; left: 14px; }
+.studio .screw--tr { top: 14px; right: 14px; }
+.studio .screw--br { bottom: 14px; right: 14px; }
+
+/* The record: the real cover, untouched, and the vinyl behind it saying what it is doing. */
+.studio .sm-rec {
+  grid-area: rec; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  gap: 26px; padding: 26px 30px 32px;
+}
+.studio .sm-rec__mark {
+  position: absolute; top: 20px; left: 34px; display: flex; align-items: center; gap: 8px;
+  color: var(--print); font-size: 12px; font-weight: 800; letter-spacing: 0.08em;
+  text-transform: uppercase; line-height: 1; pointer-events: none;
+}
+.studio .sm-rec__mark svg { width: 22px; height: 22px; }
+.studio .sleeve {
+  --pulse: 0;
+  position: relative; z-index: 2; flex: none; width: var(--cs); aspect-ratio: 1;
+  border: 0; padding: 0; background: none;
+}
+.studio .sleeve__window { position: absolute; inset: 0; z-index: 1; display: block; border-radius: 3px; background: var(--well); }
+.studio .sleeve__window > .cover { width: 100%; height: 100%; }
+.studio .sleeve__empty { display: grid; place-items: center; width: 100%; height: 100%; color: var(--seam); }
+.studio .sleeve__empty svg {
+  width: 34%; height: 34%;
+  transform: scale(calc(1 + var(--pulse) * 0.06));
+}
+.studio .disc {
+  position: absolute; inset: 6%; z-index: 0; opacity: 0;
+  scale: calc(1 + var(--pulse) * 0.07);
+  transition: transform 700ms var(--ease), opacity 300ms;
+}
+.studio[data-rec="playing"] .disc, .studio[data-rec="paused"] .disc { opacity: 1; transform: translateY(-36%); }
+.studio[data-rec="ducked"] .disc { opacity: 1; transform: translateY(-17%); }
+.studio .disc svg { width: 100%; height: 100%; animation: studio-spin 1.8s linear infinite paused; }
+.studio[data-rec="playing"] .disc svg { animation-play-state: running; }
+.studio[data-rec="ducked"] .disc svg { animation-play-state: running; animation-duration: 4s; }
+.studio .disc__vinyl { fill: oklch(from var(--glow) 0.42 0.12 h); }
+.studio .disc__grooves { stroke: oklch(from var(--glow) 0.32 0.09 h); }
+.studio .disc__shine { fill: var(--ink); opacity: 0.16; }
+.studio .disc__label { fill: color-mix(in oklab, var(--pulse-c, var(--key-w)) calc(var(--pulse) * 100%), var(--key-w)); }
+.studio .disc__hole { fill: var(--bg); }
+@keyframes studio-spin { to { transform: rotate(360deg); } }
+
+/* The record mode, the parent's: shown as state, never pressed. */
+.studio .modebar { display: flex; gap: 10px; align-self: stretch; justify-content: center; pointer-events: none; }
+.studio .modebar__slot {
+  width: 58px; height: 46px; border-radius: 12px; display: grid; place-items: center;
+  color: var(--seam); background: var(--well); transition: color 200ms, background 200ms;
+}
+.studio .modebar__slot svg { width: 40px; height: 40px; fill: currentColor; }
+.studio .modebar__slot[data-on] { color: var(--on-k); background: var(--k1); }
+
+/* Knobs: turned on the JP-1 and mirrored here. A value arc and a pointer, coloured by job. */
+.studio .sm-knobs { grid-area: knobs; display: flex; align-items: center; justify-content: space-between; padding: 0 26px; }
+.studio .knob { --kc: var(--print); --l: 0; --v: 0; width: calc(var(--ps) * 0.57); aspect-ratio: 1; }
+.studio .knob[data-tone="k1"] { --kc: var(--k1); }
+.studio .knob[data-tone="k2"] { --kc: var(--k2); }
+.studio .knob[data-tone="k3"] { --kc: var(--k3); }
+.studio .knob[data-tone="w"] { --kc: var(--key-w); }
+.studio .knob svg { width: 100%; height: 100%; overflow: visible; }
+.studio .knob__track, .studio .knob__arc {
+  fill: none; stroke-width: 7; stroke-linecap: round;
+  transform: rotate(135deg); transform-origin: 50px 50px;
+}
+.studio .knob__track { stroke: var(--seam); stroke-dasharray: 75 100; }
+.studio .knob__arc { stroke: var(--kc); stroke-dasharray: 0 100; }
+.studio .knob__body { fill: var(--kc); transform: scale(calc(1 + var(--l) * 0.08)); transform-origin: 50px 50px; }
+.studio .knob__ptr { fill: var(--on-k); transform: rotate(calc(-135deg + var(--v) * 270deg)); transform-origin: 50px 50px; }
+
+/* Pads and banks. Shape carries the bank as well as colour: drums are circles, fun sounds
+   triangles, notes squares. Colour is never the only signal. */
+.studio [data-b="0"], .studio[data-bank="0"] .pad { --bk: var(--k1); }
+.studio [data-b="1"], .studio[data-bank="1"] .pad { --bk: var(--k2); }
+.studio [data-b="2"], .studio[data-bank="2"] .pad { --bk: var(--k3); }
+.studio[data-bank="0"] .pad__glyph { clip-path: circle(50%); }
+.studio[data-bank="1"] .pad__glyph { clip-path: polygon(50% 4%, 98% 92%, 2% 92%); }
+.studio[data-bank="2"] .pad__glyph { clip-path: inset(4% round 16%); }
+
+.studio .sm-pads { grid-area: pads; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 0 20px; }
+.studio .banks { display: flex; flex-direction: column; gap: var(--pg); }
+.studio .bank {
+  width: max(var(--target), calc(var(--ps) * 0.86)); aspect-ratio: 1; border: 0; padding: 18%;
+  border-radius: 18px; background: var(--well); color: color-mix(in oklab, var(--bk) 55%, var(--well));
+  transition: color 160ms, background 160ms, transform 160ms var(--ease);
+}
+.studio .bank svg { width: 100%; height: 100%; fill: currentColor; }
+/* The bank that is up is a solid key, the way the record mode is shown: unmistakable from
+   across the room, never a tint he has to compare with its neighbours. (The comp tinted it;
+   a tinted triangle and a tinted square read as the same muddy key.) */
+.studio .bank[data-on] { color: var(--on-k); background: var(--bk); }
+.studio .bank:active { transform: scale(0.95); }
+
+.studio .pads { display: grid; grid-template-columns: repeat(4, var(--ps)); gap: var(--pg); }
+.studio .pad {
+  --l: 0;
+  position: relative; display: grid; place-items: center;
+  width: var(--ps); aspect-ratio: 1; border: 0; padding: 0; border-radius: calc(var(--ps) * 0.18);
+  background: color-mix(in oklab, var(--bk) calc(min(1, var(--l) * 1.6) * 100%), var(--well));
+  transform: translateY(calc(var(--l) * 3px)) scale(calc(1 - var(--l) * 0.03));
+}
+.studio .pad::after { /* the hit leaves the pad as a ring of its own colour, and fades */
+  content: ""; position: absolute; inset: -4px; border-radius: inherit; pointer-events: none;
+  border: 4px solid var(--bk); opacity: calc(var(--l) * var(--l));
+  transform: scale(calc(1.32 - var(--l) * 0.3));
+}
+.studio .pad__glyph {
+  display: block; width: 32%; aspect-ratio: 1;
+  background: color-mix(in oklab, var(--on-k) calc(min(1, var(--l) * 1.6) * 100%), var(--bk));
+}
+
+/* Guitar and microphone. In their places now, so nothing moves when they arrive; inert and
+   dimmed until their sound paths exist, because a control that makes no sound must not look
+   as if it should. So they have no key body yet: the amps' waves and the voices' faces are
+   printed on the module face as legends, in the places their keys will take. */
+.studio .sm[data-inert] > * { opacity: 0.4; }
+.studio .sm[data-inert] button { pointer-events: none; }
+.studio .sm[data-inert] .amp, .studio .sm[data-inert] .voice { background: none; --ft: var(--body); }
+
+.studio .sm-gtr { grid-area: gtr; display: flex; flex-direction: column; justify-content: center; gap: 26px; padding: 26px 34px; }
+.studio .strings { height: calc(var(--ps) * 1.36); }
+.studio .strings svg { width: 100%; height: 100%; overflow: visible; }
+.studio .str { fill: none; stroke: var(--print); stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.studio .amps { display: flex; justify-content: space-between; gap: 12px; }
+.studio .amp {
+  display: grid; place-items: center; flex: none;
+  width: max(var(--target), calc(var(--ps) * 1.14)); aspect-ratio: 1; border: 0; padding: 0; border-radius: 50%;
+  background: var(--well); color: var(--print);
+}
+.studio .amp svg { width: 56%; height: 56%; }
+
+.studio .sm-mic { grid-area: mic; display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 0 34px; }
+.studio .grille {
+  flex: none; width: min(calc(var(--ps) * 1.7), 100%); aspect-ratio: 1; border-radius: 50%;
+  background-color: var(--well);
+  background-image: radial-gradient(circle, var(--seam) 2.4px, transparent 3px);
+  background-size: 12px 12px; background-position: center;
+}
+.studio .voices { display: grid; grid-template-columns: repeat(2, max(var(--target), calc(var(--ps) * 0.93))); gap: 12px; }
+.studio .voice {
+  --ft: var(--well);
+  display: grid; place-items: center; aspect-ratio: 1; border: 0; padding: 0; border-radius: 22px;
+  background: var(--well); color: var(--print);
+}
+.studio .voice svg { width: 74%; height: 74%; fill: currentColor; }
+.studio .voice .ft { fill: var(--ft); }
+
+/* The keyboard: display only. The Yamaha is the instrument. */
+.studio .sm-keys { grid-area: keys; padding: 22px 30px 26px var(--home-w); }
+.studio .sm-keys::before { /* the keybed: the keys sit down in the body */
+  content: ""; position: absolute; inset: 14px 22px 18px calc(var(--home-w) - 8px);
+  border-radius: 14px; background: var(--well);
+}
+.studio .kbd { --kgap: 4px; --bw: 2.7%; position: relative; width: 100%; height: 100%; pointer-events: none; }
+.studio .key { --l: 0; position: absolute; top: 0; }
+.studio .key--w {
+  bottom: 0; border-radius: 0 0 10px 10px;
+  background: color-mix(in oklab, var(--kk) calc(var(--l) * 100%), var(--key-w));
+}
+.studio .key--w[data-c]::after { /* middle C, as the Yamaha marks it */
+  content: ""; position: absolute; left: 50%; bottom: 12px; width: 10px; height: 10px;
+  margin-left: -5px; border-radius: 50%; background: var(--seam);
+}
+.studio .key--b {
+  width: var(--bw); height: 60%; border-radius: 0 0 7px 7px;
+  background: color-mix(in oklab, var(--kk) calc(var(--l) * 100%), var(--key-b));
+}
+
+/* No bursts and no pulse (screen.ts checks the same query), no spin, no slide: every hit still
+   lights its pad or key in place, so losing the motion never costs him the answer. */
+@media (prefers-reduced-motion: reduce) {
+  .studio .disc { transition: none; scale: none; }
+  .studio .disc svg { animation: none; }
+  .studio .pad, .studio .bank, .studio .sleeve__empty svg { transform: none; transition: none; }
+  .studio .pad::after { display: none; }
+}

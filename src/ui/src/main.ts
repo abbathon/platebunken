@@ -13,7 +13,9 @@ import { numeralFace, numeralVars } from "../../theme/fonts.ts";
 import { speaker, speakerConfig, speakerPlayers, deviceInfo,
   type PlayerOption, type DeviceInfo } from "./speaker";
 import { syncVisualiser } from "./visualiser";
-import { syncStudio } from "./studio/index.ts";
+import { onStudioActivity, onStudioEvent, studioActive, studioInput, syncStudio } from "./studio/index.ts";
+import { ScreenState, entersStudio, recordDisplay } from "./studio/screen-state.ts";
+import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
 const ICON = {
@@ -64,7 +66,7 @@ const ICON = {
  * are no longer the same thing: opening a sleeve does not start it, so he can look through the
  * crate while something plays without interrupting it.
  */
-type View = { name: "crate" } | { name: "album"; album: Album } | { name: "admin" };
+type View = { name: "crate" } | { name: "album"; album: Album } | { name: "admin" } | { name: "studio" };
 type Shelf = "crate" | "new" | "recent" | "played";
 
 const state = {
@@ -1170,6 +1172,75 @@ function switcher(): HTMLElement {
   return bar;
 }
 
+// ── the studio ────────────────────────────────────────────────────
+//
+// How he gets there: **the instrument is the way in.** With the studio on (the parent's
+// setting, default off), a pad hit or a key pressed while the crate or a record's page is up
+// brings the studio screen up, and the same hit is already sounding and already lit on it.
+// There is no studio button. A button would be one more 76 px target on screens that are full,
+// and a picture of an instrument he has to find on screen to use the instrument under his hand
+// is a step a four-year-old does not need: he plays, and the screen comes to him.
+//
+// How he leaves: the home target, in the corner it has on every other screen (§4.4), Esc as
+// everywhere, a tap on the cover (that record's number line, as the now-playing panel does),
+// or by walking away — two minutes with nothing played and no hand on the machine and the crate
+// comes back by itself. Nothing in the studio is a question, and nothing he leaves is lost: the
+// next hit brings it straight back.
+//
+// Off, none of this runs: no events arrive (studio/index.ts makes no connection), so the view
+// can never become "studio", and `studioScreen` is never built.
+const studioState = new ScreenState();
+let studioScreen: StudioScreen | null = null;
+let lastStudioAt = 0;
+
+function studioView(): StudioScreen {
+  if (studioScreen) return studioScreen;
+  studioScreen = createStudioScreen({
+    state: studioState,
+    onPad: (bank, index) => studioInput({ kind: "pad", bank, index, velocity: 0.85 }),
+    onCover: () => { if (state.now) openAlbum(state.now.album); },
+  });
+  // The quiet return to the crate (§4.4), started with the first studio screen and not before.
+  setInterval(() => {
+    if (state.view.name !== "studio") return;
+    if (idleFor() < STILL_MS || Date.now() - lastStudioAt < STILL_MS || studioState.holding) return;
+    goHome();
+  }, 10_000);
+  return studioScreen;
+}
+
+/** The sleeve on the machine: the playing record's real cover, as the crate draws it. */
+function studioSleeve(a: Album): HTMLElement {
+  const c = el(`<span class="cover">${art(a, "lg")}</span>`);
+  withImageFallback(c, a);
+  return c;
+}
+
+function syncStudioScreen(): void {
+  if (!studioScreen || state.view.name !== "studio") return;
+  const now = state.now;
+  const mode = state.settings.studioRecordMode ?? "mix";
+  studioScreen.sync({
+    record: now ? { id: now.album.id, sleeve: () => studioSleeve(now.album) } : null,
+    mode,
+    display: recordDisplay({ hasRecord: Boolean(now), playing: state.playing, mode, active: studioActive() }),
+  });
+}
+
+onStudioEvent((ev) => {
+  lastStudioAt = Date.now();
+  const hit = studioState.apply(ev);
+  if (entersStudio(ev, state.view.name)) {
+    state.view = { name: "studio" };
+    render();
+  }
+  if (state.view.name !== "studio" || !studioScreen) return;
+  if (hit) studioScreen.hit(hit);
+  else studioScreen.wake();
+});
+// He started or stopped playing: the disc ducks, pauses or comes back out.
+onStudioActivity(() => syncStudioScreen());
+
 // ── keyboard: the primary input ───────────────────────────────────
 //
 // A keypress cannot miss, which matters more here than anywhere else: measured tap
@@ -1326,6 +1397,7 @@ function onKey(e: KeyboardEvent): void {
       if (e.repeat) return;   // once per press, as Enter above
       if (where === "crate" && state.shelf === "played") activateBillboard();
       else if (where === "crate") openAlbum(shown()[state.cursor]);
+      else if (where === "studio" && !now) return;   // nothing on: nothing to play or pause
       else togglePlay();
       return;
     case "Escape":
@@ -1476,6 +1548,8 @@ function render() {
   syncVisualiser(state.settings.visualiser ?? "off", state.view.name === "album");
   // Off unless the parent turned it on; strictly true, so an older server's missing key is off.
   syncStudio(state.settings.studioEnabled === true);
+  // The parent turned the studio off while it was up: back to the crate, not to a dead machine.
+  if (state.view.name === "studio" && state.settings.studioEnabled !== true) state.view = { name: "crate" };
   const oldList = app.querySelector<HTMLElement>(".tracks");
   const keep = oldList && app.querySelector(".np") ? { album: String(oldList.dataset.album), top: oldList.scrollTop } : null;
   app.replaceChildren();
@@ -1516,6 +1590,9 @@ function render() {
   } else if (state.view.name === "album") {
     const a = state.view.album;
     app.append(albumView(a, state.now?.album.id === a.id ? state.now.track : 0));
+  } else if (state.view.name === "studio") {
+    // One persistent machine, re-hung on every render: its lights and bursts outlive a redraw.
+    app.append(studioView().el);
   } else if (!CRATE || albums().length === 0) {
     /**
      * No crate, no wall. Not an empty grid: an empty grid reads as "your music is gone",
@@ -1544,7 +1621,10 @@ function render() {
    * press on them costs nothing — and neither of these can destroy anything.
    */
   // The bar is on the child's screens only: settings has its own header and its own way out.
-  if (state.view.name !== "admin") {
+  // The studio is a machine face edge to edge, with the mark printed on it; the rails would
+  // cut it in three, and nothing on them is about what he is doing there. The home target
+  // below is his way back to them.
+  if (state.view.name !== "admin" && state.view.name !== "studio") {
     app.append(topbar());
     const left = el(`<div class="rail rail--left"></div>`);
     left.append(themePicker(THEME, setTheme), volume());
@@ -1557,15 +1637,16 @@ function render() {
 
   // Settings has its own close, in its own header, and Esc. The child's home target would be a
   // third way out of a screen he should not be on, sitting on top of the footnote.
-  if (state.view.name === "album") {
+  if (state.view.name === "album" || state.view.name === "studio") {
     const home = el(`<button class="btn home" aria-label="Tilbake til bunken">${ICON.home}</button>`);
     home.addEventListener("click", goHome);
     app.append(home);
   }
 
   // Prototype chrome, and settings is a parent surface: it would sit on the close button.
-  if (state.view.name !== "admin") app.append(switcher());
+  if (state.view.name !== "admin" && state.view.name !== "studio") app.append(switcher());
 
   settleTrackList(keep);
+  syncStudioScreen();
 }
 render();
