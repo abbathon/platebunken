@@ -40,6 +40,9 @@
  *     `manualAdd.ts`), so "Legg til" is never offered for a record that is already on the grid.
  *   - **Statistikk** is `/api/stats`, drawn with plain elements — no chart library, for the
  *     same reason there is no bundle.
+ *   - **Uke** is the weekly digest of an open-gate profile, with block buttons (plan §5.8). It
+ *     is hidden until `/api/profiles` names such a profile, so a one-child household sees the
+ *     page as before. Søk shows blocked records too, marked "blokkert", with the undo.
  */
 /**
  * The same four digits that guard the settings screen on the device.
@@ -133,6 +136,7 @@ const ADMIN_HTML = `<!doctype html>
   .chip.flag { border-color: var(--warn); color: #e8c07a; background: #2a2114; }
   .chip.req { border-color: #4f6a87; color: #a9c3de; }
   .chip.found { border-color: #5f8a55; color: #b7d8ab; }
+  .chip.blocked { border-color: var(--hot); color: var(--ink); background: #3a1f1b; font-weight: 650; }
   .empty { color: var(--dim); text-align: center; padding: 48px 20px; line-height: 1.6; margin: 0; }
   .empty b { color: var(--ink); display: block; font-size: 17px; margin-bottom: 6px; font-weight: 620; }
   .empty button { margin-top: 14px; }
@@ -293,6 +297,14 @@ const ADMIN_HTML = `<!doctype html>
   .crow { min-height: 60px; }
   @media (min-width: 900px) { .crow .art { width: 48px; height: 48px; } }
 
+  /* ── Uke ─────────────────────────────────────────────────────── */
+  .week-help { color: var(--dim); font-size: 13.5px; line-height: 1.5; margin: 12px 0 0; }
+  .week-row { flex-wrap: wrap; }
+  .week-row .meta { flex: 1 1 140px; }
+  .week-btns { display: flex; gap: 6px; flex: none; }
+  .week-btns .btn { min-height: 38px; padding: 0 10px; font-size: 13px; }
+  .week-row.is-blocked .art { opacity: .45; }
+
   /* ── Statistikk ──────────────────────────────────────────────── */
   .seg { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--line);
          border-radius: 12px; padding: 3px; margin-top: 14px; }
@@ -414,6 +426,7 @@ const ADMIN_HTML = `<!doctype html>
       <button class="tab" role="tab" id="tab-search" data-tab="search">Søk</button>
       <button class="tab" role="tab" id="tab-crate" data-tab="crate">Bunken<span class="n" id="tab-crate-count"></span></button>
       <button class="tab" role="tab" id="tab-stats" data-tab="stats">Statistikk</button>
+      <button class="tab" role="tab" id="tab-week" data-tab="week" hidden>Uke</button>
     </nav>
   </div>
 </header>
@@ -497,6 +510,12 @@ const ADMIN_HTML = `<!doctype html>
     <button data-days="0">Alltid</button>
   </div>
   <div id="stats-body"><p class="empty">Laster…</p></div>
+</section>
+
+<section id="view-week" role="tabpanel" aria-labelledby="tab-week" hidden>
+  <div class="seg" id="week-who" role="group" aria-label="Profil" hidden></div>
+  <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
+  <div id="week-body"><p class="empty">Laster…</p></div>
 </section>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
@@ -620,13 +639,15 @@ const ADMIN_HTML = `<!doctype html>
   function showError(message) { toast(message, { bad: true }); }
 
   /* ── tabs ─────────────────────────────────────────────────────── */
-  var TABS = ["queue", "search", "crate", "stats"];
+  var TABS = ["queue", "search", "crate", "stats", "week"];
   var TAB_KEY = "platebunken.admin.tab";
   var current = null;
   var scrollAt = {};
 
   function show(tab, byHand) {
     if (TABS.indexOf(tab) < 0) tab = "queue";
+    // Uke exists only while an open-gate profile does; a remembered "week" falls back.
+    if (tab === "week" && $("tab-week").hidden) tab = "queue";
     if (current) scrollAt[current] = window.scrollY;
     current = tab;
     TABS.forEach(function (t) {
@@ -637,6 +658,7 @@ const ADMIN_HTML = `<!doctype html>
     // Each tab keeps its own place: going to Søk and back must not lose row 90 of the queue.
     window.scrollTo(0, scrollAt[tab] || 0);
     if (tab === "stats") loadStats();
+    if (tab === "week") loadWeek();
     // Lazily: most visits are for the queue, and this list is every record he owns.
     if (tab === "crate" && crateAlbums === null) loadCrate();
     if (tab === "search") {
@@ -1253,6 +1275,15 @@ const ADMIN_HTML = `<!doctype html>
   /** One honest button per hit, from where the release already stands. */
   function paintHit(card, btn, r) {
     var s = r.status || null;
+    // Blocked wins over everything: the record is hidden from both children whatever its
+    // status, and the only useful button is the undo (plan §5.8, P6).
+    if (r.blocked && r.blocked.length) {
+      card.className = "hit in";
+      btn.className = "btn";
+      btn.disabled = false;
+      btn.textContent = r.blocked[0].kind === "artist" ? "Opphev blokkering av artisten" : "Opphev blokkering";
+      return;
+    }
     card.className = "hit" + (s && s !== "rejected" ? " in" : "");
     if (STATUS_BTN[s]) {
       btn.className = "btn state" + (s === "crate" ? " crate" : "");
@@ -1272,6 +1303,8 @@ const ADMIN_HTML = `<!doctype html>
     card.appendChild(el("div", "artist", r.artist || "—"));
     card.appendChild(el("div", "sub", r.title + (r.year ? " · " + r.year : "")));
     var chips = el("div", "chips");
+    var blockedChip = el("span", "chip blocked", "blokkert");
+    if (r.blocked && r.blocked.length) chips.appendChild(blockedChip);
     if (r.explicit === true) chips.appendChild(el("span", "chip explicit", "eksplisitt"));
     if (r.status === "rejected") chips.appendChild(el("span", "chip", "avvist før"));
     else if (!r.status && r.known) chips.appendChild(el("span", "chip unknown", "kjent fra før"));
@@ -1280,6 +1313,26 @@ const ADMIN_HTML = `<!doctype html>
     var btn = button("btn");
     paintHit(card, btn, r);
     btn.addEventListener("click", function () {
+      if (r.blocked && r.blocked.length) {
+        // Every block that hides it, artist first: lifting only the album block under an
+        // artist block would leave the record exactly as hidden as before.
+        var lifting = r.blocked.slice();
+        btn.disabled = true;
+        btn.textContent = "Opphever…";
+        lifting.reduce(function (p, b) {
+          return p.then(function () { return post("/api/blocks/remove", { kind: b.kind, key: b.key }); });
+        }, Promise.resolve()).then(function () {
+          r.blocked = [];
+          if (blockedChip.parentNode) blockedChip.parentNode.removeChild(blockedChip);
+          paintHit(card, btn, r);
+          toast("Ikke blokkert lenger: " + (lifting[0].kind === "artist" ? (r.artist || "—") : pair(r.artist, r.title)), { ms: 3500 });
+          refresh();
+        }).catch(function (e) {
+          paintHit(card, btn, r);
+          showError(e.message);
+        });
+        return;
+      }
       btn.disabled = true;
       btn.textContent = "Legger til…";
       post("/api/review/request", {
@@ -1883,6 +1936,129 @@ const ADMIN_HTML = `<!doctype html>
     }
   });
 
+  /* ── Uke ──────────────────────────────────────────────────────────
+   * The weekly digest for an open-gate profile (plan §5.8): what was pinned and what was
+   * played, from /api/review/digest, with a block button for the record and for the artist.
+   * The tab is shown only when such a profile exists, so a household with one child sees the
+   * page exactly as before. A block or an unblock reloads the digest rather than editing it
+   * in place: an artist block changes every row of that artist, and the server is the one
+   * that knows which.
+   */
+  var weekTab = $("tab-week"), weekWho = $("week-who"), weekBody = $("week-body");
+  var openProfiles = [], weekProfile = null, weekSeq = 0, weekBusy = false;
+
+  function loadProfiles(want) {
+    getJSON("/api/profiles").then(function (out) {
+      openProfiles = (out.profiles || []).filter(function (p) { return p.gate === "open-with-review"; });
+      weekTab.hidden = !openProfiles.length;
+      if (!openProfiles.length) { if (current === "week") show("queue", false); return; }
+      if (!weekProfile || !openProfiles.some(function (p) { return p.id === weekProfile; })) weekProfile = openProfiles[0].id;
+      paintWho();
+      // A remembered "week" tab was sent to the queue before this list arrived; go back,
+      // unless the parent has already gone somewhere else.
+      if (want === "week" && current === "queue") show("week", false);
+    }).catch(function () { /* the tab stays hidden; the rest of the page is unaffected */ });
+  }
+
+  function paintWho() {
+    weekWho.textContent = "";
+    // A picker only when there is a choice to make.
+    weekWho.hidden = openProfiles.length < 2;
+    openProfiles.forEach(function (p) {
+      var b = button(null, p.label || p.id);
+      b.setAttribute("aria-pressed", p.id === weekProfile ? "true" : "false");
+      b.addEventListener("click", function () { weekProfile = p.id; paintWho(); loadWeek(); });
+      weekWho.appendChild(b);
+    });
+  }
+
+  function loadWeek() {
+    if (!weekProfile) return;
+    var seq = ++weekSeq;
+    getJSON("/api/review/digest?days=7&profile=" + encodeURIComponent(weekProfile)).then(function (d) {
+      if (seq === weekSeq) renderWeek(d);
+    }).catch(function (e) {
+      if (seq !== weekSeq) return;
+      weekBody.textContent = "";
+      weekBody.appendChild(el("p", "empty", "Kunne ikke hente uka: " + e.message));
+    });
+  }
+
+  /** Block or unblock, then ask the server again. One at a time, so taps cannot cross. */
+  function weekAct(path, payload, done) {
+    if (weekBusy) return;
+    weekBusy = true;
+    post(path, payload).then(function () {
+      toast(done, { ms: 3500 });
+      loadWeek();
+      refresh();
+    }).catch(function (e) { showError(e.message); }).then(function () { weekBusy = false; });
+  }
+
+  function weekRow(a, line) {
+    var row = el("div", "mini week-row" + (a.blocked ? " is-blocked" : ""));
+    row.appendChild(art(a, "art"));
+    var meta = el("div", "meta");
+    meta.appendChild(el("div", "artist", a.artist));
+    meta.appendChild(el("div", "sub", a.title + (line ? " · " + line : "")));
+    if (a.blocked) {
+      var chips = el("div", "chips");
+      chips.appendChild(el("span", "chip blocked", (a.blocks[0] && a.blocks[0].kind === "artist") ? "artisten er blokkert" : "blokkert"));
+      meta.appendChild(chips);
+    }
+    row.appendChild(meta);
+    var btns = el("div", "week-btns");
+    if (a.blocked) {
+      var undo = button("btn", "Opphev");
+      undo.addEventListener("click", function () {
+        // Every block that hides it, artist first, the same as Søk.
+        if (weekBusy) return;
+        weekBusy = true;
+        a.blocks.reduce(function (p, b) {
+          return p.then(function () { return post("/api/blocks/remove", { kind: b.kind, key: b.key }); });
+        }, Promise.resolve()).then(function () {
+          toast("Ikke blokkert lenger: " + pair(a.artist, a.title), { ms: 3500 });
+          loadWeek();
+          refresh();
+        }).catch(function (e) { showError(e.message); }).then(function () { weekBusy = false; });
+      });
+      btns.appendChild(undo);
+    } else {
+      var rec = button("btn", "Blokker plata");
+      rec.addEventListener("click", function () {
+        weekAct("/api/blocks", { kind: "album", artist: a.artist, title: a.title, uri: a.uri },
+          "Blokkert: " + pair(a.artist, a.title));
+      });
+      var who = button("btn", "Blokker artisten");
+      who.addEventListener("click", function () {
+        weekAct("/api/blocks", { kind: "artist", artist: a.artist, uri: a.uri }, "Blokkert: " + a.artist);
+      });
+      btns.appendChild(rec);
+      btns.appendChild(who);
+    }
+    row.appendChild(btns);
+    return row;
+  }
+
+  function renderWeek(d) {
+    weekBody.textContent = "";
+    var pinned = d.pinned || [], played = d.played || [];
+    if (!pinned.length && !played.length) {
+      weekBody.appendChild(el("p", "empty", "Ingenting satt opp eller spilt de siste 7 dagene."));
+      return;
+    }
+    var p1 = el("div");
+    p1.appendChild(el("h2", null, "Satt på veggen (" + pinned.length + ")"));
+    if (!pinned.length) p1.appendChild(el("p", "week-help", "Ingenting nytt på veggen."));
+    pinned.forEach(function (a) { p1.appendChild(weekRow(a, shortDate(a.pinnedAt))); });
+    weekBody.appendChild(p1);
+    var p2 = el("div");
+    p2.appendChild(el("h2", null, "Spilt (" + played.length + ")"));
+    if (!played.length) p2.appendChild(el("p", "week-help", "Ingenting spilt."));
+    played.forEach(function (a) { p2.appendChild(weekRow(a, plays(a.plays) + ", sist " + shortDate(a.lastPlayed))); });
+    weekBody.appendChild(p2);
+  }
+
   /* ── the child gate ──────────────────────────────────────────────
    * Four digits, the same ones as the settings screen on the device. It stops a four-year-old
    * who reaches this URL from the kiosk browser; it is not security and is not offered as any.
@@ -1921,8 +2097,12 @@ const ADMIN_HTML = `<!doctype html>
     app.hidden = false;
     remember(true);
     applyView();
-    show(getS(TAB_KEY) || "queue", false);
+    // Read before show(): show() stores the tab it lands on, and "week" lands on the queue
+    // until the profile list has said that the tab exists.
+    var want = getS(TAB_KEY) || "queue";
+    show(want, false);
     refresh();
+    loadProfiles(want);
   }
 
   function press(digit) {
@@ -1954,6 +2134,7 @@ const ADMIN_HTML = `<!doctype html>
     if (document.hidden || app.hidden) return;
     refresh();
     if (current === "stats") loadStats();
+    if (current === "week") loadWeek();
     if (crateAlbums !== null) loadCrate();
   });
 })();

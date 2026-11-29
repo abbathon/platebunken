@@ -208,6 +208,19 @@ test("the digest says what she pinned and played this week, and what is blocked"
   assert.deepEqual(d.pinned.map((x: { uri: string }) => x.uri), [album(2, false).uri]);
   assert.deepEqual(d.played.map((x: { uri: string; plays: number }) => [x.uri, x.plays]), [[album(2, false).uri, 1]]);
   assert.equal(d.pinned[0].blocked, false);
+  assert.deepEqual(d.pinned[0].blocks, []);
+});
+
+test("a block from the digest shows there with the key that undoes it, and the undo works", async (t) => {
+  const { call } = await serve(t);
+  await call("/api/pin", { profile: SIS, body: { uri: album(2, false).uri } });
+  await call("/api/blocks", { body: { kind: "artist", artist: "Artist 2", uri: album(2, false).uri } });
+  const d = (await call(`/api/review/digest?profile=${SIS}&days=7`)).json;
+  assert.equal(d.pinned[0].blocked, true);
+  const [b] = d.pinned[0].blocks;
+  assert.equal(b.kind, "artist");
+  assert.equal((await call("/api/blocks/remove", { body: b })).json.ok, true);
+  assert.equal((await call(`/api/review/digest?profile=${SIS}&days=7`)).json.pinned[0].blocked, false);
 });
 
 test("the parent's profile list names both, with their gates", async (t) => {
