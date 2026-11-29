@@ -30,6 +30,21 @@ Nothing here is deployed. See `docs/plans/2026-11-29-studio-and-sibling.md`.
   only right under `audio_stack: pipewire`.
 - Prototype: three studio screens with live Web Audio pads (`npm run proto:studio`) — throwaway.
 - Prototype: three home screens for the older child's profile (`npm run proto:shelves`) — throwaway.
+- Profiles (`feature/profiles`, design in the plan's §5). One server, a gate per child. **Schema
+  v7**, additive: `profile.gate` (`approval` | `open-with-review`), `profile.text_on` /
+  `search_on`, `profile_setting`, `block`, and two triggers that keep each gate in the database.
+  Existing rows are untouched, and the existing profile stays `approval` with text and search
+  off. Back up with `pb backup` before deploying.
+- A kiosk is bound to a profile by its launch URL, `/?profile=<id>`, which sets a cookie. A
+  request that names no profile gets the default profile (`PROFILE_ID`), exactly as before.
+- The open gate: plays and pins (`POST /api/pin`) only records Qobuz marks clean. An unmarked
+  record counts as explicit.
+- A block list for both children (`/api/blocks`). It hides an artist or a record from crates,
+  shelves, the review queue, pins and her play path. Unblocking puts everything back.
+- `GET /api/profile`, `GET /api/profiles`, `GET /api/review/digest?profile=&days=`: data for her
+  page and for the parent's weekly digest. The page does not use them yet.
+- `pb profiles` and `pb profile <id> --label --gate [--text] [--search]`, the only way to set a
+  gate.
 
 ### Changed
 - Docs: the kiosk's speaker is a Marshall Stanmore (RCA), not the Klipsch R-14PM.

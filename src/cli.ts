@@ -39,6 +39,7 @@ import { MassClient } from "./ma/client.ts";
 import type { Track } from "./ma/types.ts";
 import { backupTo, openStore } from "./store/db.ts";
 import { counts, crate } from "./store/crate.ts";
+import { createProfile, GATES, listProfiles, type Gate } from "./store/profiles.ts";
 import { seedCrate, type SeedSource } from "./store/seed.ts";
 import { curate } from "./curate/worker.ts";
 import { config, maConfigured } from "./server/config.ts";
@@ -49,6 +50,9 @@ const USAGE = `platebunken maintenance
   pb curate [--write]        fill the review queue; decides nothing
   pb seed   [--write]        build the crate from the parent's seed playlist
   pb backup <path>           a consistent copy of the store, safe from a running server
+  pb profiles                every profile, its gate and its switches
+  pb profile <id> --label <label> --gate <approval|open-with-review> [--text] [--search]
+                             add a profile, or change one (the only way to set a gate)
 
 Without --write, curate and seed do every lookup and change nothing.
 The store is ${config.databasePath} (DATABASE_PATH).
@@ -221,7 +225,62 @@ function cmdBackup(): void {
   db.close();
 }
 
+/**
+ * The profiles, and the one place a gate is set (docs/plans/2026-11-29-studio-and-sibling.md §5.1).
+ *
+ * A verb inside the container rather than a route: the gate decides what reaches a child, and
+ * every web surface that could change it is behind a four-digit child gate. Setting one should
+ * need a shell on the Docker host. Labels are given here, never written into the repository.
+ */
+function cmdProfiles(): void {
+  const db = openStore(config.databasePath);
+  for (const p of listProfiles(db)) {
+    const flags = [p.text ? "text" : "", p.search ? "search" : ""].filter(Boolean).join(", ") || "no text, no search";
+    const mark = p.id === config.profile.id ? "  (default, PROFILE_ID)" : "";
+    console.log(`${p.id.padEnd(16)} ${p.gate.padEnd(17)} ${flags}  "${p.label}"${mark}`);
+  }
+  db.close();
+}
+
+function cmdProfile(): void {
+  const id = argv[1];
+  const opt = (name: string) => {
+    const i = argv.indexOf(name);
+    return i > 0 ? argv[i + 1] : undefined;
+  };
+  const label = opt("--label");
+  const gate = opt("--gate") as Gate | undefined;
+  if (!id || id.startsWith("--") || !label || !gate) {
+    die(`pb profile needs an id, --label and --gate.\n\n${USAGE}`);
+  }
+  if (!GATES.includes(gate!)) die(`--gate must be ${GATES.join(" or ")}.`);
+  /**
+   * The default profile is the younger child's, and his gate is the product's one hard
+   * boundary. Loosening it by a mistyped id is the mistake this refuses; a parent who really
+   * means it says --force.
+   */
+  if (id === config.profile.id && gate !== "approval" && !argv.includes("--force")) {
+    die(`${id} is the default profile (PROFILE_ID) and keeps the approval gate. Add --force if you mean it.`);
+  }
+  const db = openStore(config.databasePath);
+  try {
+    const p = createProfile(db, { id: id!, label: label!, gate: gate!, text: argv.includes("--text"), search: argv.includes("--search") });
+    console.log(`${p.id}: ${p.gate}, text ${p.text ? "on" : "off"}, search ${p.search ? "on" : "off"}`);
+    console.log(`bind a kiosk to it with kiosk_url: http://<server>:<port>/?profile=${p.id}`);
+  } catch (e) {
+    db.close();
+    die((e as Error).message);
+  }
+  db.close();
+}
+
 switch (verb) {
+  case "profiles":
+    cmdProfiles();
+    break;
+  case "profile":
+    cmdProfile();
+    break;
   case "curate":
     await cmdCurate();
     break;

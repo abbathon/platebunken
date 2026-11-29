@@ -16,6 +16,7 @@ import { createServer } from "node:http";
 import { lookup } from "node:dns/promises";
 import { openStore } from "../store/db.ts";
 import { ensureProfile, counts } from "../store/crate.ts";
+import { listProfiles } from "../store/profiles.ts";
 import { CHECK_INTERVAL_MS, runTrickle } from "./trickle.ts";
 import { CURATE_HOUR, runCuration } from "./curation.ts";
 import { BACKUP_HOUR, existingBackups, backupDir, runBackup } from "./backup.ts";
@@ -176,6 +177,11 @@ function curation(): void {
 async function tracks(): Promise<void> {
   if (!config.ma.host || !config.ma.token) return;
   await sweepTracks(db, ma, { profileId: config.profile.id });
+  // Every other profile's wall too: a record she pinned is drawn only once its number line is
+  // cached, the same rule as his crate. After the default profile, so his sweep is unchanged.
+  for (const p of listProfiles(db)) {
+    if (p.id !== config.profile.id) await sweepTracks(db, ma, { profileId: p.id });
+  }
 }
 
 /**
