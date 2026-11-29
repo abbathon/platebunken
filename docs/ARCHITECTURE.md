@@ -669,7 +669,11 @@ approved candidacy. A second profile may be `open-with-review`. Its child pins r
 the parent reviews afterwards and can block. The block list (`block`) applies to both children
 and filters on the way out, so it never moves a position. Gates are set only with `pb profile`.
 A kiosk is bound to a profile by its launch URL (`/?profile=<id>`). Without one, it is the
-default profile.
+default profile. Each profile has its own speaker, and two profiles cannot share one
+(`assignments.ts`), because the speaker is how a listen is attributed: listens are followed on
+every profile's speaker, stored under that profile, and scrobbled with that profile's own
+ListenBrainz token (`listenRouter.ts`; `LISTENBRAINZ_TOKEN` for the default profile,
+`LISTENBRAINZ_TOKEN__<ID>` for any other). Plan §5.8.
 
 **Album identity.** `uri` is the Music Assistant handle and the thing we play, but a `library://`
 uri is a row id in MA's own database. `artist`, `title` and `mbid` are stored alongside it so an

@@ -41,4 +41,6 @@ test("a control that cannot be used is styled as unusable", () => {
   // If the rule is ever dropped, they would look pressable again and the screen would be
   // back to lying about what it does.
   assert.match(code, /\.chip\[data-unavailable="1"\]/);
+  // And another profile's speaker, which the server refuses (P5).
+  assert.match(code, /\.player\[data-unavailable="1"\]/);
 });

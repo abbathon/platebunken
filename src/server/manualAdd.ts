@@ -24,6 +24,7 @@ import {
   type AlbumInput, type ReleaseStatus,
 } from "../store/crate.ts";
 import { releaseKey } from "../curate/worker.ts";
+import { blockList, type BlockMatch } from "../store/blocks.ts";
 import { coverPath } from "../ma/images.ts";
 
 export interface WireSearchResult {
@@ -50,6 +51,13 @@ export interface WireSearchResult {
    * `status !== null` plus any album the store saw but never queued.
    */
   status: ReleaseStatus | null;
+  /**
+   * The blocks that hide this record from both children (store/blocks.ts), artist first. Empty
+   * when it is not blocked. **Shown, not filtered** (plan §5.8, P6): this is the parent's
+   * search, and a record blocked by a mis-tap must be findable to be unblocked. The page
+   * draws "blokkert" and an unblock button instead of "Legg til".
+   */
+  blocked: BlockMatch[];
 }
 
 /** Furthest along wins when two uris fold into one release: the crate beats the queue. */
@@ -98,6 +106,7 @@ export async function searchCatalogue(
 
   const known = new Set(knownReleases(db).map((r) => releaseKey(r.artist, r.title)));
   const status = statusByRelease(releaseStatuses(db, profileId));
+  const blocks = blockList(db);
   const seen = new Set<string>();
   const out: WireSearchResult[] = [];
 
@@ -121,6 +130,7 @@ export async function searchCatalogue(
         : null,
       known: known.has(key),
       status: status.get(key) ?? null,
+      blocked: blocks.matching(input),
     });
     if (out.length >= MAX_RESULTS) break;
   }
@@ -151,6 +161,11 @@ export async function requestAlbum(
   const key = releaseKey(input.artist, input.title);
   if (approvedReleases(db, profileId).some((r) => releaseKey(r.artist, r.title) === key)) {
     return { ok: false, error: "Albumet er allerede i bunken." };
+  }
+  // A blocked record would sit in the queue invisibly: the queue filters blocks out. Say so
+  // instead, and let the parent unblock it on purpose first.
+  if (blockList(db).isBlocked(input)) {
+    return { ok: false, error: "Albumet er blokkert. Opphev blokkeringen først." };
   }
 
   upsertAlbum(db, input);

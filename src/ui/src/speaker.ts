@@ -43,6 +43,8 @@ export async function speakerConfig(): Promise<SpeakerConfig | null> {
 
 export interface PlayerOption {
   id: string; name: string; provider: string; model: string | null; current: boolean;
+  /** Another profile's speaker (P5): shown, not pickable. Absent from an older server. */
+  takenBy?: string | null;
 }
 export interface DeviceInfo {
   hostname: string;

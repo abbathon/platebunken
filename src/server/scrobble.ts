@@ -31,6 +31,12 @@
  * this repository** — the repo may be made public, and naming the account here would relink
  * what the generic account exists to separate. So the token lives in `.env` beside `MA_TOKEN`
  * and the username is never needed: the token identifies the account to the API.
+ *
+ * **One account per child** since the second profile (docs/plans/2026-11-29-studio-and-sibling.md
+ * §5.8). The default profile keeps `LISTENBRAINZ_TOKEN`; any other profile has its own generic
+ * account in `LISTENBRAINZ_TOKEN__<ID>` (config.ts, `listenbrainzTokens`). This file still knows
+ * one token per scrobbler; `listenRouter.ts` keeps one scrobbler per profile and decides whose
+ * listen is whose. The same rules hold for every account: never named here, no loved feedback.
  */
 import type { Listen } from "../ma/listens.ts";
 

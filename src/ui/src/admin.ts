@@ -121,6 +121,7 @@ const STRINGS: Dict = {
                  "No players found. Music Assistant is not answering."],
   speakerWait:  ["Henter spillere …", "Fetching players …"],
   speakerOn:    ["Aktiv nå", "Active now"],
+  speakerTaken: ["brukes av", "used by"],
   speakerPick:  ["Ingen høyttaler er valgt ennå — trykk på en for å velge. Uten den er krata stum.",
                  "No speaker is selected yet — tap one to choose. Without it the crate is silent."],
   laptopMissing:["Laptopen dukker ikke opp før squeezelite kjører OG slimproto er slått på i Music Assistant.",
@@ -242,6 +243,12 @@ export interface PlayerOption {
   provider: string;
   model: string | null;
   current: boolean;
+  /**
+   * The label of another profile that already plays to this speaker, or null. The server
+   * refuses a speaker two profiles would share (P5), so the list says so before the tap.
+   * Absent from an older server.
+   */
+  takenBy?: string | null;
 }
 
 /** The machine the interface is being served from. */
@@ -396,13 +403,20 @@ function playerPicker(ctx: AdminContext): HTMLElement {
   }
 
   for (const p of ctx.players) {
-    const b = el(`<button class="player" aria-pressed="${p.current}">
+    const taken = p.takenBy ? ` · ${esc(t("speakerTaken", lang))} ${esc(p.takenBy)}` : "";
+    const b = el(`<button class="player" aria-pressed="${p.current}"${p.takenBy ? ` disabled aria-disabled="true"` : ""}>
       <span class="player__text">
         <span class="player__name">${esc(p.name)}</span>
-        <span class="player__meta">${esc(p.provider)}${p.model ? ` · ${esc(p.model)}` : ""}</span>
+        <span class="player__meta">${esc(p.provider)}${p.model ? ` · ${esc(p.model)}` : ""}${taken}</span>
       </span>
       <span class="player__now">${esc(t("speakerOn", lang))}</span>
     </button>`);
+    if (p.takenBy) {
+      // Another child's room. Shown rather than hidden, so the parent sees why it cannot be picked.
+      b.dataset.unavailable = "1";
+      wrap.append(b);
+      continue;
+    }
     if (p.current) {
       b.dataset.on = "1";
       // The selected speaker can be anywhere in a list this long. Put it in front of them.

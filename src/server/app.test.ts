@@ -208,10 +208,61 @@ test("the digest says what she pinned and played this week, and what is blocked"
   assert.deepEqual(d.pinned.map((x: { uri: string }) => x.uri), [album(2, false).uri]);
   assert.deepEqual(d.played.map((x: { uri: string; plays: number }) => [x.uri, x.plays]), [[album(2, false).uri, 1]]);
   assert.equal(d.pinned[0].blocked, false);
+  assert.deepEqual(d.pinned[0].blocks, []);
+});
+
+test("a block from the digest shows there with the key that undoes it, and the undo works", async (t) => {
+  const { call } = await serve(t);
+  await call("/api/pin", { profile: SIS, body: { uri: album(2, false).uri } });
+  await call("/api/blocks", { body: { kind: "artist", artist: "Artist 2", uri: album(2, false).uri } });
+  const d = (await call(`/api/review/digest?profile=${SIS}&days=7`)).json;
+  assert.equal(d.pinned[0].blocked, true);
+  const [b] = d.pinned[0].blocks;
+  assert.equal(b.kind, "artist");
+  assert.equal((await call("/api/blocks/remove", { body: b })).json.ok, true);
+  assert.equal((await call(`/api/review/digest?profile=${SIS}&days=7`)).json.pinned[0].blocked, false);
 });
 
 test("the parent's profile list names both, with their gates", async (t) => {
   const { call } = await serve(t);
   const ps = (await call("/api/profiles")).json.profiles as { id: string; gate: string; default: boolean }[];
   assert.deepEqual(ps.map((p) => [p.id, p.gate, p.default]), [[KID, "approval", true], [SIS, "open-with-review", false]]);
+});
+
+/* ── one speaker, one profile (P5) ────────────────────────────────────── */
+
+const { restoreTarget } = await import("./speaker.ts");
+const { save } = await import("./settings.ts");
+
+test("she cannot choose his speaker: a 409 that names his profile, and nothing is stored", async (t) => {
+  const { db, call } = await serve(t);
+  restoreTarget("player-his");
+  t.after(() => restoreTarget(null));
+  const r = await call("/api/settings", { method: "PUT", profile: SIS, body: { playerId: "player-his" } });
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /child A/);
+  assert.equal(wireSettings(db, SIS).playerId, null);
+  const t2 = await call("/api/speaker/target", { profile: SIS, body: { playerId: "player-his" } });
+  assert.equal(t2.status, 409, "the other route refuses it too, before asking Music Assistant");
+});
+
+test("he cannot choose her speaker either, by either route", async (t) => {
+  const { db, call } = await serve(t);
+  save(db, { playerId: "player-hers", playerName: "x" }, SIS);
+  const r = await call("/api/speaker/target", { body: { playerId: "player-hers" } });
+  assert.equal(r.status, 409);
+  assert.match(r.json.error, /child B/);
+  assert.equal((await call("/api/settings", { method: "PUT", body: { playerId: "player-hers" } })).status, 409);
+  assert.equal(wireSettings(db).playerId, null, "his stored speaker is untouched");
+});
+
+test("a speaker nobody else has gets past the check (and on to Music Assistant)", async (t) => {
+  const { call } = await serve(t);
+  restoreTarget("player-his");
+  t.after(() => restoreTarget(null));
+  // No MA in these tests: past the check, the next answer is MA's ("unknown player" / 503).
+  assert.equal((await call("/api/settings", { method: "PUT", profile: SIS, body: { playerId: "player-free" } })).status, 400);
+  assert.equal((await call("/api/speaker/target", { profile: SIS, body: { playerId: "player-free" } })).status, 503);
+  // Re-choosing his own speaker is not a clash with himself.
+  assert.equal((await call("/api/speaker/target", { body: { playerId: "player-his" } })).status, 503);
 });

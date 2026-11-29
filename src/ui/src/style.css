@@ -693,6 +693,10 @@ html, body {
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0;
 }
 .player:hover { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+/* Another profile's speaker (P5). The same language as an unavailable chip: dashed, dimmed,
+   no hover, so it reads as a fact about the room and not as a control. */
+.player[data-unavailable="1"],
+.player[data-unavailable="1"]:hover { border: 2px dashed var(--ink-dim, #555); opacity: .55; cursor: not-allowed; }
 /* Strong enough to find at a glance in a list of sixteen. A 14% wash was not: the parent
    opens this screen precisely because they do not know which speaker is selected. */
 .player[data-on="1"] {

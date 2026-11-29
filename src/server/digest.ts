@@ -3,15 +3,15 @@
  *
  * The older child plays and pins without asking, and this is the "with review" half of
  * `open-with-review`: what she put on her wall and what she played, with enough of each record
- * (artist, title) to block it from the same screen. Delivery — an email, a notification, block
- * buttons in /admin — is for later. This is only the question the digest answers.
+ * (artist, title) to block it from the same screen. /admin draws it as the "Uke" tab, with
+ * block buttons (plan §5.8). Delivery by email or notification is for later.
  *
  * Plays are counted through CHOICES, like every other number in this product, so a held key is
  * one choice and not thirty.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { CHOICES } from "../store/crate.ts";
-import { blockList } from "../store/blocks.ts";
+import { blockList, type BlockMatch } from "../store/blocks.ts";
 import { coverPath } from "../ma/images.ts";
 
 export interface DigestAlbum {
@@ -22,6 +22,8 @@ export interface DigestAlbum {
   cover: { sm: string; lg: string } | null;
   /** Already blocked since. Shown, not hidden: the parent should see that it worked. */
   blocked: boolean;
+  /** The blocks that hide it, artist first, so /admin's digest can undo one (store/blocks.ts). */
+  blocks: BlockMatch[];
 }
 
 const cover = (proxyId: string | null) =>
@@ -39,7 +41,8 @@ export function wireDigest(db: DatabaseSync, profileId: string, days: number, at
       explicit: r.explicit === null || r.explicit === undefined ? null : r.explicit === 1,
       cover: cover((r.cover_proxy_id as string | null) ?? null),
     };
-    return { ...a, blocked: blocks.isBlocked({ artist: r.artist as string, title: a.title }) };
+    const matched = blocks.matching({ artist: r.artist as string, title: a.title });
+    return { ...a, blocked: matched.length > 0, blocks: matched };
   };
 
   const pinned = (db.prepare(
