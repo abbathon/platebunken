@@ -236,6 +236,15 @@ an option**:
 - **Mics:** two Streamplify MIC VOX, one per child (XLR + USB-C, cables included, no stand). Hers
   goes over USB. His goes over USB now, and over XLR when the Scarlett arrives.
 
+### Next up (0.9.x, before Christmas)
+
+1. **Turn on the PipeWire switch on kiosk-1 and kiosk-2** and test it. That needs a few minutes of
+   kiosk-1 downtime, and the parent picks the time.
+2. **Sing-along mode for both children:** the USB mic mixed over the record, voice effects as
+   covers, a limiter on the voice, and the mic pointed away from the speaker to avoid feedback.
+3. **Bought 2026-11-29:** 2 × MIC VOX and 2 × TP-Link UH700, one of each per room. Her room
+   still needs the 3.5 mm to RCA cable from the XPS headphone jack to the Stanmore III.
+
 ## 3. Open, to grill later
 
 - Her laptop and the school session.
