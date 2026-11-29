@@ -29,6 +29,28 @@ be deployed.
   - Create the second profile inside the container:
     `pb profile rnrnsod1 --label <label> --gate open-with-review --text --search`
   - Assign its speaker. It must differ from the first profile's speaker.
+  - Optional: set her explicit filter. The default is `marked` (hide only what a provider marked
+    explicit). `pb profile <profile id> --explicit strict|marked|off`. `strict` hides everything
+    from Qobuz, which never marks a record clean.
+  - Her kiosk gets the Veggen page as soon as its profile has `--text --search`; nothing else
+    is needed for that.
+- **Music Assistant (parent/infra, in MA's own UI; none of it is required for the server to
+  run, and until it is done her radio and listening rows are simply hidden):**
+  - **Radio:** add the *Radio Browser* provider (Settings → Providers; it needs no
+    configuration, only Save). Find each station under Browse → RadioBrowser and choose *Add to
+    library*. Then put the station's uri on her shelf:
+    `pb profile <profile id> --shelf radio add <uri>` (a `radiobrowser://radio/…` or
+    `library://radio/…` uri, from the station's page in MA).
+  - **Hørespill and podcasts:** add one *Podcast RSS* provider per feed, with the feed's full
+    https address (MA's docs: one feed per provider instance). Then
+    `pb profile <profile id> --shelf podcast add <uri>`.
+  - **Audiobooks:** add the *Audiobookshelf* provider with the NAS server's URL and an ABS user
+    of type user/admin (not guest), or an API key on ABS 2.26+. Progress syncs both ways. Then
+    `pb profile <profile id> --shelf audiobook add <uri>`.
+  - List a shelf with `pb profile <profile id> --shelf radio` (or `podcast`, `audiobook`).
+  - Not verified against the household's MA: the command `music/podcasts/podcast_episodes`.
+    If it is missing, a podcast plays from the feed rather than from the next episode, and the
+    server log says `[shelves] episodes of …`.
 - **Kiosk (Ansible, run from this repo, separate from the server deploy):** nothing required.
   The new switches `audio_stack` (default `alsa`) and `kiosk_studio` (default `false`) change
   nothing until the parent turns them on.

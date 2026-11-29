@@ -665,8 +665,10 @@ never asks who is using the device.
 §5). The default profile, `PROFILE_ID`, is `approval`: everything above holds for it unchanged,
 and a trigger (`approved_needs_review`) now also refuses an `approved` row for it that has no
 approved candidacy. A second profile may be `open-with-review`. Its child pins records herself
-(`pin()`), a second trigger refuses any record not marked clean (absent is never clean), and
-the parent reviews afterwards and can block. The block list (`block`) applies to both children
+(`pin()`), a second trigger refuses any record her explicit filter hides (`strict`, `marked` —
+the default — or `off`; plan §5.9), and the parent reviews afterwards and can block. Her kiosk
+is served a different page, Veggen (`her.html`, plan §5.10), chosen by the server from the
+profile; the crate's page is unchanged. The block list (`block`) applies to both children
 and filters on the way out, so it never moves a position. Gates are set only with `pb profile`.
 A kiosk is bound to a profile by its launch URL (`/?profile=<id>`). Without one, it is the
 default profile. Each profile has its own speaker, and two profiles cannot share one
