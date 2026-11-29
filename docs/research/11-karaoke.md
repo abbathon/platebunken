@@ -64,3 +64,24 @@ Build "Synge" natively in the kiosk:
 - Effects and recording happen in the page.
 
 Pitch scoring comes later, from separated vocal stems.
+
+## Self-hosting LRCLIB (investigated 2026-11-29): not now
+
+- **What it costs:**
+  - It starts empty. The only source is the public dump, which is
+    [64 GB compressed](https://lrclib.net/db-dumps), about 300 GB unpacked (UNCONFIRMED), and
+    refreshed by hand at irregular intervals.
+  - It has no upstream fallback, so songs added after the dump are simply missing.
+  - There is no published image.
+  - The code and the dump must be upgraded together, or the database refuses to open.
+  - The data licence is undefined.
+- **What it would gain:** offline lookups and privacy (lrclib.net no longer sees which songs are
+  looked up). Platebunken already fetches ahead and caches pinned albums, so for a few pinned
+  albums the public API's limits (~90/min with an identifying User-Agent,
+  [docs](https://lrclib.net/docs.md)) are irrelevant.
+- **Music Assistant's 30 s throttle** applies only to the public URL
+  ([provider source](https://github.com/music-assistant/server/blob/main/music_assistant/providers/lrclib/__init__.py)).
+  To get past it without a mirror, point MA's `api_url` at a thin local cache, for example
+  Platebunken serving its cached lyrics at an LRCLIB-shaped `/api/get` (untested idea).
+- **Revisit only if** truly offline play of songs that were never fetched ahead matters, ~400 GB
+  of disk is free, and monthly freshness is acceptable.
