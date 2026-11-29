@@ -10,11 +10,16 @@ Type=oneshot
 RemainAfterExit=yes
 # Start goes to 0 first: the kernel refuses an end below the current start, so this order
 # works whichever way the window moves. Batteries without the files are skipped.
+# Dell firmware (dell-laptop) ignores the thresholds unless charge_types is Custom, and leaves it on
+# Adaptive by default; ThinkPads have no charge_types file and skip that step.
 ExecStart=/bin/sh -c 'for b in /sys/class/power_supply/BAT*; do \
   [ -w "$b/charge_control_end_threshold" ] || continue; \
   echo 0 > "$b/charge_control_start_threshold" 2>/dev/null; \
   echo {{ battery_charge_end }} > "$b/charge_control_end_threshold" && \
   echo {{ battery_charge_start }} > "$b/charge_control_start_threshold" || echo "$b: threshold write failed"; \
+  if [ -w "$b/charge_types" ] && grep -q Custom "$b/charge_types"; then \
+    echo Custom > "$b/charge_types" || echo "$b: charge_types write failed"; \
+  fi; \
 done; true'
 
 [Install]
