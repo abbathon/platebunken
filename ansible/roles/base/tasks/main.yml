@@ -153,6 +153,7 @@
   notify: restart logind
 
 - name: Battery charge limit unit
+  tags: [battery]
   # It never leaves the charger, so let it rest well short of full. A no-op on hardware
   # without charge_control_* (the unit skips batteries it cannot write).
   ansible.builtin.template:
@@ -162,6 +163,7 @@
   register: battery_limit_unit
 
 - name: Battery charge limit is applied now and at every boot
+  tags: [battery]
   ansible.builtin.systemd:
     name: platebunken-battery-limit.service
     enabled: true
