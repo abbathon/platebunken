@@ -104,6 +104,20 @@ drop-in, and turns lingering off again if this playbook was what turned it on. T
 system service back and starts it. The PipeWire packages stay installed and inert; to remove
 them too, `apt purge pipewire-pulse wireplumber pipewire-jack` afterwards.
 
+## The studio's MIDI feed (`kiosk_studio`)
+
+Off by default. `kiosk_studio: true` installs `platebunken-studio.py` and its system service: it
+reads the USB pads and keyboard from `/dev/snd/midiC*D*` (looking again every
+`kiosk_studio_rescan_seconds`, so hot-plug works) and sends each MIDI message to the page as a
+4-byte binary frame (device index, status, data1, data2) on `ws://127.0.0.1:kiosk_studio_port`
+(8787), checking the Origin like the visualiser feed. The Chromium policy allows that address
+only while it is on. `false` stops and removes it again. The parser is tested against the
+template itself:
+
+```
+python3 -I -m unittest discover -s ansible/roles/kiosk/tests -v
+```
+
 ## What this deliberately does not do
 
 - **No static IP on the host.** See above.

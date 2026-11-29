@@ -50,3 +50,10 @@ kiosk_visualiser: true
 kiosk_vis_port: 8786
 kiosk_vis_fps: 30
 kiosk_vis_bands: 48
+
+# The studio's MIDI feed (docs/plans/2026-11-29-studio-and-sibling.md §1): platebunken-studio.py
+# reads the USB pads and keyboard from /dev/snd/midiC*D* and passes each message to the page on
+# ws://127.0.0.1:kiosk_studio_port. Off until the studio exists; false also removes it again.
+kiosk_studio: false
+kiosk_studio_port: 8787
+kiosk_studio_rescan_seconds: 2

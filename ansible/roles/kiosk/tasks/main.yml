@@ -282,3 +282,54 @@
       loop:
         - /etc/systemd/system/platebunken-vis.service
         - /usr/local/bin/platebunken-vis.py
+
+- name: The studio's MIDI feed
+  ansible.builtin.template:
+    src: platebunken-studio.py.j2
+    dest: /usr/local/bin/platebunken-studio.py
+    mode: "0755"
+  when: kiosk_studio
+  register: studio_script
+
+- name: Its service
+  ansible.builtin.template:
+    src: platebunken-studio.service.j2
+    dest: /etc/systemd/system/platebunken-studio.service
+    mode: "0644"
+  when: kiosk_studio
+  register: studio_unit
+
+- name: The studio's MIDI feed runs
+  # Skipped under --check for the same reason as squeezelite's: the unit is not written in a
+  # dry run, so there is nothing for systemd to start.
+  when: kiosk_studio and not ansible_check_mode
+  ansible.builtin.systemd:
+    name: platebunken-studio.service
+    enabled: true
+    daemon_reload: "{{ studio_unit.changed }}"
+    state: "{{ 'restarted' if (studio_script.changed or studio_unit.changed) else 'started' }}"
+
+- name: No studio MIDI feed when it is off
+  when: not kiosk_studio
+  block:
+    - name: Is there one to take away?
+      ansible.builtin.stat:
+        path: /etc/systemd/system/platebunken-studio.service
+      register: studio_unit_file
+
+    - name: Stop it
+      # Only if it was ever installed, so a kiosk that never had it makes no systemd call at all.
+      when: studio_unit_file.stat.exists
+      ansible.builtin.systemd:
+        name: platebunken-studio.service
+        enabled: false
+        state: stopped
+      failed_when: false
+
+    - name: Remove it
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/platebunken-studio.service
+        - /usr/local/bin/platebunken-studio.py

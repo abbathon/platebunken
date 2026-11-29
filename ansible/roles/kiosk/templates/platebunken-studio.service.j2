@@ -1,0 +1,16 @@
+# Managed by Ansible — platebunken/ansible/roles/kiosk.
+# The studio's MIDI feed: /dev/snd/midiC*D* → ws://127.0.0.1:{{ kiosk_studio_port }}.
+[Unit]
+Description=Platebunken studio MIDI feed
+After=sound.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/platebunken-studio.py
+User={{ kiosk_user }}
+# The raw MIDI devices are group audio, which the audio role already puts this user in.
+SupplementaryGroups=audio
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
