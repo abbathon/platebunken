@@ -171,7 +171,8 @@ def sink_state():
     import pwd
     try:
         uid = pwd.getpwnam("{{ kiosk_user }}").pw_uid
-        cmd = ["runuser", "-u", "{{ kiosk_user }}", "--", "env", f"XDG_RUNTIME_DIR=/run/user/{uid}", "pactl"]
+        # By full path: this runs from root's cron, whose PATH (/usr/bin:/bin) has no sbin.
+        cmd = ["/usr/sbin/runuser", "-u", "{{ kiosk_user }}", "--", "env", f"XDG_RUNTIME_DIR=/run/user/{uid}", "pactl"]
         default = subprocess.run(cmd + ["get-default-sink"], capture_output=True, text=True,
                                  timeout=5).stdout.strip()
         sinks = subprocess.run(cmd + ["list", "short", "sinks"], capture_output=True, text=True,
