@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+# Managed by Ansible — platebunken/ansible/roles/kiosk. Hand edits will be overwritten.
+#
+# The studio's MIDI feed (docs/plans/2026-11-29-studio-and-sibling.md §1). The pads and the
+# keyboard are USB-MIDI devices plugged into this laptop, and the page plays their sounds in
+# Web Audio. Chromium's Web MIDI would ask for permission, and no policy has suppressed that
+# prompt since Chrome 124, so this reads the raw MIDI devices (/dev/snd/midiC*D*) itself and
+# hands the page each message over a WebSocket on 127.0.0.1:{{ kiosk_studio_port }}. Loopback only, and
+# only to the kiosk's own origin, exactly like platebunken-vis.py.
+#
+# Devices are looked for every {{ kiosk_studio_rescan_seconds }} s, so a pad plugged in after boot appears by itself and one
+# pulled out is simply dropped.
+#
+# Frames to the page:
+#   binary, 4 bytes, one per MIDI message:
+#     byte 0     device index (stable while the device stays plugged in)
+#     bytes 1-3  status, data1, data2 — data2 is 0 for program change and channel pressure.
+#                A note-on with velocity 0 arrives as a note-off (0x8n, note, 0).
+#   text, JSON, on connect and whenever a device comes or goes:
+#     {"devices": [{"index": 0, "id": "<ALSA card id>", "name": "<card name>"}, ...]}
+#
+# SysEx, system common and real-time bytes (clock, start/stop, active sensing) are dropped.
+#
+# Standard library only. tests/test_studio_midi.py loads this file, so it must stay free of
+# template tags other than plain {{ '{{ variable }}' }} substitutions, and do nothing on import.
+import asyncio, base64, glob, hashlib, json, os, re, sys
+
+PORT = {{ kiosk_studio_port }}
+ORIGIN = "{{ kiosk_origin }}"
+RESCAN_S = {{ kiosk_studio_rescan_seconds }}
+READ_SIZE = 256
+
+
+# ── the parser: bytes in, complete channel messages out ──────────────────────────────────
+# Pure: no I/O, no globals. One per device, because running status belongs to a stream.
+
+# Data bytes after each channel-voice status (high nibble).
+DATA_BYTES = {0x80: 2, 0x90: 2, 0xA0: 2, 0xB0: 2, 0xC0: 1, 0xD0: 1, 0xE0: 2}
+# Data bytes after each system-common status, which are skipped, not reported.
+COMMON_BYTES = {0xF1: 1, 0xF2: 2, 0xF3: 1, 0xF4: 0, 0xF5: 0, 0xF6: 0, 0xF7: 0}
+
+
+class MidiParser:
+    """Turns a raw MIDI byte stream into complete 3-byte channel messages.
+
+    Handles running status (a data byte after a complete message repeats the last status),
+    real-time bytes (0xF8–0xFF) arriving anywhere, even mid-message, SysEx (dropped up to
+    0xF7 or the next status byte) and messages split across reads."""
+
+    def __init__(self):
+        self.running = None   # channel-voice status in force, or None
+        self.data = []        # data bytes gathered for it so far
+        self.skip = 0         # system-common data bytes still to throw away
+        self.sysex = False
+
+    def feed(self, chunk):
+        out = []
+        for b in chunk:
+            if b >= 0xF8:                 # real-time: never interrupts anything
+                continue
+            if b == 0xF0:                 # SysEx starts; running status is cancelled
+                self.sysex, self.running, self.data, self.skip = True, None, [], 0
+                continue
+            if b >= 0xF1:                 # system common, including 0xF7 (end of SysEx)
+                self.sysex, self.running, self.data = False, None, []
+                self.skip = COMMON_BYTES[b]
+                continue
+            if b >= 0x80:                 # channel voice: a new status ends any SysEx
+                self.sysex, self.running, self.data, self.skip = False, b, [], 0
+                continue
+            # a data byte
+            if self.sysex:
+                continue
+            if self.skip:
+                self.skip -= 1
+                continue
+            if self.running is None:      # no status to attach it to (e.g. joined mid-stream)
+                continue
+            self.data.append(b)
+            if len(self.data) == DATA_BYTES[self.running & 0xF0]:
+                out.append(self._message(self.running, self.data))
+                self.data = []            # running status: the next data byte starts another
+        return out
+
+    @staticmethod
+    def _message(status, data):
+        d1 = data[0]
+        d2 = data[1] if len(data) > 1 else 0
+        if status & 0xF0 == 0x90 and d2 == 0:
+            return bytes([0x80 | (status & 0x0F), d1, 0])
+        return bytes([status, d1, d2])
+
+# ── end of the parser ──────────────────────────────────────────────────────────────────────
+
+
+def log(msg):
+    print(msg, file=sys.stderr, flush=True)
+
+
+def card_info(path):
+    """(id, name) of the ALSA card a /dev/snd/midiC<card>D<dev> belongs to."""
+    m = re.search(r"midiC(\d+)D(\d+)$", path)
+    card = m.group(1) if m else "?"
+    try:
+        cid = open(f"/proc/asound/card{card}/id").read().strip()
+    except OSError:
+        cid = f"card{card}"
+    name = cid
+    try:
+        for line in open("/proc/asound/cards"):
+            f = line.split(None, 1)
+            if f and f[0] == card and "]: " in line:
+                name = line.split("]: ", 1)[1].split(" - ", 1)[-1].strip()
+                break
+    except OSError:
+        pass
+    if m and m.group(2) != "0":
+        cid, name = f"{cid}-{m.group(2)}", f"{name} ({m.group(2)})"
+    return cid, name
+
+
+class Devices:
+    def __init__(self, loop, send):
+        self.loop, self.send = loop, send
+        self.open = {}        # path -> (fd, index, parser, id, name)
+        self.failed = {}      # path -> errno last seen, so a busy device is logged once
+
+    def free_index(self):
+        used = {v[1] for v in self.open.values()}
+        return next(i for i in range(256) if i not in used)
+
+    def listing(self):
+        return json.dumps({"devices": [{"index": i, "id": cid, "name": name}
+                                       for _, i, _, cid, name in sorted(self.open.values(), key=lambda v: v[1])]})
+
+    def scan(self):
+        changed = False
+        present = set(glob.glob("/dev/snd/midiC*D*"))
+        for path in list(self.open):
+            if path not in present:
+                self.drop(path, "gone")
+                changed = True
+        for path in sorted(present - set(self.open)):
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError as e:
+                if self.failed.get(path) != e.errno:
+                    # EBUSY usually means something else holds the input, e.g. PipeWire's MIDI
+                    # bridge through the ALSA sequencer. Retried every scan.
+                    log(f"{path}: {os.strerror(e.errno)}")
+                    self.failed[path] = e.errno
+                continue
+            self.failed.pop(path, None)
+            cid, name = card_info(path)
+            index = self.free_index()
+            self.open[path] = (fd, index, MidiParser(), cid, name)
+            self.loop.add_reader(fd, self.readable, path)
+            log(f"{path}: device {index}, {name}")
+            changed = True
+        if changed:
+            self.send(self.listing())
+
+    def readable(self, path):
+        fd, index, parser, _, _ = self.open[path]
+        try:
+            chunk = os.read(fd, READ_SIZE)
+        except BlockingIOError:
+            return
+        except OSError as e:
+            self.drop(path, os.strerror(e.errno))
+            self.send(self.listing())
+            return
+        if not chunk:
+            self.drop(path, "closed")
+            self.send(self.listing())
+            return
+        for msg in parser.feed(chunk):
+            self.send(bytes([index]) + msg)
+
+    def drop(self, path, why):
+        fd, index = self.open.pop(path)[:2]
+        try:
+            self.loop.remove_reader(fd)
+        except Exception:
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        log(f"{path}: device {index} dropped ({why})")
+
+
+clients = set()
+
+
+def ws_frame(payload):
+    """One unmasked server frame: binary for bytes, text for str. Payloads here are small."""
+    if isinstance(payload, str):
+        op, payload = 0x81, payload.encode()
+    else:
+        op = 0x82
+    n = len(payload)
+    if n < 126:
+        return bytes([op, n]) + payload
+    if n < 65536:
+        return bytes([op, 126]) + n.to_bytes(2, "big") + payload
+    return bytes([op, 127]) + n.to_bytes(8, "big") + payload
+
+
+def broadcast(payload):
+    if not clients:
+        return
+    data = ws_frame(payload)
+    for w in list(clients):
+        if w.transport.get_write_buffer_size() > 64_000:
+            continue                       # a stuck page does not get a backlog
+        w.write(data)
+
+
+async def serve(reader, writer, devices):
+    try:
+        head = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)).decode("latin-1")
+    except Exception:
+        writer.close()
+        return
+    headers = {k.strip().lower(): v.strip() for k, _, v in
+               (line.partition(":") for line in head.split("\r\n")[1:] if ":" in line)}
+    key = headers.get("sec-websocket-key")
+    if not key or headers.get("origin") not in (ORIGIN, "null"):
+        writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+        writer.close()
+        return
+    accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+    writer.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                 b"Sec-WebSocket-Accept: " + accept + b"\r\n\r\n")
+    writer.write(ws_frame(devices.listing()))
+    clients.add(writer)
+    try:
+        while await reader.read(1024):     # the page sends nothing; this just notices it leaving
+            pass
+    finally:
+        clients.discard(writer)
+        writer.close()
+
+
+async def main():
+    loop = asyncio.get_running_loop()
+    devices = Devices(loop, broadcast)
+    server = await asyncio.start_server(lambda r, w: serve(r, w, devices), "127.0.0.1", PORT)
+    async with server:
+        while True:
+            devices.scan()
+            await asyncio.sleep(RESCAN_S)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

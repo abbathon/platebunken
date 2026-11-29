@@ -13,6 +13,8 @@ Nothing here is deployed. See `docs/plans/2026-11-29-studio-and-sibling.md`.
 - Ansible: an `audio_stack` switch (`alsa` | `pipewire`). The default, `alsa`, is unchanged
   behaviour; `pipewire` runs squeezelite as the kiosk user's service through PipeWire (48 kHz,
   quantum 128), and setting it back to `alsa` undoes that. Not applied to the kiosk.
+- Ansible: `platebunken-studio`, a small helper that passes the USB pads' and keyboard's MIDI to
+  the page over a loopback WebSocket (port 8787). Off by default (`kiosk_studio: false`).
 
 ### Changed
 - Docs: the kiosk's speaker is a Marshall Stanmore (RCA), not the Klipsch R-14PM.
