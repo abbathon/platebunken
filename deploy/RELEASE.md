@@ -6,7 +6,14 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## v0.9.0 (prepared 2026-11-29; deploy only on the owner's go)
+## v0.9.1 (unreleased)
+
+- **Compose changes:** yes. `volumes.crate` is now `external: true`; the live host already has it
+  (2026-11-29). A fresh host must run `docker volume create platebunken-crate` before the first
+  `up`.
+- **Schema migration:** no. **`.env` keys:** none.
+
+## v0.9.0 (deployed 2026-11-29)
 
 - **Tag:** `v0.9.0`. CI builds `ghcr.io/abbathon/platebunken:0.9.0` from it; set `PLATEBUNKEN_TAG=0.9.0`. Deploy only after that build is green.
 - **Schema migration:** yes, store v6 → v7 (profiles, block list). Additive, in one transaction.

@@ -97,3 +97,7 @@ services:
 volumes:
   crate:
     name: platebunken-crate
+    # External: Compose never creates or removes it, so `docker compose down -v` cannot delete
+    # the crate. A fresh host creates it first: `docker volume create platebunken-crate`
+    # (docs/DEPLOY.md). Matches the live host since 2026-11-29.
+    external: true
