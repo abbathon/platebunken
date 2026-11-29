@@ -17,8 +17,10 @@ be deployed.
 - **`.env` keys:**
   - **Check, don't change:** `PROFILE_ID`. The existing child's data is keyed by it, so it must
     keep its current value. If it is unset, the code default applies; keep it unset.
-  - **Add:** the second child's ListenBrainz token. The key name comes from the profiles
-    follow-up and is still pending. The value lives in Bitwarden `mgmt`.
+  - **Add:** `LISTENBRAINZ_TOKEN__<PROFILE ID>`, the second child's ListenBrainz token. The
+    profile id is written upper-cased, with `-` as `_`. The value lives in Bitwarden `mgmt`. It must
+    not equal `LISTENBRAINZ_TOKEN`; the server refuses a copied token. After the restart, the boot
+    log shows `listens  <id>: <speaker>, ListenBrainz on`.
 - **Compose changes:** none.
 - **After deploy:**
   - Create the second profile inside the container:
