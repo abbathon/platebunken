@@ -221,6 +221,21 @@ an option**:
   setting, `strict | marked | off`, default **marked**. "marked" hides only items flagged explicit,
   so unmarked items and providers without the flag pass. The block list always applies.
 
+## 2f. Hardware for Christmas, revised (2026-11-29)
+
+- **The Scarlett is postponed until the guitar comes in.** Its job is the Hi-Z guitar input.
+  Nothing else for Christmas needs it:
+  - the pads and keyboard are USB-MIDI;
+  - the mic (Streamplify MIC VOX) also has USB;
+  - the X270's headphone jack still feeds the Stanmore.
+- **His USB devices go through a powered hub (TP-Link UH700):** the JP-1, the PSS-A50 and the VOX
+  (with a USB-C to USB-A adapter, because the X270's USB-C port is the charger).
+- **The audio path for Christmas:** squeezelite and the page's instruments still need one mixer,
+  so the PipeWire switch (`audio_stack: pipewire`) is still on the critical path. The output stays
+  on the built-in card (`hw:CARD=PCH`); the mic is a second, USB card that PipeWire resamples.
+- **Mics:** two Streamplify MIC VOX, one per child (XLR + USB-C, cables included, no stand). Hers
+  goes over USB. His goes over USB now, and over XLR when the Scarlett arrives.
+
 ## 3. Open, to grill later
 
 - Her laptop and the school session.
