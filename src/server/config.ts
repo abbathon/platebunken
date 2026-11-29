@@ -40,6 +40,82 @@ export const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.mi
  */
 export const VOLUME_CEILING = clamp(int("VOLUME_CEILING", 50), 0, 100);
 
+/**
+ * A ListenBrainz token per profile (docs/plans/2026-11-29-studio-and-sibling.md §5.8).
+ *
+ * The default profile keeps `LISTENBRAINZ_TOKEN`. Every other profile reads
+ * `LISTENBRAINZ_TOKEN__<ID>`: its id upper-cased, with `-` written as `_`, because a dash cannot
+ * be in a variable name that a shell or a compose `env_file` will pass through. The double
+ * underscore keeps the suffix apart from the base name.
+ */
+export const PROFILE_TOKEN_PREFIX = "LISTENBRAINZ_TOKEN__";
+export const tokenEnvKey = (profileId: string): string =>
+  PROFILE_TOKEN_PREFIX + profileId.toUpperCase().replace(/-/g, "_");
+
+export interface ProfileTokens {
+  /** Every profile asked about. An empty string means: submit nothing for this profile. */
+  tokens: Map<string, string>;
+  /** Said at boot. Never contains a token. */
+  warnings: string[];
+}
+
+/**
+ * Which token each profile submits with.
+ *
+ * Built to fail closed. A listen on the wrong account is written to a public, permanent record,
+ * and one child's listening on the other child's account is the exact thing a second account
+ * exists to prevent. So every doubt means "no token" for the profile in doubt, never a guess:
+ *
+ *   - Two ids that map to one variable (`a-b` and `a_b`, or `Ab` and `AB`) get none, because the
+ *     variable cannot say which of them it was meant for. The default profile's own id counts
+ *     here too, even though it never reads its `__` variable, so a near-twin of it cannot read
+ *     a token a parent meant for the default profile.
+ *   - A token that is the same string as another profile's is refused for the non-default
+ *     profile(s): that is a copy-paste of the other child's account.
+ *   - The default profile reads `LISTENBRAINZ_TOKEN` only, exactly as before.
+ */
+export function listenbrainzTokens(
+  defaultToken: string,
+  profileTokens: Readonly<Record<string, string>>,
+  defaultId: string,
+  profileIds: readonly string[],
+): ProfileTokens {
+  const tokens = new Map<string, string>([[defaultId, defaultToken.trim()]]);
+  const warnings: string[] = [];
+  const others = [...new Set(profileIds)].filter((id) => id !== defaultId);
+
+  const byKey = new Map<string, string[]>();
+  for (const id of [defaultId, ...others]) {
+    const k = tokenEnvKey(id);
+    byKey.set(k, [...(byKey.get(k) ?? []), id]);
+  }
+
+  for (const id of others) {
+    const key = tokenEnvKey(id);
+    const sharing = byKey.get(key)!;
+    const raw = (profileTokens[key] ?? "").trim();
+    if (sharing.length > 1) {
+      if (raw) warnings.push(`${key} could mean any of the profiles ${sharing.join(", ")}; none of them submits listens.`);
+      tokens.set(id, "");
+      continue;
+    }
+    tokens.set(id, raw);
+  }
+
+  // Same token twice: keep the default profile's, refuse every other profile holding a copy.
+  const seen = new Map<string, string[]>();
+  for (const [id, t] of tokens) if (t) seen.set(t, [...(seen.get(t) ?? []), id]);
+  for (const ids of seen.values()) {
+    if (ids.length < 2) continue;
+    for (const id of ids) {
+      if (id === defaultId) continue;
+      tokens.set(id, "");
+      warnings.push(`${tokenEnvKey(id)} is the same token as another profile's; ${id} submits no listens.`);
+    }
+  }
+  return { tokens, warnings };
+}
+
 export const config = {
   port: int("PORT", 8080),
   /** 0.0.0.0 in a container: the port is published by the runtime, not chosen here. */
@@ -131,7 +207,16 @@ export const config = {
    * of `scrobble.ts` and docs/research/07.
    */
   listenbrainz: {
+    /** The default profile's token. Unchanged since before profiles existed. */
     token: str("LISTENBRAINZ_TOKEN"),
+    /**
+     * Every `LISTENBRAINZ_TOKEN__<ID>` in the environment, by variable name, for the other
+     * profiles. Taken as a snapshot here like everything else; `listenbrainzTokens` below
+     * decides which profile each one belongs to, because the profiles live in the store.
+     */
+    profileTokens: Object.fromEntries(
+      Object.keys(process.env).filter((k) => k.startsWith(PROFILE_TOKEN_PREFIX)).map((k) => [k, str(k)]),
+    ) as Readonly<Record<string, string>>,
   },
 } as const;
 
