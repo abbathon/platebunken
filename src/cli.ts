@@ -39,7 +39,8 @@ import { MassClient } from "./ma/client.ts";
 import type { Track } from "./ma/types.ts";
 import { backupTo, openStore } from "./store/db.ts";
 import { counts, crate } from "./store/crate.ts";
-import { createProfile, GATES, listProfiles, type Gate } from "./store/profiles.ts";
+import { createProfile, GATES, getProfile, listProfiles, type Gate } from "./store/profiles.ts";
+import { shelfCommand } from "./store/shelves.ts";
 import { seedCrate, type SeedSource } from "./store/seed.ts";
 import { curate } from "./curate/worker.ts";
 import { config, maConfigured } from "./server/config.ts";
@@ -53,6 +54,9 @@ const USAGE = `platebunken maintenance
   pb profiles                every profile, its gate and its switches
   pb profile <id> --label <label> --gate <approval|open-with-review> [--text] [--search]
                              add a profile, or change one (the only way to set a gate)
+  pb profile <id> --shelf <radio|podcast|audiobook> [list | add <uri> | remove <uri>]
+                             the stations, podcasts and books on her wall, as Music
+                             Assistant uris (radiobrowser://radio/…, library://podcast/…)
 
 Without --write, curate and seed do every lookup and change nothing.
 The store is ${config.databasePath} (DATABASE_PATH).
@@ -248,6 +252,7 @@ function cmdProfile(): void {
     const i = argv.indexOf(name);
     return i > 0 ? argv[i + 1] : undefined;
   };
+  if (argv.includes("--shelf")) return cmdShelf(id, argv.slice(argv.indexOf("--shelf") + 1));
   const label = opt("--label");
   const gate = opt("--gate") as Gate | undefined;
   if (!id || id.startsWith("--") || !label || !gate) {
@@ -272,6 +277,19 @@ function cmdProfile(): void {
     die((e as Error).message);
   }
   db.close();
+}
+
+/**
+ * The listening shelves on her wall (store/shelves.ts). An adapter like the rest: the rules —
+ * which profile may have shelves, what a uri looks like — live in `shelfCommand`, tested.
+ */
+function cmdShelf(id: string | undefined, rest: string[]): void {
+  if (!id || id.startsWith("--")) die(`pb profile needs an id.\n\n${USAGE}`);
+  const db = openStore(config.databasePath);
+  const out = shelfCommand(db, getProfile(db, id!), config.profile.id, rest);
+  db.close();
+  if (!out.ok) die(out.message);
+  console.log(out.message);
 }
 
 switch (verb) {
