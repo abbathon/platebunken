@@ -42,6 +42,19 @@ let canvas: HTMLCanvasElement | null = null;
 let bassAvg = 0, lastBeatAt = 0, beatCount = 0, seenBeat = -1;
 let hueShift = 0, hueTarget = 0;
 
+/**
+ * A second source of bars: the studio's instruments (studio/engine.ts), which play in this page
+ * and never reach squeezelite's feed. Drawn on top of the record's bars, band by band, so a pad
+ * hit shows over a playing record and on its own. Null when the studio is off.
+ */
+type ExtraSource = (bands: Float32Array, wave: Float32Array) => boolean;
+let extra: ExtraSource | null = null;
+const extraBands = new Float32Array(BANDS);
+const extraWave = new Float32Array(WAVE);
+export function setExtraSource(src: ExtraSource | null): void {
+  extra = src;
+}
+
 const bass = () => (spec[0] + spec[1] + spec[2] + spec[3]) / 4;
 const playing = () => performance.now() - lastAudioAt < SILENT_MS;
 
@@ -114,14 +127,17 @@ function tick(now: number): void {
   raf = requestAnimationFrame(tick);
   const dt = Math.min(0.1, Math.max(0, (now - lastT) / 1000));
   lastT = now;
-  const on = playing();
+  const record = playing();
+  const studio = extra?.(extraBands, extraWave) ?? false;
+  const on = record || studio;
+  if (studio && !record) wave.set(extraWave);
   // Text gets its scrim only while bars are actually behind it.
   if (on) document.body.dataset.vis = mode; else delete document.body.dataset.vis;
 
   const decay = Math.pow(0.86, dt * 60);
   let energy = 0;
   for (let i = 0; i < BANDS; i++) {
-    const v = on ? target[i] : 0;
+    const v = Math.max(record ? target[i] : 0, studio ? extraBands[i] : 0);
     spec[i] = Math.max(v, spec[i] * decay);
     if (spec[i] >= peak[i]) { peak[i] = spec[i]; peakHold[i] = now + 380; peakVel[i] = 0; }
     else if (now > peakHold[i]) { peakVel[i] += 2.2 * dt; peak[i] = Math.max(spec[i], peak[i] - peakVel[i] * dt); }

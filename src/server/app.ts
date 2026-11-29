@@ -1,5 +1,5 @@
 /**
- * The routes. Six of them, plus the static page and the cover passthrough.
+ * The routes, plus the static page and the cover passthrough.
  *
  * Boundaries this file exists to hold, from ARCHITECTURE.md §5.1:
  *   /api/crate            the store, and only the store. Never Music Assistant.
@@ -17,8 +17,9 @@ import { body, json, routeOf } from "./http.ts";
 import { staticServer } from "./static.ts";
 import { wireCrate } from "./crate.ts";
 import { wireStats } from "./stats.ts";
-import { recordPlay, setManualFavourite } from "../store/crate.ts";
-import { save, wireSettings } from "./settings.ts";
+import { recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
+import { load as loadSettings, save, wireSettings } from "./settings.ts";
+import { createRecordGuard, type Pending } from "./studio.ts";
 import { decide, recommend, releaseNow, reopen, setInCrate, wireCrateAdmin, wireReview } from "./review.ts";
 import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
 import { adminHtml } from "./admin.ts";
@@ -41,6 +42,27 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
 export function createApp(db: DatabaseSync) {
   const serveStatic = staticServer(config.publicDir);
   const profileId = config.profile.id;
+
+  /**
+   * The studio's duck and pause (studio.ts). What it has done to the record is kept in the
+   * store under `studioPending` — a key outside DEFAULTS, so a PUT to /api/settings can never
+   * write it — and whatever the last run left behind is undone here, at boot, as soon as MA
+   * answers: a restart is treated as "he stopped playing".
+   */
+  const recordGuard = createRecordGuard({
+    settings: () => {
+      const s = loadSettings(db);
+      return { enabled: s.studioEnabled, mode: s.studioRecordMode, duckPercent: s.studioDuckPercent };
+    },
+    target: speaker.target,
+    player: speaker.playerNow,
+    setVolume: speaker.setPlayerVolume,
+    pause: speaker.pausePlayer,
+    resume: speaker.resumePlayer,
+    ceiling: config.volume.ceiling,
+    persist: (p) => setSettings(db, { studioPending: p }),
+  });
+  if (maConfigured()) recordGuard.recover((storedSettings(db).studioPending ?? null) as Pending | null);
 
   /* ── the parent's Device tab ───────────────────────────────────────────
    * `expected` is the address reserved for the kiosk on the router. A DHCP reservation that
@@ -307,9 +329,23 @@ export function createApp(db: DatabaseSync) {
           }
         }
         save(db, patch);
+        // A studio switch or a new mode puts the record back at once, rather than leaving it
+        // ducked or paused under rules that no longer apply.
+        if (Object.keys(patch).some((k) => k.startsWith("studio"))) recordGuard.reset();
         // Return the whole settled state, not an echo of the patch: the store validates on the
         // way out, so this is what the page will actually get next time it asks.
         return json(res, 200, wireSettings(db));
+      }
+
+      /* ── the studio ──────────────────────────────────────────────────────
+       * The page says he is playing (at most every half second) or has stopped. The guard
+       * decides whether that means anything — nothing at all unless the studio is on and the
+       * mode is duck or pause — so this answers 200 either way, and the page never waits on it.
+       */
+      if (route === "/api/studio/activity" && method === "POST") {
+        const payload = await body(req);
+        if (speaker.canPlay()) recordGuard.activity(payload.playing === true);
+        return json(res, 200, { ok: true });
       }
 
       /* ── the speaker ─────────────────────────────────────────────────── */

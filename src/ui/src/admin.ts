@@ -54,6 +54,12 @@ export interface Settings {
   themeRotation: "off" | "15m" | "1h" | "1d";
   /** The visualiser behind the now-playing view, or off. See visualiser.ts. */
   visualiser: "off" | "regnbue" | "signal" | "puls";
+  /** The studio (studio/index.ts). Off by default; off means no MIDI socket and no audio. */
+  studioEnabled: boolean;
+  /** What happens to the record while he plays: left alone, lowered, or paused. Server-side. */
+  studioRecordMode: "mix" | "duck" | "pause";
+  /** How far `duck` lowers the record, in percent of its volume. */
+  studioDuckPercent: 25 | 50 | 75;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -69,6 +75,9 @@ export const DEFAULT_SETTINGS: Settings = {
   tricklePerDay: 1,
   themeRotation: "off",
   visualiser: "regnbue",
+  studioEnabled: false,
+  studioRecordMode: "mix",
+  studioDuckPercent: 50,
 };
 
 type Dict = Record<string, [nb: string, en: string]>;
@@ -92,6 +101,18 @@ const STRINGS: Dict = {
   ceilingHelp:  ["Håndheves oppstrøms for alt barnet kan nå. Kalibreres med lydmåler ved puten — mål 75 dBA.",
                  "Enforced upstream of anything the child can reach. Calibrated with an SPL meter at the pillow — target 75 dBA."],
   startVol:     ["Startvolum", "Starting volume"],
+  studio:       ["Studio", "Studio"],
+  studioHelp:   ["Padene og keyboardet spiller lyd på laptopen. Trenger PipeWire på kiosken (audio_stack: pipewire) og MIDI-hjelperen (kiosk_studio).",
+                 "The pads and the keyboard make sound on the laptop. Needs PipeWire on the kiosk (audio_stack: pipewire) and the MIDI helper (kiosk_studio)."],
+  studioRecord: ["Plata mens han spiller", "The record while he plays"],
+  studioRecordHelp: ["Bland: plata spiller videre. Demp: plata blir stillere. Pause: plata stopper, og fortsetter når han har vært stille et par sekunder.",
+                 "Mix: the record keeps playing. Duck: the record gets quieter. Pause: the record stops, and carries on once he has been quiet for a couple of seconds."],
+  recMix:       ["Bland", "Mix"],
+  recDuck:      ["Demp", "Duck"],
+  recPause:     ["Pause", "Pause"],
+  duckBy:       ["Demp med", "Duck by"],
+  duckByHelp:   ["Hvor mye stillere plata blir. Virker bare når laptopen selv spiller gjennom PipeWire — ellers dempes instrumentene også.",
+                 "How much quieter the record gets. Only right when the laptop itself plays through PipeWire — otherwise the instruments are lowered too."],
   tabDevice:    ["Enhet", "Device"],
   speaker:      ["Høyttaler", "Speaker"],
   speakerHelp:  ["Hvor musikken kommer ut. To uavhengige veier med ulike feilmoduser: nettverkshøyttaleren overlever at laptopen dør, den kablede overlever at nettet faller.",
@@ -627,6 +648,21 @@ function panel(ctx: AdminContext): HTMLElement {
     pane.append(el(`<p class="set__help">${esc(t("ceilingRO", lang))}</p>`));
     pane.append(row(t("startVol", lang), "", el(`<span class="device__value">${s.volumeStart}</span>`)));
     pane.append(row(t("speaker", lang), t("speakerHelp", lang), playerPicker(ctx)));
+    pane.append(row(t("studio", lang), t("studioHelp", lang),
+      toggle(s.studioEnabled ? "På / On" : "Av / Off", s.studioEnabled, (v) => set({ studioEnabled: v }))));
+    if (s.studioEnabled) {
+      pane.append(row(t("studioRecord", lang), t("studioRecordHelp", lang), choice(
+        [
+          { value: "mix" as const, label: t("recMix", lang) },
+          { value: "duck" as const, label: t("recDuck", lang) },
+          { value: "pause" as const, label: t("recPause", lang) },
+        ], s.studioRecordMode, (v) => set({ studioRecordMode: v }))));
+      if (s.studioRecordMode === "duck") {
+        pane.append(row(t("duckBy", lang), t("duckByHelp", lang), choice(
+          ([25, 50, 75] as const).map((n) => ({ value: n, label: `${n} %` })),
+          s.studioDuckPercent, (v) => set({ studioDuckPercent: v }))));
+      }
+    }
   } else if (ctx.tab === "sources") {
     /**
      * Only the sources the server can actually act on are controls. The rest are drawn as
