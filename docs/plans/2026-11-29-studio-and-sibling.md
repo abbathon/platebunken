@@ -185,9 +185,10 @@ an option**:
   NVIDIA driver; today the kiosk runs nouveau with the card asleep. Jobs run when nobody uses the
   laptop.
 - **Sources are not only Qobuz.** Music Assistant aggregates many providers. Search goes across
-  all of them. Only items marked explicit = false pass for a profile with an open gate, so a
-  provider without explicit metadata is invisible to that profile until the parent decides
-  otherwise.
+  all of them.
+- **Explicit is not that important (parent, 2026-11-29).** The filter becomes a per-profile
+  setting, `strict | marked | off`, default **marked**. "marked" hides only items flagged explicit,
+  so unmarked items and providers without the flag pass. The block list always applies.
 
 ## 3. Open, to grill later
 
