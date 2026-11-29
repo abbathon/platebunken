@@ -21,8 +21,18 @@ Nothing here is deployed. See `docs/plans/2026-11-29-studio-and-sibling.md`.
   ten-voice polysynth in Web Audio through a brickwall limiter (ceiling −1 dBFS). The sounds are
   synthesised for now; a bank can be swapped for samples without the engine changing. The
   JP-1's note map is a guess, kept in one constant (`PAD_MAP` in `midi.ts`) until the
-  hardware arrives. The visualiser also draws what the instruments play. The studio's own
-  screen is not built yet.
+  hardware arrives. The visualiser also draws what the instruments play.
+- The studio screen (`studio/screen.ts`), the parent's choice A "Maskin", behind the same
+  setting. The whole screen is one music machine in the active theme's colours: the playing
+  record's cover with a disc behind it that shows playing, ducked or paused, the record mode,
+  eight knobs that follow the JP-1, the 4×4 pads with three bank buttons (circle, triangle,
+  square), and the 37 keys, lit while held. The guitar amps (Ren, Rock, Metal) and the voice
+  effects are in their places, dimmed and silent, until the guitar and microphone paths exist.
+  **There is no studio button:** a pad hit or a key pressed on the crate or a record's page
+  brings the screen up. The home button in its usual corner, Esc, a tap on the cover, or two
+  minutes with nothing played take him back to the crate. Every hit throws three shapes of its
+  bank from the pad or key into the record, which pulses as they land (at most three times a
+  second); under reduced motion only the pads and keys light.
 - Settings → Lyd: Studio on/off (default off), and what the record does while he plays: mix
   (default), duck (by 25/50/75 %) or pause. Duck and pause are done by the server to the Music
   Assistant player (`POST /api/studio/activity`), and the record is always put back: on idle,

@@ -405,6 +405,11 @@ The track list, rendered as a number line — the best-evidenced pedagogic featu
 A permanent home target in the same corner forever, plus a quiet auto-return to the crate after
 inactivity. **No back button** — "back" is a stack concept and he does not have one.
 
+The studio screen (when the parent has turned the studio on) keeps the same target in the same
+corner, and returns to the crate by itself after two minutes with nothing played. Its way in is
+the instrument itself: a pad hit or a key pressed on the crate or a record's page brings it up
+(plan `2026-11-29-studio-and-sibling.md` §2c).
+
 ### 4.5 Hard interaction rules
 
 - Minimum **76 px** for every control (NN/g children's guidance ≈ 2 cm; nearly double WCAG AAA).

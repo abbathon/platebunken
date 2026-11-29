@@ -156,6 +156,37 @@ Two prototype rounds; the first was rejected as generic. In round two the parent
 The prototypes stay on `prototype/studio-v2` and `prototype/shelves-v2` as the primary source. Their
 design briefs are in `.impeccable/surfaces/`.
 
+### The studio screen, built (`feature/studio-screen`)
+
+Rebuilt from A on the studio core (`src/ui/src/studio/screen.ts`, `screen-state.ts`), behind the
+`studioEnabled` setting, so with it off nothing changes. Decided while building it:
+
+- **The instrument is the way in.** There is no studio button. With the studio on, a pad hit or a
+  key pressed while the crate or a record's page is up brings the studio screen up, and that same
+  hit is already sounding and lit on it. Knob turns and key releases do not, and the parent's
+  settings are never interrupted. Why: a button would be another 76 px target on screens that are
+  full, and a picture of an instrument to find on screen before using the instrument under his
+  hand is a step he does not need. The cost: he cannot play the pads while browsing the crate;
+  playing is going to the studio.
+- **The way back is the one he already knows** (ARCHITECTURE §4.4): the home button in its
+  bottom-left corner, Esc, a tap on the cover (that record's number line, as the crate's
+  now-playing panel does), or two minutes with nothing played and no hand on the machine. The
+  next hit brings the studio straight back, so leaving costs nothing.
+- **No rails or top bar on the studio.** The machine is the whole screen, with the mark printed on
+  it; the theme discs and volume are on the crate, one tap away.
+- **The celebration** (the comp's weakness): every hit throws three flat shapes of its bank (keys:
+  the theme's ornament colour) from the pad or key up and over into the record behind the cover,
+  which pulses in that colour as they land. The pulse is gated to three a second (WCAG 2.3.1),
+  the bursts are capped at 30 in the air, and under reduced motion only the pads and keys light.
+  The shapes fly on a layer under the sleeve, so they can never pass over the artwork.
+- **The disc mirrors the server** from the same inputs (`recordDisplay`): the parent's mode, the
+  activity the page reports, and whether a record is on. The page never waits on the server, so
+  if Music Assistant cannot be reached the disc shows what was asked for.
+- **The guitar and microphone modules are drawn but dimmed and inert**, with no sound behind
+  them, until those paths exist. Their places are fixed now so nothing moves when they arrive.
+- **The chosen bank is a solid key** (the comp tinted it, and a tinted triangle and square read as
+  one muddy key).
+
 ## 3. Open, to grill later
 
 - Her laptop and the school session.
