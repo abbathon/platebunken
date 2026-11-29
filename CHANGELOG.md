@@ -3,9 +3,11 @@
 Notable changes to Platebunken. Versions match the git tags, which build the image.
 Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
-## [Unreleased] — `feature/studio-and-sibling`
+## [Unreleased]
 
-Nothing here is deployed. See `docs/plans/2026-11-29-studio-and-sibling.md`.
+## [0.9.0] — 2026-11-29
+
+The music studio (off until switched on), a second child's profile with her own home screen, and kiosk hardware care. See `docs/plans/2026-11-29-studio-and-sibling.md`. The prototypes that led here are kept on the branches `prototype/studio`, `prototype/studio-v2`, `prototype/shelves` and `prototype/shelves-v2`.
 
 ### Added
 - Plan for a music studio inside Platebunken (pads, keyboard, guitar) and for a second child's profile.
@@ -38,8 +40,6 @@ Nothing here is deployed. See `docs/plans/2026-11-29-studio-and-sibling.md`.
   Assistant player (`POST /api/studio/activity`), and the record is always put back: on idle,
   8 s after the page's last report, at the next boot, and when the settings change. Duck is
   only right under `audio_stack: pipewire`.
-- Prototype: three studio screens with live Web Audio pads (`npm run proto:studio`) — throwaway.
-- Prototype: three home screens for the older child's profile (`npm run proto:shelves`) — throwaway.
 - Profiles (`feature/profiles`, design in the plan's §5). One server, a gate per child. **Schema
   v7**, additive: `profile.gate` (`approval` | `open-with-review`), `profile.text_on` /
   `search_on`, `profile_setting`, `block`, and two triggers that keep each gate in the database.
