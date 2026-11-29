@@ -88,6 +88,14 @@ test("no profile in the request: the crate, settings and stats are exactly the d
   assert.equal((await call("/api/review")).status, 200);
 });
 
+test("his progress bar and her now-playing bar have separate routes", async (t) => {
+  // Both were once written as GET /api/speaker/now; the first handler swallowed the second, and
+  // his playing row lost its bar. With MA not configured, his is a null position, hers is idle.
+  const { call } = await serve(t);
+  assert.deepEqual((await call("/api/speaker/position")).json, { position: null });
+  assert.equal((await call("/api/speaker/now")).json.state, "idle");
+});
+
 test("the page itself, served without ?profile=, sets no cookie", async (t) => {
   const { call } = await serve(t);
   const r = await call("/");

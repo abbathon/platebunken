@@ -572,6 +572,13 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         });
       }
 
+      // Where in the track the speaker is. `null` is a normal answer: nothing is playing, or
+      // MA has not connected yet, and the page then draws no bar.
+      // Its own route: /api/speaker/now is the older child's now-playing bar (above).
+      if (route === "/api/speaker/position" && method === "GET") {
+        return json(res, 200, { position: speaker.position() });
+      }
+
       if (route === "/api/speaker/device" && method === "GET") {
         return json(res, 200, device(req));
       }
