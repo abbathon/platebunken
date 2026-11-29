@@ -50,6 +50,15 @@
   ansible.builtin.apt:
     name: systemd-timesyncd
     state: present
+  register: timesyncd_pkg
+
+- name: timedated sees the new NTP service
+  # On Debian 13 `timedatectl set-ntp` reports "NTP not supported" right after the install, until
+  # systemd-timedated is restarted (found on kiosk 2, 2026-11-29).
+  ansible.builtin.systemd:
+    name: systemd-timedated
+    state: restarted
+  when: timesyncd_pkg is changed and not ansible_check_mode
 
 - name: Time sync is on
   ansible.builtin.systemd:
