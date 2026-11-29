@@ -15,8 +15,8 @@
  */
 import { MassClient } from "../ma/client.ts";
 import type { PlaybackState } from "../ma/types.ts";
-import { createListenTracker, type Listen, type ListenTracker, type NowPlaying } from "../ma/listens.ts";
-import { createScrobbler } from "./scrobble.ts";
+import type { Listen, NowPlaying } from "../ma/listens.ts";
+import { createListenRouter } from "./listenRouter.ts";
 import { config, maConfigured } from "./config.ts";
 
 let client: MassClient | null = null;
@@ -44,18 +44,8 @@ export function restoreTarget(playerId: string | null): void {
 }
 
 /**
- * What is actually playing on the chosen speaker.
- *
- * Rebuilt whenever the target changes, because a tracker follows exactly one queue and a
- * half-finished record on the old speaker is not a listen on the new one. `null` until the
- * first connection: there is no queue to follow before there is a client.
- */
-let tracker: ListenTracker | null = null;
-let trackedQueue: string | null = null;
-
-/**
  * Listens are logged, and stored in their own table (schema v6) for the parent's listening
- * time — see `storeListensWith`. They are still NOT the play log.
+ * time — see `routeListensWith`. They are still NOT the play log.
  *
  * The page still posts `/api/played` when the child presses a track, and that is still the
  * only writer to the play log. Turning this into the writer instead is the right end state —
@@ -68,42 +58,52 @@ let trackedQueue: string | null = null;
  * end, add migration v4 (a `deliberate` column on `play`, defaulting to 1 — every existing
  * row came from a press), point the favourite derivation at it, and retire `/api/played`.
  */
-const scrobbler = createScrobbler({ token: config.listenbrainz.token });
-
-/** Where a finished listen is stored. Set once at boot by index.ts, which owns the store. */
-let listenSink: ((listen: Listen) => void) | null = null;
-export function storeListensWith(sink: (listen: Listen) => void): void {
-  listenSink = sink;
+export interface ListenRouting {
+  /** Which profile plays to this queue now (assignments.ts), or null. */
+  profileOf: (queueId: string) => string | null;
+  /** That profile's ListenBrainz token (config.ts, `listenbrainzTokens`). Empty: none sent. */
+  tokenFor: (profileId: string) => string;
+  /** Where a finished listen is stored, under its profile. */
+  store?: (profileId: string, listen: Listen) => void;
 }
 
-function onListen(listen: Listen): void {
-  const how = listen.deliberate ? "chose" : "auto";
-  const of = listen.durationSec ? `/${listen.durationSec}s` : "";
-  console.log(
-    `[listen] ${how} ${listen.trackNumber ?? "?"} ${listen.name} ` +
-    `${listen.heardSec}s${of} ${listen.completed ? "complete" : "partial"}`,
-  );
-  // Fire and forget, by contract: it never throws and never blocks. A scrobble that fails
-  // must not be able to affect what the child hears.
-  scrobbler.submit(listen);
-  listenSink?.(listen);
+/**
+ * Until index.ts, which owns the store, says otherwise: the default profile's speaker and the
+ * default profile's token, and nothing else. That is exactly how this file behaved before
+ * profiles, so a caller that never configures routing (a script, a test) gets the old behaviour.
+ */
+let routing: ListenRouting = {
+  profileOf: (q) => (q && q === target() ? config.profile.id : null),
+  tokenFor: (p) => (p === config.profile.id ? config.listenbrainz.token : ""),
+};
+
+/**
+ * What is actually playing, on every profile's speaker, and whose it is (listenRouter.ts).
+ * A tracker per owned queue, a scrobbler per profile.
+ */
+const router = createListenRouter({
+  profileOf: (q) => routing.profileOf(q),
+  tokenFor: (p) => routing.tokenFor(p),
+  onListen: (p, l) => routing.store?.(p, l),
+});
+
+/** Set once at boot by index.ts. */
+export function routeListensWith(r: ListenRouting): void {
+  routing = r;
 }
 
-/** For the parent's settings screen: is submission on, and is anything stuck? */
-export const scrobbleStatus = () => ({ enabled: scrobbler.enabled, pending: scrobbler.pending });
+/**
+ * A speaker changed hands. Close what was open on it as its old owner's now, rather than at
+ * its next event. `app.ts` calls this after every speaker change.
+ */
+export const reassignListens = (): void => router.reassign();
 
-function trackerFor(queueId: string): ListenTracker {
-  if (tracker && trackedQueue === queueId) return tracker;
-  // The old tracker's open listen is real and already happened: close it before dropping it.
-  tracker?.flush();
-  trackedQueue = queueId;
-  tracker = createListenTracker({ queueId, onListen });
-  return tracker;
-}
+/** For the parent's settings screen: is submission on for this profile, and is anything stuck? */
+export const scrobbleStatus = (profileId: string = config.profile.id) => router.status(profileId);
 
-/** What is on now, or null. The now-playing screen's honest answer. */
-export function nowPlaying(): NowPlaying | null {
-  return tracker?.current() ?? null;
+/** What is on now on this player (the default profile's by default), or null. */
+export function nowPlaying(player: string = target()): NowPlaying | null {
+  return router.current(player);
 }
 
 export async function ma(): Promise<MassClient> {
@@ -113,7 +113,8 @@ export async function ma(): Promise<MassClient> {
       baseUrl: config.ma.baseUrl,
       token: config.ma.token,
       // The only reason the server ever learns that track 2 started when track 1 ended.
-      onQueueUpdate: (q) => trackerFor(target()).observe(q),
+      // Every queue's events go to the router, which follows only the queues a profile owns.
+      onQueueUpdate: (q) => router.observe(q),
     });
     // The client reconnects itself, so one connection is cached for the life of the process.
     // A failed first connect clears the latch so the next request tries again rather than
@@ -126,9 +127,7 @@ export async function ma(): Promise<MassClient> {
 export function closeMa(): void {
   // Flush first: a listen still open when the process goes down is a listen that never
   // happened, and on a container that redeploys often that is a real loss.
-  tracker?.flush();
-  tracker = null;
-  trackedQueue = null;
+  router.flush();
   client?.close();
   client = null;
   connecting = null;
@@ -197,7 +196,7 @@ export async function setTarget(playerId: string): Promise<string | null> {
  *
  * For a profile other than the default one (docs/plans/2026-11-29-studio-and-sibling.md §5.4).
  * Her speaker is stored in her own settings and passed to each call below; the process-wide
- * target stays the default profile's, because the listen tracker follows that one queue.
+ * target stays the default profile's. Her listens are followed on her own queue by the router.
  */
 export async function playerName(playerId: string): Promise<string | null> {
   const p = (await ma()).player(playerId);
@@ -229,9 +228,9 @@ export async function play(req: PlayRequest, player: string = target()): Promise
 
   // BEFORE the command, not after. MA can report the new queue faster than the command's own
   // reply comes back, and arming afterwards would credit the child's own choice to autoplay.
-  // Only for the default profile's speaker: the one tracker follows that queue, and asking it
-  // to follow another profile's player would drop his open listen on the floor.
-  if (player === target()) trackerFor(player).expectDeliberate();
+  // Armed on the queue of the player this play goes to, so his press never marks her track
+  // as chosen, nor hers his. A player no profile owns arms nothing.
+  router.expectDeliberate(player);
   await c.playAlbum(player, req.uri, req.startUri);
 
   // Only reached for an album whose tracks carry no uri — an unseeded or partially tagged

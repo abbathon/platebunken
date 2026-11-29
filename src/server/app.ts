@@ -473,6 +473,8 @@ export function createApp(db: DatabaseSync) {
           }
         }
         save(db, patch, profileId);
+        // A speaker that changed hands: what was open on the old one is closed as its owner's.
+        if (typeof patch.playerId === "string" && patch.playerId) speaker.reassignListens();
         // A studio switch or a new mode puts the record back at once, rather than leaving it
         // ducked or paused under rules that no longer apply.
         if (Object.keys(patch).some((k) => k.startsWith("studio"))) recordGuard.reset();
@@ -558,6 +560,7 @@ export function createApp(db: DatabaseSync) {
         }
         // Persist both, so the choice AND its label survive the next redeploy.
         save(db, { playerId: id, playerName: name }, profileId);
+        speaker.reassignListens();
         return json(res, 200, { ok: true, id, name });
       }
 
