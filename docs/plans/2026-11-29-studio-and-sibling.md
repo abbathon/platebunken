@@ -122,6 +122,26 @@ Guitar ─► Scarlett in ─► PipeWire filter-chain/mod-host (LV2 amp)  ─�
 - **School work and news** come later, in a separate locked-down session, not inside Platebunken.
 - **The siblings' crates stay separate.**
 
+## 2b. Karaoke and microphones (decided 2026-11-29)
+
+- **Younger child: "sing along".** The microphone plays over the record. Voice effects (echo,
+  robot, chipmunk, giant) are covers to tap, and there is no text. This is the studio again,
+  with the mic as one more instrument.
+- **Older child: both modes.**
+  - A "Synge" view on now-playing with synced lyrics. The likely source is LRCLIB; check it, and
+  check whether Music Assistant already provides lyrics. The button is hidden on songs that have
+  no synced lyrics.
+  - The same just-for-fun voice-effects mode.
+- **Vocal removal: not now.** Singing over the original comes first. Later, stem separation
+  (e.g. Demucs) can run offline on the server, for songs the parent marks.
+- **Recording:** both children's songs are recorded through the same path as the studio's
+  "his own records". Each child gets their own shelf of recordings.
+- **Microphones:**
+  - **His room:** a dynamic XLR mic on a desk stand at child height, plugged into Scarlett input 2.
+  - **Her room:** a USB microphone, bought with her laptop.
+- **To investigate:** a disco light for each room, through Home Assistant. Research started
+  2026-11-29.
+
 ## 3. Open, to grill later
 
 - Her laptop and the school session.
