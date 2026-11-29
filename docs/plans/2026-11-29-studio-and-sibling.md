@@ -139,8 +139,7 @@ Guitar ─► Scarlett in ─► PipeWire filter-chain/mod-host (LV2 amp)  ─�
 - **Microphones:**
   - **His room:** a dynamic XLR mic on a desk stand at child height, plugged into Scarlett input 2.
   - **Her room:** a USB microphone, bought with her laptop.
-- **To investigate:** a disco light for each room, through Home Assistant. Research started
-  2026-11-29.
+- **Disco light:** parked on the roadmap (see §3).
 
 ## 3. Open, to grill later
 
@@ -149,6 +148,10 @@ Guitar ─► Scarlett in ─► PipeWire filter-chain/mod-host (LV2 amp)  ─�
 - A shelf of records shared from his sister.
 - A keyboard whose keys the computer can light (Casio LK-S250) when he is 6–7.
 - Music videos (research started 2026-11-29: Jellyfin locally vs YouTube embed).
+- **Roadmap, parked by the parent on 2026-11-29: a disco light per room.** The preferred design is a WLED strip
+  that follows the record: `platebunken-vis` sends Audio Sync packets, and the server switches HA scripts. Children-safe
+  flash limits apply. See `research/09-disco-light.md`. Open questions: D1, which lights are in the rooms now; D2, who
+  switches it on; D3, when it ships.
 
 ## 4. Prototypes on this branch
 
