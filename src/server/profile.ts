@@ -18,7 +18,7 @@ export const PROFILE_COOKIE = "pb_profile";
 
 export type Surface = "child" | "parent";
 
-function cookie(req: IncomingMessage, name: string): string | null {
+export function cookie(req: IncomingMessage, name: string): string | null {
   const raw = req.headers.cookie;
   if (!raw) return null;
   for (const part of raw.split(";")) {
