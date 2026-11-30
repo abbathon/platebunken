@@ -11,10 +11,20 @@
 // and an empty shelf is simply not drawn.
 //
 // Keys: arrows move to the nearest thing that way · Enter plays · Space pauses · / searches ·
-// Esc goes back · + and − set the volume. The mouse works too, but nothing needs it.
+// T picks a theme · Esc goes back · + and − set the volume. The mouse works too, but nothing
+// needs it.
+//
+// The wall is never quite still (2026-11-29, the parent's ask): the theme's light drifts over
+// the paint, the sun crosses the room and the sleeves' shadows turn with it (style.css). After a
+// quiet minute it rests — drifting, or with a record on, the listening scene: the record hangs
+// on silk drawn from the music itself (sound.ts). Any key brings her wall straight back.
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
-import { KIND_NAME, clock, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf } from "./logic.ts";
+import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
+import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
+import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
+import { startSilk } from "./sound.ts";
+import { closeSpill, openSpill, spillClick, spillKey, spillOpen, spillSubmit } from "./spill/ui.ts";
 
 // ── icons: drawn, one weight ─────────────────────────────────────────
 const I = {
@@ -24,6 +34,10 @@ const I = {
   next: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5.6v12.8a1 1 0 0 0 1.53.85L16 13.9V18a1 1 0 0 0 2 0V6a1 1 0 0 0-2 0v4.1L7.53 4.75A1 1 0 0 0 6 5.6Z"/></svg>`,
   plus: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>`,
   check: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.6 16.2-4.2-4.2-1.4 1.4 5.6 5.6L21 7.6l-1.4-1.4z"/></svg>`,
+  prev: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5.6v12.8a1 1 0 0 1-1.53.85L8 13.9V18a1 1 0 0 1-2 0V6a1 1 0 0 1 2 0v4.1l8.47-5.35A1 1 0 0 1 18 5.6Z"/></svg>`,
+  quiet: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z"/></svg>`,
+  loud: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h3.2L11 5.6v12.8l-4.8-3.9H3zM14.2 8.4a5 5 0 0 1 0 7.2l-1.4-1.4a3 3 0 0 0 0-4.4zM17 5.6a9 9 0 0 1 0 12.8l-1.4-1.4a7 7 0 0 0 0-10z"/></svg>`,
+  close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>`,
   eq: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-eq"><rect x="4" y="8" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="14" rx="1"/><rect x="17" y="10" width="3" height="8" rx="1"/></svg>`,
 };
 
@@ -116,23 +130,48 @@ function tint(): void {
   if (c) vg().style.setProperty("--tint", c);
 }
 
+/** The playing record's colour, for the listening scene, where nothing has focus. */
+function tintFromDock(): void {
+  const img = dock.querySelector<HTMLImageElement>("img.vg-img");
+  const c = img && sample(img);
+  if (c) vg().style.setProperty("--tint", c);
+}
+
 // ── the page ─────────────────────────────────────────────────────────
 const app = document.getElementById("app")!;
-app.innerHTML = `<div class="vg" id="vg">
+app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
+  <div class="vg-aura" aria-hidden="true"><i></i><i></i><i></i></div>
+  <canvas class="vg-silk" id="vg-silk" aria-hidden="true"></canvas>
   <div class="vg-home" id="vg-home">
     <header class="vg-top">
-      <h1 class="vg-title">Veggen min</h1>
-      <button class="vg-find" type="button" data-nav data-key="find" data-open-search>
-        ${I.search}<span>Søk etter musikk, radio og bøker</span><kbd>/</kbd>
+      <h1 class="vg-title" id="vg-title">Veggen min</h1>
+      <button class="vg-today" type="button" data-nav data-key="today" data-open-day hidden>
+        <span class="vg-today__dot" aria-hidden="true"></span><span data-today-line></span><kbd>D</kbd>
       </button>
+      <div class="vg-top__end">
+        <button class="vg-clock" type="button" data-nav data-key="clock" data-open-clock aria-label="Klokka">
+          <span class="vg-clock__host" data-clock-face></span>
+          <span class="vg-clock__txt"><b><span data-clock-time></span><span class="vg-clock__sec" data-clock-sec></span></b><small data-clock-date></small></span>
+        </button>
+        <button class="vg-tema-btn" type="button" data-nav data-key="tema" data-open-tema aria-label="Velg tema">
+          <span class="vg-tema-btn__dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Tema</span><kbd>T</kbd>
+        </button>
+        <button class="vg-find" type="button" data-nav data-key="find" data-open-search>
+          ${I.search}<span>Søk etter musikk, radio og bøker</span><kbd>/</kbd>
+        </button>
+      </div>
     </header>
     <main class="vg-wall" id="vg-wall">
       <section class="vg-grid" id="vg-grid" aria-label="Musikken min"></section>
       <div class="vg-lower" id="vg-lower"></div>
     </main>
   </div>
+  <div class="vg-lytt" id="vg-lytt" aria-hidden="true"></div>
   <div class="vg-dock" id="vg-dock"></div>
   <div id="vg-pal-host"></div>
+  <div id="vg-tema-host"></div>
+  <div id="vg-sheet-host"></div>
+  <div id="vg-spill-host"></div>
 </div>`;
 const vg = () => document.getElementById("vg")!;
 const home = document.getElementById("vg-home")!;
@@ -140,6 +179,10 @@ const grid = document.getElementById("vg-grid")!;
 const lower = document.getElementById("vg-lower")!;
 const dock = document.getElementById("vg-dock")!;
 const palHost = document.getElementById("vg-pal-host")!;
+const lyttHost = document.getElementById("vg-lytt")!;
+const temaHost = document.getElementById("vg-tema-host")!;
+const sheetHost = document.getElementById("vg-sheet-host")!;
+const spillHost = document.getElementById("vg-spill-host")!;
 
 /** Redraw a region without losing her place: focus goes back to the same key if it survives. */
 function keepFocus(region: HTMLElement, draw: () => void): void {
@@ -163,7 +206,7 @@ function coverTile(a: WallAlbum): string {
   return `<button class="vg-cover${fresh ? " is-fresh" : ""}" type="button" data-nav data-key="a:${esc(a.uri)}" data-play="${esc(a.uri)}"
       aria-label="${esc(a.title)} – ${esc(a.artist)}"${isPlaying(a.uri) ? " data-playing" : ""}>
     ${art(a.cover, a.title)}
-    <span class="vg-cover__cap"><b>${esc(a.title)}</b><small>${esc(a.artist)}</small></span>
+    <span class="vg-cover__cap" data-detail="${esc(a.uri)}"><b>${esc(a.title)}</b><small>${esc(a.artist)}</small></span>
     <span class="vg-cover__now" aria-hidden="true">${I.eq}</span>
   </button>`;
 }
@@ -185,7 +228,7 @@ function renderWall(): void {
 function radioTile(it: ListenItem): string {
   byUri.set(it.uri, { kind: "listen", item: it });
   return `<button class="vg-radio" type="button" data-nav data-key="l:${esc(it.uri)}" data-play="${esc(it.uri)}"${isPlaying(it.uri) ? " data-playing" : ""}>
-    <span class="vg-radio__art">${art(it.cover, it.title, "round")}</span><span class="vg-radio__name">${esc(it.title)}</span></button>`;
+    <span class="vg-radio__art">${art(it.cover, it.title, "round")}</span><span class="vg-radio__name" data-detail="${esc(it.uri)}">${esc(it.title)}</span></button>`;
 }
 
 function listenTile(it: ListenItem): string {
@@ -193,9 +236,38 @@ function listenTile(it: ListenItem): string {
   const p = progressOf(it);
   return `<button class="vg-listen vg-listen--${it.kind}" type="button" data-nav data-key="l:${esc(it.uri)}" data-play="${esc(it.uri)}"${isPlaying(it.uri) ? " data-playing" : ""}>
     <span class="vg-listen__art">${art(it.cover, it.title, "small")}</span>
-    <span class="vg-listen__txt"><b>${esc(it.title)}</b><small>${esc(lineFor(it))}</small>
+    <span class="vg-listen__txt" data-detail="${esc(it.uri)}"><b>${esc(it.title)}</b><small>${esc(lineFor(it))}</small>
       ${p !== null ? `<span class="vg-bar"><i style="width:${(p * 100).toFixed(1)}%"></i></span>` : ""}</span>
   </button>`;
+}
+
+/**
+ * Kor Arti' (plan §7): the school's song-learning site, opened as itself, because the licence is
+ * for the site and there is no API. Shown only when the kiosk URL carries `?korarti=1`, which a
+ * parent sets alongside the kiosk's allowlist (ansible kiosk_extra_urls). The link is Kor Arti's
+ * own Feide sign-in, which lands on its front page; Shift+Esc on the kiosk brings her back.
+ */
+const KORARTI = "https://www.korarti.no/simplesaml/module.php/saml/sp/login/default-sp?ReturnTo=%2F";
+const korArti = new URLSearchParams(location.search).get("korarti") === "1";
+
+function doorTile(): string {
+  return `<section class="vg-sec vg-sec--door" aria-labelledby="vg-h-door">
+    <h2 class="vg-h" id="vg-h-door">Øv og lek</h2>
+    <div class="vg-doors">
+    <button class="vg-door" type="button" data-nav data-key="door:spill" data-door="spill">
+      <span class="vg-door__mark vg-door__mark--spill" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></span>
+      <span class="vg-door__txt"><b>Spill og øv</b><small>Matte, norsk og engelsk · du velger trinn</small><small class="vg-door__home"><kbd>L</kbd></small></span>
+    </button>
+    ${korArti ? `<button class="vg-door" type="button" data-nav data-key="door:korarti" data-door="korarti">
+      <span class="vg-door__mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18.5a2.5 2.5 0 1 1-2-2.45V6.2l11-2.2v11.5a2.5 2.5 0 1 1-2-2.45V8.1l-7 1.4z"/></svg></span>
+      <span class="vg-door__txt"><b>Kor Arti'</b><small>Sanger fra skolen · logg inn med Feide</small><small class="vg-door__home">Hjem igjen: <kbd>Shift</kbd> + <kbd>Esc</kbd></small></span>
+    </button>` : ""}</div></section>`;
+}
+
+/** Leaving the wall for the site: the record pauses first, so the two never sing over each other. */
+async function openDoor(): Promise<void> {
+  if (shown().state === "playing") await api.playPause();
+  location.assign(KORARTI);
 }
 
 /** The rows a parent filled. A row with nothing in it is not drawn at all — never an empty box. */
@@ -203,45 +275,67 @@ function renderLower(): void {
   const { radio, podcast, audiobook } = state.shelves;
   const listening = listeningOrder(podcast, audiobook);
   keepFocus(lower, () => {
-    lower.innerHTML =
+    lower.innerHTML = doorTile() +
       (radio.length ? `<section class="vg-sec vg-sec--radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
       (listening.length ? `<section class="vg-sec vg-sec--listen" aria-labelledby="vg-h-listen">
         <h2 class="vg-h" id="vg-h-listen">${podcast.length && audiobook.length ? "Hørespill, podkast og bøker" : podcast.length ? "Hørespill og podkast" : "Lydbøker"}</h2>
         <div class="vg-listens">${listening.map(listenTile).join("")}</div></section>` : "");
   });
-  lower.hidden = !radio.length && !listening.length;
+  lower.hidden = false;
 }
 
 // ── now playing ──────────────────────────────────────────────────────
 const shown = (): NowPlaying => (state.hope && Date.now() < state.hope.until ? state.hope.np : state.np);
 
-function volumePips(): string {
-  return `<span class="vg-vol" role="img" aria-label="Lydstyrke ${state.step} av ${api.VOLUME_STEPS}">${
-    Array.from({ length: api.VOLUME_STEPS }, (_, i) => `<i${i < state.step ? " class=on" : ""}></i>`).join("")}</span>`;
+/**
+ * The volume: a real control, not a gauge. Quieter and louder at the ends, and the bar between
+ * them can be pressed or dragged to any step. When it has focus, ← and → move it; + and − work
+ * from anywhere, as before. It is redrawn in place (paintVolume) so a drag is never cut short
+ * by the dock re-rendering under the pointer.
+ */
+function volumeControl(key: string): string {
+  return `<div class="vg-vol" role="slider" tabindex="0" data-nav data-key="${key}" data-vol aria-label="Lydstyrke"
+      aria-valuemin="0" aria-valuemax="${api.VOLUME_STEPS}">
+    <button class="vg-vol__end" type="button" tabindex="-1" data-vol-by="-1" aria-label="Lavere">${I.quiet}</button>
+    <span class="vg-vol__track" data-vol-track>${Array.from({ length: api.VOLUME_STEPS }, () => "<i></i>").join("")}</span>
+    <button class="vg-vol__end" type="button" tabindex="-1" data-vol-by="1" aria-label="Høyere">${I.loud}</button>
+  </div>`;
+}
+
+function paintVolume(): void {
+  for (const v of Array.from(document.querySelectorAll<HTMLElement>("[data-vol]"))) {
+    v.setAttribute("aria-valuenow", String(state.step));
+    v.setAttribute("aria-valuetext", state.step ? `${state.step} av ${api.VOLUME_STEPS}` : "Av");
+    v.querySelectorAll("i").forEach((i, n) => i.classList.toggle("on", n < state.step));
+  }
 }
 
 let dockShape = "";
 function renderDock(): void {
   const np = shown();
-  const shape = np.state === "idle" ? `idle|${state.step}` : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${state.step}`;
+  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.track}`;
   if (shape !== dockShape) {
     dockShape = shape;
     keepFocus(dock, () => {
       dock.dataset.state = np.state;
       dock.innerHTML = np.state === "idle"
-        ? `<span class="vg-dock__idle">Stille. Velg noe på veggen, eller trykk <kbd>/</kbd> for å søke.</span>${volumePips()}`
-        : `<span class="vg-dock__art">${art(np.cover, np.title, "small")}</span>
+        ? `<span class="vg-dock__idle">Stille. Velg noe på veggen, eller trykk <kbd>/</kbd> for å søke.</span>${volumeControl("vol")}`
+        : `<button class="vg-dock__open" type="button" data-nav data-key="np" data-open-now aria-label="Det som spilles nå: ${esc(np.title)}">
+          <span class="vg-dock__art">${art(np.cover, np.title, "small")}</span>
           <span class="vg-dock__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
             ${np.duration ? `<span class="vg-bar vg-bar--dock"><i data-np-bar></i></span>` : `<span class="vg-dock__live"><i></i>Direkte</span>`}</span>
-          <span class="vg-dock__time" data-np-time></span>
+          <span class="vg-dock__time" data-np-time></span></button>
           <button class="vg-dock__btn vg-dock__btn--main" type="button" data-nav data-key="toggle" data-toggle
             aria-label="${np.state === "paused" ? "Spill" : "Pause"}">${np.state === "paused" ? I.play : I.pause}</button>
           ${np.duration ? `<button class="vg-dock__btn" type="button" data-nav data-key="next" data-next aria-label="Neste">${I.next}</button>` : ""}
-          <span class="vg-dock__keys"><kbd>Mellomrom</kbd> ${np.state === "paused" ? "spill" : "pause"}</span>
-          ${volumePips()}`;
+          ${volumeControl("vol")}`;
     });
+    paintVolume();
     markPlaying();
+    renderLytt();
+    if (sheet?.kind === "now") renderSheet();
+    else if (sheet) markTracks();
   }
   tick();
 }
@@ -250,10 +344,13 @@ function tick(): void {
   const np = shown();
   if (np.state === "idle") return;
   const e = elapsedNow(np, state.hope && Date.now() < state.hope.until ? Date.now() : state.polledAt, Date.now());
-  const bar = dock.querySelector<HTMLElement>("[data-np-bar]");
-  if (bar && np.duration) bar.style.transform = `scaleX(${Math.min(1, e / np.duration).toFixed(4)})`;
-  const t = dock.querySelector<HTMLElement>("[data-np-time]");
-  if (t) t.textContent = np.duration ? `${clock(e)} / ${clock(np.duration)}` : clock(e);
+  const f = np.duration ? Math.min(1, e / np.duration).toFixed(4) : "0";
+  for (const bar of Array.from(document.querySelectorAll<HTMLElement>("[data-np-bar]"))) bar.style.transform = `scaleX(${f})`;
+  for (const t of Array.from(document.querySelectorAll<HTMLElement>("[data-np-time]"))) t.textContent = np.duration ? `${clock(e)} / ${clock(np.duration)}` : clock(e);
+  for (const t of Array.from(document.querySelectorAll<HTMLElement>("[data-np-at]"))) t.textContent = clock(e);
+  for (const t of Array.from(document.querySelectorAll<HTMLElement>("[data-np-left]"))) t.textContent = np.duration ? `−${clock(np.duration - e)}` : "";
+  const lb = lyttHost.querySelector<HTMLElement>("[data-lytt-bar]");
+  if (lb && np.duration) lb.style.transform = `scaleX(${Math.min(1, e / np.duration).toFixed(4)})`;
 }
 
 function markPlaying(): void {
@@ -271,21 +368,21 @@ async function poll(): Promise<void> {
 }
 
 // ── doing things ─────────────────────────────────────────────────────
-function play(uri: string): void {
+function play(uri: string, from?: api.WallTrack): void {
   const it = byUri.get(uri);
   if (!it) return;
   // The record already on: Enter resumes it if paused and otherwise leaves it alone.
-  if (playingUri() === uri && shown().state !== "idle") {
+  if (!from && playingUri() === uri && shown().state !== "idle") {
     if (shown().state === "paused") togglePause();
     return;
   }
   const np: NowPlaying = it.kind === "album"
-    ? { ...api.IDLE, state: "playing", uri, title: it.album.title, sub: it.album.artist, cover: it.album.cover }
+    ? { ...api.IDLE, state: "playing", uri, title: from?.title ?? it.album.title, sub: it.album.artist, cover: it.album.cover, track: from?.n ?? null }
     : { ...api.IDLE, state: "playing", uri, title: it.item.title, sub: lineFor(it.item), cover: it.item.cover,
         elapsed: it.item.position, duration: it.item.duration };
   state.hope = { np, until: Date.now() + 5000 };
   renderDock();
-  void api.play(uri, state.step).then((ok) => {
+  void api.play(uri, state.step, from).then((ok) => {
     if (ok && it.kind === "album") void api.played(uri);
     if (!ok) state.hope = null;
     setTimeout(() => void poll(), 700);
@@ -306,16 +403,37 @@ function next(): void {
   void api.next().then(() => setTimeout(() => void poll(), 600));
 }
 
+function previous(): void {
+  if (shown().state === "idle") return;
+  void api.previous().then(() => setTimeout(() => void poll(), 600));
+}
+
 const STEP_KEY = "veggen.volume";
-function setStep(d: number): void {
-  const s = Math.max(0, Math.min(api.VOLUME_STEPS, state.step + d));
+function setStep(d: number): void { setStepTo(state.step + d); }
+
+function setStepTo(to: number): void {
+  const s = Math.max(0, Math.min(api.VOLUME_STEPS, to));
   if (s === state.step) return;
   state.step = s;
   try { localStorage.setItem(STEP_KEY, String(s)); } catch { /* a private window: the server's start level next time */ }
-  dockShape = "";
-  renderDock();
+  paintVolume();
   if (shown().state !== "idle") void api.volume(s);
 }
+
+// Pressing or dragging along the bar. Captured, so a drag that leaves the bar keeps working.
+document.addEventListener("pointerdown", (e) => {
+  const track = (e.target as HTMLElement).closest<HTMLElement>("[data-vol-track]");
+  if (!track) return;
+  e.preventDefault();
+  const at = (x: number) => { const r = track.getBoundingClientRect(); setStepTo(stepAt((x - r.left) / r.width, api.VOLUME_STEPS)); };
+  at(e.clientX);
+  track.setPointerCapture(e.pointerId);
+  const move = (m: PointerEvent) => at(m.clientX);
+  const up = () => { track.removeEventListener("pointermove", move); track.removeEventListener("pointerup", up); track.removeEventListener("pointercancel", up); };
+  track.addEventListener("pointermove", move);
+  track.addEventListener("pointerup", up);
+  track.addEventListener("pointercancel", up);
+});
 
 /** Pinning from the palette: on the wall at once, and in the store a moment later. */
 function pin(r: SearchAlbum): void {
@@ -357,12 +475,12 @@ type Dir = "left" | "right" | "up" | "down";
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
 /** The nearest control that lies that way from `from`: past its edge, and closest in line. */
-function nearest(dir: Dir, scope: ParentNode, from: HTMLElement): HTMLElement | null {
+function nearest(dir: Dir, scope: ParentNode, from: HTMLElement, selector = "[data-nav]"): HTMLElement | null {
   const r = from.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   const horizontal = dir === "left" || dir === "right";
   let best: HTMLElement | null = null, bestScore = Infinity;
-  for (const e of Array.from(scope.querySelectorAll<HTMLElement>("[data-nav]"))) {
+  for (const e of Array.from(scope.querySelectorAll<HTMLElement>(selector))) {
     if (e === from || !e.getClientRects().length || e.closest("[inert],[hidden]")) continue;
     const q = e.getBoundingClientRect();
     const dx = q.left + q.width / 2 - cx, dy = q.top + q.height / 2 - cy;
@@ -504,9 +622,28 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-play],[data-pin],[data-toggle],[data-next],[data-open-search],[data-close]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view]");
   if (!t) return;
+  if (t.dataset.seasonYes !== undefined) return acceptSeason();
+  if (t.dataset.seasonNo !== undefined) return dismissSeason();
+  if (t.dataset.volBy) return setStep(Number(t.dataset.volBy));
+  if (t.dataset.closeSheet !== undefined) return closeSheet();
+  if (t.dataset.detail) { e.stopPropagation(); return openSheet({ kind: "detail", uri: t.dataset.detail }); }
+  if (t.dataset.openNow !== undefined) return openSheet({ kind: "now" });
+  if (t.dataset.openClock !== undefined) return openSheet({ kind: "clock" });
+  if (t.dataset.door === "spill") { openGames(); return; }
+  if (t.dataset.door) { void openDoor(); return; }
+  if (t.dataset.openDay !== undefined) return openSheet({ kind: "day", view: "dag" });
+  if (t.dataset.dayView) { sheet = { kind: "day", view: t.dataset.dayView as "dag" | "uke" }; renderSheet(); return; }
+  if (t.dataset.prev !== undefined) return previous();
+  if (t.dataset.track) {
+    const a = sheet?.kind === "detail" ? byUri.get(sheet.uri) : null;
+    const tr = a?.kind === "album" ? a.album.tracks?.find((x) => String(x.n) === t.dataset.track) : undefined;
+    if (a?.kind === "album" && tr) play(a.album.uri, tr);
+    return;
+  }
   if (t.dataset.close !== undefined) return closePalette();
+  if (t.dataset.openTema !== undefined) return openTema();
   if (t.dataset.openSearch !== undefined) return openPalette();
   if (t.dataset.toggle !== undefined) return togglePause();
   if (t.dataset.next !== undefined) return next();
@@ -517,6 +654,7 @@ app.addEventListener("click", (e) => {
   }
   if (t.dataset.play) {
     const uri = t.dataset.play;
+    if (sheet) { play(uri); return; }
     if (state.open) {
       // From the palette: play, close, and land on the record if it is on her wall.
       const onWall = wallAlbums().some((a) => a.uri === uri) || state.shelves.radio.concat(state.shelves.podcast, state.shelves.audiobook).some((x) => x.uri === uri);
@@ -533,9 +671,32 @@ const VOL_UP = new Set(["+", "=", "AudioVolumeUp"]);
 const VOL_DOWN = new Set(["-", "_", "AudioVolumeDown"]);
 
 document.addEventListener("keydown", (e) => {
+  const was = rest;
+  wake();
+  if (spillOpen()) return spillKey(e);
   if (state.open) return paletteKey(e);
+  if (temaOpen) return temaKey(e);
+  if (sheet) return sheetKey(e);
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  // From the listening scene the first key only brings the wall back — except the ones that
+  // answer the music itself, which work from anywhere.
+  if (was === "lytt" && !(e.key === " " || VOL_UP.has(e.key) || VOL_DOWN.has(e.key))) { e.preventDefault(); return; }
   if (e.key === "/" || e.key === "s" || e.key === "S") { e.preventDefault(); openPalette(); return; }
+  if (e.key === "t" || e.key === "T") { e.preventDefault(); openTema(); return; }
+  // I: about the thing she is on. N: what is playing now.
+  if (e.key === "i" || e.key === "I") {
+    const uri = (document.activeElement as HTMLElement | null)?.dataset.play;
+    if (uri) { e.preventDefault(); openSheet({ kind: "detail", uri }); }
+    return;
+  }
+  if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openSheet({ kind: "now" }); return; }
+  if (e.key === "k" || e.key === "K") { e.preventDefault(); openSheet({ kind: "clock" }); return; }
+  if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
+  if (plan && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
+  if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
+    e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
+  }
   if (e.key === " ") { e.preventDefault(); togglePause(); return; }
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
@@ -556,6 +717,600 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("keyup", (e) => { if (e.key === " " && !state.open) e.preventDefault(); });
 document.addEventListener("focusin", () => tint());
 
+// ── themes: hers to choose ───────────────────────────────────────────
+const TEMA_KEY = "veggen.tema";
+let tema: TemaId = "puss";
+let temaOpen = false;
+let temaBefore: TemaId = "puss";
+let klokkeBefore: KlokkeId = "klassisk";
+
+function applyTema(id: TemaId): void {
+  document.documentElement.dataset.tema = id;
+  paintWeather();
+}
+
+function openTema(): void {
+  if (temaOpen || state.open) return;
+  temaOpen = true;
+  temaBefore = tema;
+  klokkeBefore = klokke;
+  state.returnTo = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
+  home.inert = true;
+  dock.inert = true;
+  temaHost.innerHTML = `<div class="vg-scrim vg-scrim--clear" data-close-tema></div>
+    <div class="vg-tema" role="dialog" aria-modal="true" aria-labelledby="vg-tema-h">
+      <h2 class="vg-tema__h" id="vg-tema-h">Hvilken farge skal veggen ha?</h2>
+      <div role="radiogroup" aria-labelledby="vg-tema-h">
+        <div class="vg-tema__row">${TEMA.filter((t) => !("season" in t)).map(swatch).join("")}</div>
+        <h3 class="vg-tema__sub">Årstider</h3>
+        <div class="vg-tema__row">${TEMA.filter((t) => "season" in t).map(swatch).join("")}</div>
+      </div>
+      <h3 class="vg-tema__sub" id="vg-klokke-h">Klokke</h3>
+      <div class="vg-tema__row" role="radiogroup" aria-labelledby="vg-klokke-h">${KLOKKE.map((k) => `
+        <button class="vg-swatch vg-swatch--klokke" type="button" role="radio" data-pick-klokke="${k.id}" aria-checked="${k.id === klokke}"${k.id === klokke ? " data-on" : ""}>
+          <span class="vg-swatch__clock" aria-hidden="true">${clockSvg(k.id)}</span>
+          <span class="vg-swatch__name">${esc(k.name)}</span>
+        </button>`).join("")}
+      </div>
+      <footer class="vg-tema__foot"><span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> prøv</span><span><kbd>Enter</kbd> velg</span><span><kbd>Esc</kbd> angre</span></footer>
+    </div>`;
+  temaHost.querySelector<HTMLElement>(`[data-pick-tema="${tema}"]`)?.focus();
+}
+
+/** Trying a face is choosing it until Esc: the dot follows what is on the wall. */
+function markKlokke(): void {
+  for (const b of Array.from(temaHost.querySelectorAll<HTMLElement>("[data-pick-klokke]"))) {
+    const on = b.dataset.pickKlokke === klokke;
+    b.toggleAttribute("data-on", on);
+    b.setAttribute("aria-checked", String(on));
+  }
+}
+
+function swatch(t: (typeof TEMA)[number]): string {
+  const now = "season" in t && seasonTema(seasonAt(new Date())) === t.id;
+  return `<button class="vg-swatch" type="button" role="radio" data-tema="${t.id}" data-pick-tema="${t.id}"
+      aria-checked="${t.id === tema}"${t.id === tema ? " data-on" : ""}>
+    <span class="vg-swatch__wall" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
+    <span class="vg-swatch__name">${esc(t.name)}${now ? `<em>nå</em>` : ""}</span>
+  </button>`;
+}
+
+/** keep: she chose what she is looking at. Otherwise the wall goes back to what it was. */
+function closeTema(keep: boolean): void {
+  if (!temaOpen) return;
+  temaOpen = false;
+  if (keep) {
+    try { localStorage.setItem(KLOKKE_KEY, klokke); } catch { /* the parent's default next time */ }
+    tema = (document.documentElement.dataset.tema as TemaId) ?? tema;
+    try { localStorage.setItem(TEMA_KEY, tema); } catch { /* the parent's default next time */ }
+  } else {
+    applyTema(temaBefore);
+    applyKlokke(klokkeBefore);
+  }
+  temaHost.innerHTML = "";
+  home.inert = false;
+  dock.inert = false;
+  const back = state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]`) : null;
+  focus(back ?? firstOnWall());
+  tint();
+}
+
+function temaKey(e: KeyboardEvent): void {
+  const all = Array.from(temaHost.querySelectorAll<HTMLElement>("[data-pick-tema],[data-pick-klokke]"));
+  const i = all.indexOf(document.activeElement as HTMLElement);
+  if (e.key === "Escape" || e.key === "t" || e.key === "T") { e.preventDefault(); closeTema(false); return; }
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); closeTema(true); return; }
+  if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+    e.preventDefault();
+    const cur = all[i < 0 ? 0 : i];
+    focus(nearest(e.key === "ArrowUp" ? "up" : "down", temaHost, cur) ?? cur);
+    return;
+  }
+  const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+  if (!d) return;
+  e.preventDefault();
+  const n = all[Math.max(0, Math.min(all.length - 1, (i < 0 ? 0 : i) + d))];
+  n.focus();
+}
+
+// Trying a theme is looking at it: focus (by key or by mouse) paints the wall.
+temaHost.addEventListener("focusin", (e) => {
+  const id = (e.target as HTMLElement).closest<HTMLElement>("[data-pick-tema]")?.dataset.pickTema as TemaId | undefined;
+  if (id) applyTema(id);
+  const k = (e.target as HTMLElement).closest<HTMLElement>("[data-pick-klokke]")?.dataset.pickKlokke as KlokkeId | undefined;
+  if (k) { applyKlokke(k); markKlokke(); }
+});
+temaHost.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest("[data-close-tema]")) return closeTema(false);
+  const sw = t.closest<HTMLElement>("[data-pick-tema]");
+  if (sw) { applyTema(sw.dataset.pickTema as TemaId); closeTema(true); }
+  const kw = t.closest<HTMLElement>("[data-pick-klokke]");
+  if (kw) { applyKlokke(kw.dataset.pickKlokke as KlokkeId); closeTema(true); }
+});
+
+// ── rest ─────────────────────────────────────────────────────────────
+let lastInputAt = Date.now();
+let rest: Rest = "awake";
+
+function setRest(r: Rest): void {
+  if (r === rest) return;
+  const from = rest;
+  rest = r;
+  if (from === "drift") settleHome();
+  if (r === "lytt") { renderLytt(); tintFromDock(); }
+  vg().dataset.rest = r;
+  if (r === "awake") tint();
+}
+
+/** Leaving the drift: ease the wall home from wherever the breath had it, never a jump. */
+function settleHome(): void {
+  const now = getComputedStyle(home).transform;
+  if (!now || now === "none") return;
+  home.animate([{ transform: now }, { transform: "none" }], { duration: 650, easing: "cubic-bezier(.16, 1, .3, 1)" });
+}
+
+function wake(): void {
+  lastInputAt = Date.now();
+  setRest("awake");
+}
+
+/** `?hvile=drift` or `?hvile=lytt` holds the wall at rest, for screenshots and for the parent to look. */
+const restPin = new URLSearchParams(location.search).get("hvile");
+
+function checkRest(): void {
+  if (restPin === "drift" || restPin === "lytt") return setRest(restPin);
+  setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", state.open || temaOpen || !!sheet || spillOpen()));
+}
+
+let lyttShape = "";
+function renderLytt(): void {
+  const np = shown();
+  const shape = `${np.uri}|${np.title}|${np.sub}|${np.cover?.lg ?? ""}|${!!np.duration}`;
+  if (shape === lyttShape) return;
+  lyttShape = shape;
+  lyttHost.innerHTML = np.state === "idle" ? "" : `
+    <div class="vg-lytt__rec">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
+    <div class="vg-lytt__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
+      ${np.duration ? `<span class="vg-lytt__bar"><i data-lytt-bar></i></span>` : `<span class="vg-lytt__live"><i></i>Direkte</span>`}</div>`;
+  tick();
+}
+
+/** Where the rings leave from: the record in the listening scene, or its sleeve on the wall. */
+function ringOrigin(): { x: number; y: number } | null {
+  const el = rest === "lytt"
+    ? lyttHost.querySelector<HTMLElement>(".vg-lytt__rec")
+    : document.querySelector<HTMLElement>(".vg-cover[data-playing], .vg-radio[data-playing] .vg-radio__art");
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > innerHeight) return null;
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+for (const ev of ["pointermove", "pointerdown", "wheel"] as const) {
+  document.addEventListener(ev, () => wake(), { passive: true });
+}
+
+// ── the clock ────────────────────────────────────────────────────────
+const ROMAN = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
+
+/**
+ * A face, drawn on a 100-unit dial. The hands carry data-hand and are turned by paintClock, so
+ * every face on the page (the top bar, the picker's swatches, the big clock) keeps time at once.
+ */
+function clockSvg(face: KlokkeId, cls = ""): string {
+  const pos = (i: number, r: number) => {
+    const a = (i / 12) * Math.PI * 2;
+    return [50 + Math.sin(a) * r, 50 - Math.cos(a) * r].map((v) => v.toFixed(2));
+  };
+  const ticks = (every: number, from: number, to: number, hourFrom: number) => Array.from({ length: 60 }, (_, i) =>
+    i % every ? "" : `<line class="vg-clock__tick${i % 5 ? "" : " is-hour"}" x1="50" y1="${i % 5 ? from : hourFrom}" x2="50" y2="${to}" transform="rotate(${i * 6} 50 50)"/>`).join("");
+  const nums = (list: (string | number)[], r: number, size: string) => list.map((n, i) => {
+    const [x, y] = pos(i, r);
+    return n === "" ? "" : `<text class="vg-clock__num vg-clock__num--${size}" x="${x}" y="${y}">${n}</text>`;
+  }).join("");
+  let marks = "";
+  switch (face) {
+    case "klassisk": marks = ticks(1, 7, 9.5, 6).replace(/y2="9.5"( transform="rotate\((0|30|60|90|120|150|180|210|240|270|300|330) )/g, 'y2="13"$1') + nums([12, "", "", 3, "", "", 6, "", "", 9, "", ""], 31, "m"); break;
+    case "tall": marks = ticks(5, 6, 10, 6) + nums([12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 33, "m"); break;
+    // Minutes round the rim, outside a thin ring; the hours inside it, where the short hand reaches.
+    case "laer": marks = ticks(1, 11.5, 13.5, 11) + nums(["00", "05", 10, 15, 20, 25, 30, 35, 40, 45, 50, 55], 42, "s") + nums([12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 27, "l"); break;
+    case "romersk": marks = ticks(5, 6, 9, 6) + nums(ROMAN, 34, "r"); break;
+    case "enkel": marks = Array.from({ length: 12 }, (_, i) => `<line class="vg-clock__bar" x1="50" y1="${i % 3 ? 7 : 5}" x2="50" y2="${i % 3 ? 13 : 17}" transform="rotate(${i * 30} 50 50)"/>`).join(""); break;
+  }
+  return `<svg class="vg-clock__face vg-clock__face--${face}${cls ? ` ${cls}` : ""}" viewBox="0 0 100 100" aria-hidden="true">
+    <circle class="vg-clock__rim" cx="50" cy="50" r="47"/>${face === "laer" ? `<circle class="vg-clock__ring" cx="50" cy="50" r="37.8"/>` : ""}
+    ${marks}
+    <line class="vg-clock__h" data-hand="h" x1="50" y1="54" x2="50" y2="${face === "laer" ? 31 : 28}"/>
+    <line class="vg-clock__m" data-hand="m" x1="50" y1="56" x2="50" y2="${face === "laer" ? 13 : 15}"/>
+    ${face === "enkel" ? "" : `<line class="vg-clock__s" data-hand="s" x1="50" y1="60" x2="50" y2="12"/>`}
+    <circle class="vg-clock__pin" cx="50" cy="50" r="3.2"/>
+  </svg>`;
+}
+
+const KLOKKE_KEY = "veggen.klokke";
+let klokke: KlokkeId = "klassisk";
+function applyKlokke(id: KlokkeId): void {
+  klokke = id;
+  for (const host of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-face]"))) host.innerHTML = clockSvg(id, host.dataset.clockFace);
+  paintClock();
+}
+/** A wall clock she is learning to read, and the digital time and date beside it to check. */
+function paintClock(): void {
+  const d = new Date();
+  const h = clockHands(d);
+  for (const el of Array.from(document.querySelectorAll<SVGElement>("[data-hand]"))) {
+    el.setAttribute("transform", `rotate(${h[el.dataset.hand as "h" | "m" | "s"].toFixed(2)} 50 50)`);
+  }
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-time]"))) el.textContent = digital(d);
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-sec]"))) el.textContent = `:${String(d.getSeconds()).padStart(2, "0")}`;
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-date]"))) el.textContent = dateLine(d);
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-words]"))) el.textContent = timeInWords(d);
+}
+
+// ── sheets: an album's own page, and what is playing now ─────────────
+type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" };
+let sheet: Sheet | null = null;
+
+function openSheet(s: Sheet): void {
+  if (s.kind === "detail" && !byUri.has(s.uri)) return;
+  if (s.kind === "now" && shown().state === "idle") return;
+  if (!sheet) state.returnTo = (document.activeElement as HTMLElement | null)?.dataset.key ?? state.returnTo;
+  if (state.open) { state.open = false; palHost.innerHTML = ""; }
+  sheet = s;
+  home.inert = true;
+  dock.inert = true;
+  renderSheet();
+  sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus();
+}
+
+function closeSheet(): void {
+  if (!sheet) return;
+  sheet = null;
+  sheetHost.innerHTML = "";
+  home.inert = false;
+  dock.inert = false;
+  const back = state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]`) : null;
+  focus(back ?? firstOnWall());
+}
+
+const npBlock = (np: NowPlaying) => np.duration
+  ? `<div class="vg-sheet__prog"><span class="vg-sheet__bar"><i data-np-bar></i></span>
+      <span class="vg-sheet__times"><span data-np-at></span><span data-np-left></span></span></div>`
+  : `<div class="vg-sheet__prog"><span class="vg-dock__live vg-sheet__live"><i></i>Direkte</span><span class="vg-sheet__times"><span data-np-at></span></span></div>`;
+
+function trackList(a: WallAlbum): string {
+  if (!a.tracks?.length) return "";
+  return `<ol class="vg-tracks">${a.tracks.map((t) => `<li><button class="vg-track" type="button" data-nav data-key="t:${t.n}" data-track="${t.n}">
+      <span class="vg-track__n">${t.n}</span><span class="vg-track__t">${esc(t.title)}</span><span class="vg-track__now" aria-hidden="true">${I.eq}</span></button></li>`).join("")}</ol>`;
+}
+
+/** The playing track, marked in an open album page, without redrawing it under her focus. */
+function markTracks(): void {
+  const np = shown();
+  const uri = sheet?.kind === "detail" ? sheet.uri : np.uri;
+  for (const b of Array.from(sheetHost.querySelectorAll<HTMLElement>("[data-track]"))) {
+    b.toggleAttribute("data-playing", np.state !== "idle" && np.uri === uri && String(np.track) === b.dataset.track);
+  }
+}
+
+function renderSheet(): void {
+  if (!sheet) return;
+  const np = shown();
+  let body = "";
+  if (sheet.kind === "day") {
+    body = sheet.view === "uke" ? weekBody() : dayBody();
+  } else if (sheet.kind === "clock") {
+    body = `<div class="vg-sheet__clock" data-clock-face="vg-clock__face--big"></div>
+      <div class="vg-sheet__main vg-sheet__main--clock">
+        <p class="vg-sheet__kind" data-clock-date></p>
+        <h2 class="vg-sheet__h vg-sheet__h--clock"><span data-clock-time></span><span class="vg-clock__sec" data-clock-sec></span></h2>
+        <p class="vg-sheet__words" data-clock-words></p>
+        <p class="vg-sheet__hint">Den korte viseren viser timene. Den lange viser minuttene.</p>
+      </div>`;
+  } else if (sheet.kind === "now") {
+    if (np.state === "idle") { closeSheet(); return; }
+    const it = np.uri ? byUri.get(np.uri) : undefined;
+    const album = it?.kind === "album" ? it.album : null;
+    body = `<div class="vg-sheet__art">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
+      <div class="vg-sheet__main">
+        <p class="vg-sheet__kind">Spilles nå${album ? ` · ${esc(album.title)}` : ""}</p>
+        <h2 class="vg-sheet__h">${esc(np.title)}</h2>
+        <p class="vg-sheet__sub">${esc(np.sub)}</p>
+        ${npBlock(np)}
+        <div class="vg-sheet__ctl">
+          ${np.duration ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:prev" data-prev aria-label="Forrige">${I.prev}</button>` : ""}
+          <button class="vg-dock__btn vg-dock__btn--main vg-sheet__btn vg-sheet__btn--main" type="button" data-nav data-key="s:toggle" data-toggle data-sheet-first
+            aria-label="${np.state === "paused" ? "Spill" : "Pause"}">${np.state === "paused" ? I.play : I.pause}</button>
+          ${np.duration ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:next" data-next aria-label="Neste">${I.next}</button>` : ""}
+          ${volumeControl("s:vol")}
+        </div>
+        ${album ? trackList(album) : ""}
+      </div>`;
+  } else {
+    const it = byUri.get(sheet.uri)!;
+    const on = isPlaying(sheet.uri);
+    const verb = on && np.state !== "paused" ? "Spilles nå" : on ? "Fortsett" : it.kind === "listen" && it.item.position ? "Fortsett" : it.kind === "listen" && it.item.kind === "radio" ? "Lytt" : "Spill";
+    if (it.kind === "album") {
+      const a = it.album;
+      const n = a.tracks?.length ?? 0;
+      body = `<div class="vg-sheet__art">${art(a.cover, a.title)}</div>
+        <div class="vg-sheet__main">
+          <p class="vg-sheet__kind">Album${a.year ? ` · ${a.year}` : ""}${n ? ` · ${n} spor` : ""}</p>
+          <h2 class="vg-sheet__h">${esc(a.title)}</h2>
+          <p class="vg-sheet__sub">${esc(a.artist)}</p>
+          <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(a.uri)}" data-sheet-first>${I.play}<span>${verb}</span></button></div>
+          ${trackList(a)}
+        </div>`;
+    } else {
+      const x = it.item;
+      const p = progressOf(x);
+      body = `<div class="vg-sheet__art${x.kind === "radio" ? " vg-sheet__art--round" : x.kind === "audiobook" ? " vg-sheet__art--book" : ""}">${art(x.cover, x.title, x.kind === "radio" ? "round" : x.cover ? "wall" : "small")}</div>
+        <div class="vg-sheet__main">
+          <p class="vg-sheet__kind">${esc(KIND_NAME[x.kind])}${x.duration && x.kind !== "radio" ? ` · ${duration(x.duration)}` : ""}</p>
+          <h2 class="vg-sheet__h">${esc(x.title)}</h2>
+          <p class="vg-sheet__sub">${esc(x.kind === "podcast" && x.episode ? `${x.episode} · ${x.sub}` : x.sub || lineFor(x))}</p>
+          ${p !== null ? `<div class="vg-sheet__prog"><span class="vg-sheet__bar"><i style="transform:scaleX(${p.toFixed(4)})"></i></span>
+            <span class="vg-sheet__times"><span>${clock(x.position)}</span><span>${duration(x.duration! - x.position)} igjen</span></span></div>` : ""}
+          <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(x.uri)}" data-sheet-first>${I.play}<span>${verb}</span></button></div>
+        </div>`;
+    }
+  }
+  keepFocus(sheetHost, () => {
+    sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
+      <section class="vg-sheet vg-sheet--${sheet!.kind}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : "Om"}">
+        <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
+        ${body}
+      </section>`;
+  });
+  paintVolume();
+  markTracks();
+  if (sheet.kind === "clock") applyKlokke(klokke);
+  tick();
+}
+
+function sheetKey(e: KeyboardEvent): void {
+  if (sheet?.kind === "day" && (e.key === "u" || e.key === "U" || e.key === "d" || e.key === "D")) {
+    e.preventDefault();
+    const want = e.key.toLowerCase() === "u" ? "uke" : "dag";
+    if (sheet.view === want) closeSheet(); else { sheet = { kind: "day", view: want }; renderSheet(); sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus(); }
+    return;
+  }
+  if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "k" || e.key === "K") && sheet?.kind === "clock")) {
+    e.preventDefault(); closeSheet(); return;
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === " ") { e.preventDefault(); togglePause(); return; }
+  if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
+  if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
+  const cur = document.activeElement as HTMLElement | null;
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && cur?.dataset.vol !== undefined) {
+    e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
+  }
+  const d = DIRS[e.key];
+  if (!d) return;
+  e.preventDefault();
+  const scope = sheetHost.querySelector<HTMLElement>(".vg-sheet")!;
+  if (!cur || !scope.contains(cur)) { focus(scope.querySelector<HTMLElement>("[data-sheet-first]")); return; }
+  // The track list is a column: up and down walk it in order, wherever the eye is.
+  if (cur.dataset.track && (d === "up" || d === "down")) {
+    const all = Array.from(scope.querySelectorAll<HTMLElement>("[data-track]"));
+    const i = all.indexOf(cur);
+    focus(d === "down" ? all[i + 1] ?? cur : all[i - 1] ?? scope.querySelector<HTMLElement>("[data-sheet-first]"));
+    return;
+  }
+  focus(nearest(d, scope, cur) ?? cur);
+}
+
+// ── her day and week, from the school's plan (plan §7) ───────────────
+let plan: api.Ukeplan | null = null;
+
+const dmy = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
+const longDate = (iso: string) => dateLine(dmy(iso));
+
+/** The chip in the top bar: one line, "Nå: Norsk · så Tema", "I morgen: Turdag". */
+function paintToday(): void {
+  const chip = document.querySelector<HTMLElement>("[data-open-day]");
+  if (!chip) return;
+  const line = dayHeadline(plan, new Date());
+  chip.hidden = !line;
+  const out = chip.querySelector<HTMLElement>("[data-today-line]")!;
+  if (line && out.textContent !== line) out.textContent = line;
+}
+
+function dayTabs(view: "dag" | "uke"): string {
+  return `<div class="vg-daytabs" role="tablist">
+    <button type="button" role="tab" data-nav data-key="s:tab-dag" data-day-view="dag" aria-selected="${view === "dag"}"${view === "dag" ? " data-sheet-first" : ""}>Hva skjer i dag? <kbd>D</kbd></button>
+    <button type="button" role="tab" data-nav data-key="s:tab-uke" data-day-view="uke" aria-selected="${view === "uke"}"${view === "uke" ? " data-sheet-first" : ""}>Uka <kbd>U</kbd></button>
+  </div>`;
+}
+
+function lessonRows(day: api.PlanDay, live: boolean): string {
+  const hm = digital(new Date());
+  const { now, next } = live ? lessonNow(day, hm) : { now: null, next: null };
+  return `<ol class="vg-plan">${day.lessons.map((l, i) => `<li class="vg-plan__row${l.pause ? " is-pause" : ""}${i === now ? " is-now" : ""}${i === next && now === null ? " is-next" : ""}${live && l.end <= hm ? " is-done" : ""}">
+      <span class="vg-plan__t">${esc(l.start)}</span><span class="vg-plan__what">${esc(l.title)}</span>${i === now ? `<em>nå</em>` : ""}</li>`).join("")}
+    ${day.ends ? `<li class="vg-plan__row is-end"><span class="vg-plan__t">${esc(day.ends)}</span><span class="vg-plan__what">Skolen slutter</span></li>` : ""}</ol>`;
+}
+
+function dayBody(): string {
+  const now = new Date();
+  const f = focusDay(plan, now);
+  const day = f && plan!.days.find((d) => d.date === f.date);
+  const hw = f && plan ? homeworkFor(plan, f.date) : [];
+  const soon = upcoming(plan, now, 30).slice(0, 4);
+  const topics = plan?.topics ?? [];
+  return `<div class="vg-day">
+    ${dayTabs("dag")}
+    <div class="vg-day__cols">
+      <section class="vg-day__main">
+        <p class="vg-sheet__kind">${f ? `${esc(f.label)} · ${esc(longDate(f.date))}` : esc(dateLine(now))}</p>
+        ${day ? lessonRows(day, f!.label === "I dag") : `<p class="vg-day__none">Ingen skole i planen nå.</p>`}
+      </section>
+      <aside class="vg-day__side">
+        ${hw.length ? `<h3 class="vg-day__h">Lekse${f!.label === "I dag" ? " til i dag" : f!.label === "I morgen" ? " til i morgen" : ` til ${esc(f!.label.toLocaleLowerCase("nb"))}`}</h3>
+          <ul class="vg-day__list">${hw.map((h) => `<li><b>${esc(h.weekly ? "Ukelekse" : "Lekse")}</b> ${esc(h.text)}${h.optional ? `<small>Valgfritt: ${esc(h.optional)}</small>` : ""}</li>`).join("")}</ul>` : ""}
+        ${soon.length ? `<h3 class="vg-day__h">Snart</h3>
+          <ul class="vg-day__list vg-day__soon">${soon.map((e) => `<li><b>${esc(e.title)}</b><span>${esc(countdown(e.date, now))}${e.time ? ` kl. ${esc(e.time)}` : ""}</span><small>${esc(longDate(e.date))}</small></li>`).join("")}</ul>` : ""}
+        ${topics.length ? `<h3 class="vg-day__h">Vi lærer om</h3>
+          <ul class="vg-day__list vg-day__topics">${topics.map((t) => `<li><b>${esc(t.subject)}</b> ${esc(t.text)}</li>`).join("")}</ul>` : ""}
+      </aside>
+    </div>
+  </div>`;
+}
+
+function weekBody(): string {
+  const now = new Date();
+  const f = focusDay(plan, now);
+  const anchor = f ? dmy(f.date) : now;
+  const days = weekOf(anchor).slice(0, 5);
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const col = (d: Date) => {
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const day = plan?.days.find((x) => x.date === iso);
+    const ev = plan?.events.filter((e) => e.date === iso) ?? [];
+    const hw = plan ? plan.homework.filter((h) => h.due === iso) : [];
+    return `<div class="vg-week__day${iso === today ? " is-today" : ""}${iso < today ? " is-past" : ""}">
+      <h3 class="vg-week__h">${esc(dayName(d))} <span>${d.getDate()}.</span></h3>
+      ${ev.map((e) => `<p class="vg-week__ev">${esc(e.title)}${e.time ? ` <span>kl. ${esc(e.time)}</span>` : ""}</p>`).join("")}
+      ${day ? `<ul class="vg-week__list">${day.lessons.filter((l) => !l.pause).map((l) => `<li><span>${esc(l.start)}</span>${esc(l.title)}</li>`).join("")}</ul>
+        ${day.ends ? `<p class="vg-week__end">Ferdig ${esc(day.ends)}</p>` : ""}` : `<p class="vg-week__none">Ingen plan</p>`}
+      ${hw.length ? `<p class="vg-week__hw">Lekse</p>` : ""}
+    </div>`;
+  };
+  return `<div class="vg-day">
+    ${dayTabs("uke")}
+    <p class="vg-sheet__kind">Uke ${isoWeek(anchor)}</p>
+    <div class="vg-week">${days.map(col).join("")}</div>
+  </div>`;
+}
+
+async function refreshPlan(): Promise<void> {
+  plan = await api.ukeplan();
+  paintToday();
+  if (sheet?.kind === "day") renderSheet();
+}
+
+// ── Øv og lek: the games (spill/, plan §8) ───────────────────────────
+let spillStars: Record<string, number> = {};
+
+/**
+ * The games sleep when the wall goes to dusk: after 19:00 the door says so, kindly, and opens
+ * nothing. Open at 19:00 sharp, a round she is in the middle of carries on to its end.
+ */
+function openGames(): void {
+  if (spillOpen() || state.open || temaOpen) return;
+  if (sheet) closeSheet();
+  state.returnTo = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
+  if (document.documentElement.dataset.lys === "kveld" && new URLSearchParams(location.search).get("lys") !== "kveld") {
+    toastLine("Spillene sover nå. De våkner klokka 7.");
+    return;
+  }
+  home.inert = true;
+  dock.inert = true;
+  openSpill({
+    root: spillHost,
+    stars: () => spillStars,
+    report: async (round) => {
+      const s = await api.spillRound(round);
+      if (s) spillStars = s;
+      return s;
+    },
+    close: closeGames,
+    nearest: (d, scope, from) => nearest(d, scope, from, "[data-sp-nav]"),
+  });
+  void api.spill().then((s) => { spillStars = s; });
+}
+
+function closeGames(): void {
+  closeSpill();
+  spillHost.innerHTML = "";
+  home.inert = false;
+  dock.inert = false;
+  const back = state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]`) : null;
+  focus(back ?? firstOnWall());
+}
+
+spillHost.addEventListener("click", (e) => { spillClick(e); });
+spillHost.addEventListener("submit", (e) => spillSubmit(e));
+
+/** A line that says something and goes again, over the wall. */
+function toastLine(text: string): void {
+  document.querySelector(".vg-toast")?.remove();
+  const t = document.createElement("div");
+  t.className = "vg-toast";
+  t.setAttribute("role", "status");
+  t.textContent = text;
+  vg().append(t);
+  setTimeout(() => t.remove(), 4000);
+}
+
+// ── seasons: offered, never imposed ──────────────────────────────────
+const SEASON_KEY = "veggen.season-offered";
+
+/**
+ * When a season turns and she is not already wearing it, the wall offers it once: a small card
+ * by the theme button, "Det er jul! Vil du ha jul på veggen?". Yes paints it and keeps it; no,
+ * or ignoring it for a minute, and it is not asked again this season.
+ */
+function offerSeason(): void {
+  const season = seasonAt(new Date());
+  const id = seasonTema(season);
+  const stamp = `${new Date().getFullYear()}-${season}`;
+  let asked: string | null = null;
+  try { asked = localStorage.getItem(SEASON_KEY); } catch { return; }
+  if (asked === stamp || tema === id || new URLSearchParams(location.search).has("tema")) return;
+  const name = TEMA.find((t) => t.id === id)!.name;
+  const line = season === "jul" ? "Det er jul!" : `Nå er det ${name.toLocaleLowerCase("nb")}.`;
+  const card = document.createElement("div");
+  card.className = "vg-season";
+  card.dataset.tema = id;
+  card.setAttribute("role", "status");
+  card.innerHTML = `<span class="vg-season__wall vg-swatch__wall" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
+    <span class="vg-season__txt"><b>${esc(line)}</b><small>Vil du ha ${esc(name.toLocaleLowerCase("nb"))} på veggen?</small></span>
+    <button class="vg-season__btn" type="button" data-season-yes>Ja takk</button>
+    <button class="vg-season__btn vg-season__btn--no" type="button" data-season-no>Nei</button>`;
+  vg().append(card);
+  try { localStorage.setItem(SEASON_KEY, stamp); } catch { /* asked again next time; harmless */ }
+  setTimeout(dismissSeason, 60_000);
+}
+function dismissSeason(): void { document.querySelector(".vg-season")?.remove(); }
+function acceptSeason(): void {
+  const id = (document.querySelector<HTMLElement>(".vg-season")?.dataset.tema ?? "") as TemaId;
+  dismissSeason();
+  if (!TEMA.some((t) => t.id === id)) return;
+  tema = id;
+  applyTema(id);
+  try { localStorage.setItem(TEMA_KEY, id); } catch { /* kept for this visit */ }
+  tint();
+}
+
+/**
+ * The seasonal themes' own weather: a slow snowfall for jul and vinter, a few leaves for høst.
+ * Twenty-odd small elements on long transform-only loops, behind everything she can touch,
+ * and nothing at all under reduced motion.
+ */
+function paintWeather(): void {
+  const id = document.documentElement.dataset.tema;
+  const kind = id === "jul" || id === "vinter" ? "snow" : id === "host" ? "leaf" : id === "var" ? "petal" : "";
+  let layer = document.getElementById("vg-weather");
+  if (!kind) { layer?.remove(); return; }
+  if (layer?.dataset.kind === kind) return;
+  layer?.remove();
+  layer = document.createElement("div");
+  layer.id = "vg-weather";
+  layer.className = `vg-weather vg-weather--${kind}`;
+  layer.dataset.kind = kind;
+  layer.setAttribute("aria-hidden", "true");
+  const n = kind === "snow" ? 28 : 12;
+  // Fixed, not random: the same quiet pattern every time she opens it.
+  layer.innerHTML = Array.from({ length: n }, (_, i) => {
+    const x = (i * 37.3) % 100, dur = 26 + ((i * 7) % 19), delay = -((i * 13.7) % dur), size = 0.6 + ((i * 5) % 7) / 6, sway = 2 + (i % 4);
+    return `<i style="--x:${x.toFixed(1)}vw;--d:${dur}s;--t:${delay.toFixed(1)}s;--z:${size.toFixed(2)};--w:${sway}vw"></i>`;
+  }).join("");
+  document.getElementById("vg")?.prepend(layer);
+}
+
 // ── light ────────────────────────────────────────────────────────────
 function applyLight(): void {
   document.documentElement.dataset.lys = lightFor(location.search, new Date());
@@ -564,11 +1319,33 @@ function applyLight(): void {
 // ── boot ─────────────────────────────────────────────────────────────
 applyLight();
 setInterval(applyLight, 60_000);
+try { klokke = klokkeFor(localStorage.getItem(KLOKKE_KEY), location.search); } catch { klokke = klokkeFor(null, location.search); }
+applyKlokke(klokke);
+setInterval(paintClock, 1000);
+setTimeout(offerSeason, 4000);
+
+try { tema = temaFor(localStorage.getItem(TEMA_KEY), location.search); } catch { tema = temaFor(null, location.search); }
+applyTema(tema);
+setInterval(checkRest, 1000);
+startSilk({
+  canvas: document.getElementById("vg-silk") as HTMLCanvasElement,
+  origin: ringOrigin,
+  stage: () => (rest === "lytt" ? "lytt" : "wall"),
+  wallLine: () => {
+    const r = grid.getBoundingClientRect();
+    const top = Math.max(r.top, 0), bottom = Math.min(r.bottom, innerHeight * 0.75);
+    return bottom > top ? (top + bottom) / 2 : innerHeight * 0.4;
+  },
+  palette: vg(),
+});
 
 void (async () => {
   // Served only to her profile (server/home.ts); a stale tab on another profile goes home.
   const p = await api.profile();
   if (p && !(p.gate === "open-with-review" && p.text && p.search)) { location.replace("/"); return; }
+  const title = wallTitle(p?.label);
+  document.getElementById("vg-title")!.textContent = title;
+  document.title = title;
 
   try {
     const saved = Number(localStorage.getItem(STEP_KEY));
@@ -594,6 +1371,9 @@ void (async () => {
   setInterval(() => { if (!document.hidden) tick(); }, 1000);
   setInterval(() => { if (!document.hidden) void refreshWall(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
+  void refreshPlan();
+  setInterval(() => { if (!document.hidden) void refreshPlan(); }, 15 * 60_000);
+  setInterval(() => { if (!document.hidden) { paintToday(); if (sheet?.kind === "day" && sheet.view === "dag") renderSheet(); } }, 30_000);
 
   // Review hooks for the parent and for screenshots: ?q= opens search with a query.
   const q = new URLSearchParams(location.search).get("q");

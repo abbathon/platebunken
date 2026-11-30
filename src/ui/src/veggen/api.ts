@@ -9,12 +9,16 @@
 
 export interface Cover { sm: string; lg: string }
 
+export interface WallTrack { n: number; title: string; uri: string | null }
+
 export interface WallAlbum {
   uri: string;
   artist: string;
   title: string;
   year: number | null;
   cover: Cover | null;
+  /** The number line, for the album's own page. Search results have none yet. */
+  tracks?: WallTrack[];
 }
 
 export interface SearchAlbum extends WallAlbum { pinned: boolean }
@@ -45,7 +49,28 @@ export interface NowPlaying {
   cover: Cover | null;
 }
 
-export interface Profile { id: string; gate: string; text: boolean; search: boolean }
+/** Her school plan as the server keeps it (store/ukeplan.ts); null until a parent uploads one. */
+export interface PlanLesson { start: string; end: string; title: string; parts: string[]; pause: boolean }
+export interface PlanDay { date: string; week: number; lessons: PlanLesson[]; ends: string | null }
+export interface PlanHomework { week: number; due: string | null; weekly: boolean; text: string; optional: string | null }
+export interface PlanEvent { date: string; time: string | null; title: string }
+export interface Ukeplan {
+  weeks: number[]; days: PlanDay[]; homework: PlanHomework[]; reading: string[];
+  topics: { subject: string; text: string }[]; goals: { subject: string; text: string }[];
+  messages: string[]; events: PlanEvent[]; updatedAt: string;
+}
+export const ukeplan = () => get<Ukeplan | null>("/api/ukeplan", null);
+
+/** Her best stars per "game:level", and a finished round reported (store/practice.ts). */
+export const spill = async () => (await get<{ stars: Record<string, number> }>("/api/spill", { stars: {} })).stars;
+export async function spillRound(r: { game: string; subject: string; level: number; right: number; asked: number; seconds: number }): Promise<Record<string, number> | null> {
+  try {
+    const res = await fetch("/api/spill/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r) });
+    return res.ok ? ((await res.json()).stars ?? null) : null;
+  } catch { return null; }
+}
+
+export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
 
 async function get<T>(path: string, fallback: T): Promise<T> {
   try {
@@ -96,7 +121,11 @@ export const speakerConfig = () =>
   get<{ configured: boolean; ceiling: number; start: number } | null>("/api/speaker/config", null);
 
 export const VOLUME_STEPS = 7;
-export const play = (uri: string, step: number) => post("/api/speaker/play", { uri, step, steps: VOLUME_STEPS });
+export const play = (uri: string, step: number, from?: WallTrack) => post("/api/speaker/play", {
+  uri, step, steps: VOLUME_STEPS,
+  ...(from ? (from.uri ? { startUri: from.uri } : { startIndex: from.n - 1 }) : {}),
+});
+export const previous = () => post("/api/speaker/previous");
 export const playPause = () => post("/api/speaker/playpause");
 export const next = () => post("/api/speaker/next");
 export const volume = (step: number) => post("/api/speaker/volume", { step, steps: VOLUME_STEPS });

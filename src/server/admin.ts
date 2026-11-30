@@ -299,6 +299,9 @@ const ADMIN_HTML = `<!doctype html>
 
   /* ── Uke ─────────────────────────────────────────────────────── */
   .week-help { color: var(--dim); font-size: 13.5px; line-height: 1.5; margin: 12px 0 0; }
+  .plan-up { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 0 0; }
+  .plan-up .btn { cursor: pointer; }
+  .plan-status { color: var(--dim); font-size: 13.5px; line-height: 1.5; }
   .week-row { flex-wrap: wrap; }
   .week-row .meta { flex: 1 1 140px; }
   .week-btns { display: flex; gap: 6px; flex: none; }
@@ -514,6 +517,11 @@ const ADMIN_HTML = `<!doctype html>
 
 <section id="view-week" role="tabpanel" aria-labelledby="tab-week" hidden>
   <div class="seg" id="week-who" role="group" aria-label="Profil" hidden></div>
+  <div class="plan-up">
+    <label class="btn" for="plan-file">Last opp ukeplan fra skolen (PDF)</label>
+    <input id="plan-file" type="file" accept="application/pdf,.pdf" hidden>
+    <span class="plan-status" id="plan-status" role="status"></span>
+  </div>
   <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
   <div id="week-body"><p class="empty">Laster…</p></div>
 </section>
@@ -1972,6 +1980,27 @@ const ADMIN_HTML = `<!doctype html>
     });
   }
 
+  /**
+   * The school's ukeplan, as the PDF came (plan §7). Read on the server; the PDF is not kept.
+   * The answer says what was found, so a plan that read wrong is seen here and not on her wall.
+   */
+  $("plan-file").addEventListener("change", function () {
+    var f = this.files && this.files[0];
+    this.value = "";
+    if (!f || !weekProfile) return;
+    var status = $("plan-status");
+    status.textContent = "Leser " + f.name + " …";
+    fetch("/api/review/ukeplan?profile=" + encodeURIComponent(weekProfile), {
+      method: "POST", headers: { "content-type": "application/pdf" }, body: f,
+    }).then(function (r) { return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }); })
+      .then(function (out) {
+        if (!out.ok) { status.textContent = "Kunne ikke lese planen: " + out.error; return; }
+        var ev = (out.events || []).map(function (e) { return e.title + " " + e.date.slice(8) + "." + e.date.slice(5, 7) + (e.time ? " kl. " + e.time : ""); });
+        status.textContent = "Uke " + out.weeks.join(" og ") + ": " + out.days + " skoledager, " + out.homework + " lekser" +
+          (ev.length ? ", og " + ev.join(", ") : "") + ". Den er på veggen.";
+      }).catch(function (e) { status.textContent = "Kunne ikke sende planen: " + e.message; });
+  });
+
   function loadWeek() {
     if (!weekProfile) return;
     var seq = ++weekSeq;
@@ -2040,9 +2069,33 @@ const ADMIN_HTML = `<!doctype html>
     return row;
   }
 
+  var GAME_NAME = { regn: "Regnestjerner", klokke: "Klokka", tall: "Tallmønster", kalender: "Kalender", stav: "Stav ordet", rim: "Rim og stavelser",
+    ordklasse: "Ordklasser", tegn: "Skilletegn", ordbok: "Ordbok", ord: "Words", spell: "Spell it", setning: "Sentence builder" };
+  var SUBJECT = { matte: "Matte", norsk: "Norsk", engelsk: "Engelsk", naturfag: "Naturfag", samfunnsfag: "Samfunnsfag" };
+
+  /** Øv og lek (plan §8): minutes per subject, and per game how often, how well, at which grades. */
+  function renderPractice(pr) {
+    if (!pr || !pr.games || !pr.games.length) return;
+    var box = el("div", "practice");
+    var mins = Object.keys(pr.minutes).map(function (k) { return (SUBJECT[k] || k) + " " + pr.minutes[k] + " min"; }).join(" · ");
+    box.appendChild(el("h2", null, "Øvd (" + mins + ")"));
+    pr.games.forEach(function (g) {
+      var pct = g.asked ? Math.round((g.right / g.asked) * 100) : 0;
+      var row = el("div", "mini week-row");
+      var meta = el("div", "meta");
+      meta.appendChild(el("div", "artist", GAME_NAME[g.game] || g.game));
+      meta.appendChild(el("div", "sub", (SUBJECT[g.subject] || g.subject) + " · " + g.rounds + (g.rounds === 1 ? " runde" : " runder") +
+        " · " + pct + " % riktig · " + g.levels.map(function (l) { return l + "."; }).join(", ") + " trinn"));
+      row.appendChild(meta);
+      box.appendChild(row);
+    });
+    weekBody.appendChild(box);
+  }
+
   function renderWeek(d) {
     weekBody.textContent = "";
     var pinned = d.pinned || [], played = d.played || [];
+    renderPractice(d.practice);
     if (!pinned.length && !played.length) {
       weekBody.appendChild(el("p", "empty", "Ingenting satt opp eller spilt de siste 7 dagene."));
       return;

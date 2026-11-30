@@ -5,6 +5,53 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- Veggen moves: the theme's light drifts over the wall, the sun crosses the room in four minutes
+  and every hung sleeve's shadow turns with it. After a quiet minute the wall drifts slowly, or,
+  with something playing, gives way to a listening scene: the record hung on silk drawn from the
+  music (the kiosk's own visualiser feed), with a ring leaving it on each beat. Any key brings
+  the wall back; under reduced motion none of it runs.
+- Veggen themes: Puss, Leire, Salvie, Rosé, Papir and Indigo, each with its own dusk. She picks
+  one herself (T, or Tema in the top bar; arrows preview, Enter keeps, Esc undoes); a parent's
+  default rides in the kiosk URL as `?tema=`. `?hvile=drift|lytt` holds the rest states for review.
+- Veggen's own clock: an analog face and the 24-hour time with seconds, with the day and date
+  in Norwegian ("Mandag 30. november").
+- Her wall is titled with her name ("Adas vegg", Norwegian genitive). `/api/profile` now carries
+  the label for an open-with-review profile only; his answer is unchanged.
+- A record's own page: press its title (or I) for the cover, year, the whole track list (any track
+  plays from there) and Spill. Stations, podcasts and books get theirs too, with how far she got.
+- What is playing now: press the bar (or N) for the large cover, a progress bar with time gone and
+  time left, previous / pause / next, the volume and the album's tracks with the current one marked.
+- The seasons: Jul, Vinter, Vår, Sommer and Høst in the theme picker, the current one marked
+  "nå" and offered once as it turns. Jul and Vinter snow, Høst drops leaves, Vår petals.
+- Clock faces, chosen in the theme picker: Klassisk, Alle tall, Læreklokke (minutes round the
+  rim, a short blue hour hand and a long red minute hand), Romertall and Enkel; `?klokke=` is the
+  parent's default. Pressing the clock (or K) opens it large, with the time in words the way it
+  is taught ("Klokka er ti på halv åtte").
+- Kor Arti' on her wall: a "Syng med" door to the school's song site (Feide sign-in), shown when
+  the kiosk URL carries `?korarti=1`. The record on the speaker pauses before she leaves.
+- The school's ukeplan, read from its PDF: every lesson and break with its times, when school
+  ends, homework by the day it is due (the optional part apart), the week's topics and goals,
+  and the messages, with dated ones ("Turdag mandag 7. desember", "… klokken 17.00") as events.
+  Upload it at /admin → Uke, or check one with `pb ukeplan <pdf>`; `--profile <id> --write` keeps
+  it. A new plan replaces the weeks it covers. The reader is our own (src/ukeplan/pdftext.ts,
+  node:zlib only), so there is still no runtime dependency. The PDF itself is not kept.
+- Her day on the wall, from the ukeplan: a headline in the top bar ("Nå: Norsk · så Tema",
+  "I morgen: Turdag"); "Hva skjer i dag?" (D) with the timetable and now marked, homework, what
+  is coming with a countdown (julaften too) and the week's topics; and Uka (U), the five days.
+- Øv og lek: twelve small games on her wall, tied to the curriculum in force (LK20: MAT01-06,
+  NOR01-08, ENG01-06, read from Udir's data). Matte: Regnestjerner, Klokka, Tallmønster,
+  Kalender. Norsk: Stav ordet, Rim og stavelser, Ordklasser, Skilletegn, Ordbok. Engelsk:
+  Words, Spell it, Sentence builder. She picks the game and the grade (2.–7.), rounds of ten,
+  stars that only go up, a wrong answer shown kindly. L opens them; they sleep after 19:00.
+  Her rounds are kept per profile (`/api/spill`), and /admin → Uke shows the week's practice.
+- Kiosk: `kiosk_extra_urls` lets a parent allow named sites on one kiosk (empty by default). While
+  it is set, the policy's home page is the kiosk URL and Shift+Esc or Home brings the kiosk back.
+
+### Changed
+- Veggen's volume is a control rather than a gauge: quieter / louder at the ends, and the bar
+  can be pressed or dragged to any step (← → when it has focus; + and − still work everywhere).
+
 ### Changed
 - The crate's Docker volume is external, so `docker compose down -v` can never delete it.
 

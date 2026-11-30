@@ -128,6 +128,12 @@ test("a kiosk bound by ?profile= gets a cookie, and the cookie selects her wall"
   assert.equal((await call("/api/profile", { cookie })).json.gate, "open-with-review");
 });
 
+test("her profile carries its label, for her wall's title; his answer is exactly what it was", async (t) => {
+  const { call } = await serve(t);
+  assert.equal((await call("/api/profile", { profile: SIS })).json.label, "child B");
+  assert.equal("label" in (await call("/api/profile")).json, false);
+});
+
 test("an unknown profile is a 404, never a fallback to his crate", async (t) => {
   const { call } = await serve(t);
   assert.equal((await call("/api/crate", { profile: "nobody" })).status, 404);
@@ -288,4 +294,36 @@ test("a speaker nobody else has gets past the check (and on to Music Assistant)"
   assert.equal((await call("/api/speaker/target", { profile: SIS, body: { playerId: "player-free" } })).status, 503);
   // Re-choosing his own speaker is not a clash with himself.
   assert.equal((await call("/api/speaker/target", { body: { playerId: "player-his" } })).status, 503);
+});
+
+/* ── her school plan (plan §7) ───────────────────────────────────────── */
+import { saveUkeplan } from "../store/ukeplan.ts";
+
+test("a school plan is taken only for a profile with a wall, and something that is not one is a 422", async (t) => {
+  const { call } = await serve(t);
+  assert.equal((await call("/api/review/ukeplan", { body: "not a pdf" })).status, 409, "his profile has no wall");
+  const r = await call(`/api/review/ukeplan?profile=${SIS}`, { body: "not a pdf" });
+  assert.equal(r.status, 422);
+  assert.equal(r.json.ok, false);
+});
+
+test("her wall reads her plan; his crate gets none", async (t) => {
+  const { db, call } = await serve(t);
+  assert.equal((await call("/api/ukeplan", { profile: SIS })).json, null);
+  saveUkeplan(db, SIS, { weeks: [49], days: [{ date: "2026-11-30", week: 49, ends: "13:00", lessons: [] }], homework: [], reading: [], topics: [], goals: [], messages: [] });
+  assert.deepEqual((await call("/api/ukeplan", { profile: SIS })).json.weeks, [49]);
+  assert.equal((await call("/api/ukeplan")).json, null);
+});
+
+/* ── her games (plan §8) ─────────────────────────────────────────────── */
+test("she records a round and gets her stars; the digest shows the practice; his crate has none", async (t) => {
+  const { call } = await serve(t);
+  const r = await call("/api/spill/round", { profile: SIS, body: { game: "regn", subject: "matte", level: 2, right: 10, asked: 10, seconds: 120 } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.stars, { "regn:2": 3 });
+  assert.equal((await call("/api/spill/round", { profile: SIS, body: { game: "regn", subject: "matte", level: 2, right: 11, asked: 10, seconds: 1 } })).status, 400);
+  assert.deepEqual((await call("/api/spill", { profile: SIS })).json.stars, { "regn:2": 3 });
+  const d = (await call(`/api/review/digest?profile=${SIS}&days=7`)).json;
+  assert.deepEqual(d.practice.minutes, { matte: 2 });
+  assert.equal((await call("/api/spill/round", { body: { game: "regn", subject: "matte", level: 2, right: 1, asked: 1, seconds: 1 } })).status, 409);
 });

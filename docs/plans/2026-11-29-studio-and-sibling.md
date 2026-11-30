@@ -245,6 +245,21 @@ an option**:
 3. **Bought 2026-11-29:** 2 × MIC VOX and 2 × TP-Link UH700, one of each per room. Her room
    still needs the 3.5 mm to RCA cable from the XPS headphone jack to the Stanmore III.
 
+### Veggen ideas, all accepted by the parent (2026-11-29), to grill one by one
+
+1. Lyrics in the listening scene ("Synge" under the big cover, LRCLIB cached on the server).
+2. Sing-along in the same scene: her voice as a second line of light beside the music's silk.
+3. "Nylig spilt": her last records as a row above the radio.
+4. Shelves she builds herself ("Dansemusikk", "Rolig"), pinned from search like the wall.
+5. Sleep timer: "stop after this record" or 30 min, the wall dimming as it runs down.
+6. Morning greeting: at 07:00 dusk eases to day with "God morgen".
+7. Record of the week: one cover a parent chose, hung apart with a short note.
+8. Album page: → on a cover shows its tracks, so she can start from a favourite song.
+9. The moving sun and shadows on his crate too, quieter for his dark themes.
+10. **An alarm clock, integrated with Home Assistant** so the parent can change it there and build
+    automations on it (asked 2026-11-29). Needs grilling first: who owns the time, what wakes
+    her, whether she can set it, which profiles. Entity IDs and tokens stay in `.env`, never in git.
+
 ## 3. Open, to grill later
 
 - Her laptop and the school session.
@@ -499,3 +514,120 @@ Variant A of `prototype/shelves-v2`, rebuilt against the server.
   themes have no night behaviour to follow.
 - **Keys:** arrows, Enter plays, Esc back to the top of the wall, Space pauses, `/` or `s`
   searches, `+`/`−` volume. The device asks her nothing; refused pins quietly do not happen.
+- **Motion and themes (2026-11-29, `feature/veggen-motion`).** The parent found the wall pretty
+  but static. Chosen: always-on, very slow ambient motion (theme light drifting; a sun whose
+  position turns the sleeves' shadows), a drift after a quiet minute, and while something plays,
+  a listening scene with a visualiser more refined than the crate's ("Silke", `veggen/sound.ts`,
+  same loopback feed). Themes are her own light wall paints, "less childish, prettier", each with
+  a dusk; she chooses (T), and `?tema=` in the kiosk URL is the parent's default.
+
+## 6. Alarm clock (decided 2026-11-29, not built)
+
+The parent asked for an alarm clock on the kiosks, controllable from Home Assistant so that
+automations can be built on it.
+
+- **Platebunken owns the alarm, one per profile/kiosk,** and announces it to HA with MQTT
+  discovery. This is the first piece of the MQTT bridge in ARCHITECTURE §12.8. It rings even
+  if HA is down.
+- **Entities per profile:**
+  - `time` (the alarm time);
+  - `switch` (on/off);
+  - `select` for the days (hverdager / alle dager / helg);
+  - `button`s for snooze and stop;
+  - a `sensor` for the state (av / venter / lyser / ringer / slumrer);
+  - an `event` (`ringing`, `snoozed`, `stopped`), so HA can, for example, fade up room lights.
+- **Names stay out of git.** Entity names and the broker credentials live in `.env` and
+  Bitwarden, never in git.
+- **What wakes her is her choice, made in Veggen:** a record from her wall or a radio
+  station, "light first" (the wall eases from dusk to day before any sound), or both. The
+  sound fades up gently from almost nothing to her normal level, never above the ceiling.
+- **Her control on the screen:**
+  - a small chip on the wall shows the next alarm;
+  - while it rings, Space snoozes (9 min) and Enter stops.
+  - The time, on/off and days are the parent's, in HA.
+- **A Zigbee button by the bed** (the parent's idea) needs nothing from Platebunken: an HA
+  automation presses the snooze or stop entity.
+- **His kiosk gets the same machinery, off by default.** If it is used, it shows only as a
+  picture, no text (PRODUCT.md).
+- **Before building, confirm:**
+  - that the broker exists, and who issues its credentials;
+  - that neither kiosk suspends at night (idle-watch);
+  - how a ring that arrives while something else is playing behaves;
+  - what happens to a ring that was missed while the server was down: it is skipped, never
+    played late.
+
+
+## 7. Veggen, second batch (asked 2026-11-30)
+
+**Built on `feature/veggen-motion`:** clock (analog and 24-hour with seconds, Norwegian date),
+her name as the title (from the profile label, never the repo), a real volume control, a page per
+record (title or I) and per station/podcast/book, the now-playing page (bar or N) with progress,
+previous/next and the track list, and five seasonal themes, offered once as each season turns.
+
+**Decided, not built (needs things only the owner can give):**
+
+- **Week calendar and "Hva skjer i dag?"** Events come from Home Assistant calendar entities. The
+  server reads them with an HA long-lived token over REST (`/api/calendars/<entity>`). Token and
+  entity ids live in `.env` only. The infra session's HA MCP cannot see calendars or ids.
+  "I dag" shows today's events, the weather, flag days and holidays with a countdown (jul, her
+  birthday from `.env`), and a note from the parent set from HA (an MQTT `text` entity, see §6)
+  or /admin, cleared at midnight. Name days only if the list's licence allows it: check first.
+- **Weather from yr.** MET Norway's Locationforecast for her place. Coordinates go in `.env`,
+  never the repo. Follow MET's terms of service (an identifying User-Agent, caching, If-Modified-Since;
+  read them before building). Drawn as a simple icon and words, not a chart.
+- **School timetable.** It arrives as a PDF every two weeks. A small CLI (`platebunken timetable
+  <pdf>`) extracts the table and writes the events to a local HA calendar (`calendar.create_event`),
+  so the week view has one source. Needs a sample PDF to build against.
+- **NRK radio.** Music Assistant's radiobrowser provider already finds the NRK stations
+  (verified 2026-11-30). They go on her radio shelf from /admin like any station; NRK Super and
+  NRK podcasts to check the same way.
+- **Audiobooks.** MA has no audiobook provider configured (verified: jellyfin, qobuz,
+  podcast_index and radiobrowser only, audiobook search returns 0). The options are the owner's:
+  Audiobookshelf as a new MA provider, or a Jellyfin books library if MA's Jellyfin provider serves it
+  (check MA's docs).
+- **Kor Arti'** (korarti.no, Norsk kulturskoleråd's song-learning site, school licence, Feide
+  login). No API, and the licence covers using it on the site. So a door on her wall ("Syng med")
+  opens the site itself in the kiosk, with a way home. Needs the kiosk's Chromium allowlist widened
+  to korarti.no and the Feide login domains, through Ansible and with the owner's go. She logs in
+  herself. No Feide credentials are stored on the kiosk.
+
+### 7a. Update 2026-11-30, later
+
+- **Built:** the ukeplan, end to end. The school's PDF is read on the server
+  (src/ukeplan/, its own zlib-based reader, no dependency), kept per profile, uploaded at
+  /admin → Uke or with `pb ukeplan`. Her wall shows a headline in the top bar ("Nå: Norsk · så
+  Tema", "I morgen: Turdag"), "Hva skjer i dag?" (D: the day's timetable with now marked,
+  homework, what is coming with a countdown including julaften, the week's topics) and Uka (U).
+  Clock faces (Klassisk, Alle tall, Læreklokke, Romertall, Enkel) and the big clock with the
+  time in words (K). The Kor Arti' door, with `kiosk_extra_urls` applied to kiosk-2.
+- **HA facts** (infra session, read-only token, 2026-11-30): weather comes from the met.no
+  integration, so the wall reads yr through HA, not MET directly. There is no Local Calendar,
+  so the timetable lives in Platebunken, not HA. The Mosquitto add-on is installed, and its
+  logins are HA users the owner makes. There is no audiobook source.
+- **Asked, not built:** favourite songs (a heart on the playing track, "Mine sanger"), notes
+  from the parent read aloud (TTS; HA's `tts` service, or the browser's own voices; check which
+  Norwegian voice is good enough), lyrics in the now-playing view (MA's lrclib provider is
+  configured), and a play history on her wall ("Hva spilte jeg?").
+- **To test on the device:** the Feide sign-in from kiosk-2. Her school may hand off to another
+  identity provider beyond feide.no; if so, add that host to her `kiosk_extra_urls`.
+
+## 8. Øv og lek: games from the curriculum (built 2026-11-30)
+
+Asked: "minigames based on the 2nd to 7th grade læreplan … educational being the main theme".
+Decided with the owner: she picks the level herself (2.–7. trinn, per game); quiet progress
+(stars per game and grade, only ever up); the parent sees the week in /admin → Uke; the games
+sleep when the wall goes to dusk (19:00).
+
+Source: LK20 as in force from 1 August 2026, MAT01-06 (aims after every grade), NOR01-08
+and ENG01-06 (after 2., 4. and 7.), from data.udir.no (kompetansemaalsett KV1021–KV1026,
+KV1107–KV1109, KV1030–KV1032). Every level in spill/games.ts names the aim set it serves.
+The old codes (MAT01-05, NOR01-07, ENG01-04) are expired.
+
+Next, not built: naturfag and samfunnsfag (NAT01-05, SAF01-05 aims fetched; e.g. kroppen,
+dyr og planter, årstider, kart og verdensdeler), listening games once a Norwegian/English voice
+is chosen (the same question as TTS notes, §7a), and programming/algorithms (MAT KV1023–KV1026),
+which want a different kind of game than a quiz.
+
+Also from 2026-11-30: kiosk.sh changes need the kiosk loop restarted to take effect (a
+restarted Chromium came back with the old --app URL). The role should restart the session
+loop when the script changes; until then a reboot carries it.
