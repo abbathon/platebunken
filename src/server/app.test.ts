@@ -128,6 +128,12 @@ test("a kiosk bound by ?profile= gets a cookie, and the cookie selects her wall"
   assert.equal((await call("/api/profile", { cookie })).json.gate, "open-with-review");
 });
 
+test("her profile carries its label, for her wall's title; his answer is exactly what it was", async (t) => {
+  const { call } = await serve(t);
+  assert.equal((await call("/api/profile", { profile: SIS })).json.label, "child B");
+  assert.equal("label" in (await call("/api/profile")).json, false);
+});
+
 test("an unknown profile is a 404, never a fallback to his crate", async (t) => {
   const { call } = await serve(t);
   assert.equal((await call("/api/crate", { profile: "nobody" })).status, 404);

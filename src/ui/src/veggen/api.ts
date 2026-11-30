@@ -9,12 +9,16 @@
 
 export interface Cover { sm: string; lg: string }
 
+export interface WallTrack { n: number; title: string; uri: string | null }
+
 export interface WallAlbum {
   uri: string;
   artist: string;
   title: string;
   year: number | null;
   cover: Cover | null;
+  /** The number line, for the album's own page. Search results have none yet. */
+  tracks?: WallTrack[];
 }
 
 export interface SearchAlbum extends WallAlbum { pinned: boolean }
@@ -45,7 +49,7 @@ export interface NowPlaying {
   cover: Cover | null;
 }
 
-export interface Profile { id: string; gate: string; text: boolean; search: boolean }
+export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
 
 async function get<T>(path: string, fallback: T): Promise<T> {
   try {
@@ -96,7 +100,11 @@ export const speakerConfig = () =>
   get<{ configured: boolean; ceiling: number; start: number } | null>("/api/speaker/config", null);
 
 export const VOLUME_STEPS = 7;
-export const play = (uri: string, step: number) => post("/api/speaker/play", { uri, step, steps: VOLUME_STEPS });
+export const play = (uri: string, step: number, from?: WallTrack) => post("/api/speaker/play", {
+  uri, step, steps: VOLUME_STEPS,
+  ...(from ? (from.uri ? { startUri: from.uri } : { startIndex: from.n - 1 }) : {}),
+});
+export const previous = () => post("/api/speaker/previous");
 export const playPause = () => post("/api/speaker/playpause");
 export const next = () => post("/api/speaker/next");
 export const volume = (step: number) => post("/api/speaker/volume", { step, steps: VOLUME_STEPS });

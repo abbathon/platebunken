@@ -14,6 +14,20 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - Veggen themes: Puss, Leire, Salvie, Rosé, Papir and Indigo, each with its own dusk. She picks
   one herself (T, or Tema in the top bar; arrows preview, Enter keeps, Esc undoes); a parent's
   default rides in the kiosk URL as `?tema=`. `?hvile=drift|lytt` holds the rest states for review.
+- Veggen's own clock: an analog face and the 24-hour time with seconds, with the day and date
+  in Norwegian ("Mandag 30. november").
+- Her wall is titled with her name ("Adas vegg", Norwegian genitive). `/api/profile` now carries
+  the label for an open-with-review profile only; his answer is unchanged.
+- A record's own page: press its title (or I) for the cover, year, the whole track list (any track
+  plays from there) and Spill. Stations, podcasts and books get theirs too, with how far she got.
+- What is playing now: press the bar (or N) for the large cover, a progress bar with time gone and
+  time left, previous / pause / next, the volume and the album's tracks with the current one marked.
+- The seasons: Jul, Vinter, Vår, Sommer and Høst in the theme picker, the current one marked
+  "nå" and offered once as it turns. Jul and Vinter snow, Høst drops leaves, Vår petals.
+
+### Changed
+- Veggen's volume is a control rather than a gauge: quieter / louder at the ends, and the bar
+  can be pressed or dragged to any step (← → when it has focus; + and − still work everywhere).
 
 ### Changed
 - The crate's Docker volume is external, so `docker compose down -v` can never delete it.
