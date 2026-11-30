@@ -5,6 +5,12 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- `GET /metrics` in Prometheus text for the infra repo's monitoring: `platebunken_up`,
+  `platebunken_build_info{version}`, `platebunken_review_queue` and `platebunken_review_flagged`.
+  Counts only. The alerts themselves (a daily nudge when flagged records wait) live in the infra
+  repo's Alertmanager; kiosk health was already covered there.
+
 ## [0.9.7] — 2026-11-30
 
 ### Security
