@@ -47,21 +47,13 @@
 /**
  * The same four digits that guard the settings screen on the device.
  *
- * **A child gate, not security**, and this file must not be read as claiming otherwise: the
- * code is compared in the page and is readable by anyone who opens the source. It stops a
- * four-year-old who reaches this URL from the kiosk browser, which is the actual risk — the
- * kiosk is locked to this origin, so /admin is one address bar away from the crate, and the
- * two buttons on it decide what music a child is allowed.
- *
- * Anyone else on the LAN is not the threat model and never was. The real boundaries are the
- * kiosk lockdown (§8), the network, and the fact that no credential reaches a page.
- *
- * The code comes from `config.gatePin` so both parent surfaces share one value.
+ * **The parent's login.** The page opens with NOTE_PIN, checked by the server
+ * (/api/review/login), which then sets an HttpOnly cookie for SESSION_DAYS (adminSession.ts).
+ * Every /api/review route requires it, so another device on the LAN gets nothing, and the
+ * dashboard never asks for a PIN again on that phone. No PIN is ever in the page.
  */
-export function adminHtml(gatePin: string): string {
-  // JSON.stringify, not quotes: the pin comes from the environment and must not be able to
-  // end the string literal it is pasted into.
-  return ADMIN_HTML.replace("__GATE_PIN__", JSON.stringify(String(gatePin)));
+export function adminHtml(): string {
+  return ADMIN_HTML;
 }
 
 const ADMIN_HTML = `<!doctype html>
@@ -510,6 +502,8 @@ const ADMIN_HTML = `<!doctype html>
   @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
   .pad { display: grid; grid-template-columns: repeat(3, 76px); gap: 12px; }
   .pad .del { background: transparent; color: var(--dim); font-size: 22px; }
+  .pad .ok { background: #3f6e3c; border-color: #5f9a58; font-size: 17px; font-weight: 650; }
+  .gate .gate-hint { font-size: 13px; max-width: 30ch; text-align: center; line-height: 1.45; }
   .pad button {
     width: 76px; height: 76px; border-radius: 999px; padding: 0; border: 1px solid var(--line);
     background: var(--no); font-weight: 700; font-size: 26px; line-height: 1;
@@ -557,9 +551,10 @@ const ADMIN_HTML = `<!doctype html>
 <body>
 <section class="gate" id="gate">
   <h1>Platebunken</h1>
-  <p id="gate-label" aria-live="polite">Kode</p>
+  <p id="gate-label" aria-live="polite">Foreldre-PIN</p>
   <div class="dots" id="dots"></div>
   <div class="pad" id="pad"></div>
+  <p class="gate-hint">Samme PIN som for meldinger. Telefonen husker deg i 90 dager.</p>
 </section>
 <div id="app" hidden>
 <header class="bar">
@@ -685,7 +680,6 @@ const ADMIN_HTML = `<!doctype html>
       <input id="note-from" maxlength="30" placeholder="Fra (valgfritt): pappa" aria-label="Fra">
       <span class="note-count" id="note-count">0/200</span>
     </div>
-    <input id="note-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="PIN for meldinger" aria-label="PIN for meldinger, ikke koden for å åpne siden" hidden>
     <div class="note-row">
       <button class="btn yes" type="submit" id="note-send">Send til veggen</button>
       <button class="btn" type="button" id="note-clear" hidden>Ta ned meldingen</button>
@@ -772,6 +766,18 @@ const ADMIN_HTML = `<!doctype html>
 (function () {
   "use strict";
   function $(id) { return document.getElementById(id); }
+  /*
+   * Every /admin call goes through here: a 401 from a parent route means the login ran out,
+   * and the keypad comes back rather than a page of quiet failures.
+   */
+  var rawFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    return rawFetch(input, init).then(function (r) {
+      var url = String(input && input.url ? input.url : input);
+      if (r.status === 401 && (url.indexOf("/api/review") >= 0 || url.indexOf("/api/profiles") >= 0)) relock();
+      return r;
+    });
+  };
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -2347,8 +2353,6 @@ const ADMIN_HTML = `<!doctype html>
    * page when it next loads, so a save offers that reload straight away (kioskCommands.ts).
    */
   var kset = { box: $("kset"), player: $("kset-player"), theme: $("kset-theme"), status: $("kset-status"), reload: $("kset-reload") };
-  var ksetPin = pinField();
-  kset.box.insertBefore(ksetPin, kset.reload);
   var ksetNow = null, ksetSeq = 0, ksetReload = false;
   function ksetPath(p) { return forScope(p); }
   function loadKset() {
@@ -2478,8 +2482,7 @@ const ADMIN_HTML = `<!doctype html>
     var kiosk = kioskOf[scope || defaultId];
     if (!kiosk) return;
     kset.reload.disabled = true;
-    sendKioskCommand(kiosk, "reload", ksetPin, function (t) { kset.status.textContent = t; }).then(function (q) {
-      if (!q) return;
+    sendKioskCommand(kiosk, "reload").then(function () {
       kset.reload.hidden = true; ksetReload = false;
       kset.status.textContent = kiosk + " laster siden på nytt innen et minutt.";
     }).catch(function (e) { showError(e.message); }).then(function () { kset.reload.disabled = false; });
@@ -2584,44 +2587,9 @@ const ADMIN_HTML = `<!doctype html>
     if (c.state === "taken") return "Kiosken hentet «" + what + "» kl. " + clock(c.takenAt) + ".";
     return "«" + what + "» ble aldri hentet: kiosken svarte ikke på ti minutter. Er den på?";
   }
-  /*
-   * Queue a kiosk command with NOTE_PIN (the server refuses without it: the LAN may hold guest
-   * devices). The PIN is the one notes use and is remembered the same way. With none stored,
-   * the PIN field is shown and the parent taps again; a wrong one is forgotten and asked for anew.
-   * Resolves to the queued command, or null when it was not sent.
-   */
-  function sendKioskCommand(kiosk, cmd, pinEl, say) {
-    var pin = storedPin() || pinEl.value.trim();
-    if (!pin) {
-      pinEl.hidden = false; pinEl.focus();
-      say("Skriv PIN for meldinger, og trykk igjen.");
-      return Promise.resolve(null);
-    }
-    return fetch("/api/review/kiosk-command", {
-      method: "POST", headers: { "content-type": "application/json", "x-platebunken-pin": pin },
-      body: JSON.stringify({ kiosk: kiosk, command: cmd })
-    }).then(function (r) {
-      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }).then(function (out) {
-        if (r.status === 401) {
-          try { localStorage.removeItem("pb.note.pin"); } catch (e) { /* storage blocked */ }
-          pinEl.value = ""; pinEl.hidden = false; pinEl.focus();
-          say("Feil PIN for meldinger. Prøv igjen.");
-          return null;
-        }
-        if (!out.ok) throw new Error(out.error || "Noe gikk galt.");
-        try { localStorage.setItem("pb.note.pin", pin); } catch (e) { /* asked again next time */ }
-        pinEl.value = ""; pinEl.hidden = true;
-        return out;
-      });
-    }, function (e) { throw new Error("Ingen kontakt med serveren: " + e.message); });
-  }
-  function pinField() {
-    var i = el("input", "field");
-    i.type = "password"; i.inputMode = "numeric"; i.autocomplete = "off"; i.maxLength = 12;
-    i.placeholder = "PIN for meldinger";
-    i.setAttribute("aria-label", "PIN for meldinger, ikke koden for å åpne siden");
-    i.hidden = true;
-    return i;
+  /** Queue a kiosk command. The login is the cookie; nothing to ask for here. */
+  function sendKioskCommand(kiosk, cmd) {
+    return post("/api/review/kiosk-command", { kiosk: kiosk, command: cmd });
   }
 
   function kioskActs(m) {
@@ -2630,8 +2598,6 @@ const ADMIN_HTML = `<!doctype html>
     var note = el("p", "kiosk-cmd", line || "");
     note.hidden = !line;
     var acts = el("div", "kiosk-acts");
-    var pinEl = pinField();
-    function say(t) { note.textContent = t; note.hidden = false; }
     ["reload", "restart", "reboot"].forEach(function (cmd) {
       var b = button("btn", CMD_WORD[cmd]);
       var timer = null;
@@ -2646,8 +2612,7 @@ const ADMIN_HTML = `<!doctype html>
         b.classList.remove("armed");
         b.textContent = CMD_WORD[cmd];
         b.disabled = true;
-        sendKioskCommand(m.kiosk, cmd, pinEl, say).then(function (q) {
-          if (!q) return;
+        sendKioskCommand(m.kiosk, cmd).then(function (q) {
           note.textContent = cmdLine({ command: cmd, state: "waiting", queuedAt: q.queuedAt });
           note.hidden = false;
           toast(m.kiosk + " " + CMD_SOON[cmd] + " innen et minutt.", {
@@ -2663,8 +2628,6 @@ const ADMIN_HTML = `<!doctype html>
       acts.appendChild(b);
     });
     wrap.appendChild(acts);
-    pinEl.style.marginTop = "8px";
-    wrap.appendChild(pinEl);
     wrap.appendChild(note);
     return wrap;
   }
@@ -2982,29 +2945,18 @@ const ADMIN_HTML = `<!doctype html>
    * NOTE_PIN (server pinGuard.ts): a real secret, unlike the gate PIN above. Asked for once and
    * kept on this phone; asked for again only when the server says it is wrong.
    */
-  var notePinEl = $("note-pin");
-  function storedPin() { try { return localStorage.getItem("pb.note.pin") || ""; } catch (e) { return ""; } }
-  notePinEl.hidden = !!storedPin();
+  // The old per-phone copy of the notes PIN, from before the login: never needed again.
+  try { localStorage.removeItem("pb.note.pin"); } catch (e) { /* storage blocked */ }
   function sendNote(text, fromOverride, done) {
     var from = fromOverride !== undefined ? (fromOverride || "") : noteFrom.value.trim();
-    var pin = storedPin() || notePinEl.value.trim();
     if (fromOverride === undefined) { try { localStorage.setItem("pb.note.from", from); } catch (e) { /* storage blocked */ } }
-    if (!pin) { notePinEl.hidden = false; notePinEl.focus(); noteStatus.textContent = "Skriv PIN for meldinger (ikke koden for å åpne siden)."; return; }
     noteStatus.textContent = text ? "Sender …" : "Tar ned …";
     fetch("/api/review/note?profile=" + encodeURIComponent(weekProfile), {
-      method: "POST", headers: { "content-type": "application/json", "x-platebunken-pin": pin },
+      method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ text: text, from: from || null }),
     }).then(function (r) {
       return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }).then(function (out) {
-        if (r.status === 401) {
-          try { localStorage.removeItem("pb.note.pin"); } catch (e) { /* storage blocked */ }
-          notePinEl.value = ""; notePinEl.hidden = false; notePinEl.focus();
-          noteStatus.textContent = "Feil PIN for meldinger. Prøv igjen.";
-          return;
-        }
         if (!out.ok) { noteStatus.textContent = sayError("Ikke sendt. ", out.error); return; }
-        try { localStorage.setItem("pb.note.pin", pin); } catch (e) { /* asked again next time */ }
-        notePinEl.value = ""; notePinEl.hidden = true;
         if (fromOverride === undefined && text) {
           noteText.value = ""; countNote();
           try { sessionStorage.removeItem("pb.note.draft"); } catch (e) { /* storage blocked */ }
@@ -3200,26 +3152,8 @@ const ADMIN_HTML = `<!doctype html>
   });
   $("voice-try").addEventListener("click", function () {
     if (!weekProfile) return;
-    var pin = storedPin() || notePinEl.value.trim();
-    if (!pin) {
-      notePinEl.hidden = false;
-      try { notePinEl.scrollIntoView({ block: "center" }); } catch (e) { /* old engine */ }
-      notePinEl.focus();
-      voiceStatus.textContent = "Skriv PIN for meldinger i feltet under «I dag», og trykk Prøv igjen.";
-      return;
-    }
     voiceStatus.textContent = "Spiller av på høyttaleren hennes …";
-    postVoice("/api/review/voice/try", { "x-platebunken-pin": pin }, function (status, out) {
-      if (status === 401) {
-        try { localStorage.removeItem("pb.note.pin"); } catch (e) { /* storage blocked */ }
-        notePinEl.value = ""; notePinEl.hidden = false; notePinEl.focus();
-        voiceStatus.textContent = "Feil PIN for meldinger. Skriv den i feltet under «I dag».";
-        return;
-      }
-      if (out.ok) {
-        try { localStorage.setItem("pb.note.pin", pin); } catch (e) { /* asked again next time */ }
-        notePinEl.value = ""; notePinEl.hidden = true;
-      }
+    postVoice("/api/review/voice/try", {}, function (status, out) {
       voiceStatus.textContent = out.ok ? "Spilt av på høyttaleren hennes. Trykk Bruk for å beholde stemmen." : sayError("Ikke spilt. ", out.error);
     });
   });
@@ -3362,33 +3296,22 @@ const ADMIN_HTML = `<!doctype html>
     weekBody.appendChild(p2);
   }
 
-  /* ── the child gate ──────────────────────────────────────────────
-   * Four digits, the same ones as the settings screen on the device. It stops a four-year-old
-   * who reaches this URL from the kiosk browser; it is not security and is not offered as any.
-   *
-   * Remembered for the tab only (sessionStorage), so a reload or the phone being reopened does
-   * not ask again, and a fresh visit does. Wrapped in try/catch because a browser with storage
-   * blocked must still be able to review the queue.
+  /* ── the parent's login ──────────────────────────────────────────
+   * NOTE_PIN on a keypad, checked by the server (/api/review/login), which answers with an
+   * HttpOnly cookie for 90 days (adminSession.ts). A phone that is still logged in skips this:
+   * /api/review/session says so. Any /admin call that comes back 401 brings the keypad back.
    */
-  var PIN = __GATE_PIN__;
-  var KEY = "platebunken.admin.unlocked";
   var gate = $("gate");
   var app = $("app");
   var dots = $("dots");
   var pad = $("pad");
   var entry = "";
-
-  function remember(v) {
-    try { if (v) sessionStorage.setItem(KEY, "1"); else sessionStorage.removeItem(KEY); } catch (e) { /* storage blocked */ }
-  }
-  function remembered() {
-    try { return sessionStorage.getItem(KEY) === "1"; } catch (e) { return false; }
-  }
+  var MIN = 6, MAX = 12, busy = false, unlocked = false;
 
   function paintDots(bad) {
     dots.textContent = "";
     dots.classList.toggle("bad", !!bad);
-    for (var i = 0; i < 4; i++) {
+    for (var i = 0; i < Math.max(8, entry.length); i++) {
       var d = el("span", "dot");
       d.dataset.on = i < entry.length ? "1" : "0";
       dots.appendChild(d);
@@ -3398,7 +3321,8 @@ const ADMIN_HTML = `<!doctype html>
   function unlock() {
     gate.hidden = true;
     app.hidden = false;
-    remember(true);
+    if (unlocked) { refresh(); loadHealth(); return; }
+    unlocked = true;
     applyView();
     // Read before show(): show() stores the tab it lands on, and "week" lands on the queue
     // until the profile list has said that the tab exists.
@@ -3408,24 +3332,54 @@ const ADMIN_HTML = `<!doctype html>
     loadProfiles(want);
     loadHealth();
   }
+  /** The login ran out (or was never there): back to the keypad, the page kept as it is. */
+  function relock() {
+    if (!gate.hidden) return;
+    app.hidden = true;
+    gate.hidden = false;
+    entry = "";
+    paintDots(false);
+    $("gate-label").textContent = "Logg inn igjen";
+    nowFollow();
+  }
+
+  function submit() {
+    if (busy || entry.length < MIN) return;
+    busy = true;
+    var pin = entry;
+    $("gate-label").textContent = "Sjekker …";
+    rawFetch("/api/review/login", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin: pin })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (out) { return { status: r.status, out: out }; });
+    }).then(function (x) {
+      entry = "";
+      if (x.status === 200) { paintDots(false); $("gate-label").textContent = "Foreldre-PIN"; unlock(); return; }
+      paintDots(true);
+      $("gate-label").textContent = x.status === 429 ? "For mange feil. Prøv igjen om 15 minutter."
+        : x.status === 503 ? "Serveren har ingen PIN satt (NOTE_PIN)."
+        : "Feil PIN. Prøv igjen.";
+    }, function () {
+      paintDots(true);
+      $("gate-label").textContent = "Får ikke kontakt med Platebunken.";
+    }).then(function () { busy = false; });
+  }
 
   function press(digit) {
-    if (entry.length >= 4) return;
+    if (busy || entry.length >= MAX) return;
     entry += digit;
     paintDots(false);
-    if (entry.length < 4) return;
-    var ok = entry === PIN;
-    setTimeout(function () {
-      if (ok) { unlock(); return; }
-      entry = "";
-      paintDots(true);
-      $("gate-label").textContent = "Feil kode. Prøv igjen.";
-    }, 140);
   }
 
   function back() { if (!entry.length) return; entry = entry.slice(0, -1); paintDots(false); }
-  ["1","2","3","4","5","6","7","8","9","","0","del"].forEach(function (d) {
-    if (!d) { pad.appendChild(el("span")); return; }
+  ["1","2","3","4","5","6","7","8","9","ok","0","del"].forEach(function (d) {
+    if (d === "ok") {
+      var ok = button("ok", "OK");
+      ok.setAttribute("aria-label", "Logg inn");
+      ok.addEventListener("click", submit);
+      pad.appendChild(ok);
+      return;
+    }
     if (d === "del") {
       var del = button("del", "⌫");
       del.setAttribute("aria-label", "Slett siste siffer");
@@ -3440,14 +3394,18 @@ const ADMIN_HTML = `<!doctype html>
   });
   paintDots(false);
 
-  // On a desk the code can be typed: the digit keys (top row or number pad), Backspace to undo.
+  // On a desk the PIN can be typed: digits (top row or number pad), Backspace, Enter.
   document.addEventListener("keydown", function (ev) {
     if (gate.hidden || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (/^[0-9]$/.test(ev.key)) { ev.preventDefault(); press(ev.key); return; }
-    if (ev.key === "Backspace" && entry.length) { ev.preventDefault(); back(); }
+    if (ev.key === "Backspace" && entry.length) { ev.preventDefault(); back(); return; }
+    if (ev.key === "Enter") { ev.preventDefault(); submit(); }
   });
 
-  if (remembered()) unlock();
+  // Still logged in on this phone? Then straight in.
+  rawFetch("/api/review/session", { headers: { accept: "application/json" } })
+    .then(function (r) { return r.json(); })
+    .then(function (s) { if (s && s.ok) unlock(); }, function () { /* the keypad stays */ });
 
   // The phone is usually reopened rather than refreshed.
   document.addEventListener("visibilitychange", function () {

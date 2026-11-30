@@ -39,7 +39,7 @@ import { block, blockList, blocks, unblock } from "../store/blocks.ts";
 import { load, load as loadSettings, save, wireSettings } from "./settings.ts";
 import { createRecordGuard, type Pending } from "./studio.ts";
 import { policyFor } from "./gate.ts";
-import { bindingCookie, requestedProfile, type Surface } from "./profile.ts";
+import { bindingCookie, cookie as cookieOf, requestedProfile, type Surface } from "./profile.ts";
 import { wireDigest } from "./digest.ts";
 import { decide, recommend, releaseNow, reopen, setInCrate, unapprove, wireCrateAdmin, wireReview } from "./review.ts";
 import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
@@ -56,6 +56,7 @@ import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenS
 import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
 import { metricsText } from "./metrics.ts";
+import { ADMIN_COOKIE, createAdminSessions, newSecret } from "./adminSession.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
 
@@ -120,6 +121,21 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const lyrics = createLyrics();
   const speech = deps.speech ?? createSpeech(config.haSpeech);
   const notePin = createPinGuard(config.notePin);
+  /*
+   * The parent's login (adminSession.ts). The signing secret lives in the store, created on
+   * first use, under a key outside settings DEFAULTS: no route can read or write it.
+   */
+  const adminSessions = createAdminSessions({
+    pin: config.notePin,
+    secret: () => {
+      const have = storedSettings(db).adminSecret;
+      if (typeof have === "string" && have.length >= 32) return have;
+      const made = newSecret();
+      setSettings(db, { adminSecret: made });
+      return made;
+    },
+  });
+  const httpsOf = (req: IncomingMessage) => String(req.headers["x-forwarded-proto"] ?? "").split(",")[0].trim() === "https";
   /** A profile's own voice from /admin, or null for the standard one (speech.ts). */
   const voiceOf = (profileId: string): SpeechVoice | null => {
     const s = load(db, profileId);
@@ -212,6 +228,40 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        * her plays never land in his numbers.
        */
       const surface = surfaceOf(route);
+
+      /* ── the parent's login ──────────────────────────────────────────
+       * Every parent route takes the /admin session cookie, or NOTE_PIN in x-platebunken-pin
+       * (scripts, checks). Before anything else, so no answer depends on what was asked.
+       */
+      if (route === "/api/review/session" && method === "GET") {
+        return json(res, 200, { ok: adminSessions.valid(cookieOf(req, ADMIN_COOKIE)), pinSet: !!config.notePin });
+      }
+      if (route === "/api/review/login" && method === "POST") {
+        const p = await body(req);
+        const pin = notePin.check(p.pin);
+        if (pin === "unset") return json(res, 503, { ok: false, error: "NOTE_PIN is not set on the server" });
+        if (pin === "locked") return json(res, 429, { ok: false, error: "too many wrong PINs; try again in 15 minutes" });
+        if (pin !== "ok") return json(res, 401, { ok: false, error: "wrong PIN" });
+        res.setHeader("set-cookie", adminSessions.cookie(adminSessions.issue(), httpsOf(req)));
+        return json(res, 200, { ok: true });
+      }
+      if (route === "/api/review/logout" && method === "POST") {
+        res.setHeader("set-cookie", adminSessions.cleared(httpsOf(req)));
+        return json(res, 200, { ok: true });
+      }
+      if (surface === "parent" && !adminSessions.valid(cookieOf(req, ADMIN_COOKIE))) {
+        // Only a PIN actually sent counts against the lockout: a phone whose cookie ran out
+        // keeps polling, and that must not lock the parent out of logging in again.
+        const sent = req.headers["x-platebunken-pin"];
+        if (sent === undefined) {
+          return json(res, config.notePin ? 401 : 503, { ok: false, error: config.notePin ? "not logged in" : "NOTE_PIN is not set on the server", login: true });
+        }
+        const pin = notePin.check(sent);
+        if (pin === "unset") return json(res, 503, { ok: false, error: "NOTE_PIN is not set on the server" });
+        if (pin === "locked") return json(res, 429, { ok: false, error: "too many wrong PINs; try again in 15 minutes" });
+        if (pin !== "ok") return json(res, 401, { ok: false, error: "not logged in", login: true });
+      }
+
       const profile = surface ? profileFor(req, surface) : defaultProfile();
       if (!profile) return json(res, 404, { ok: false, error: "unknown profile" });
       const profileId = profile.id;
@@ -321,8 +371,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /*
        * Reload, restart Chromium or reboot, from /admin (kioskCommands.ts). The laptop pulls:
        * its freeze watch asks here once a minute. Only for a kiosk that has reported, so a
-       * typo queues nothing. Queuing takes NOTE_PIN; the pull is open, and hands out only what
-       * a parent queued.
+       * typo queues nothing. Queuing takes the parent's login; the pull is open, and hands out
+       * only what a parent queued.
        */
       if (route === "/api/device/command" && method === "GET") {
         const kiosk = new URL(req.url ?? "/", "http://x").searchParams.get("kiosk");
@@ -331,14 +381,6 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       }
       if (route === "/api/review/kiosk-command" && method === "POST") {
         const p = await body(req);
-        // Taking a command back is always allowed. Queuing one reboots or reloads a child's
-        // screen, so it takes NOTE_PIN like a note does: the LAN may hold guest devices.
-        if (typeof p.cancel !== "string") {
-          const pin = notePin.check(req.headers["x-platebunken-pin"]);
-          if (pin === "unset") return json(res, 503, { ok: false, error: "NOTE_PIN is not set on the server" });
-          if (pin === "locked") return json(res, 429, { ok: false, error: "too many wrong PINs; try again in 15 minutes" });
-          if (pin !== "ok") return json(res, 401, { ok: false, error: "wrong PIN", pin: true });
-        }
         if (!isKioskName(p.kiosk) || !machinesNow().some((m) => m.kiosk === p.kiosk)) {
           return json(res, 400, { ok: false, error: "unknown kiosk" });
         }
@@ -398,7 +440,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         // This page is not for the child's browser and not for anyone's index.
         res.setHeader("x-robots-tag", "noindex, nofollow");
         res.setHeader("referrer-policy", "no-referrer");
-        return void res.end(method === "HEAD" ? "" : adminHtml(config.gatePin));
+        return void res.end(method === "HEAD" ? "" : adminHtml());
       }
 
       if (route === "/api/review" && method === "GET") {
@@ -735,11 +777,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, { note: currentNote(db, profileId), speech: speech.configured });
       }
       if (route === "/api/review/note" && method === "POST") {
-        // A note is spoken in her room: writing one takes NOTE_PIN (pinGuard.ts), checked first.
-        const pin = notePin.check(req.headers["x-platebunken-pin"]);
-        if (pin === "unset") return json(res, 503, { ok: false, error: "NOTE_PIN is not set on the server" });
-        if (pin === "locked") return json(res, 429, { ok: false, error: "too many wrong PINs; try again in 15 minutes" });
-        if (pin !== "ok") return json(res, 401, { ok: false, error: "wrong PIN", pin: true });
+        // A note is spoken in her room. The parent's login (above) is what lets it be written.
         if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "this profile has no wall for notes" });
         const p = await body(req);
         try {
@@ -773,10 +811,6 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, { ok: true, chosen: s.ttsVoice ? { voice: s.ttsVoice, speaker: s.ttsSpeaker } : null });
       }
       if (route === "/api/review/voice/try" && method === "POST") {
-        const pin = notePin.check(req.headers["x-platebunken-pin"]);
-        if (pin === "unset") return json(res, 503, { ok: false, error: "NOTE_PIN is not set on the server" });
-        if (pin === "locked") return json(res, 429, { ok: false, error: "too many wrong PINs; try again in 15 minutes" });
-        if (pin !== "ok") return json(res, 401, { ok: false, error: "wrong PIN", pin: true });
         if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "this profile has no wall for notes" });
         const p = await body(req);
         if (p.voice != null && p.voice !== "" && !isVoiceName(p.voice)) return json(res, 400, { ok: false, error: "not a Piper voice name" });

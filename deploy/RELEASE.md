@@ -6,6 +6,19 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased (not tagged yet)
+
+- **Compose changes:** none. **Schema migration:** no (the login's signing secret is one row in
+  the existing `setting` table, created on first login). **`.env` keys:** none; uses `NOTE_PIN`.
+- **What changes:** /admin logs in with NOTE_PIN once per phone (cookie `pb_admin`, 90 days,
+  HttpOnly, SameSite=Strict, Secure when Caddy sends `X-Forwarded-Proto: https`). Every
+  `/api/review*` route and `/api/profiles` answer 401 without it (or without NOTE_PIN in
+  `x-platebunken-pin`). `/api/settings`, `/api/device/*`, `/metrics` and `/healthz` are unchanged.
+- **Kiosk:** no change.
+- **After deploy, check:** `curl -s -o /dev/null -w '%{http_code}' https://<platebunken-host>/api/review`
+  prints `401`; /admin shows the PIN keypad, and the notes PIN opens it.
+- **Rollback:** the previous tag in `.env` and `up -d`. The leftover setting row is harmless.
+
 ## v0.9.8
 
 - **Tag:** `v0.9.8`. CI builds `ghcr.io/abbathon/platebunken:0.9.8` from it; set `PLATEBUNKEN_TAG=0.9.8`. Deploy only after that build is green.
