@@ -21,7 +21,7 @@
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
-import { favouriteSongs, historyDays, isHearted, weatherWords } from "./logic.ts";
+import { favouriteSongs, historyDays, isHearted, lyricAt, weatherWords } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -645,7 +645,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle]");
   if (!t) return;
   if (t.dataset.seasonYes !== undefined) return acceptSeason();
   if (t.dataset.seasonNo !== undefined) return dismissSeason();
@@ -659,6 +659,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.openDay !== undefined) return openSheet({ kind: "day", view: "dag" });
   if (t.dataset.dayView) { sheet = { kind: "day", view: t.dataset.dayView as "dag" | "uke" }; renderSheet(); return; }
   if (t.dataset.heart !== undefined) return toggleHeart();
+  if (t.dataset.lyricsToggle !== undefined) return toggleLyrics();
   if (t.dataset.openHistory !== undefined) { void openHistory(); return; }
   if (t.dataset.song) return playSong(t.dataset.song);
   if (t.dataset.hist) return playHistory(Number(t.dataset.hist));
@@ -1056,7 +1057,8 @@ function renderSheet(): void {
           ${np.duration ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:next" data-next aria-label="Neste">${I.next}</button>` : ""}
           ${volumeControl("s:vol")}
         </div>
-        ${album ? trackList(album) : ""}
+        ${np.duration ? `<button class="vg-lyrtoggle" type="button" data-nav data-key="s:lyrics" data-lyrics-toggle aria-pressed="${lyricsOn}">${lyricsOn ? "Vis sporene" : "Sangtekst"} <kbd>T</kbd></button>` : ""}
+        ${lyricsOn && np.duration ? lyricsBlock(np) : album ? trackList(album) : ""}
       </div>`;
   } else {
     const it = byUri.get(sheet.uri)!;
@@ -1115,6 +1117,7 @@ function sheetKey(e: KeyboardEvent): void {
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
+  if ((e.key === "t" || e.key === "T") && sheet?.kind === "now") { e.preventDefault(); toggleLyrics(); return; }
   const cur = document.activeElement as HTMLElement | null;
   if (cur?.dataset.hist && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
     e.preventDefault();
@@ -1212,6 +1215,59 @@ function playHistory(i: number): void {
   if (!byUri.has(h.album)) byUri.set(h.album, { kind: "album", album: { uri: h.album, artist: h.artist, title: h.albumTitle, year: null, cover: h.cover } });
   play(h.album, h.n !== null ? { n: h.n, title: h.title, uri: h.uri } : undefined);
 }
+
+// ── the words to the song (server/lyrics.ts) ──────────────────────────
+const LYRICS_KEY = "veggen.sangtekst";
+let lyricsOn = (() => { try { return localStorage.getItem(LYRICS_KEY) === "1"; } catch { return false; } })();
+let lyr: { key: string; data: api.Lyrics | null; loading: boolean } | null = null;
+let lyrAt = -2;
+const songKey = (np: NowPlaying) => `${np.uri}#${np.track}#${np.title}`;
+
+function toggleLyrics(): void {
+  if (sheet?.kind !== "now") return;
+  lyricsOn = !lyricsOn;
+  try { localStorage.setItem(LYRICS_KEY, lyricsOn ? "1" : "0"); } catch { /* a convenience only */ }
+  renderSheet();
+}
+
+/** The words for the playing song, asked once per song; the sheet redraws when they come. */
+function lyricsBlock(np: NowPlaying): string {
+  const key = songKey(np);
+  if (lyr?.key !== key) {
+    lyr = { key, data: null, loading: true };
+    lyrAt = -2;
+    void api.lyrics().then((data) => {
+      if (lyr?.key !== key) return;
+      lyr = { key, data, loading: false };
+      if (sheet?.kind === "now") renderSheet();
+    });
+  }
+  if (lyr.loading) return `<p class="vg-lyr__none">Henter sangteksten …</p>`;
+  if (!lyr.data) return `<p class="vg-lyr__none">Denne sangen har ingen sangtekst her.</p>`;
+  lyrAt = -2;
+  return `<ol class="vg-lyr${lyr.data.synced ? " is-synced" : ""}" data-lyrics aria-label="Sangtekst">${lyr.data.lines
+    .map((l, i) => (l.text ? `<li data-l="${i}">${esc(l.text)}</li>` : `<li class="vg-lyr__gap" aria-hidden="true"></li>`)).join("")}</ol>`;
+}
+
+/** The line being sung, lit and kept in the middle of the view. Four times a second, only while shown. */
+function paintLyrics(): void {
+  const list = sheetHost.querySelector<HTMLElement>("[data-lyrics].is-synced");
+  if (!list || !lyr?.data) return;
+  const np = shown();
+  const e = elapsedNow(np, state.hope && Date.now() < state.hope.until ? Date.now() : state.polledAt, Date.now());
+  const at = lyricAt(lyr.data.lines, e);
+  if (at === lyrAt) return;
+  lyrAt = at;
+  for (const li of Array.from(list.querySelectorAll<HTMLElement>("[data-l]"))) {
+    const i = Number(li.dataset.l);
+    li.classList.toggle("is-now", i === at);
+    li.classList.toggle("is-past", i < at);
+  }
+  const now = list.querySelector<HTMLElement>(".is-now");
+  // The list scrolls itself, never the sheet: scrollIntoView would move the title off screen too.
+  if (now) list.scrollTo({ top: now.offsetTop - list.clientHeight / 2 + now.offsetHeight / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+setInterval(() => { if (!document.hidden) paintLyrics(); }, 250);
 
 // ── her day and week, from the school's plan (plan §7) ───────────────
 let plan: api.Ukeplan | null = null;

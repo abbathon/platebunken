@@ -89,6 +89,10 @@ export interface HistoryItem {
 }
 export const history = async () => (await get<{ items: HistoryItem[] }>("/api/history", { items: [] })).items;
 
+/** The words to what plays now (server/lyrics.ts); t is seconds into the song, null for plain lyrics. */
+export interface Lyrics { uri: string; synced: boolean; lines: { t: number | null; text: string }[] }
+export const lyrics = () => get<Lyrics | null>("/api/lyrics", null);
+
 export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
 
 async function get<T>(path: string, fallback: T): Promise<T> {
