@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.9] — 2026-11-30
+
 ### Changed
 - /admin has a real login: it opens with the notes PIN (NOTE_PIN), checked by the server, which
   then remembers the phone for 90 days with an HttpOnly cookie. Nothing in the dashboard asks for
