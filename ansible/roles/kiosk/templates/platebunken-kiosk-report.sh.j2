@@ -51,6 +51,12 @@ lastrec=$(grep ' RECOVERED:' "$log" 2>/dev/null | tail -1 | cut -d' ' -f1)
 system=$(printf '{"lastUpgrade":"%s","pending":"%s","pendingSecurity":"%s","rebootNeeded":"%s","kernel":"%s","chromium":"%s","uptimeSec":"%s","recoveries7d":"%s","lastRecovery":"%s"}' \
   "$last" "$pending" "$security" "$reboot" "$running" "$chromium" "$uptime" "$recoveries" "$lastrec")
 
+# ── which kiosk ──────────────────────────────────────────────────────
+# Two kiosks post here, and the server keeps a report per kiosk: its inventory name, and the
+# profile its page shows (the profile= in kiosk_url; none means the default profile, his crate).
+{% set kiosk_profile = (kiosk_url | regex_search('[?&]profile=([a-z0-9_-]+)', '\\1') or [''])[0] %}
+kiosk='"kiosk":"{{ inventory_hostname | lower }}","profile":"{{ kiosk_profile }}"'
+
 exec curl -sf --max-time 10 -H 'Content-Type: application/json' \
-  -d "{\"battery\":$battery,\"system\":$system}" \
+  -d "{$kiosk,\"battery\":$battery,\"system\":$system}" \
   "{{ kiosk_origin }}/api/device/report" >/dev/null

@@ -10,14 +10,21 @@ be deployed.
 
 - **Tag:** `v0.9.6`. CI builds `ghcr.io/abbathon/platebunken:0.9.6` from it; set `PLATEBUNKEN_TAG=0.9.6`. Deploy only after that build is green.
 - **Compose changes:** none. **Schema migration:** no (shelves live in the existing
-  `profile_setting` table). **`.env` keys:** none.
-- **What changes:** /admin → Uke gets "Hyllene hennes" (search MA for stations and podcasts, add,
-  remove). New routes under `/api/review/shelves`.
-- **After deploy, check:** `/admin` → Uke shows "Hyllene hennes"; a search for "NRK" on Radio
-  lists NRK stations.
+  `profile_setting` table; an approval taken back uses the existing `approved.withdrawn_at`).
+  **`.env` keys:** none.
+- **What changes:** /admin is refined: Uke around her day, undo for every decision, plain errors,
+  her shelves (search MA for stations and podcasts), the next record out, Bunken as a cover grid,
+  and a status pill for both kiosks. New routes: `/api/review/shelves`, `/api/review/unapprove`;
+  `/api/review` gains `next`; `GET /api/device/report` gains `machines` (one per kiosk).
+- **Kiosk: yes, both.** The report script now names its kiosk and profile, so the server keeps a
+  report per kiosk instead of one that both overwrite. Run the kiosk role on kiosk-1 and kiosk-2
+  (`ansible-playbook site.yml --tags kiosk`); until then /admin shows "Ukjent kiosk". Nothing
+  else on the kiosks changes, and the page is not restarted by it.
+- **After deploy, check:** `/admin` → Uke shows her name and "Hyllene hennes" under
+  Innstillinger; a search for "NRK" on Radio lists NRK stations. After the Ansible run, the pill
+  in the header reads "Begge kiosker ok" (or names the one to look at) within 15 minutes.
 - **Rollback:** put `0.9.5` back in `.env` and `up -d`. Anything added stays on her shelf and
-  0.9.5 still shows it.
-- **Kiosk:** nothing.
+  0.9.5 still shows it; 0.9.5 ignores the kiosk name in reports.
 
 ## v0.9.5 (deployed 2026-11-30)
 
