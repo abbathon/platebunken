@@ -133,6 +133,13 @@ const ADMIN_HTML = `<!doctype html>
   .health[data-level="bad"] i { background: var(--hot); }
   .health[aria-expanded="true"] { background: var(--raise); color: var(--ink); }
   .health span { display: none; }
+  /* Which kiosk the whole page is about: his crate or her wall. Every tab follows it. */
+  .scope { display: flex; gap: 6px; padding: 8px 0 2px; overflow-x: auto; scrollbar-width: none; }
+  .scope::-webkit-scrollbar { display: none; }
+  .scope button { flex: 1 0 auto; min-height: 38px; border: 1px solid var(--line); border-radius: 999px; background: transparent;
+                  color: var(--dim); font-size: 13.5px; font-weight: 600; padding: 0 14px; white-space: nowrap; }
+  .scope button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .scope button small { font-weight: 500; opacity: .75; margin-right: 6px; }
   .health-panel { margin: 0 -16px; padding: 12px 16px 14px; border-bottom: 1px solid var(--line); background: #191512; }
   .health-panel .since { margin: 0; font-size: 13.5px; color: var(--dim); }
   .health-panel .since p { margin: 3px 0; }
@@ -501,6 +508,7 @@ const ADMIN_HTML = `<!doctype html>
     .next .art { width: 120px; height: 120px; }
   }
   @media (min-width: 900px) {
+    .scope button { flex: 0 0 auto; }
     .slots { grid-template-columns: repeat(8, minmax(0, 1fr)); }
     body { max-width: 1000px; padding-left: 28px; padding-right: 28px; }
     .bar, .filters, .searchbar { margin: 0 -28px; padding-left: 28px; padding-right: 28px; }
@@ -531,6 +539,7 @@ const ADMIN_HTML = `<!doctype html>
 </section>
 <div id="app" hidden>
 <header class="bar">
+  <div class="scope" id="scope" role="group" aria-label="Hvilken kiosk du styrer" hidden></div>
   <div class="bar-in">
     <h1 class="brand">Platebunken</h1>
     <nav class="tabs" role="tablist" aria-label="Visning">
@@ -538,7 +547,9 @@ const ADMIN_HTML = `<!doctype html>
       <button class="tab" role="tab" id="tab-search" data-tab="search">Søk</button>
       <button class="tab" role="tab" id="tab-crate" data-tab="crate">Bunken<span class="n" id="tab-crate-count"></span></button>
       <button class="tab" role="tab" id="tab-stats" data-tab="stats">Tall</button>
-      <button class="tab" role="tab" id="tab-week" data-tab="week" hidden>Uke</button>
+      <button class="tab" role="tab" id="tab-today" data-tab="today" hidden>I dag</button>
+      <button class="tab" role="tab" id="tab-week" data-tab="week" hidden>Uka</button>
+      <button class="tab" role="tab" id="tab-setup" data-tab="setup" hidden>Innstillinger</button>
     </nav>
     <button class="health" id="health" type="button" aria-expanded="false" aria-controls="health-panel" aria-label="Laptopen: henter status"><i></i><span id="health-word">Laptop</span></button>
   </div>
@@ -640,13 +651,7 @@ const ADMIN_HTML = `<!doctype html>
   <div id="stats-body"><p class="empty">Laster…</p></div>
 </section>
 
-<section id="view-week" role="tabpanel" aria-labelledby="tab-week" hidden>
-  <div class="who">
-    <h1 class="who-name" id="week-name"></h1>
-    <div class="seg" id="week-who" role="group" aria-label="Profil" hidden></div>
-  </div>
-
-  <h2 class="sec">I dag</h2>
+<section id="view-today" role="tabpanel" aria-labelledby="tab-today" hidden>
   <form class="note" id="note-form" autocomplete="off">
     <div class="note-now" id="note-now" hidden></div>
     <label for="note-text" id="note-label">Melding på veggen</label>
@@ -670,12 +675,15 @@ const ADMIN_HTML = `<!doctype html>
     <p class="plan-status" id="plan-status" role="status" style="flex-basis: 100%; margin: 0"></p>
   </div>
 
-  <h2 class="sec">Uka</h2>
+</section>
+
+<section id="view-week" role="tabpanel" aria-labelledby="tab-week" hidden>
   <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
   <div id="week-body"><p class="empty">Laster…</p></div>
 
-  <details class="settings" id="week-settings">
-    <summary>Innstillinger<span class="dim" id="settings-what">stemme og hyller</span></summary>
+</section>
+
+<section id="view-setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
     <div class="note" id="voice-box" hidden>
       <label for="voice-pick">Stemmen som leser opp</label>
       <select id="voice-pick"></select>
@@ -707,7 +715,6 @@ const ADMIN_HTML = `<!doctype html>
       <div id="shelf-results"></div>
       <p class="plan-status" id="shelf-status" role="status"></p>
     </form>
-  </details>
 </section>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
@@ -871,28 +878,39 @@ const ADMIN_HTML = `<!doctype html>
   function sayError(prefix, message) { var f = friendly(message); return prefix + f.msg; }
 
   /* ── tabs ─────────────────────────────────────────────────────── */
-  var TABS = ["queue", "search", "crate", "stats", "week"];
+  var TABS = ["queue", "search", "crate", "stats", "today", "week", "setup"];
+  /*
+   * The page is about one kiosk at a time: his crate (the approval queue and everything that
+   * feeds it) or an open-gate child's wall (her day, her week, her settings). The switcher in
+   * the header picks it, it is remembered on this phone, and each kiosk remembers its own tab.
+   */
+  var HIS_TABS = ["queue", "search", "crate", "stats"], HER_TABS = ["today", "week", "setup"];
   var TAB_KEY = "platebunken.admin.tab";
+  var SCOPE_KEY = "pb.admin.scope";
   var current = null;
   var scrollAt = {};
+  var scope = null, defaultId = null;
+  function herScope() { return !!scope && scope !== defaultId; }
+  function scopeTabs() { return herScope() ? HER_TABS : HIS_TABS; }
+  var TITLE = { search: "søk", crate: "bunken", stats: "tall", today: "i dag", week: "uka", setup: "innstillinger" };
 
   function show(tab, byHand) {
-    if (TABS.indexOf(tab) < 0) tab = "queue";
-    // Uke exists only while an open-gate profile does; a remembered "week" falls back.
-    if (tab === "week" && $("tab-week").hidden) tab = "queue";
-    if (current) scrollAt[current] = window.scrollY;
+    var mine = scopeTabs();
+    if (mine.indexOf(tab) < 0) tab = mine[0];
+    if (current) scrollAt[(scope || "") + current] = window.scrollY;
     current = tab;
     TABS.forEach(function (t) {
       $("view-" + t).hidden = t !== tab;
+      $("tab-" + t).hidden = mine.indexOf(t) < 0;
       $("tab-" + t).setAttribute("aria-selected", t === tab ? "true" : "false");
     });
-    setS(TAB_KEY, tab);
-    if (tab !== "queue") document.title = "Platebunken — " + { search: "søk", crate: "bunken", stats: "tall", week: "uke" }[tab];
+    setS(TAB_KEY + (herScope() ? "." + scope : ""), tab);
+    if (tab !== "queue") document.title = "Platebunken — " + TITLE[tab];
     else paintCount();
     // Each tab keeps its own place: going to Søk and back must not lose row 90 of the queue.
-    window.scrollTo(0, scrollAt[tab] || 0);
+    window.scrollTo(0, scrollAt[(scope || "") + tab] || 0);
     if (tab === "stats") loadStats();
-    if (tab === "week") loadWeek();
+    if (herScope()) { weekProfile = scope; loadWeek(); }
     // Lazily: most visits are for the queue, and this list is every record he owns.
     if (tab === "crate" && crateAlbums === null) loadCrate();
     if (tab === "search") {
@@ -2201,6 +2219,9 @@ const ADMIN_HTML = `<!doctype html>
     healthPanel.textContent = "";
     if (failed) healthPanel.appendChild(el("p", "since", "Fikk ikke hentet status fra serveren."));
     else if (!list.length) healthPanel.appendChild(el("p", "since", "Ingen kiosk har meldt fra ennå."));
+    kioskOf = {};
+    list.forEach(function (m) { if (m.kiosk) kioskOf[m.profile || defaultId] = m.kiosk; });
+    if (defaultId) paintScope();
     list.forEach(function (m) {
       var h = kioskHealth(m);
       if (RANK[h.level] > RANK[level]) level = h.level;
@@ -2394,38 +2415,54 @@ const ADMIN_HTML = `<!doctype html>
    * in place: an artist block changes every row of that artist, and the server is the one
    * that knows which.
    */
-  var weekTab = $("tab-week"), weekWho = $("week-who"), weekBody = $("week-body");
-  var openProfiles = [], weekProfile = null, weekSeq = 0, weekBusy = false;
+  var weekBody = $("week-body"), scopeEl = $("scope");
+  var openProfiles = [], allProfiles = [], weekProfile = null, weekSeq = 0, weekBusy = false;
+  var kioskOf = {};
 
+  /**
+   * The kiosks to choose between: his crate (the default profile) and every open-gate profile.
+   * One kiosk only means no switcher, and the page is exactly the crate admin it always was.
+   */
   function loadProfiles(want) {
     getJSON("/api/profiles").then(function (out) {
-      openProfiles = (out.profiles || []).filter(function (p) { return p.gate === "open-with-review"; });
-      weekTab.hidden = !openProfiles.length;
-      if (!openProfiles.length) { if (current === "week") show("queue", false); return; }
-      if (!weekProfile || !openProfiles.some(function (p) { return p.id === weekProfile; })) weekProfile = openProfiles[0].id;
-      paintWho();
-      // A remembered "week" tab was sent to the queue before this list arrived; go back,
-      // unless the parent has already gone somewhere else.
-      if (want === "week" && current === "queue") show("week", false);
-    }).catch(function () { /* the tab stays hidden; the rest of the page is unaffected */ });
+      allProfiles = out.profiles || [];
+      var def = allProfiles.filter(function (p) { return p.default; })[0];
+      defaultId = def ? def.id : null;
+      openProfiles = allProfiles.filter(function (p) { return p.gate === "open-with-review"; });
+      var saved = null;
+      try { saved = localStorage.getItem(SCOPE_KEY); } catch (e) { /* storage blocked */ }
+      var ids = [defaultId].concat(openProfiles.map(function (p) { return p.id; }));
+      scope = ids.indexOf(saved) >= 0 ? saved : defaultId;
+      paintScope();
+      show(getS(TAB_KEY + (herScope() ? "." + scope : "")) || want, false);
+    }).catch(function () { /* one kiosk, as before; the rest of the page is unaffected */ });
+  }
+
+  /** "kiosk-1 · bunken hans", "kiosk-2 · Navnets vegg": the kiosk name once it has reported. */
+  function paintScope() {
+    var list = [defaultId].concat(openProfiles.map(function (p) { return p.id; }));
+    scopeEl.hidden = list.length < 2 || !defaultId;
+    scopeEl.textContent = "";
+    list.forEach(function (id) {
+      var p = allProfiles.filter(function (x) { return x.id === id; })[0] || { id: id, label: id };
+      var b = button(null);
+      if (kioskOf[id]) b.appendChild(el("small", null, kioskOf[id]));
+      b.appendChild(document.createTextNode(id === defaultId ? "Bunken hans" : (p.label || p.id) + "s vegg"));
+      b.setAttribute("aria-pressed", id === scope ? "true" : "false");
+      b.addEventListener("click", function () {
+        if (id === scope) return;
+        scope = id;
+        try { localStorage.setItem(SCOPE_KEY, id); } catch (e) { /* storage blocked */ }
+        paintScope();
+        show(getS(TAB_KEY + (herScope() ? "." + scope : "")) || scopeTabs()[0], false);
+      });
+      scopeEl.appendChild(b);
+    });
   }
 
   function weekLabel() {
     var p = openProfiles.filter(function (x) { return x.id === weekProfile; })[0];
     return p ? (p.label || p.id) : "";
-  }
-  function paintWho() {
-    $("week-name").textContent = weekLabel();
-    $("settings-what").textContent = "for " + weekLabel() + " · stemme og hyller";
-    weekWho.textContent = "";
-    // A picker only when there is a choice to make.
-    weekWho.hidden = openProfiles.length < 2;
-    openProfiles.forEach(function (p) {
-      var b = button(null, p.label || p.id);
-      b.setAttribute("aria-pressed", p.id === weekProfile ? "true" : "false");
-      b.addEventListener("click", function () { weekProfile = p.id; paintWho(); loadWeek(); });
-      weekWho.appendChild(b);
-    });
   }
 
   /**
@@ -2712,7 +2749,7 @@ const ADMIN_HTML = `<!doctype html>
       });
     }).catch(function (e) { shelfStatus.textContent = sayError("Søket feilet. ", e.message); });
   });
-  function paintSettingsShown() { weekSettings.hidden = voiceBox.hidden && shelfBox.hidden; }
+  function paintSettingsShown() { /* each card hides itself; the tab stays */ }
   function loadVoice() {
     if (!weekProfile) return;
     getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(function (out) { voicePick.textContent = ""; voiceAll.checked = false; paintVoice(out); paintSettingsShown(); }).catch(function () { voiceBox.hidden = true; paintSettingsShown(); });
@@ -2761,12 +2798,6 @@ const ADMIN_HTML = `<!doctype html>
       }
       voiceStatus.textContent = out.ok ? "Spilt av på høyttaleren hennes. Trykk Bruk for å beholde stemmen." : sayError("Ikke spilt. ", out.error);
     });
-  });
-
-  var weekSettings = $("week-settings");
-  try { weekSettings.open = sessionStorage.getItem("pb.week.settings") === "1"; } catch (e) { /* closed */ }
-  weekSettings.addEventListener("toggle", function () {
-    try { sessionStorage.setItem("pb.week.settings", weekSettings.open ? "1" : "0"); } catch (e) { /* storage blocked */ }
   });
 
   function loadWeek() {
@@ -3000,7 +3031,7 @@ const ADMIN_HTML = `<!doctype html>
     refresh();
     loadHealth();
     if (current === "stats") loadStats();
-    if (current === "week") loadWeek();
+    if (herScope()) loadWeek();
     if (crateAlbums !== null) loadCrate();
   });
 })();

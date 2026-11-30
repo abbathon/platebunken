@@ -20,8 +20,11 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - The gate takes the keyboard (digits, Backspace) and has a ⌫ key.
 
 ### Changed
-- Uke is built around her day: her name, then I dag (today's note large, with read-aloud and
-  heard status; the school plan in one line), then Uka, then Innstillinger (voice, shelves).
+- /admin is about one kiosk at a time. A switcher at the top ("kiosk-1 · Bunken hans",
+  "kiosk-2 · Navnets vegg", remembered on the phone) picks it, and the tabs follow: his kiosk has
+  Kø, Søk, Bunken and Tall; hers has I dag (today's note large, with read-aloud and heard status;
+  the school plan in one line), Uka (the 7-day digest) and Innstillinger (voice, shelves). Each
+  kiosk remembers its own tab. One kiosk only: no switcher, the page is as before.
 - Every decision can be undone: Angre on ✓ (taken back while it waits), "Ikke slipp" on a waiting
   record, a second tap naming the places before "Slipp alle", "Blokker…" asks plata or artisten
   and offers Angre, "Ta ned meldingen" offers Angre.
