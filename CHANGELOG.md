@@ -5,6 +5,17 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- An alarm clock on her wall (plan §6). You set the time, on/off, days and how long it may ring
+  (1–30 min, 3 by default) in /admin → her kiosk → Oppsett; it is off until you turn it on. She
+  chooses in the clock sheet (K) whether sound, light or both wake her, and which station or
+  record (or just a spoken "God morgen!"). Light first: ten minutes early the kiosk screen wakes
+  and the wall rises from dusk to day. At the time her station fades up from almost nothing to
+  her level, never above the ceiling, under a morning scene where Space snoozes 9 minutes and
+  Enter stops. Something already playing only gets a "God morgen!" over it. A ring missed while
+  the server was down is skipped, never played late.
+- A `wake` kiosk command (the freeze watch turns the display on), used by the alarm.
+
 ## [0.9.10] — 2026-11-30
 
 ### Fixed
