@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.10] — 2026-11-30
+
 ### Fixed
 - The shelf search in /admin → Oppsett finds stations and podcasts in your own Music Assistant
   library, including ones added there by URL (e.g. NRK Super), listed first. Music Assistant's own

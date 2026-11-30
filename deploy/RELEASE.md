@@ -6,8 +6,9 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased (not tagged yet)
+## v0.9.10
 
+- **Tag:** `v0.9.10`. CI builds `ghcr.io/abbathon/platebunken:0.9.10` from it; set `PLATEBUNKEN_TAG=0.9.10`. Deploy only after that build is green.
 - **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none. **Kiosk:** no change.
 - **What changes:** `/api/review/shelves/search` also reads MA's library list for the shelf's kind
   (`music/radios/library_items` and the podcast/audiobook equivalents) and lists name matches
