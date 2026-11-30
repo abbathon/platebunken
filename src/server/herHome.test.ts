@@ -98,6 +98,11 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
       if (cmd === "players/cmd/play_announcement") { (state.announced ??= []).push(args); return null as T; }
       if (cmd.startsWith("players/cmd/")) { (state.playerCmds ??= []).push({ cmd, args }); return null as T; }
       if (cmd === "music/podcasts/podcast_episodes") return (items[`episodes:${args.item_id}`] ?? []) as T;
+      if (cmd.endsWith("/library_items")) {
+        const lib = items[`library:${cmd.split("/")[1]}`];
+        if (!lib) throw new Error(`unexpected ${cmd}`);
+        return lib as T;
+      }
       throw new Error(`unexpected ${cmd}`);
     },
     queue: (id: string) => (state.queue && state.queue.queue_id === id ? state.queue : undefined),
@@ -718,6 +723,29 @@ test("/admin finds stations in MA, puts them on her radio shelf in order, and ta
 
   await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "remove", uri: SUPER.uri } });
   assert.deepEqual((await call(`/api/review/shelves?profile=${SIS}`)).json.radio.map((e: { uri: string }) => e.uri), [P1.uri]);
+});
+
+test("the shelf search finds the parent's own library stations (added by URL) first, matched word by word", async (t) => {
+  const MINE = { item_id: "2", provider: "library", uri: "library://radio/2", name: "NRK Super", metadata: { images: [{ type: "thumb", proxy_id: "img-mine" }] } };
+  const OTHER = { item_id: "1", provider: "library", uri: "library://radio/1", name: "Nrk P1 Stor-Oslo" };
+  // MA's own search does not return the URL-added station; the library list does.
+  const items = { "search:radio": { radio: [P1] }, "library:radios": [OTHER, MINE] };
+  const { call } = await serve(t, items);
+  const found = (await call(`/api/review/shelves/search?profile=${SIS}&kind=radio&q=nrk%20super`)).json.results;
+  assert.deepEqual(found.map((r: { uri: string }) => r.uri), [MINE.uri, P1.uri], "library match first, then MA's search");
+  assert.ok(found[0].cover.sm.includes("img-mine"));
+  const p1 = (await call(`/api/review/shelves/search?profile=${SIS}&kind=radio&q=P1`)).json.results;
+  assert.deepEqual(p1.map((r: { uri: string }) => r.uri), [OTHER.uri, P1.uri], "case does not matter");
+});
+
+test("MA's search failing still leaves the library, and the library failing still leaves the search", async (t) => {
+  const MINE = { item_id: "2", provider: "library", uri: "library://radio/2", name: "NRK Super" };
+  // A search answer MA cannot give: the fake throws on a key it has no data for.
+  const broken = { get radio(): never { throw new Error("MA search down"); } };
+  const a = await serve(t, { "search:radio": broken, "library:radios": [MINE] });
+  assert.deepEqual((await a.call(`/api/review/shelves/search?profile=${SIS}&kind=radio&q=super`)).json.results.map((e: { uri: string }) => e.uri), [MINE.uri]);
+  const b = await serve(t, { "search:radio": { radio: [SUPER] } });
+  assert.deepEqual((await b.call(`/api/review/shelves/search?profile=${SIS}&kind=radio&q=super`)).json.results.map((e: { uri: string }) => e.uri), [SUPER.uri], "no library list: MA's search alone");
 });
 
 test("a station MA no longer knows stays on the list, nameless, so it can be removed", async (t) => {
