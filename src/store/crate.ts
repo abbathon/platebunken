@@ -521,6 +521,8 @@ export interface CrateEntry {
   title: string;
   year: number | null;
   coverProxyId: string | null;
+  /** His permanent slot. A withdrawn record keeps it, as an empty tile. */
+  position: number;
   releasedAt: string | null;
   withdrawnAt: string | null;
   plays: number;
@@ -534,7 +536,7 @@ export interface CrateEntry {
 export function crateEntries(db: DatabaseSync, profileId: string): CrateEntry[] {
   return (db.prepare(
     `SELECT a.uri, a.artist, a.title, a.year, a.cover_proxy_id AS cover,
-            p.released_at, p.withdrawn_at,
+            p.position, p.released_at, p.withdrawn_at,
             (SELECT COUNT(*) FROM ${CHOICES} x WHERE x.profile_id = p.profile_id AND x.uri = p.uri) AS plays,
             (SELECT MAX(played_at) FROM play x WHERE x.profile_id = p.profile_id AND x.uri = p.uri) AS last
        FROM approved p JOIN album a ON a.uri = p.uri
@@ -546,6 +548,7 @@ export function crateEntries(db: DatabaseSync, profileId: string): CrateEntry[] 
     title: r.title as string,
     year: (r.year as number | null) ?? null,
     coverProxyId: (r.cover as string | null) ?? null,
+    position: Number(r.position),
     releasedAt: (r.released_at as string | null) ?? null,
     withdrawnAt: (r.withdrawn_at as string | null) ?? null,
     plays: Number(r.plays),

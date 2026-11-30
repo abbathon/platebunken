@@ -75,7 +75,7 @@ const ADMIN_HTML = `<!doctype html>
 <style>
   :root {
     --bg: #14110f; --card: #1e1a17; --line: #2e2823; --raise: #26211d;
-    --ink: #f2ece4; --dim: #a1968a; --faint: #6f655b;
+    --ink: #f2ece4; --dim: #a1968a; --faint: #908478;
     --yes: #5c9c5c; --no: #4a4038; --warn: #c8913c; --hot: #b4564a;
     --bar: #7a6a58; --acc: #d9a85e;
     --radius: 14px;
@@ -105,6 +105,7 @@ const ADMIN_HTML = `<!doctype html>
   h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em;
        color: var(--dim); margin: 26px 0 10px; font-weight: 620; }
   .dim { color: var(--dim); }
+  .detail { display: block; font-size: 12px; opacity: .8; margin-top: 2px; overflow-wrap: anywhere; }
   .num { font-variant-numeric: tabular-nums; }
 
   /* ── the bar ─────────────────────────────────────────────────── */
@@ -122,6 +123,19 @@ const ADMIN_HTML = `<!doctype html>
   }
   .tab[aria-selected="true"] { background: var(--raise); color: var(--ink); }
   .tab .n { font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; margin-left: 3px; }
+  /* The laptop in his room, at a glance: a dot, and words when there is room for them. */
+  .health { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; min-width: 40px;
+            justify-content: center; border: 1px solid var(--line); border-radius: 999px; background: transparent;
+            color: var(--dim); font-size: 13px; font-weight: 600; padding: 0 10px; }
+  .health i { width: 9px; height: 9px; border-radius: 999px; background: var(--faint); flex: none; }
+  .health[data-level="ok"] i { background: var(--yes); }
+  .health[data-level="warn"] i { background: var(--warn); }
+  .health[data-level="bad"] i { background: var(--hot); }
+  .health[aria-expanded="true"] { background: var(--raise); color: var(--ink); }
+  .health span { display: none; }
+  .health-panel { margin: 0 -16px; padding: 12px 16px 14px; border-bottom: 1px solid var(--line); background: #191512; }
+  .health-panel .since { margin: 0; font-size: 13.5px; color: var(--dim); }
+  .health-panel .since p { margin: 3px 0; }
 
   /* ── shared atoms ────────────────────────────────────────────── */
   .art { width: 56px; height: 56px; flex: none; border-radius: 7px; object-fit: cover;
@@ -145,6 +159,14 @@ const ADMIN_HTML = `<!doctype html>
     min-height: 44px; padding: 0 14px; font-weight: 600; font-size: 14px;
   }
   .btn.yes { background: #3f6e3c; border-color: #5f9a58; }
+  /* A label styled as a button (the file picker) centres its text like one. */
+  label.btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  /* A two-step button: the first tap arms it and says what the second will do. */
+  .btn.armed { background: #3a2a14; border-color: var(--warn); color: #f0d39c; }
+  ::selection { background: #5a4626; color: var(--ink); }
+  input, textarea { caret-color: var(--acc); }
+  /* Status lines are drawn only when they say something. */
+  .plan-status:empty, .status:empty { display: none; }
   .btn:active:not(:disabled) { transform: translateY(1px); }
 
   /* ── Kø: the shelves ─────────────────────────────────────────── */
@@ -171,6 +193,25 @@ const ADMIN_HTML = `<!doctype html>
   .queueline .first { outline: 2px solid var(--yes); outline-offset: 1px; }
   .shelf-btns { display: flex; gap: 6px; flex: none; }
   .shelf-btns .btn { padding: 0 11px; font-size: 13px; }
+
+  /* The next record out, as the thing it is: a sleeve he will find in the morning. */
+  .next { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px; align-items: center;
+          margin-top: 14px; padding: 12px; border-radius: var(--radius); background: #1b1f1a; border: 1px solid #2f3a2c; }
+  .next .art { width: 96px; height: 96px; border-radius: 9px; font-size: 30px; }
+  .next-when { color: #a8c79c; font-size: 13px; font-weight: 620; }
+  .next-what { font-weight: 660; font-size: 16px; line-height: 1.25; margin-top: 3px; overflow-wrap: anywhere; }
+  .next-what span { display: block; color: var(--dim); font-weight: 500; font-size: 14px; }
+  .next-pos { color: var(--dim); font-size: 13px; margin-top: 5px; }
+  .next-pos b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .next-acts { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+  .next-acts .btn { flex: 1 1 auto; }
+  .queueline button { padding: 0; border: 0; background: none; border-radius: 5px; flex: none; }
+  .queueline button[aria-pressed="true"] img, .queueline button[aria-pressed="true"] .none { outline: 2px solid var(--acc); outline-offset: 1px; }
+  .pick { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
+          background: var(--raise); font-size: 14px; }
+  .pick .meta { font-size: 14px; }
+  .bulk { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0 6px;
+          color: var(--dim); font-size: 13.5px; }
 
   /* ── Kø: the filter ──────────────────────────────────────────── */
   .filters {
@@ -296,8 +337,47 @@ const ADMIN_HTML = `<!doctype html>
   .crow .plays.never { color: #c2ae95; }
   .crow { min-height: 60px; }
   @media (min-width: 900px) { .crow .art { width: 48px; height: 48px; } }
+  /* Bunken as his screen: every slot in position order, a taken-out slot an empty tile. */
+  .slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .slot { position: relative; padding: 0; border: 0; background: none; border-radius: 8px; aspect-ratio: 1 / 1; min-width: 0; }
+  .slot .art { width: 100%; height: 100%; border-radius: 8px; font-size: 22px; }
+  .slot b { position: absolute; left: 4px; top: 4px; min-width: 22px; height: 20px; padding: 0 5px; border-radius: 6px;
+            background: rgba(20,17,15,.82); color: var(--ink); font-size: 11.5px; line-height: 20px; font-weight: 650;
+            font-variant-numeric: tabular-nums; text-align: center; }
+  .slot.out .art { background: transparent; border: 1px dashed #4a4038; }
+  .slot.never::after { content: ""; position: absolute; right: 5px; bottom: 5px; width: 8px; height: 8px;
+                       border-radius: 999px; background: var(--acc); box-shadow: 0 0 0 2px rgba(20,17,15,.8); }
+  .slot:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  .slot-key { color: var(--dim); font-size: 12.5px; margin: 10px 0 0; display: flex; gap: 14px; flex-wrap: wrap; }
+  .slot-key i { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--acc); margin-right: 6px; }
 
   /* ── Uke ─────────────────────────────────────────────────────── */
+  .who { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 18px 0 0; }
+  .who-name { font-size: 24px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+  .who .seg { margin: 0; flex: 0 1 260px; }
+  .note-now { background: #231c12; border: 1px solid #5a4626; border-radius: 12px; padding: 12px 14px; }
+  .note-now q { display: block; font-size: 19px; font-weight: 640; line-height: 1.35; quotes: "«" "»"; overflow-wrap: anywhere; }
+  .note-now .by { color: var(--dim); font-size: 13.5px; margin-top: 4px; }
+  .note-now .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
+  .chip.ok { border-color: #5f8a55; color: #b7d8ab; }
+  .chip.wait { border-color: #4a3f35; color: #c2ae95; }
+  .hint { color: var(--dim); font-size: 13px; line-height: 1.45; margin: 0; }
+  .plan-card { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; }
+  .plan-sum { min-width: 0; flex: 1 1 220px; font-size: 14px; line-height: 1.45; }
+  .plan-sum b { display: block; font-weight: 640; }
+  .plan-sum span { color: var(--dim); }
+  .settings { margin-top: 28px; border-top: 1px solid var(--line); }
+  .settings > summary { list-style: none; cursor: pointer; min-height: 52px; display: flex; align-items: center; gap: 8px;
+                        font-weight: 620; font-size: 15px; }
+  .settings > summary::-webkit-details-marker { display: none; }
+  .settings > summary::after { content: ""; margin-left: auto; width: 8px; height: 8px; border-right: 2px solid var(--dim);
+                               border-bottom: 2px solid var(--dim); transform: rotate(45deg); transition: transform .18s; }
+  .settings[open] > summary::after { transform: rotate(225deg); }
+  .settings > summary .dim { font-weight: 500; font-size: 13.5px; }
+  h2.sec { font-size: 17px; text-transform: none; letter-spacing: -.005em; color: var(--ink); font-weight: 680; margin: 30px 0 10px; }
+  .field-label { font-size: 12.5px; color: var(--dim); font-weight: 600; }
+  .spk { display: grid; gap: 4px; flex: 1 1 210px; }
+  .spk input { width: 100%; }
   .week-help { color: var(--dim); font-size: 13.5px; line-height: 1.5; margin: 12px 0 0; }
   .plan-up { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 0 0; }
   .plan-up .btn { cursor: pointer; }
@@ -316,7 +396,8 @@ const ADMIN_HTML = `<!doctype html>
   .week-row { flex-wrap: wrap; }
   .week-row .meta { flex: 1 1 140px; }
   .week-btns { display: flex; gap: 6px; flex: none; }
-  .week-btns .btn { min-height: 38px; padding: 0 10px; font-size: 13px; }
+  .week-btns .btn { min-height: 44px; padding: 0 12px; font-size: 13px; }
+  .week-btns .btn.danger { border-color: var(--hot); color: #f0c4bc; }
   .week-row.is-blocked .art { opacity: .45; }
 
   /* ── Statistikk ──────────────────────────────────────────────── */
@@ -390,6 +471,7 @@ const ADMIN_HTML = `<!doctype html>
   .dots.bad .dot { border-color: var(--hot); animation: shake .3s; }
   @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
   .pad { display: grid; grid-template-columns: repeat(3, 76px); gap: 12px; }
+  .pad .del { background: transparent; color: var(--dim); font-size: 22px; }
   .pad button {
     width: 76px; height: 76px; border-radius: 999px; padding: 0; border: 1px solid var(--line);
     background: var(--no); font-weight: 700; font-size: 26px; line-height: 1;
@@ -403,7 +485,16 @@ const ADMIN_HTML = `<!doctype html>
     .more-top .big { width: 168px; height: 168px; }
     .tracks { columns: 2; column-gap: 28px; }
   }
+  @media (min-width: 420px) {
+    .health span { display: inline; }
+  }
+  @media (min-width: 560px) {
+    .slots { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .next { grid-template-columns: 120px minmax(0, 1fr); }
+    .next .art { width: 120px; height: 120px; }
+  }
   @media (min-width: 900px) {
+    .slots { grid-template-columns: repeat(8, minmax(0, 1fr)); }
     body { max-width: 1000px; padding-left: 28px; padding-right: 28px; }
     .bar, .filters, .searchbar { margin: 0 -28px; padding-left: 28px; padding-right: 28px; }
     .brand { display: block; flex: none; }
@@ -427,7 +518,7 @@ const ADMIN_HTML = `<!doctype html>
 <body>
 <section class="gate" id="gate">
   <h1>Platebunken</h1>
-  <p id="gate-label">Kode</p>
+  <p id="gate-label" aria-live="polite">Kode</p>
   <div class="dots" id="dots"></div>
   <div class="pad" id="pad"></div>
 </section>
@@ -439,22 +530,27 @@ const ADMIN_HTML = `<!doctype html>
       <button class="tab" role="tab" id="tab-queue" data-tab="queue">Kø<span class="n" id="tab-count"></span></button>
       <button class="tab" role="tab" id="tab-search" data-tab="search">Søk</button>
       <button class="tab" role="tab" id="tab-crate" data-tab="crate">Bunken<span class="n" id="tab-crate-count"></span></button>
-      <button class="tab" role="tab" id="tab-stats" data-tab="stats">Statistikk</button>
+      <button class="tab" role="tab" id="tab-stats" data-tab="stats">Tall</button>
       <button class="tab" role="tab" id="tab-week" data-tab="week" hidden>Uke</button>
     </nav>
+    <button class="health" id="health" type="button" aria-expanded="false" aria-controls="health-panel" aria-label="Laptopen: henter status"><i></i><span id="health-word">Laptop</span></button>
   </div>
 </header>
+<div class="health-panel" id="health-panel" hidden></div>
 
 <section id="view-queue" role="tabpanel" aria-labelledby="tab-queue">
-  <details class="shelf" id="shelf" hidden>
-    <summary><b id="shelf-title"></b><span class="dim" id="shelf-next"></span><span class="q" aria-hidden="true">?</span></summary>
-    <p id="shelf-help"></p>
-  </details>
-  <div class="shelf-row" id="shelf-row" hidden>
-    <div class="queueline" id="queueline"></div>
-    <div class="shelf-btns">
+  <div class="next" id="next" hidden>
+    <div id="next-art"></div>
+    <div>
+      <div class="next-when" id="next-when"></div>
+      <div class="next-what" id="next-what"></div>
+      <div class="next-pos" id="next-pos"></div>
+    </div>
+    <div class="queueline" id="queueline" style="grid-column: 1 / -1"></div>
+    <div class="pick" id="pick" hidden></div>
+    <div class="next-acts">
+      <button class="btn yes" id="release-one">Slipp neste nå</button>
       <button class="btn" id="release-all"></button>
-      <button class="btn yes" id="release-one">Slipp én nå</button>
     </div>
   </div>
   <details class="shelf shelf--held" id="held" hidden>
@@ -475,6 +571,7 @@ const ADMIN_HTML = `<!doctype html>
       <button class="fchip" data-kind="suggest">Forslag<span class="n"></span></button>
     </div>
   </div>
+  <div class="bulk" id="bulk" hidden><span id="bulk-text"></span><button class="btn yes" id="bulk-go" type="button"></button></div>
   <div class="list" id="list" role="list"></div>
   <div id="list-empty" hidden></div>
   <details class="rejected" id="rejected-wrap" hidden>
@@ -500,6 +597,15 @@ const ADMIN_HTML = `<!doctype html>
 </section>
 
 <section id="view-crate" role="tabpanel" aria-labelledby="tab-crate" hidden>
+  <div class="seg" id="crate-view" role="group" aria-label="Visning">
+    <button type="button" data-view="grid">Som skjermen hans</button>
+    <button type="button" data-view="list">Liste</button>
+  </div>
+  <div id="crate-grid-wrap" hidden>
+    <div class="slots" id="crate-grid"></div>
+    <p class="slot-key"><span><i></i>aldri spilt</span><span>Stiplet: tatt ut, plassen holdes av</span><span>Trykk på en plate for å ta den ut eller sette den tilbake.</span></p>
+  </div>
+  <div id="crate-list-wrap">
   <p class="lede">Platene på skjermen hans. «Ta ut» fjerner en plate fra bunken — den forsvinner fra skjermen hans innen et halvt minutt, eller neste gang han trykker. Plassen holdes av, så «Sett tilbake» legger den på nøyaktig samme sted igjen.</p>
   <div class="filters">
     <input class="field" id="crate-filter" type="search" placeholder="Filtrer bunken" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Filtrer bunken på artist eller plate">
@@ -515,6 +621,7 @@ const ADMIN_HTML = `<!doctype html>
     <summary id="crate-out-sum"></summary>
     <div id="crate-out"></div>
   </details>
+  </div>
 </section>
 
 <section id="view-stats" role="tabpanel" aria-labelledby="tab-stats" hidden>
@@ -527,51 +634,73 @@ const ADMIN_HTML = `<!doctype html>
 </section>
 
 <section id="view-week" role="tabpanel" aria-labelledby="tab-week" hidden>
-  <div class="seg" id="week-who" role="group" aria-label="Profil" hidden></div>
-  <div class="plan-up">
-    <label class="btn" for="plan-file">Last opp ukeplan fra skolen (PDF)</label>
-    <input id="plan-file" type="file" accept="application/pdf,.pdf" hidden>
-    <span class="plan-status" id="plan-status" role="status"></span>
+  <div class="who">
+    <h1 class="who-name" id="week-name"></h1>
+    <div class="seg" id="week-who" role="group" aria-label="Profil" hidden></div>
   </div>
+
+  <h2 class="sec">I dag</h2>
   <form class="note" id="note-form" autocomplete="off">
-    <label for="note-text">Melding på veggen i dag</label>
+    <div class="note-now" id="note-now" hidden></div>
+    <label for="note-text" id="note-label">Melding på veggen</label>
     <textarea id="note-text" maxlength="200" rows="2" placeholder="Husk gymtøy! Middag kl. 17."></textarea>
     <div class="note-row">
       <input id="note-from" maxlength="30" placeholder="Fra (valgfritt): pappa" aria-label="Fra">
-      <input id="note-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="PIN for meldinger" aria-label="PIN for meldinger" hidden>
       <span class="note-count" id="note-count">0/200</span>
-      <button class="btn yes" type="submit">Send</button>
-      <button class="btn" type="button" id="note-clear">Fjern</button>
     </div>
+    <input id="note-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="PIN for meldinger" aria-label="PIN for meldinger, ikke koden for å åpne siden" hidden>
+    <div class="note-row">
+      <button class="btn yes" type="submit" id="note-send">Send til veggen</button>
+      <button class="btn" type="button" id="note-clear" hidden>Ta ned meldingen</button>
+    </div>
+    <p class="hint">Den leses høyt på høyttaleren hennes første gang hun vekker veggen, og forsvinner ved midnatt.</p>
     <p class="plan-status" id="note-status" role="status"></p>
   </form>
-  <div class="note" id="voice-box" hidden>
-    <label for="voice-pick">Stemmen som leser opp</label>
-    <div class="note-row">
-      <select id="voice-pick"></select>
-      <input id="voice-speaker" type="number" min="0" max="999" step="1" inputmode="numeric" placeholder="Taler (valgfritt)" aria-label="Taler, et nummer">
-      <button class="btn" type="button" id="voice-try">Prøv</button>
-      <button class="btn yes" type="button" id="voice-save">Bruk</button>
-    </div>
-    <label class="check"><input type="checkbox" id="voice-all"> Vis alle språk</label>
-    <p class="plan-status" id="voice-status" role="status"></p>
+  <div class="note plan-card">
+    <div class="plan-sum" id="plan-sum"><b>Ukeplan</b><span>Henter …</span></div>
+    <label class="btn" for="plan-file">Last opp ny (PDF)</label>
+    <input id="plan-file" type="file" accept="application/pdf,.pdf" hidden>
+    <p class="plan-status" id="plan-status" role="status" style="flex-basis: 100%; margin: 0"></p>
   </div>
-  <form class="note" id="shelf-box" autocomplete="off" hidden>
-    <label for="shelf-q">Hyllene hennes</label>
-    <div class="seg" id="shelf-kind" role="group" aria-label="Hylle">
-      <button type="button" data-kind="radio" aria-pressed="true">Radio</button>
-      <button type="button" data-kind="podcast" aria-pressed="false">Podkast</button>
-    </div>
-    <div id="shelf-list"></div>
-    <div class="note-row">
-      <input id="shelf-q" type="search" maxlength="100" placeholder="Søk, f.eks. NRK" aria-label="Søk i Music Assistant">
-      <button class="btn" type="submit">Søk</button>
-    </div>
-    <div id="shelf-results"></div>
-    <p class="plan-status" id="shelf-status" role="status"></p>
-  </form>
+
+  <h2 class="sec">Uka</h2>
   <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
   <div id="week-body"><p class="empty">Laster…</p></div>
+
+  <details class="settings" id="week-settings">
+    <summary>Innstillinger<span class="dim" id="settings-what">stemme og hyller</span></summary>
+    <div class="note" id="voice-box" hidden>
+      <label for="voice-pick">Stemmen som leser opp</label>
+      <select id="voice-pick"></select>
+      <div class="note-row" style="align-items: end">
+        <div class="spk">
+          <label class="field-label" for="voice-speaker">Taler (for stemmer med flere)</label>
+          <input id="voice-speaker" type="number" min="0" max="999" step="1" inputmode="numeric" placeholder="standard">
+        </div>
+        <button class="btn" type="button" id="voice-try">Prøv</button>
+        <button class="btn yes" type="button" id="voice-save">Bruk</button>
+      </div>
+      <p class="hint">«Prøv» spiller en kort prøve på høyttaleren hennes. «Bruk» lagrer stemmen uten å spille noe.</p>
+      <label class="check"><input type="checkbox" id="voice-all"> Vis alle språk</label>
+      <p class="plan-status" id="voice-status" role="status"></p>
+    </div>
+    <form class="note" id="shelf-box" autocomplete="off" hidden>
+      <label for="shelf-q">Hyllene hennes</label>
+      <div class="seg" id="shelf-kind" role="group" aria-label="Hylle">
+        <button type="button" data-kind="radio" aria-pressed="true">Radio</button>
+        <button type="button" data-kind="podcast" aria-pressed="false">Podkast</button>
+      </div>
+      <div class="field-label" id="shelf-on">På hylla</div>
+      <div id="shelf-list"></div>
+      <div class="note-row">
+        <input id="shelf-q" type="search" maxlength="100" placeholder="Søk, f.eks. NRK" aria-label="Søk etter en kanal eller podkast">
+        <button class="btn" type="submit">Søk</button>
+      </div>
+      <div class="field-label" id="shelf-hits-h" hidden>Treff</div>
+      <div id="shelf-results"></div>
+      <p class="plan-status" id="shelf-status" role="status"></p>
+    </form>
+  </details>
 </section>
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
@@ -682,7 +811,9 @@ const ADMIN_HTML = `<!doctype html>
     clearTimeout(toastTimer);
     toastEl.textContent = "";
     toastEl.className = "toast" + (opts.bad ? " bad" : "");
-    toastEl.appendChild(el("span", "toast-msg", msg));
+    var m = el("span", "toast-msg", msg);
+    if (opts.detail) m.appendChild(el("span", "detail", opts.detail));
+    toastEl.appendChild(m);
     var act = button("toast-act", opts.action ? opts.action : "OK");
     act.addEventListener("click", function () {
       hideToast();
@@ -692,7 +823,45 @@ const ADMIN_HTML = `<!doctype html>
     toastEl.hidden = false;
     toastTimer = setTimeout(hideToast, opts.ms || (opts.bad ? 9000 : 4000));
   }
-  function showError(message) { toast(message, { bad: true }); }
+  /**
+   * What went wrong, in words a parent can act on. The server and the browser answer in
+   * English and in codes; the known cases get a sentence and a next step, and the raw text
+   * stays underneath as a small detail line for whoever has to look further.
+   */
+  function friendly(message) {
+    var raw = String(message || "");
+    var m = raw.replace(/^Ingen kontakt med serveren: /, "");
+    var say = null;
+    if (/Failed to fetch|NetworkError|Load failed|Ingen kontakt med serveren/i.test(raw)) {
+      say = "Får ikke kontakt med Platebunken. Sjekk at telefonen er på nettet hjemme, og prøv igjen.";
+    } else if (/MA_HOST|MA_TOKEN|Music Assistant|Not connected|ECONNREFUSED/i.test(raw)) {
+      say = "Får ikke kontakt med Music Assistant. Platene hans spiller fortsatt; prøv igjen om litt.";
+    } else if (/^HTTP 5\d\d/.test(raw)) {
+      say = "Serveren svarte ikke som den skulle. Prøv igjen om litt.";
+    } else if (/^HTTP 4\d\d/.test(raw)) {
+      say = "Serveren forstod ikke forespørselen. Last siden på nytt og prøv igjen.";
+    } else if (/every suggestion of it was rejected/i.test(raw)) {
+      say = "Plata er avvist fra før. Angre avvisningen under «Nylig avvist» først.";
+    } else if (/NOTE_PIN is not set/i.test(raw)) {
+      say = "Meldinger er skrudd av: serveren har ingen PIN for meldinger.";
+    } else if (/too many wrong PINs/i.test(raw)) {
+      say = "For mange feil PIN-er. Prøv igjen om 15 minutter.";
+    } else if (/no wall for notes/i.test(raw)) {
+      say = "Denne profilen har ingen vegg å vise meldinger på.";
+    } else if (/no speaker to play/i.test(raw)) {
+      say = "Hun har ingen høyttaler valgt ennå, så prøven kan ikke spilles.";
+    } else if (/Piper made no audio/i.test(raw)) {
+      say = "Stemmen laget ingen lyd. Prøv et annet talernummer, eller la feltet stå tomt.";
+    } else if (/did not play it/i.test(raw)) {
+      say = "Høyttaleren hennes spilte ikke prøven. Er den på?";
+    }
+    // Norwegian already, from this page or the server: say it as it is.
+    if (!say && /[æøåÆØÅ]|^(Plata|Albumet|Ingen|Noe|Kunne)/.test(m)) return { msg: m, detail: null };
+    return say ? { msg: say, detail: m } : { msg: "Noe gikk galt. Prøv igjen.", detail: m };
+  }
+  function showError(message) { var f = friendly(message); toast(f.msg, { bad: true, detail: f.detail }); }
+  /** The same words for a status line in a card. */
+  function sayError(prefix, message) { var f = friendly(message); return prefix + f.msg; }
 
   /* ── tabs ─────────────────────────────────────────────────────── */
   var TABS = ["queue", "search", "crate", "stats", "week"];
@@ -711,6 +880,8 @@ const ADMIN_HTML = `<!doctype html>
       $("tab-" + t).setAttribute("aria-selected", t === tab ? "true" : "false");
     });
     setS(TAB_KEY, tab);
+    if (tab !== "queue") document.title = "Platebunken — " + { search: "søk", crate: "bunken", stats: "tall", week: "uke" }[tab];
+    else paintCount();
     // Each tab keeps its own place: going to Søk and back must not lose row 90 of the queue.
     window.scrollTo(0, scrollAt[tab] || 0);
     if (tab === "stats") loadStats();
@@ -724,6 +895,16 @@ const ADMIN_HTML = `<!doctype html>
   }
   TABS.forEach(function (t) {
     $("tab-" + t).addEventListener("click", function () { show(t, true); });
+    $("tab-" + t).setAttribute("aria-controls", "view-" + t);
+    $("tab-" + t).addEventListener("keydown", function (ev) {
+      if (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") return;
+      var vis = TABS.filter(function (x) { return !$("tab-" + x).hidden; });
+      var i = vis.indexOf(t) + (ev.key === "ArrowRight" ? 1 : -1);
+      var to = vis[(i + vis.length) % vis.length];
+      ev.preventDefault();
+      show(to, false);
+      $("tab-" + to).focus();
+    });
   });
 
   /* ── Kø ───────────────────────────────────────────────────────────
@@ -964,7 +1145,53 @@ const ADMIN_HTML = `<!doctype html>
     paintCount();
     if (curUri && rows[curUri] && rows[curUri].node.hidden) setCur(null);
     paintEmpty(shown.length - Object.keys(gone).length);
+    paintBulk();
   }
+
+  /**
+   * "Godkjenn alle forespurte": the records the parent asked for in Søk already had their
+   * decision once. Only on the Forespurt filter, only for what the filter shows, and one
+   * toast with one Angre for the lot. Suggestions never get a batch button: they are the
+   * part of the queue that needs a person to look.
+   */
+  var bulkEl = $("bulk"), bulkGo = $("bulk-go"), bulkBusy = false;
+  function requested() {
+    return pending.filter(function (c) { return !gone[c.uri] && kindOf(c) === "request" && passText(c) && rows[c.uri]; });
+  }
+  function paintBulk() {
+    var list = filterKind === "request" ? requested() : [];
+    bulkEl.hidden = list.length < 2 || bulkBusy;
+    if (bulkEl.hidden) return;
+    $("bulk-text").textContent = list.length + " plater du har bedt om selv";
+    bulkGo.textContent = "Godkjenn alle " + list.length;
+  }
+  bulkGo.addEventListener("click", function () {
+    var list = requested();
+    if (!list.length || bulkBusy) return;
+    bulkBusy = true;
+    bulkEl.hidden = true;
+    list.forEach(function (c) { gone[c.uri] = true; foldAway(rows[c.uri].node); });
+    applyCountsOnly();
+    var done = [];
+    list.reduce(function (p, c) {
+      return p.then(function () {
+        return post("/api/review/decide", { uri: c.uri, decision: "approved" }).then(function () { done.push(c); });
+      });
+    }, Promise.resolve()).catch(function (e) { showError(e.message); }).then(function () {
+      bulkBusy = false;
+      list.forEach(function (c) { delete gone[c.uri]; if (done.indexOf(c) < 0 && rows[c.uri]) unfold(rows[c.uri].node); });
+      if (done.length) {
+        toast("Godkjent " + done.length + " forespurte.", {
+          action: "Angre", ms: 7000,
+          onAction: function () {
+            done.reduce(function (p, c) { return p.then(function () { return unapprove(c, true); }); }, Promise.resolve())
+              .then(function () { toast("Tilbake i køen: " + done.length + " plater.", { ms: 2500 }); });
+          }
+        });
+      }
+      refresh();
+    });
+  });
 
   function liveCount() {
     var n = 0;
@@ -974,7 +1201,7 @@ const ADMIN_HTML = `<!doctype html>
   function paintCount() {
     var n = liveCount();
     tabCount.textContent = loadedOnce ? " " + n : "";
-    document.title = "Platebunken — kø" + (n ? " (" + n + ")" : "");
+    if (current === "queue" || current === null) document.title = "Platebunken — kø" + (n ? " (" + n + ")" : "");
   }
 
   function paintEmpty(visible) {
@@ -1060,7 +1287,10 @@ const ADMIN_HTML = `<!doctype html>
           action: "Angre", ms: 6000, onAction: function () { undo(c); }
         });
       } else {
-        toast("Godkjent: " + pair(c.artist, c.title), { ms: 2500 });
+        // The gate is the one decision that matters most, so it gets the same way back as ✗.
+        toast("Godkjent: " + pair(c.artist, c.title), {
+          action: "Angre", ms: 6000, onAction: function () { unapprove(c); }
+        });
       }
       refresh();
     }).catch(function (e) {
@@ -1085,6 +1315,15 @@ const ADMIN_HTML = `<!doctype html>
     });
     chipEls.forEach(function (b) { b.querySelector(".n").textContent = String(counts[b.getAttribute("data-kind")]); });
     paintEmpty(visible);
+    paintBulk();
+  }
+
+  /** Take a ✓ back while the record is still waiting; once it has a place it stays (Bunken). */
+  function unapprove(c, quiet) {
+    return post("/api/review/unapprove", { uri: c.uri }).then(function () {
+      if (!quiet) toast("Tilbake i køen: " + pair(c.artist, c.title), { ms: 2500 });
+      refresh();
+    }).catch(function (e) { showError(e.message); });
   }
 
   function undo(c) {
@@ -1124,41 +1363,85 @@ const ADMIN_HTML = `<!doctype html>
     applyView();
   }
 
-  /* ── the shelves ────────────────────────────────────────────────── */
-  var shelf = $("shelf"), shelfRow = $("shelf-row"), queueline = $("queueline");
+  /* ── the next record out ────────────────────────────────────────── */
+  var nextCard = $("next"), queueline = $("queueline"), pickEl = $("pick");
   var releaseOne = $("release-one"), releaseAll = $("release-all");
   var held = $("held"), heldline = $("heldline");
+  var picked = null, armTimer = null;
+
+  /** "i morgen tidlig", "i dag kl. 06" or "snart": when the trickle puts it on his screen. */
+  function whenWords(next) {
+    if (!next) return "";
+    var h = ("0" + next.hour).slice(-2);
+    return next.when === "today" ? "Kommer i dag kl. " + h
+      : next.when === "tomorrow" ? "Kommer i morgen tidlig, kl. " + h
+      : "Kommer snart, i løpet av neste halvtime";
+  }
 
   /**
-   * What is approved and waiting for a position.
+   * What is approved and waiting for a position, led by the record he will find next.
    *
    * Approving does not put a record in front of the child: the trickle releases one each
    * morning, so the shelf changes while he is asleep and there is nearly always a reason to
-   * walk over and look. This is the way to overrule that deliberately, which is the parent's
-   * to do — so the copy says plainly what will happen rather than just offering a button.
-   * One line and a strip of sleeves now; the explanation is under the line, not on top of it.
+   * walk over and look. The card says which record, which place it takes and when, because the
+   * place is the one thing about it that can never change. A tap on a sleeve in the strip
+   * offers the way back ("Ikke slipp"); the buttons overrule the morning on purpose.
    */
-  function renderShelf(waiting) {
+  function renderShelf(waiting, next) {
     var n = waiting.length;
-    shelf.hidden = shelfRow.hidden = !n;
-    if (!n) return;
-    $("shelf-title").textContent = n === 1 ? "1 venter på å slippes" : n + " venter på å slippes";
-    $("shelf-next").textContent = "· neste: " + pair(waiting[0].artist, waiting[0].title);
-    $("shelf-help").textContent =
-      "Godkjente plater kommer én om dagen, om morgenen, mens han sover. " +
-      "Neste er " + pair(waiting[0].artist, waiting[0].title) + ". Knappene slipper dem nå i stedet.";
+    nextCard.hidden = !n;
+    if (!n) { picked = null; return; }
+    var w0 = waiting[0];
+    var artBox = $("next-art");
+    artBox.textContent = "";
+    artBox.appendChild(art(w0, "art", true));
+    $("next-when").textContent = whenWords(next);
+    var what = $("next-what");
+    what.textContent = w0.title;
+    what.appendChild(el("span", null, w0.artist || "—"));
+    var pos = $("next-pos");
+    pos.textContent = "";
+    if (next) {
+      pos.appendChild(document.createTextNode("Får plass "));
+      pos.appendChild(el("b", null, String(next.position)));
+      pos.appendChild(document.createTextNode(n > 1 ? " · " + (n - 1) + " til venter etter den" : " · ingen flere venter"));
+    }
     queueline.textContent = "";
+    queueline.hidden = n < 1;
     waiting.forEach(function (w, i) {
-      var thumb = art(w, i === 0 ? "first" : "");
-      thumb.title = pair(w.artist, w.title);
-      queueline.appendChild(thumb);
+      var b = button(null);
+      b.appendChild(art(w, i === 0 ? "first" : ""));
+      b.setAttribute("aria-label", (i + 1) + ". " + pair(w.artist, w.title));
+      b.setAttribute("aria-pressed", picked && picked.uri === w.uri ? "true" : "false");
+      b.addEventListener("click", function () { picked = picked && picked.uri === w.uri ? null : w; renderShelf(waiting, next); });
+      queueline.appendChild(b);
     });
-    releaseAll.textContent = "Alle " + n;
+    if (picked && !waiting.some(function (w) { return w.uri === picked.uri; })) picked = null;
+    pickEl.hidden = !picked;
+    pickEl.textContent = "";
+    if (picked) {
+      var meta = el("div", "meta");
+      meta.appendChild(el("div", "artist", picked.artist || "—"));
+      meta.appendChild(el("div", "sub", picked.title));
+      pickEl.appendChild(meta);
+      var back = button("btn", "Ikke slipp");
+      back.setAttribute("aria-label", "Ikke slipp, send tilbake til køen: " + pair(picked.artist, picked.title));
+      var it = picked;
+      back.addEventListener("click", function () { back.disabled = true; picked = null; unapprove(it); });
+      pickEl.appendChild(back);
+    }
+    releaseAll.dataset.n = String(n);
+    releaseAll.dataset.from = next ? String(next.position) : "";
+    disarm();
     releaseAll.hidden = n <= 1;
-    // Re-enable after a release: they are disabled on click so a double tap cannot release
-    // twice, and without this they stay dead until the page is reloaded.
     releaseOne.disabled = false;
     releaseAll.disabled = false;
+  }
+
+  function disarm() {
+    clearTimeout(armTimer);
+    releaseAll.classList.remove("armed");
+    releaseAll.textContent = "Slipp alle " + (releaseAll.dataset.n || "");
   }
 
   /**
@@ -1208,7 +1491,18 @@ const ADMIN_HTML = `<!doctype html>
     });
   }
   releaseOne.addEventListener("click", function () { doRelease(1, releaseOne); });
-  releaseAll.addEventListener("click", function () { doRelease(99, releaseAll); });
+  /*
+   * Every waiting record at once spends that many permanent places, so the first tap only
+   * says which places, and the second does it. No dialog: the button itself is the question.
+   */
+  releaseAll.addEventListener("click", function () {
+    if (releaseAll.classList.contains("armed")) { disarm(); doRelease(99, releaseAll); return; }
+    var n = Number(releaseAll.dataset.n || 0), from = releaseAll.dataset.from;
+    releaseAll.classList.add("armed");
+    releaseAll.textContent = from !== "" ? "Trykk igjen: plass " + from + "–" + (Number(from) + n - 1) : "Trykk igjen for å slippe alle";
+    clearTimeout(armTimer);
+    armTimer = setTimeout(disarm, 5000);
+  });
 
   /** The way back from a mis-tapped ✗, folded away: it is for the rare day, not every day. */
   function renderRejected(list) {
@@ -1242,7 +1536,7 @@ const ADMIN_HTML = `<!doctype html>
     refreshing = true;
     getJSON("/api/review").then(function (data) {
       loadedOnce = true;
-      renderShelf(data.waiting || []);
+      renderShelf(data.waiting || [], data.next || null);
       renderHeld(data.held || []);
       renderRejected(data.rejected || []);
       reconcile(data.pending || []);
@@ -1526,11 +1820,57 @@ const ADMIN_HTML = `<!doctype html>
     return row;
   }
 
+  /*
+   * "Som skjermen hans": every slot in position order, the way his crate lays them out, a
+   * taken-out slot an empty dashed tile that keeps its number. The list is for finding a
+   * record by name; this is for seeing what he sees. A tap offers the one action that fits.
+   */
+  var CRATE_VIEW_KEY = "platebunken.admin.crateView";
+  var crateView = getS(CRATE_VIEW_KEY) || "grid";
+  var crateGridEl = $("crate-grid");
+  function paintCrateView() {
+    Array.prototype.forEach.call($("crate-view").children, function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-view") === crateView ? "true" : "false");
+    });
+    $("crate-grid-wrap").hidden = crateView !== "grid";
+    $("crate-list-wrap").hidden = crateView === "grid";
+  }
+  Array.prototype.forEach.call($("crate-view").children, function (b) {
+    b.addEventListener("click", function () {
+      crateView = b.getAttribute("data-view");
+      setS(CRATE_VIEW_KEY, crateView);
+      paintCrateView();
+    });
+  });
+  paintCrateView();
+
+  function renderCrateGrid() {
+    crateGridEl.textContent = "";
+    var slots = crateAlbums.slice().sort(function (a, b) { return a.position - b.position; });
+    slots.forEach(function (a) {
+      var out = !!a.withdrawnAt;
+      var tile = button("slot" + (out ? " out" : "") + (!out && !a.plays ? " never" : ""));
+      tile.appendChild(out ? el("div", "art none", "") : art(a, "art"));
+      tile.appendChild(el("b", null, String(a.position)));
+      tile.setAttribute("aria-label", "Plass " + a.position + ": " + pair(a.artist, a.title) + (out ? ", tatt ut" : ", " + playLine(a)));
+      tile.title = pair(a.artist, a.title);
+      tile.addEventListener("click", function () {
+        toast("Plass " + a.position + ": " + pair(a.artist, a.title) + (out ? " (tatt ut)" : " · " + playLine(a)), {
+          action: out ? "Sett tilbake" : "Ta ut", ms: 7000,
+          onAction: function () { setInCrate(a, out, null); }
+        });
+      });
+      crateGridEl.appendChild(tile);
+    });
+    if (!slots.length) crateGridEl.appendChild(el("p", "empty", "Bunken er tom. Godkjente plater kommer hit én om morgenen."));
+  }
+
   function renderCrate() {
     if (!crateAlbums) return;
     var live = [], gone = [];
     crateAlbums.forEach(function (a) { (a.withdrawnAt ? gone : live).push(a); });
     crateCountEl.textContent = " " + live.length;
+    renderCrateGrid();
 
     var text = live.filter(function (a) { return !crateWords.length || hits(a.artist + " " + a.title, crateWords); });
     var never = text.filter(function (a) { return !a.plays; });
@@ -1797,52 +2137,71 @@ const ADMIN_HTML = `<!doctype html>
    * patch status, freeze recoveries. Not listening data, but this is the tab a parent opens on
    * a phone, and a worn battery or a machine that stopped patching is something to see before
    * it matters rather than after. Red marks what needs them. */
-  function machineNote() {
-    var box = el("div", "since");
-    box.style.margin = "0 0 1.2rem";
-    function row(text, bad) {
-      var p = el("p", null, text);
-      p.style.margin = "0.15rem 0";
-      if (bad) p.style.color = "var(--hot)";
-      box.appendChild(p);
-    }
+  /*
+   * The laptop in his room, in the header (pill) rather than at the bottom of Tall: battery,
+   * updates and freezes are the parent's side of "the child never sees an error". The pill is
+   * the summary; a tap opens the lines. One fetch, on unlock and when the phone comes back.
+   */
+  var healthBtn = $("health"), healthPanel = $("health-panel");
+  function loadHealth() {
+    getJSON("/api/device/report").then(paintHealth).catch(function () { paintHealth(null, true); });
+  }
+  function paintHealth(r, failed) {
+    var lines = [], level = "ok";
+    function line(text, how) { lines.push({ text: text, bad: how === "bad" || how === "warn" }); if (how === "bad") level = "bad"; else if (how === "warn" && level === "ok") level = "warn"; }
     function when(iso) {
       return new Date(iso).toLocaleString("nb-NO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     }
-    getJSON("/api/device/report").then(function (r) {
-      var m = r && r.machine;
-      if (!m) { row("Laptopen har ikke meldt fra ennå.", false); return; }
-      var stale = m.ageMin > 60;
-      if (stale) row("Laptopen har ikke meldt fra på " + Math.round(m.ageMin / 60) + " t.", true);
+    var m = r && r.machine;
+    if (failed) line("Fikk ikke hentet status fra serveren.", "warn");
+    else if (!m) line("Laptopen har ikke meldt fra ennå.", "warn");
+    else {
+      if (m.ageMin > 60) line("Laptopen har ikke meldt fra på " + Math.round(m.ageMin / 60) + " t.", "bad");
       var b = m.battery;
       if (b) {
         var how = b.status === "Charging" ? "lader" : b.status === "Discharging" ? "går på batteri" : "hviler på laderen";
         var parts = ["Batteri " + b.level + " %", how];
         if (b.health !== null) parts.push("helse " + b.health + " %");
         if (b.limitEnd !== null) parts.push("lader til " + b.limitEnd + " %");
-        row(parts.join(" · "), (b.health !== null && b.health < 50) || (b.status === "Discharging" && b.level < 30));
+        var low = b.status === "Discharging" && b.level < 30;
+        line(parts.join(" · "), low ? "bad" : (b.health !== null && b.health < 50) ? "warn" : null);
       }
-      var s = m.system;
-      if (s) {
-        var u = [s.lastUpgrade ? "Oppdatert " + when(s.lastUpgrade) : "Oppdateringer: aldri registrert"];
-        if (s.pending === 0) u.push("ingen venter");
-        else if (s.pending !== null) u.push(s.pending + " venter" + (s.pendingSecurity ? " (" + s.pendingSecurity + " sikkerhet)" : ""));
-        if (s.rebootNeeded) u.push("trenger omstart for ny kjerne");
-        var old = !s.lastUpgrade || Date.parse(s.lastUpgrade) < Date.now() - 7 * 864e5;
-        row(u.join(" · "), s.rebootNeeded || ((s.pendingSecurity || 0) > 0 && old));
-        if (s.recoveries7d !== null) {
-          row(s.recoveries7d === 0 ? "Ingen frys siste 7 dager"
-            : "Frøs " + s.recoveries7d + " gang" + (s.recoveries7d === 1 ? "" : "er") + " siste 7 dager, startet seg selv på nytt"
-              + (s.lastRecovery ? " · sist " + when(s.lastRecovery) : ""), s.recoveries7d > 0);
+      var sy = m.system;
+      if (sy) {
+        var u = [sy.lastUpgrade ? "Oppdatert " + when(sy.lastUpgrade) : "Oppdateringer: aldri registrert"];
+        if (sy.pending === 0) u.push("ingen venter");
+        else if (sy.pending !== null) u.push(sy.pending + " venter" + (sy.pendingSecurity ? " (" + sy.pendingSecurity + " sikkerhet)" : ""));
+        if (sy.rebootNeeded) u.push("trenger omstart for ny kjerne");
+        var old = !sy.lastUpgrade || Date.parse(sy.lastUpgrade) < Date.now() - 7 * 864e5;
+        line(u.join(" · "), sy.rebootNeeded || ((sy.pendingSecurity || 0) > 0 && old) ? "warn" : null);
+        if (sy.recoveries7d !== null) {
+          line(sy.recoveries7d === 0 ? "Ingen frys siste 7 dager"
+            : "Frøs " + sy.recoveries7d + " gang" + (sy.recoveries7d === 1 ? "" : "er") + " siste 7 dager, startet seg selv på nytt"
+              + (sy.lastRecovery ? " · sist " + when(sy.lastRecovery) : ""), sy.recoveries7d > 0 ? "warn" : null);
         }
       }
-    }).catch(function () { box.textContent = ""; });
-    return box;
+    }
+    healthBtn.setAttribute("data-level", level);
+    var word = level === "ok" ? "Laptop ok" : level === "warn" ? "Laptop: se her" : "Laptop: feil";
+    $("health-word").textContent = word;
+    healthBtn.setAttribute("aria-label", word + ". Vis detaljer.");
+    healthPanel.textContent = "";
+    var box = el("div", "since");
+    lines.forEach(function (l) {
+      var p = el("p", null, l.text);
+      if (l.bad) p.style.color = "#f0c4bc";
+      box.appendChild(p);
+    });
+    healthPanel.appendChild(box);
   }
+  healthBtn.addEventListener("click", function () {
+    var open = healthPanel.hidden;
+    healthPanel.hidden = !open;
+    healthBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
 
   function renderStats(s) {
     statsBody.textContent = "";
-    statsBody.appendChild(machineNote());
     if (!s.plays || !s.plays.all) {
       var e = el("p", "empty");
       e.appendChild(el("b", null, "Ingen avspillinger ennå"));
@@ -2016,7 +2375,13 @@ const ADMIN_HTML = `<!doctype html>
     }).catch(function () { /* the tab stays hidden; the rest of the page is unaffected */ });
   }
 
+  function weekLabel() {
+    var p = openProfiles.filter(function (x) { return x.id === weekProfile; })[0];
+    return p ? (p.label || p.id) : "";
+  }
   function paintWho() {
+    $("week-name").textContent = weekLabel();
+    $("settings-what").textContent = "for " + weekLabel() + " · stemme og hyller";
     weekWho.textContent = "";
     // A picker only when there is a choice to make.
     weekWho.hidden = openProfiles.length < 2;
@@ -2037,17 +2402,45 @@ const ADMIN_HTML = `<!doctype html>
     this.value = "";
     if (!f || !weekProfile) return;
     var status = $("plan-status");
-    status.textContent = "Leser " + f.name + " …";
+    status.textContent = "";
+    status.appendChild(el("span", "spin"));
+    status.appendChild(document.createTextNode(" Leser " + f.name + " …"));
+    status.style.display = "flex"; status.style.gap = "8px"; status.style.alignItems = "center";
     fetch("/api/review/ukeplan?profile=" + encodeURIComponent(weekProfile), {
       method: "POST", headers: { "content-type": "application/pdf" }, body: f,
     }).then(function (r) { return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }); })
       .then(function (out) {
-        if (!out.ok) { status.textContent = "Kunne ikke lese planen: " + out.error; return; }
+        status.style.display = "";
+        if (!out.ok) { status.textContent = sayError("Kunne ikke lese planen. ", out.error); return; }
+        loadPlan();
         var ev = (out.events || []).map(function (e) { return e.title + " " + e.date.slice(8) + "." + e.date.slice(5, 7) + (e.time ? " kl. " + e.time : ""); });
         status.textContent = "Uke " + out.weeks.join(" og ") + ": " + out.days + " skoledager, " + out.homework + " lekser" +
           (ev.length ? ", og " + ev.join(", ") : "") + ". Den er på veggen.";
-      }).catch(function (e) { status.textContent = "Kunne ikke sende planen: " + e.message; });
+      }).catch(function (e) { status.style.display = ""; status.textContent = sayError("Kunne ikke sende planen. ", e.message); });
   });
+
+  /** One line about the plan she has now: which weeks, when it came, the next dated thing. */
+  function loadPlan() {
+    if (!weekProfile) return;
+    var box = $("plan-sum");
+    fetch("/api/ukeplan", { headers: { accept: "application/json", "x-platebunken-profile": weekProfile } })
+      .then(function (r) { return r.json(); })
+      .then(function (pl) {
+        box.textContent = "";
+        if (!pl || !pl.weeks || !pl.weeks.length) {
+          box.appendChild(el("b", null, "Ingen ukeplan ennå"));
+          box.appendChild(el("span", null, "Last opp PDF-en fra skolen, så får veggen timeplan og lekser."));
+          return;
+        }
+        box.appendChild(el("b", null, "Ukeplan for uke " + pl.weeks.join(" og ")));
+        var today = new Date(); today.setHours(0, 0, 0, 0);
+        var iso = today.getFullYear() + "-" + ("0" + (today.getMonth() + 1)).slice(-2) + "-" + ("0" + today.getDate()).slice(-2);
+        var ev = (pl.events || []).filter(function (e) { return e.date >= iso; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; })[0];
+        var bits = ["lastet opp " + shortDate(pl.updatedAt)];
+        if (ev) bits.push("neste: " + ev.title + " " + Number(ev.date.slice(8)) + "." + Number(ev.date.slice(5, 7)) + "." + (ev.time ? " kl. " + ev.time : ""));
+        box.appendChild(el("span", null, bits.join(" · ")));
+      }).catch(function () { box.textContent = ""; box.appendChild(el("b", null, "Ukeplan")); });
+  }
 
   /**
    * The note on her wall today (plan §7b): one at a time, gone at midnight, read aloud on her
@@ -2059,13 +2452,31 @@ const ADMIN_HTML = `<!doctype html>
   function hm(iso) { var d = new Date(iso); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
   function countNote() { $("note-count").textContent = noteText.value.length + "/200"; }
   noteText.addEventListener("input", countNote);
+  /*
+   * Today's note, as she sees it: the words large, who it is from, and three facts as chips:
+   * read aloud or not, heard or not, and whether reading aloud is on at all. The composer below
+   * replaces it; "Ta ned meldingen" takes it off her wall, with Angre for a slip.
+   */
+  var noteNow = $("note-now"), noteClear = $("note-clear"), noteShown = null;
+  try { noteText.value = sessionStorage.getItem("pb.note.draft") || ""; countNote(); } catch (e) { /* storage blocked */ }
+  noteText.addEventListener("input", function () { try { sessionStorage.setItem("pb.note.draft", noteText.value); } catch (e) { /* storage blocked */ } });
   function paintNote(out) {
     var n = out && out.note;
-    if (!n) { noteStatus.textContent = "Ingen melding i dag."; return; }
-    noteStatus.textContent = "På veggen: «" + n.text + "»" + (n.from ? " Fra " + n.from + "." : "") +
-      (n.heardAt ? " Hørt kl. " + hm(n.heardAt) + "." : " Ikke hørt ennå.") +
-      (n.spoken ? (n.spoken.ok ? " Lest opp kl. " + hm(n.spoken.at) + "." : " Ikke lest opp (kl. " + hm(n.spoken.at) + ").") : "") +
-      (out.speech ? "" : " Opplesing er av.");
+    noteShown = n || null;
+    noteNow.hidden = !n;
+    noteClear.hidden = !n;
+    $("note-label").textContent = n ? "Bytt ut med en ny melding" : "Melding på veggen i dag";
+    noteStatus.textContent = "";
+    noteNow.textContent = "";
+    if (!n) return;
+    noteNow.appendChild(el("q", null, n.text));
+    if (n.from) noteNow.appendChild(el("div", "by", "Fra " + n.from));
+    var chips = el("div", "chips");
+    if (!out.speech) chips.appendChild(el("span", "chip", "Opplesing er av"));
+    else if (n.spoken) chips.appendChild(el("span", "chip " + (n.spoken.ok ? "ok" : "explicit"), n.spoken.ok ? "Lest opp kl. " + hm(n.spoken.at) : "Ikke lest opp (kl. " + hm(n.spoken.at) + ")"));
+    else chips.appendChild(el("span", "chip wait", "Leses opp når hun vekker veggen"));
+    chips.appendChild(el("span", "chip " + (n.heardAt ? "ok" : "wait"), n.heardAt ? "Hørt kl. " + hm(n.heardAt) : "Ikke hørt ennå"));
+    noteNow.appendChild(chips);
   }
   function loadNote() {
     if (!weekProfile) return;
@@ -2078,12 +2489,12 @@ const ADMIN_HTML = `<!doctype html>
   var notePinEl = $("note-pin");
   function storedPin() { try { return localStorage.getItem("pb.note.pin") || ""; } catch (e) { return ""; } }
   notePinEl.hidden = !!storedPin();
-  function sendNote(text) {
-    var from = noteFrom.value.trim();
+  function sendNote(text, fromOverride, done) {
+    var from = fromOverride !== undefined ? (fromOverride || "") : noteFrom.value.trim();
     var pin = storedPin() || notePinEl.value.trim();
-    try { localStorage.setItem("pb.note.from", from); } catch (e) { /* storage blocked */ }
-    if (!pin) { notePinEl.hidden = false; notePinEl.focus(); noteStatus.textContent = "Skriv PIN for meldinger."; return; }
-    noteStatus.textContent = "Sender …";
+    if (fromOverride === undefined) { try { localStorage.setItem("pb.note.from", from); } catch (e) { /* storage blocked */ } }
+    if (!pin) { notePinEl.hidden = false; notePinEl.focus(); noteStatus.textContent = "Skriv PIN for meldinger (ikke koden for å åpne siden)."; return; }
+    noteStatus.textContent = text ? "Sender …" : "Tar ned …";
     fetch("/api/review/note?profile=" + encodeURIComponent(weekProfile), {
       method: "POST", headers: { "content-type": "application/json", "x-platebunken-pin": pin },
       body: JSON.stringify({ text: text, from: from || null }),
@@ -2092,21 +2503,35 @@ const ADMIN_HTML = `<!doctype html>
         if (r.status === 401) {
           try { localStorage.removeItem("pb.note.pin"); } catch (e) { /* storage blocked */ }
           notePinEl.value = ""; notePinEl.hidden = false; notePinEl.focus();
-          noteStatus.textContent = "Feil PIN. Prøv igjen.";
+          noteStatus.textContent = "Feil PIN for meldinger. Prøv igjen.";
           return;
         }
-        if (!out.ok) { noteStatus.textContent = "Ikke sendt: " + out.error; return; }
+        if (!out.ok) { noteStatus.textContent = sayError("Ikke sendt. ", out.error); return; }
         try { localStorage.setItem("pb.note.pin", pin); } catch (e) { /* asked again next time */ }
         notePinEl.value = ""; notePinEl.hidden = true;
-        noteText.value = ""; countNote(); loadNote();
+        if (fromOverride === undefined && text) {
+          noteText.value = ""; countNote();
+          try { sessionStorage.removeItem("pb.note.draft"); } catch (e) { /* storage blocked */ }
+          toast("Sendt til veggen hennes.", { ms: 3000 });
+        }
+        loadNote();
+        if (done) done();
       });
-    }).catch(function (e) { noteStatus.textContent = "Ikke sendt: " + e.message; });
+    }).catch(function (e) { noteStatus.textContent = sayError("Ikke sendt. ", e.message); });
   }
   $("note-form").addEventListener("submit", function (e) {
     e.preventDefault();
     if (weekProfile && noteText.value.trim()) sendNote(noteText.value);
   });
-  $("note-clear").addEventListener("click", function () { if (weekProfile) sendNote(""); });
+  noteClear.addEventListener("click", function () {
+    if (!weekProfile || !noteShown) return;
+    var was = noteShown;
+    sendNote("", was.from || "", function () {
+      toast("Tatt ned fra veggen: «" + was.text + "»", {
+        action: "Angre", ms: 7000, onAction: function () { sendNote(was.text, was.from || ""); }
+      });
+    });
+  });
 
   /*
    * Her voice (server speech.ts): Piper's voices as Home Assistant lists them. HA lists no
@@ -2201,12 +2626,18 @@ const ADMIN_HTML = `<!doctype html>
     if (shelfBusy) return;
     shelfBusy = true;
     post(shelfPath("/api/review/shelves"), { kind: shelfKind, action: action, uri: uri }).then(function (out) {
-      if (!out.ok) { shelfStatus.textContent = "Ikke endret: " + out.error; return; }
-      shelfStatus.textContent = (action === "add" ? "Lagt på hylla: " : "Tatt av hylla: ") + (title || uri);
+      if (!out.ok) { shelfStatus.textContent = sayError("Ikke endret. ", out.error); return; }
+      shelfStatus.textContent = "";
+      var kind = shelfKind;
+      if (action === "add") toast("Lagt på hylla hennes: " + (title || uri), { ms: 3000 });
+      else toast("Tatt av hylla: " + (title || uri), {
+        action: "Angre", ms: 6000, onAction: function () { shelfKind = kind; changeShelf("add", uri, title); }
+      });
       return loadShelves();
-    }).catch(function (e) { shelfStatus.textContent = e.message; }).then(function () { shelfBusy = false; });
+    }).catch(function (e) { shelfStatus.textContent = sayError("Ikke endret. ", e.message); }).then(function () { shelfBusy = false; });
   }
   function paintShelf() {
+    $("shelf-on").hidden = !((shelfNow && shelfNow[shelfKind]) || []).length;
     shelfList.textContent = "";
     var list = (shelfNow && shelfNow[shelfKind]) || [];
     if (!list.length) shelfList.appendChild(el("p", "week-help", "Ingen " + SHELF_WORD[shelfKind] + " på hylla ennå. Søk og legg til under."));
@@ -2219,18 +2650,20 @@ const ADMIN_HTML = `<!doctype html>
     return getJSON(shelfPath("/api/review/shelves")).then(function (out) {
       shelfBox.hidden = false;
       shelfNow = out;
-      if (!out.ma) shelfStatus.textContent = "Får ikke kontakt med Music Assistant nå.";
+      paintSettingsShown();
+      if (!out.ma) shelfStatus.textContent = "Får ikke kontakt med Music Assistant nå, så navnene mangler. Hyllene hennes er der fortsatt.";
       paintShelf();
-    }).catch(function () { shelfBox.hidden = true; });
+    }).catch(function () { shelfBox.hidden = true; paintSettingsShown(); });
   }
   Array.prototype.forEach.call($("shelf-kind").children, function (b) {
-    b.addEventListener("click", function () { shelfKind = b.getAttribute("data-kind"); shelfResults.textContent = ""; shelfStatus.textContent = ""; paintShelf(); });
+    b.addEventListener("click", function () { shelfKind = b.getAttribute("data-kind"); shelfResults.textContent = ""; shelfStatus.textContent = ""; $("shelf-hits-h").hidden = true; paintShelf(); });
   });
   shelfBox.addEventListener("submit", function (ev) {
     ev.preventDefault();
     var q = $("shelf-q").value.trim();
     if (!q || !weekProfile) return;
     shelfStatus.textContent = "Søker …";
+    $("shelf-hits-h").hidden = true;
     shelfResults.textContent = "";
     var kind = shelfKind;
     getJSON(shelfPath("/api/review/shelves/search?kind=" + kind + "&q=" + encodeURIComponent(q))).then(function (out) {
@@ -2238,14 +2671,16 @@ const ADMIN_HTML = `<!doctype html>
       var on = ((shelfNow && shelfNow[kind]) || []).map(function (e) { return e.uri; });
       var res = (out.results || []).filter(function (e) { return on.indexOf(e.uri) < 0; });
       shelfStatus.textContent = res.length ? "" : "Fant ingen " + SHELF_WORD[kind] + " for «" + q + "».";
+      $("shelf-hits-h").hidden = !res.length;
       res.forEach(function (e) {
         shelfResults.appendChild(listenRow(e, "Legg til", function (b) { b.disabled = true; changeShelf("add", e.uri, e.title); b.closest(".mini").remove(); }));
       });
-    }).catch(function (e) { shelfStatus.textContent = "Søket feilet: " + e.message; });
+    }).catch(function (e) { shelfStatus.textContent = sayError("Søket feilet. ", e.message); });
   });
+  function paintSettingsShown() { weekSettings.hidden = voiceBox.hidden && shelfBox.hidden; }
   function loadVoice() {
     if (!weekProfile) return;
-    getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(function (out) { voicePick.textContent = ""; voiceAll.checked = false; paintVoice(out); }).catch(function () { voiceBox.hidden = true; });
+    getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(function (out) { voicePick.textContent = ""; voiceAll.checked = false; paintVoice(out); paintSettingsShown(); }).catch(function () { voiceBox.hidden = true; paintSettingsShown(); });
   }
   function voiceChoice() {
     var sp = voiceSpeaker.value.trim();
@@ -2257,41 +2692,54 @@ const ADMIN_HTML = `<!doctype html>
       method: "POST", headers: Object.assign({ "content-type": "application/json" }, headers), body: JSON.stringify(voiceChoice()),
     }).then(function (r) {
       return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }).then(function (out) { done(r.status, out); });
-    }).catch(function (e) { voiceStatus.textContent = "Feil: " + e.message; });
+    }).catch(function (e) { voiceStatus.textContent = sayError("", e.message); });
   }
   $("voice-save").addEventListener("click", function () {
     if (!weekProfile) return;
     voiceStatus.textContent = "Lagrer …";
     postVoice("/api/review/voice", {}, function (status, out) {
       voiceStatus.textContent = out.ok ? (out.chosen ? "Meldinger leses nå med " + out.chosen.voice + (out.chosen.speaker === null ? "." : ", taler " + out.chosen.speaker + ".") : "Meldinger leses med standardstemmen.")
-        : "Ikke lagret: " + out.error;
+        : sayError("Ikke lagret. ", out.error);
     });
   });
   $("voice-try").addEventListener("click", function () {
     if (!weekProfile) return;
     var pin = storedPin() || notePinEl.value.trim();
-    if (!pin) { notePinEl.hidden = false; notePinEl.focus(); voiceStatus.textContent = "Skriv PIN for meldinger i feltet over."; return; }
+    if (!pin) {
+      notePinEl.hidden = false;
+      try { notePinEl.scrollIntoView({ block: "center" }); } catch (e) { /* old engine */ }
+      notePinEl.focus();
+      voiceStatus.textContent = "Skriv PIN for meldinger i feltet under «I dag», og trykk Prøv igjen.";
+      return;
+    }
     voiceStatus.textContent = "Spiller av på høyttaleren hennes …";
     postVoice("/api/review/voice/try", { "x-platebunken-pin": pin }, function (status, out) {
       if (status === 401) {
         try { localStorage.removeItem("pb.note.pin"); } catch (e) { /* storage blocked */ }
         notePinEl.value = ""; notePinEl.hidden = false; notePinEl.focus();
-        voiceStatus.textContent = "Feil PIN. Skriv den i feltet over.";
+        voiceStatus.textContent = "Feil PIN for meldinger. Skriv den i feltet under «I dag».";
         return;
       }
       if (out.ok) {
         try { localStorage.setItem("pb.note.pin", pin); } catch (e) { /* asked again next time */ }
         notePinEl.value = ""; notePinEl.hidden = true;
       }
-      voiceStatus.textContent = out.ok ? "Spilt av. Trykk Bruk for å beholde den." : "Ikke spilt: " + out.error;
+      voiceStatus.textContent = out.ok ? "Spilt av på høyttaleren hennes. Trykk Bruk for å beholde stemmen." : sayError("Ikke spilt. ", out.error);
     });
+  });
+
+  var weekSettings = $("week-settings");
+  try { weekSettings.open = sessionStorage.getItem("pb.week.settings") === "1"; } catch (e) { /* closed */ }
+  weekSettings.addEventListener("toggle", function () {
+    try { sessionStorage.setItem("pb.week.settings", weekSettings.open ? "1" : "0"); } catch (e) { /* storage blocked */ }
   });
 
   function loadWeek() {
     if (!weekProfile) return;
     loadNote();
+    loadPlan();
     loadVoice();
-    shelfResults.textContent = ""; shelfStatus.textContent = "";
+    shelfResults.textContent = ""; shelfStatus.textContent = ""; $("shelf-hits-h").hidden = true;
     loadShelves();
     var seq = ++weekSeq;
     getJSON("/api/review/digest?days=7&profile=" + encodeURIComponent(weekProfile)).then(function (d) {
@@ -2303,12 +2751,24 @@ const ADMIN_HTML = `<!doctype html>
     });
   }
 
-  /** Block or unblock, then ask the server again. One at a time, so taps cannot cross. */
+  /**
+   * Block, then ask the server again. One at a time, so taps cannot cross. The toast carries
+   * Angre with the block's own key: an artist block reaches every record of theirs for both
+   * children, so the way back has to be as quick as the way in.
+   */
   function weekAct(path, payload, done) {
     if (weekBusy) return;
     weekBusy = true;
-    post(path, payload).then(function () {
-      toast(done, { ms: 3500 });
+    post(path, payload).then(function (out) {
+      var b = out && out.block;
+      toast(done, b ? {
+        action: "Angre", ms: 7000,
+        onAction: function () {
+          post("/api/blocks/remove", { kind: b.kind, key: b.key }).then(function () {
+            toast("Ikke blokkert lenger.", { ms: 2500 }); loadWeek(); refresh();
+          }).catch(function (e) { showError(e.message); });
+        }
+      } : { ms: 3500 });
       loadWeek();
       refresh();
     }).catch(function (e) { showError(e.message); }).then(function () { weekBusy = false; });
@@ -2343,17 +2803,27 @@ const ADMIN_HTML = `<!doctype html>
       });
       btns.appendChild(undo);
     } else {
-      var rec = button("btn", "Blokker plata");
-      rec.addEventListener("click", function () {
-        weekAct("/api/blocks", { kind: "album", artist: a.artist, title: a.title, uri: a.uri },
-          "Blokkert: " + pair(a.artist, a.title));
+      // One action per row; the choice between the record and the whole artist comes second,
+      // so the wider block is never one stray tap away.
+      var ask = button("btn", "Blokker…");
+      ask.setAttribute("aria-label", "Blokker: " + pair(a.artist, a.title));
+      ask.addEventListener("click", function () {
+        btns.textContent = "";
+        var rec = button("btn", "Plata");
+        rec.addEventListener("click", function () {
+          weekAct("/api/blocks", { kind: "album", artist: a.artist, title: a.title, uri: a.uri },
+            "Blokkert for begge barna: " + pair(a.artist, a.title));
+        });
+        var who = button("btn danger", "Hele artisten");
+        who.addEventListener("click", function () {
+          weekAct("/api/blocks", { kind: "artist", artist: a.artist, uri: a.uri }, "Blokkert for begge barna: alt av " + a.artist);
+        });
+        var no = button("btn", "Avbryt");
+        no.addEventListener("click", function () { btns.textContent = ""; btns.appendChild(ask); });
+        btns.appendChild(rec); btns.appendChild(who); btns.appendChild(no);
+        rec.focus();
       });
-      var who = button("btn", "Blokker artisten");
-      who.addEventListener("click", function () {
-        weekAct("/api/blocks", { kind: "artist", artist: a.artist, uri: a.uri }, "Blokkert: " + a.artist);
-      });
-      btns.appendChild(rec);
-      btns.appendChild(who);
+      btns.appendChild(ask);
     }
     row.appendChild(btns);
     return row;
@@ -2446,6 +2916,7 @@ const ADMIN_HTML = `<!doctype html>
     show(want, false);
     refresh();
     loadProfiles(want);
+    loadHealth();
   }
 
   function press(digit) {
@@ -2458,11 +2929,20 @@ const ADMIN_HTML = `<!doctype html>
       if (ok) { unlock(); return; }
       entry = "";
       paintDots(true);
+      $("gate-label").textContent = "Feil kode. Prøv igjen.";
     }, 140);
   }
 
-  ["1","2","3","4","5","6","7","8","9","","0",""].forEach(function (d) {
+  function back() { if (!entry.length) return; entry = entry.slice(0, -1); paintDots(false); }
+  ["1","2","3","4","5","6","7","8","9","","0","del"].forEach(function (d) {
     if (!d) { pad.appendChild(el("span")); return; }
+    if (d === "del") {
+      var del = button("del", "⌫");
+      del.setAttribute("aria-label", "Slett siste siffer");
+      del.addEventListener("click", back);
+      pad.appendChild(del);
+      return;
+    }
     var b = button(null, d);
     b.setAttribute("aria-label", d);
     b.addEventListener("click", function () { press(d); });
@@ -2474,7 +2954,7 @@ const ADMIN_HTML = `<!doctype html>
   document.addEventListener("keydown", function (ev) {
     if (gate.hidden || ev.metaKey || ev.ctrlKey || ev.altKey) return;
     if (/^[0-9]$/.test(ev.key)) { ev.preventDefault(); press(ev.key); return; }
-    if (ev.key === "Backspace" && entry.length) { ev.preventDefault(); entry = entry.slice(0, -1); paintDots(false); }
+    if (ev.key === "Backspace" && entry.length) { ev.preventDefault(); back(); }
   });
 
   if (remembered()) unlock();
@@ -2483,6 +2963,7 @@ const ADMIN_HTML = `<!doctype html>
   document.addEventListener("visibilitychange", function () {
     if (document.hidden || app.hidden) return;
     refresh();
+    loadHealth();
     if (current === "stats") loadStats();
     if (current === "week") loadWeek();
     if (crateAlbums !== null) loadCrate();
