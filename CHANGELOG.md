@@ -24,6 +24,10 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   time left, previous / pause / next, the volume and the album's tracks with the current one marked.
 - The seasons: Jul, Vinter, Vår, Sommer and Høst in the theme picker, the current one marked
   "nå" and offered once as it turns. Jul and Vinter snow, Høst drops leaves, Vår petals.
+- Clock faces, chosen in the theme picker: Klassisk, Alle tall, Læreklokke (minutes round the
+  rim, a short blue hour hand and a long red minute hand), Romertall and Enkel; `?klokke=` is the
+  parent's default. Pressing the clock (or K) opens it large, with the time in words the way it
+  is taught ("Klokka er ti på halv åtte").
 
 ### Changed
 - Veggen's volume is a control rather than a gauge: quieter / louder at the ends, and the bar

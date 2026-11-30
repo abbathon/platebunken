@@ -197,3 +197,57 @@ export const seasonTema = (s: Season): TemaId => s;
 export function stepAt(fraction: number, steps: number): number {
   return Math.max(0, Math.min(steps, Math.round(Math.max(0, Math.min(1, fraction)) * steps)));
 }
+
+/**
+ * Her clock face, chosen in the theme picker like the paint. Læreklokke is the classroom clock:
+ * all twelve hours, the minutes round the rim, a short blue hour hand and a long red minute hand.
+ * The parent's default rides in the kiosk URL as `?klokke=`.
+ */
+export const KLOKKE = [
+  { id: "klassisk", name: "Klassisk" },
+  { id: "tall", name: "Alle tall" },
+  { id: "laer", name: "Læreklokke" },
+  { id: "romersk", name: "Romertall" },
+  { id: "enkel", name: "Enkel" },
+] as const;
+export type KlokkeId = (typeof KLOKKE)[number]["id"];
+
+const isKlokke = (s: string | null | undefined): s is KlokkeId => KLOKKE.some((k) => k.id === s);
+export function klokkeFor(saved: string | null, search: string): KlokkeId {
+  if (isKlokke(saved)) return saved;
+  const p = new URLSearchParams(search).get("klokke");
+  return isKlokke(p) ? p : "klassisk";
+}
+
+const HOURS = ["tolv", "ett", "to", "tre", "fire", "fem", "seks", "sju", "åtte", "ni", "ti", "elleve"] as const;
+const hourWord = (h: number) => HOURS[((h % 12) + 12) % 12];
+
+/** A whole five minutes in words: "ti på halv åtte", "kvart over sju". */
+function fiveInWords(h: number, m: number): string {
+  const next = hourWord(h + 1);
+  switch (m) {
+    case 0: return hourWord(h);
+    case 5: return `fem over ${hourWord(h)}`;
+    case 10: return `ti over ${hourWord(h)}`;
+    case 15: return `kvart over ${hourWord(h)}`;
+    case 20: return `ti på halv ${next}`;
+    case 25: return `fem på halv ${next}`;
+    case 30: return `halv ${next}`;
+    case 35: return `fem over halv ${next}`;
+    case 40: return `ti over halv ${next}`;
+    case 45: return `kvart på ${next}`;
+    case 50: return `ti på ${next}`;
+    case 55: return `fem på ${next}`;
+    default: return next; // 60
+  }
+}
+
+/**
+ * "Klokka er ti på halv åtte." The way the clock is read aloud in a Norwegian classroom: in
+ * fives, with "litt over" just after one and "snart" just before the next.
+ */
+export function timeInWords(d: Date): string {
+  const h = d.getHours(), m = d.getMinutes(), r = m % 5;
+  if (r === 0) return `Klokka er ${fiveInWords(h, m)}`;
+  return r <= 2 ? `Klokka er litt over ${fiveInWords(h, m - r)}` : `Klokka er snart ${fiveInWords(h, m - r + 5)}`;
+}

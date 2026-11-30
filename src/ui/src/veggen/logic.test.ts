@@ -141,3 +141,36 @@ test("a press along the volume bar lands on the nearest step, never past the end
   assert.equal(stepAt(-2, 7), 0);
   assert.equal(stepAt(9, 7), 7);
 });
+
+// ── clock faces and the time in words (2026-11-30) ───────────────────
+import { KLOKKE, klokkeFor, timeInWords } from "./logic.ts";
+
+test("her clock face is hers to choose, with the parent's ?klokke= as the default", () => {
+  assert.equal(klokkeFor(null, ""), "klassisk");
+  assert.equal(klokkeFor(null, "?klokke=laer"), "laer");
+  assert.equal(klokkeFor("romersk", "?klokke=laer"), "romersk");
+  assert.equal(klokkeFor("sbb", ""), "klassisk");
+  assert.equal(new Set(KLOKKE.map((k) => k.id)).size, KLOKKE.length);
+});
+
+test("the time in words, the way a Norwegian second-grader learns it", () => {
+  const t = (h: number, m: number) => timeInWords(new Date(2026, 10, 30, h, m));
+  assert.equal(t(7, 0), "Klokka er sju");
+  assert.equal(t(13, 0), "Klokka er ett");
+  assert.equal(t(0, 0), "Klokka er tolv");
+  assert.equal(t(7, 5), "Klokka er fem over sju");
+  assert.equal(t(7, 10), "Klokka er ti over sju");
+  assert.equal(t(7, 15), "Klokka er kvart over sju");
+  assert.equal(t(7, 20), "Klokka er ti på halv åtte");
+  assert.equal(t(7, 25), "Klokka er fem på halv åtte");
+  assert.equal(t(7, 30), "Klokka er halv åtte");
+  assert.equal(t(7, 35), "Klokka er fem over halv åtte");
+  assert.equal(t(7, 40), "Klokka er ti over halv åtte");
+  assert.equal(t(7, 45), "Klokka er kvart på åtte");
+  assert.equal(t(7, 50), "Klokka er ti på åtte");
+  assert.equal(t(7, 55), "Klokka er fem på åtte");
+  assert.equal(t(12, 45), "Klokka er kvart på ett");
+  assert.equal(t(7, 2), "Klokka er litt over sju");
+  assert.equal(t(7, 13), "Klokka er snart kvart over sju");
+  assert.equal(t(7, 58), "Klokka er snart åtte");
+});
