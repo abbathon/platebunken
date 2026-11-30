@@ -5,6 +5,20 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.9] — 2026-11-30
+
+### Changed
+- /admin has a real login: it opens with the notes PIN (NOTE_PIN), checked by the server, which
+  then remembers the phone for 90 days with an HttpOnly cookie. Nothing in the dashboard asks for
+  a PIN again: notes, the voice test and kiosk commands just work. The 4-digit gate code no
+  longer opens /admin (it stays the kiosk's own settings gate).
+
+### Security
+- Every /api/review route and /api/profiles now requires that login (or NOTE_PIN in
+  `x-platebunken-pin`, for scripts). Until now the whole review queue, the now-playing controls and
+  the digest answered anything on the LAN. A phone polling with an expired login gets 401 without
+  counting toward the PIN lockout.
+
 ## [0.9.8] — 2026-11-30
 
 ### Added
