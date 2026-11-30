@@ -295,3 +295,22 @@ test("a speaker nobody else has gets past the check (and on to Music Assistant)"
   // Re-choosing his own speaker is not a clash with himself.
   assert.equal((await call("/api/speaker/target", { body: { playerId: "player-his" } })).status, 503);
 });
+
+/* ── her school plan (plan §7) ───────────────────────────────────────── */
+import { saveUkeplan } from "../store/ukeplan.ts";
+
+test("a school plan is taken only for a profile with a wall, and something that is not one is a 422", async (t) => {
+  const { call } = await serve(t);
+  assert.equal((await call("/api/review/ukeplan", { body: "not a pdf" })).status, 409, "his profile has no wall");
+  const r = await call(`/api/review/ukeplan?profile=${SIS}`, { body: "not a pdf" });
+  assert.equal(r.status, 422);
+  assert.equal(r.json.ok, false);
+});
+
+test("her wall reads her plan; his crate gets none", async (t) => {
+  const { db, call } = await serve(t);
+  assert.equal((await call("/api/ukeplan", { profile: SIS })).json, null);
+  saveUkeplan(db, SIS, { weeks: [49], days: [{ date: "2026-11-30", week: 49, ends: "13:00", lessons: [] }], homework: [], reading: [], topics: [], goals: [], messages: [] });
+  assert.deepEqual((await call("/api/ukeplan", { profile: SIS })).json.weeks, [49]);
+  assert.equal((await call("/api/ukeplan")).json, null);
+});

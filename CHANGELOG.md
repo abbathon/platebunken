@@ -30,6 +30,12 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   is taught ("Klokka er ti på halv åtte").
 - Kor Arti' on her wall: a "Syng med" door to the school's song site (Feide sign-in), shown when
   the kiosk URL carries `?korarti=1`. The record on the speaker pauses before she leaves.
+- The school's ukeplan, read from its PDF: every lesson and break with its times, when school
+  ends, homework by the day it is due (the optional part apart), the week's topics and goals,
+  and the messages, with dated ones ("Turdag mandag 7. desember", "… klokken 17.00") as events.
+  Upload it at /admin → Uke, or check one with `pb ukeplan <pdf>`; `--profile <id> --write` keeps
+  it. A new plan replaces the weeks it covers. The reader is our own (src/ukeplan/pdftext.ts,
+  node:zlib only), so there is still no runtime dependency. The PDF itself is not kept.
 - Kiosk: `kiosk_extra_urls` lets a parent allow named sites on one kiosk (empty by default). While
   it is set, the policy's home page is the kiosk URL and Shift+Esc or Home brings the kiosk back.
 

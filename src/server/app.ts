@@ -20,7 +20,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
 import { hostname, networkInterfaces } from "node:os";
 import { config, maConfigured } from "./config.ts";
-import { body, json, routeOf } from "./http.ts";
+import { body, json, rawBody, routeOf } from "./http.ts";
+import { pdfText } from "../ukeplan/pdftext.ts";
+import { parseUkeplan } from "../ukeplan/parse.ts";
+import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
 import { staticServer } from "./static.ts";
 import { wireCrate } from "./crate.ts";
 import { wireStats } from "./stats.ts";
@@ -69,7 +72,7 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
 function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves"
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan"
     || route.startsWith("/api/speaker/")) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -453,6 +456,29 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           console.error(`[request] search: ${(e as Error).message}`);
           return json(res, 502, { error: (e as Error).message, results: [] });
         }
+      }
+
+      /**
+       * Her school plan (plan §7). The parent posts the school's PDF as it came, every two
+       * weeks; it is read here (src/ukeplan/) and kept per profile (store/ukeplan.ts). Only an
+       * open-gate profile has a wall to show it on. The PDF itself is not kept.
+       */
+      if (route === "/api/review/ukeplan" && method === "POST") {
+        if (profile.gate !== "open-with-review") return json(res, 409, { ok: false, error: "only a profile with a wall takes a school plan" });
+        const pdf = await rawBody(req, 8 * 1024 * 1024);
+        if (!pdf) return json(res, 413, { ok: false, error: "the PDF is larger than 8 MB" });
+        const plan = parseUkeplan(pdfText(pdf));
+        if (!plan) return json(res, 422, { ok: false, error: "found no timetable in that PDF" });
+        const stored = saveUkeplan(db, profile.id, plan);
+        return json(res, 200, {
+          ok: true, weeks: plan.weeks, days: plan.days.length, homework: plan.homework.length,
+          events: plan.messages.filter((m) => m.event).map((m) => m.event), kept: stored.weeks,
+        });
+      }
+
+      if (route === "/api/ukeplan" && method === "GET") {
+        if (profile.gate !== "open-with-review") return json(res, 200, null);
+        return json(res, 200, storedUkeplan(db, profile.id));
       }
 
       if (route === "/api/review/request" && method === "POST") {
