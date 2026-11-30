@@ -9,7 +9,11 @@
 
 export interface Cover { sm: string; lg: string }
 
-export interface WallTrack { n: number; title: string; uri: string | null }
+export interface WallTrack {
+  n: number; title: string; uri: string | null;
+  /** Her heart on this song (the crate's manual favourite, store/crate.ts). */
+  favouriteManual?: boolean;
+}
 
 export interface WallAlbum {
   uri: string;
@@ -78,6 +82,13 @@ export interface Weather {
 }
 export const weather = () => get<Weather | null>("/api/weather", null);
 
+/** "Hva spilte jeg?" (store/history.ts): her listening, newest first. */
+export interface HistoryItem {
+  album: string; artist: string; albumTitle: string; cover: Cover | null;
+  n: number | null; title: string; uri: string | null; at: string;
+}
+export const history = async () => (await get<{ items: HistoryItem[] }>("/api/history", { items: [] })).items;
+
 export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
 
 async function get<T>(path: string, fallback: T): Promise<T> {
@@ -138,5 +149,7 @@ export const playPause = () => post("/api/speaker/playpause");
 export const next = () => post("/api/speaker/next");
 export const volume = (step: number) => post("/api/speaker/volume", { step, steps: VOLUME_STEPS });
 export const pin = (uri: string) => post("/api/pin", { uri });
+/** Her heart on a song from her wall. The server refuses a record that is not on it. */
+export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
 /** An album she played, for the parent's weekly digest. Not sent for radio, podcasts or books. */
 export const played = (uri: string) => post("/api/played", { uri, track: 1 });

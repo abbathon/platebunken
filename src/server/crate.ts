@@ -29,7 +29,7 @@ import { wireBillboard } from "./stats.ts";
 const SHELF_SIZE = 9;
 
 /** The crate tile at 2x. `sm` is what the grid loads, `lg` what a HiDPI screen needs. */
-const cover = (proxyId: string | null) =>
+export const cover = (proxyId: string | null) =>
   proxyId ? { sm: coverPath(proxyId, 160, 2), lg: coverPath(proxyId, 512, 2) } : null;
 
 export interface WireTrack {

@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather } from "./api.ts";
+import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem } from "./api.ts";
 
 /**
  * The wall dims from 19:00 to 07:00.
@@ -338,4 +338,41 @@ export function weatherWords(w: Weather): { now: string; word: string; lines: st
   else if (mm > 0) lines.push(`${mm} mm nedbør i dag`);
   if (w.wind !== null && w.wind >= WINDY_MS) lines.push(`Vind ${w.wind} m/s`);
   return { now: w.temp !== null ? degrees(w.temp) : "", word: w.word, lines };
+}
+
+/* ── her songs and her history (plan §7a) ─────────────────────────── */
+
+/** "Mine sanger": every song she hearted on her wall, in the wall's order. */
+export function favouriteSongs(wall: readonly WallAlbum[]): { album: WallAlbum; track: WallTrack }[] {
+  return wall.flatMap((album) => (album.tracks ?? []).filter((t) => t.favouriteManual).map((track) => ({ album, track })));
+}
+
+/**
+ * Whether the playing song has her heart: true or false, or null when there is no heart to
+ * show (a record not on her wall, which the server would refuse, or no track number).
+ */
+export function isHearted(wall: readonly WallAlbum[], albumUri: string | null, track: number | null): boolean | null {
+  if (!albumUri || track === null) return null;
+  const t = wall.find((a) => a.uri === albumUri)?.tracks?.find((x) => x.n === track);
+  return t ? !!t.favouriteManual : null;
+}
+
+const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+/** Her history in days, newest first: "I dag", "I går", then "Torsdag 26. november". */
+export function historyDays(items: readonly HistoryItem[], now: Date): { label: string; items: (HistoryItem & { time: string })[] }[] {
+  const today = isoDay(now);
+  const yesterday = isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  const out: { key: string; label: string; items: (HistoryItem & { time: string })[] }[] = [];
+  for (const it of items) {
+    const d = new Date(it.at);
+    const key = isoDay(d);
+    let day = out[out.length - 1];
+    if (!day || day.key !== key) {
+      day = { key, label: key === today ? "I dag" : key === yesterday ? "I går" : dateLine(d), items: [] };
+      out.push(day);
+    }
+    day.items.push({ ...it, time: digital(d) });
+  }
+  return out.map(({ label, items }) => ({ label, items }));
 }

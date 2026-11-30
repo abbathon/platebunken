@@ -324,3 +324,35 @@ test("no weather configured is a quiet null, not an error", async (t) => {
   assert.equal(r.status, 200);
   assert.equal(r.json, null);
 });
+
+/* ── her songs and her history (plan §7a) ─────────────────────────────── */
+
+test("a heart on a song from her wall comes back on the wall; a record not on it cannot be hearted", async (t) => {
+  const { db, call } = await serve(t);
+  await call("/api/search?q=artist", { profile: SIS });
+  await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/1" } });
+  crateStore.setTracks(db, "qobuz://album/1", [{ n: 1, title: "One" }, { n: 2, title: "Two" }]);
+  assert.equal((await call("/api/favourite", { profile: SIS, body: { uri: "qobuz://album/1", track: 2, on: true } })).json.ok, true);
+  const tracks = (await call("/api/crate", { profile: SIS })).json.slots[0].album.tracks;
+  assert.deepEqual(tracks.map((x: { favouriteManual: boolean }) => x.favouriteManual), [false, true]);
+  assert.equal((await call("/api/favourite", { profile: SIS, body: { uri: "qobuz://album/6", track: 1, on: true } })).json.ok, false);
+  assert.equal(crateStore.manualFavourites(db, KID).size, 0, "his likes are untouched");
+});
+
+test("her history: what she heard, with covers; his crate gets nothing", async (t) => {
+  const { db, call } = await serve(t);
+  const { recordListen } = await import("../store/stats.ts");
+  await call("/api/search?q=artist", { profile: SIS });
+  await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/1" } });
+  crateStore.setTracks(db, "qobuz://album/1", [{ n: 1, title: "One", uri: "qobuz://track/11" }]);
+  const l = { albumUri: "qobuz://album/1", trackUri: null, trackNumber: 1, startedAt: new Date(), heardSec: 90, durationSec: 120, completed: false, deliberate: true };
+  recordListen(db, SIS, l);
+  recordListen(db, KID, l);
+  const her = (await call("/api/history", { profile: SIS })).json;
+  assert.equal(her.items.length, 1);
+  assert.equal(her.items[0].title, "One");
+  assert.equal(her.items[0].uri, "qobuz://track/11");
+  assert.match(her.items[0].cover.sm, /imageproxy/);
+  assert.equal("coverProxyId" in her.items[0], false);
+  assert.deepEqual((await call("/api/history")).json, { items: [] });
+});

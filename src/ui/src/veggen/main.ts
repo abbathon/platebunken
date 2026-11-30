@@ -21,7 +21,7 @@
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
-import { weatherWords } from "./logic.ts";
+import { favouriteSongs, historyDays, isHearted, weatherWords } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -39,6 +39,8 @@ const I = {
   quiet: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z"/></svg>`,
   loud: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h3.2L11 5.6v12.8l-4.8-3.9H3zM14.2 8.4a5 5 0 0 1 0 7.2l-1.4-1.4a3 3 0 0 0 0-4.4zM17 5.6a9 9 0 0 1 0 12.8l-1.4-1.4a7 7 0 0 0 0-10z"/></svg>`,
   close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>`,
+  heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13A4.9 4.9 0 0 1 12 6.6 4.9 4.9 0 0 1 19.4 13z"/></svg>`,
+  history: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.4 5H7a6 6 0 1 0 1.2-2.3L10 8.5H4v-6l2.8 2.8A8 8 0 0 1 12 4Zm-1 4h2v4.6l3.2 1.9-1 1.7L11 13.7z"/></svg>`,
   eq: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-eq"><rect x="4" y="8" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="14" rx="1"/><rect x="17" y="10" width="3" height="8" rx="1"/></svg>`,
 };
 
@@ -265,6 +267,26 @@ function doorTile(): string {
     </button>` : ""}</div></section>`;
 }
 
+/**
+ * "Mine sanger": the songs she hearted, each one a button that plays exactly that song, and the
+ * way into "Hva spilte jeg?". With no hearts yet, one line says how to make one.
+ */
+function songsTile(): string {
+  const songs = favouriteSongs(wallAlbums());
+  return `<section class="vg-sec vg-sec--songs" aria-labelledby="vg-h-songs">
+    <h2 class="vg-h" id="vg-h-songs">Mine sanger</h2>
+    <div class="vg-songs">
+      ${songs.map(({ album, track }) => `<button class="vg-song" type="button" data-nav data-key="song:${esc(album.uri)}#${track.n}" data-song="${esc(album.uri)}#${track.n}">
+        <span class="vg-song__art">${art(album.cover, album.title, "small")}</span>
+        <span class="vg-song__txt"><b>${esc(track.title)}</b><small>${esc(album.artist)}</small></span>
+        <span class="vg-song__heart" aria-hidden="true">${I.heart}</span></button>`).join("")}
+      ${songs.length ? "" : `<p class="vg-songs__hint">Hører du en sang du liker? Trykk <kbd>J</kbd> eller hjertet, så havner den her.</p>`}
+      <button class="vg-song vg-song--history" type="button" data-nav data-key="door:history" data-open-history>
+        <span class="vg-song__art vg-song__art--icon" aria-hidden="true">${I.history}</span>
+        <span class="vg-song__txt"><b>Hva spilte jeg?</b><small><kbd>H</kbd></small></span></button>
+    </div></section>`;
+}
+
 /** Leaving the wall for the site: the record pauses first, so the two never sing over each other. */
 async function openDoor(): Promise<void> {
   if (shown().state === "playing") await api.playPause();
@@ -276,7 +298,7 @@ function renderLower(): void {
   const { radio, podcast, audiobook } = state.shelves;
   const listening = listeningOrder(podcast, audiobook);
   keepFocus(lower, () => {
-    lower.innerHTML = doorTile() +
+    lower.innerHTML = doorTile() + songsTile() +
       (radio.length ? `<section class="vg-sec vg-sec--radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
       (listening.length ? `<section class="vg-sec vg-sec--listen" aria-labelledby="vg-h-listen">
@@ -623,7 +645,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist]");
   if (!t) return;
   if (t.dataset.seasonYes !== undefined) return acceptSeason();
   if (t.dataset.seasonNo !== undefined) return dismissSeason();
@@ -636,9 +658,13 @@ app.addEventListener("click", (e) => {
   if (t.dataset.door) { void openDoor(); return; }
   if (t.dataset.openDay !== undefined) return openSheet({ kind: "day", view: "dag" });
   if (t.dataset.dayView) { sheet = { kind: "day", view: t.dataset.dayView as "dag" | "uke" }; renderSheet(); return; }
+  if (t.dataset.heart !== undefined) return toggleHeart();
+  if (t.dataset.openHistory !== undefined) { void openHistory(); return; }
+  if (t.dataset.song) return playSong(t.dataset.song);
+  if (t.dataset.hist) return playHistory(Number(t.dataset.hist));
   if (t.dataset.prev !== undefined) return previous();
   if (t.dataset.track) {
-    const a = sheet?.kind === "detail" ? byUri.get(sheet.uri) : null;
+    const a = sheet?.kind === "detail" ? byUri.get(sheet.uri) : sheet?.kind === "now" && shown().uri ? byUri.get(shown().uri!) : null;
     const tr = a?.kind === "album" ? a.album.tracks?.find((x) => String(x.n) === t.dataset.track) : undefined;
     if (a?.kind === "album" && tr) play(a.album.uri, tr);
     return;
@@ -693,6 +719,8 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openSheet({ kind: "now" }); return; }
   if (e.key === "k" || e.key === "K") { e.preventDefault(); openSheet({ kind: "clock" }); return; }
   if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
+  if (e.key === "h" || e.key === "H") { e.preventDefault(); void openHistory(); return; }
+  if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
   if ((plan || wx) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
   if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
@@ -950,7 +978,7 @@ function paintClock(): void {
 }
 
 // ── sheets: an album's own page, and what is playing now ─────────────
-type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" };
+type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" } | { kind: "history" };
 let sheet: Sheet | null = null;
 
 function openSheet(s: Sheet): void {
@@ -983,7 +1011,7 @@ const npBlock = (np: NowPlaying) => np.duration
 function trackList(a: WallAlbum): string {
   if (!a.tracks?.length) return "";
   return `<ol class="vg-tracks">${a.tracks.map((t) => `<li><button class="vg-track" type="button" data-nav data-key="t:${t.n}" data-track="${t.n}">
-      <span class="vg-track__n">${t.n}</span><span class="vg-track__t">${esc(t.title)}</span><span class="vg-track__now" aria-hidden="true">${I.eq}</span></button></li>`).join("")}</ol>`;
+      <span class="vg-track__n">${t.n}</span><span class="vg-track__t">${esc(t.title)}</span>${t.favouriteManual ? `<span class="vg-track__heart" aria-label="Mine sanger">${I.heart}</span>` : ""}<span class="vg-track__now" aria-hidden="true">${I.eq}</span></button></li>`).join("")}</ol>`;
 }
 
 /** The playing track, marked in an open album page, without redrawing it under her focus. */
@@ -1001,6 +1029,8 @@ function renderSheet(): void {
   let body = "";
   if (sheet.kind === "day") {
     body = sheet.view === "uke" ? weekBody() : dayBody();
+  } else if (sheet.kind === "history") {
+    body = historyBody();
   } else if (sheet.kind === "clock") {
     body = `<div class="vg-sheet__clock" data-clock-face="vg-clock__face--big"></div>
       <div class="vg-sheet__main vg-sheet__main--clock">
@@ -1016,7 +1046,7 @@ function renderSheet(): void {
     body = `<div class="vg-sheet__art">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
       <div class="vg-sheet__main">
         <p class="vg-sheet__kind">Spilles nå${album ? ` · ${esc(album.title)}` : ""}</p>
-        <h2 class="vg-sheet__h">${esc(np.title)}</h2>
+        <div class="vg-sheet__titlerow"><h2 class="vg-sheet__h">${esc(np.title)}</h2>${heartButton(np)}</div>
         <p class="vg-sheet__sub">${esc(np.sub)}</p>
         ${npBlock(np)}
         <div class="vg-sheet__ctl">
@@ -1059,8 +1089,8 @@ function renderSheet(): void {
   }
   keepFocus(sheetHost, () => {
     sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
-      <section class="vg-sheet vg-sheet--${sheet!.kind}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : "Om"}">
-        <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
+      <section class="vg-sheet vg-sheet--${sheet!.kind}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : "Om"}">
+        <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" || (sheet!.kind === "history" && !historyItems.length) ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
         ${body}
       </section>`;
   });
@@ -1077,14 +1107,22 @@ function sheetKey(e: KeyboardEvent): void {
     if (sheet.view === want) closeSheet(); else { sheet = { kind: "day", view: want }; renderSheet(); sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus(); }
     return;
   }
-  if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "k" || e.key === "K") && sheet?.kind === "clock")) {
+  if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "k" || e.key === "K") && sheet?.kind === "clock") || ((e.key === "h" || e.key === "H") && sheet?.kind === "history")) {
     e.preventDefault(); closeSheet(); return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === " ") { e.preventDefault(); togglePause(); return; }
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
+  if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
   const cur = document.activeElement as HTMLElement | null;
+  if (cur?.dataset.hist && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    e.preventDefault();
+    const all = Array.from(sheetHost.querySelectorAll<HTMLElement>("[data-hist]"));
+    const i = all.indexOf(cur);
+    focus(e.key === "ArrowDown" ? all[i + 1] ?? cur : all[i - 1] ?? sheetHost.querySelector<HTMLElement>("[data-close-sheet].vg-sheet__x"));
+    return;
+  }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && cur?.dataset.vol !== undefined) {
     e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
   }
@@ -1101,6 +1139,78 @@ function sheetKey(e: KeyboardEvent): void {
     return;
   }
   focus(nearest(d, scope, cur) ?? cur);
+}
+
+// ── her songs and her history (plan §7a) ─────────────────────────────
+
+/** The heart beside the playing song's name: only for a song on her wall, which the server accepts. */
+function heartButton(np: NowPlaying): string {
+  const on = isHearted(wallAlbums(), np.uri, np.track);
+  if (on === null) return "";
+  return `<button class="vg-heart" type="button" data-nav data-key="s:heart" data-heart aria-pressed="${on}"
+    aria-label="${on ? "Fjern fra Mine sanger" : "Legg til i Mine sanger"}">${I.heart}<kbd>J</kbd></button>`;
+}
+
+/**
+ * Her heart on the playing song, from the now sheet, the wall (J) or the button. Shown at once
+ * and put back if the server says no: the page never shows her an error, only the old heart.
+ */
+function toggleHeart(): void {
+  const np = shown();
+  if (np.state === "idle" || isHearted(wallAlbums(), np.uri, np.track) === null) return;
+  const t = wallAlbums().find((a) => a.uri === np.uri)!.tracks!.find((x) => x.n === np.track)!;
+  const on = !t.favouriteManual;
+  t.favouriteManual = on;
+  redrawSongs();
+  toastLine(on ? `${t.title} er i Mine sanger` : `${t.title} er tatt ut av Mine sanger`);
+  void api.favourite(np.uri!, t.n, on).then((ok) => { if (!ok) { t.favouriteManual = !on; redrawSongs(); } });
+}
+
+function redrawSongs(): void {
+  renderLower();
+  if (sheet && sheet.kind !== "day" && sheet.kind !== "clock") renderSheet();
+}
+
+function playSong(key: string): void {
+  const i = key.lastIndexOf("#");
+  const album = wallAlbums().find((a) => a.uri === key.slice(0, i));
+  const track = album?.tracks?.find((t) => String(t.n) === key.slice(i + 1));
+  if (album && track) play(album.uri, track);
+}
+
+let historyItems: api.HistoryItem[] = [];
+
+async function openHistory(): Promise<void> {
+  historyItems = await api.history();
+  openSheet({ kind: "history" });
+}
+
+function historyBody(): string {
+  const days = historyDays(historyItems, new Date());
+  let i = 0;
+  const row = (h: (typeof days)[number]["items"][number]) => {
+    const n = i++;
+    return `<li><button class="vg-hist" type="button" data-nav data-key="h:${n}" data-hist="${n}"${n === 0 ? " data-sheet-first" : ""}>
+      <span class="vg-hist__art">${art(h.cover, h.albumTitle, "small")}</span>
+      <span class="vg-hist__txt"><b>${esc(h.title)}</b><small>${esc(h.artist)}${h.n !== null ? ` · ${esc(h.albumTitle)}` : ""}</small></span>
+      <span class="vg-hist__t">${esc(h.time)}</span></button></li>`;
+  };
+  return `<div class="vg-day vg-history">
+    <p class="vg-sheet__kind">Hva spilte jeg?</p>
+    ${days.length ? days.map((d) => `<h3 class="vg-day__h">${esc(d.label)}</h3><ol class="vg-hist__list">${d.items.map(row).join("")}</ol>`).join("")
+      : `<p class="vg-day__none">Her kommer sangene du har hørt på.</p>`}
+  </div>`;
+}
+
+/**
+ * A song from her history, again. A record that is no longer on her wall is still playable:
+ * the server's gate decides, exactly as for a search result.
+ */
+function playHistory(i: number): void {
+  const h = historyItems[i];
+  if (!h) return;
+  if (!byUri.has(h.album)) byUri.set(h.album, { kind: "album", album: { uri: h.album, artist: h.artist, title: h.albumTitle, year: null, cover: h.cover } });
+  play(h.album, h.n !== null ? { n: h.n, title: h.title, uri: h.uri } : undefined);
 }
 
 // ── her day and week, from the school's plan (plan §7) ───────────────
