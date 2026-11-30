@@ -6,7 +6,17 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## v0.9.4
+## v0.9.5
+
+- **Tag:** `v0.9.5`. CI builds `ghcr.io/abbathon/platebunken:0.9.5` from it; set `PLATEBUNKEN_TAG=0.9.5`. Deploy only after that build is green.
+- **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.
+- **What changes:** only the /admin page (the voice list grouped by language).
+- **After deploy, check:** `/admin` → Uke, "Stemmen som leser opp" lists Norsk first, with a
+  "Vis alle språk" box.
+- **Rollback:** put `0.9.4` back in `.env` and `up -d`.
+- **Kiosk:** nothing.
+
+## v0.9.4 (deployed 2026-11-30)
 
 - **Tag:** `v0.9.4`. CI builds `ghcr.io/abbathon/platebunken:0.9.4` from it; set `PLATEBUNKEN_TAG=0.9.4`. Deploy only after that build is green.
 - **Compose changes:** none. **Schema migration:** no. The voice choice lives in the existing
