@@ -6,7 +6,7 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased: v0.9.7 (not tagged yet)
+## v0.9.7
 
 - **Tag:** `v0.9.7`. CI builds `ghcr.io/abbathon/platebunken:0.9.7` from it; set `PLATEBUNKEN_TAG=0.9.7`. Deploy only after that build is green.
 - **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none (uses the existing `NOTE_PIN`).
