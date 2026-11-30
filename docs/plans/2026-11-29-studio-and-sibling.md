@@ -610,3 +610,24 @@ previous/next and the track list, and five seasonal themes, offered once as each
   configured), and a play history on her wall ("Hva spilte jeg?").
 - **To test on the device:** the Feide sign-in from kiosk-2. Her school may hand off to another
   identity provider beyond feide.no; if so, add that host to her `kiosk_extra_urls`.
+
+## 8. Øv og lek: games from the curriculum (built 2026-11-30)
+
+Asked: "minigames based on the 2nd to 7th grade læreplan … educational being the main theme".
+Decided with the owner: she picks the level herself (2.–7. trinn, per game); quiet progress
+(stars per game and grade, only ever up); the parent sees the week in /admin → Uke; the games
+sleep when the wall goes to dusk (19:00).
+
+Source: LK20 as in force from 1 August 2026, MAT01-06 (aims after every grade), NOR01-08
+and ENG01-06 (after 2., 4. and 7.), from data.udir.no (kompetansemaalsett KV1021–KV1026,
+KV1107–KV1109, KV1030–KV1032). Every level in spill/games.ts names the aim set it serves.
+The old codes (MAT01-05, NOR01-07, ENG01-04) are expired.
+
+Next, not built: naturfag and samfunnsfag (NAT01-05, SAF01-05 aims fetched; e.g. kroppen,
+dyr og planter, årstider, kart og verdensdeler), listening games once a Norwegian/English voice
+is chosen (the same question as TTS notes, §7a), and programming/algorithms (MAT KV1023–KV1026),
+which want a different kind of game than a quiz.
+
+Also from 2026-11-30: kiosk.sh changes need the kiosk loop restarted to take effect (a
+restarted Chromium came back with the old --app URL). The role should restart the session
+loop when the script changes; until then a reboot carries it.
