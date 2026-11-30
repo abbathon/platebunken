@@ -70,6 +70,14 @@ export async function spillRound(r: { game: string; subject: string; level: numb
   } catch { return null; }
 }
 
+/** Her weather from Home Assistant's met.no entity (server/weather.ts); null when there is none. */
+export type WeatherKind = "sol" | "natt" | "delvis" | "sky" | "tåke" | "regn" | "sludd" | "snø" | "torden" | "vind";
+export interface Weather {
+  kind: WeatherKind; word: string; temp: number | null; high: number | null; low: number | null;
+  precip: number | null; wind: number | null; later: { kind: WeatherKind; word: string } | null;
+}
+export const weather = () => get<Weather | null>("/api/weather", null);
+
 export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
 
 async function get<T>(path: string, fallback: T): Promise<T> {
