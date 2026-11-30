@@ -118,9 +118,13 @@ async function serve(t: { after: (fn: () => void) => void }, items: Record<strin
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const call = async (path: string, opts: { body?: unknown; profile?: string; cookie?: string; pin?: string; method?: string } = {}) => {
+  const call = async (path: string, opts: { body?: unknown; profile?: string; cookie?: string; pin?: string | null; method?: string } = {}) => {
     const headers: Record<string, string> = {};
-    if (opts.pin !== undefined) headers["x-platebunken-pin"] = opts.pin;
+    // The parent's routes take the login (adminSession.ts); the header PIN stands in for it
+    // unless a test says otherwise (pin: null sends none).
+    const parent = path.startsWith("/api/review") || path === "/api/profiles";
+    const pin = opts.pin !== undefined ? opts.pin : parent ? "246810" : null;
+    if (pin !== null) headers["x-platebunken-pin"] = pin;
     if (opts.body !== undefined) headers["content-type"] = "application/json";
     if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
     if (opts.cookie) headers.cookie = opts.cookie;
@@ -129,7 +133,7 @@ async function serve(t: { after: (fn: () => void) => void }, items: Record<strin
       headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
     const text = await r.text();
-    return { status: r.status, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })() };
+    return { status: r.status, text, headers: r.headers, json: (() => { try { return JSON.parse(text); } catch { return null; } })() };
   };
   return { db, ma, call };
 }
@@ -393,7 +397,7 @@ test("a kiosk command is queued from /admin, taken once by that laptop, and show
   assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-9", command: "reboot" }, pin })).status, 400, "never reported: nothing queued");
   recordMachine({ battery: null, system: { uptimeSec: 1 } } as never, Date.now(), { id: "kiosk-1", profile: null });
   // Anything on the LAN can reach this route: without NOTE_PIN, nothing is queued.
-  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "reboot" } })).status, 401);
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "reboot" }, pin: null })).status, 401);
   assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "reboot" }, pin: "000000" })).status, 401);
   assert.deepEqual((await call("/api/device/command?kiosk=kiosk-1")).json, { command: null }, "refused: nothing to take");
   assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "shutdown -h" }, pin })).status, 400);
@@ -421,6 +425,34 @@ test("/admin's Oppsett: each kiosk gets its own themes and settings; the studio 
   assert.equal(set.theme, "indigo");
   assert.equal(set.volumeCeiling, config.volume.ceiling, "never written from a phone");
   assert.equal((await call("/api/settings")).json.theme, his.theme, "his theme untouched");
+});
+
+/* ── the parent's login (adminSession.ts) ───────────────────────────────── */
+
+test("/admin's login: NOTE_PIN once sets a cookie, and every parent route then takes the phone as it is", async (t) => {
+  const { call } = await serve(t);
+  assert.equal((await call("/api/review", { pin: null })).status, 401, "nothing from /admin without the login");
+  assert.equal((await call("/api/profiles", { pin: null })).status, 401);
+  assert.equal((await call("/api/review/session", { pin: null })).json.ok, false);
+  assert.equal((await call("/api/review/login", { body: { pin: "000000" }, pin: null })).status, 401);
+  const login = await call("/api/review/login", { body: { pin: "246810" }, pin: null });
+  assert.equal(login.status, 200);
+  const set = login.headers.get("set-cookie")!;
+  assert.match(set, /^pb_admin=[0-9]+\.[A-Za-z0-9_-]+; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Strict$/, "not Secure over plain http");
+  const cookie = set.split(";")[0];
+  assert.equal((await call("/api/review/session", { cookie, pin: null })).json.ok, true);
+  assert.equal((await call("/api/review", { cookie, pin: null })).status, 200);
+  assert.equal((await call(`/api/review/note?profile=${SIS}`, { cookie, pin: null, body: { text: "Hei" } })).status, 200, "a note, no PIN asked");
+  const forged = cookie.replace(/.$/, (c) => (c === "A" ? "B" : "A"));
+  assert.equal((await call("/api/review", { cookie: forged, pin: null })).status, 401, "a changed cookie is no login");
+  const out = await call("/api/review/logout", { body: {}, cookie, pin: null });
+  assert.match(out.headers.get("set-cookie")!, /^pb_admin=; .*Max-Age=0/);
+});
+
+test("a phone polling without its login never locks the parent out of logging in", async (t) => {
+  const { call } = await serve(t);
+  for (let i = 0; i < 12; i++) assert.equal((await call("/api/review/now", { pin: null })).status, 401);
+  assert.equal((await call("/api/review/login", { body: { pin: "246810" }, pin: null })).status, 200);
 });
 
 /* ── /metrics for the infra repo's Prometheus ──────────────────────────── */
@@ -586,10 +618,10 @@ test("an old note's id speaks nothing, and without a speaker nothing is tried", 
   assert.deepEqual(said, []);
 });
 
-test("writing a note takes the parent's NOTE_PIN; reading it back does not", async (t) => {
+test("writing a note takes the parent's login (or NOTE_PIN); without it nothing is set", async (t) => {
   const { call } = await serve(t, {}, { speech: speechOk() });
   const url = `/api/review/note?profile=${SIS}`;
-  assert.equal((await call(url, { body: { text: "Hei" } })).status, 401, "no PIN");
+  assert.equal((await call(url, { body: { text: "Hei" }, pin: null })).status, 401, "no PIN");
   assert.equal((await call(url, { body: { text: "Hei" }, pin: "000000" })).status, 401, "a wrong PIN");
   assert.equal((await call("/api/note", { profile: SIS })).json, null, "nothing was set");
   assert.equal((await call(url, { body: { text: "Hei" }, pin: "246810" })).status, 200);
@@ -650,7 +682,7 @@ test("Prøv takes NOTE_PIN and reads a sample in that voice on her speaker, quie
   const { db, ma, call } = await serve(t, {}, { speech: speechVoices(heard) });
   setProfileSettings(db, SIS, { playerId: "her-speaker" });
   const url = `/api/review/voice/try?profile=${SIS}`;
-  assert.equal((await call(url, { body: { voice: "no_NO-nvcc-medium", speaker: 5 } })).status, 401);
+  assert.equal((await call(url, { body: { voice: "no_NO-nvcc-medium", speaker: 5 }, pin: null })).status, 401);
   assert.equal(ma.announced, undefined);
   const r = await call(url, { body: { voice: "no_NO-nvcc-medium", speaker: 5 }, pin: "246810" });
   assert.equal(r.json.ok, true);

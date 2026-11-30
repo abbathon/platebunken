@@ -25,6 +25,8 @@ test.after(() => rmSync(pub, { recursive: true, force: true }));
 process.env.PUBLIC_DIR = pub;
 delete process.env.MA_HOST;
 delete process.env.MA_TOKEN;
+const PIN = "13572468";
+process.env.NOTE_PIN = PIN;
 
 const { openStore } = await import("../store/db.ts");
 const crateStore = await import("../store/crate.ts");
@@ -65,6 +67,8 @@ async function serve(t: { after: (fn: () => void) => void }) {
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (path: string, opts: { method?: string; body?: unknown; profile?: string; cookie?: string } = {}) => {
     const headers: Record<string, string> = {};
+    // The parent's routes take the login (adminSession.ts); the header PIN stands in for it.
+    if (path.startsWith("/api/review") || path === "/api/profiles") headers["x-platebunken-pin"] = PIN;
     if (opts.body !== undefined) headers["content-type"] = "application/json";
     if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
     if (opts.cookie) headers.cookie = opts.cookie;
