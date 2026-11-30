@@ -29,6 +29,30 @@
     owner: "{{ kiosk_user }}"
     group: "{{ kiosk_user }}"
     mode: "0755"
+  register: kiosk_launcher
+
+# A changed launcher used to wait for the next login: the running loop is the OLD script, read
+# into a shell at session start (the window-leak fix of 2026-11-30 sat unapplied this way). So
+# start the new one now, inside the running session, with that session's own environment
+# (DISPLAY, XAUTHORITY, the D-Bus address, the locale), copied whole from xfce4-session.
+#
+# Every older loop is stopped here first, rather than left to the launcher's pidfile: a loop
+# running a script from before the pidfile existed never wrote one (kiosk-2, 2026-11-30), and
+# two live loops fight over Chromium. Their Chromium is left to the new loop's
+# stop_leftover_chromium: about two seconds of black, then the page. No session (a first
+# provisioning before anyone logs in) means nothing to restart; the autostart entry will do it.
+- name: Put a changed launcher on screen now, not at the next login
+  when: kiosk_launcher.changed and not ansible_check_mode
+  become_user: "{{ kiosk_user }}"
+  ansible.builtin.shell: |
+    sess=$(pgrep -u "$(id -u)" -xo xfce4-session) || { echo "no session"; exit 0; }
+    pkill -TERM -u "$(id -u)" -f '^/bin/sh .*/platebunken-kiosk\.sh$' || true
+    xargs -0 -a "/proc/$sess/environ" sh -c \
+      'exec env -i "$@" setsid -f "{{ kiosk_home }}/.local/bin/platebunken-kiosk.sh" \
+         >>"{{ kiosk_home }}/.xsession-errors" 2>&1 </dev/null' sh
+    echo "started"
+  register: kiosk_loop_restart
+  changed_when: "'started' in kiosk_loop_restart.stdout"
 
 - name: Autostart it with the session
   ansible.builtin.template:
