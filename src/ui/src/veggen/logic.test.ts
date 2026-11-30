@@ -71,6 +71,10 @@ test("her saved theme wins over the parent's default, and nonsense falls back to
   assert.equal(temaFor("papir", "?tema=salvie"), "papir");
   assert.equal(temaFor("neon", "?tema=salvie"), "salvie");
   assert.equal(temaFor("neon", "?tema=disco"), "puss");
+  // The parent's choice from /admin beats the URL, never her own; his crate's theme ids are ignored.
+  assert.equal(temaFor(null, "?tema=salvie", "indigo"), "indigo");
+  assert.equal(temaFor("papir", "?tema=salvie", "indigo"), "papir");
+  assert.equal(temaFor(null, "?tema=salvie", "natt"), "salvie");
   assert.ok(TEMA.every((t) => t.id === t.id.toLowerCase() && t.name.length > 0));
   assert.equal(new Set(TEMA.map((t) => t.id)).size, TEMA.length);
 });

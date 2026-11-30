@@ -426,8 +426,11 @@ const ADMIN_HTML = `<!doctype html>
   .note-row select { flex: 1 1 100%; min-width: 0; }
   .note-row input[type=number] { flex: 0 1 150px; }
   .note .check { display: flex; align-items: center; gap: 8px; font-weight: 400; color: var(--dim); font-size: 13.5px; }
-  .note .check input { width: auto; padding: 0; margin: 0; }
+  .note .check input { width: auto; padding: 0; margin: 0; accent-color: var(--yes); }
   .note-count { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .note .seg { margin-top: 0; background: var(--raise); }
+  .kset-fact { color: var(--dim); font-size: 13.5px; line-height: 1.5; margin: 0; }
+  .kset-fact b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .week-row { flex-wrap: wrap; }
   .week-row .meta { flex: 1 1 140px; }
   .week-btns { display: flex; gap: 6px; flex: none; }
@@ -706,6 +709,30 @@ const ADMIN_HTML = `<!doctype html>
 </section>
 
 <section id="view-setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
+    <div class="note" id="kset" hidden>
+      <label for="kset-player">Høyttaler</label>
+      <select id="kset-player"></select>
+      <label for="kset-theme">Tema</label>
+      <select id="kset-theme"></select>
+      <p class="hint" id="kset-theme-hint"></p>
+      <div id="kset-studio" hidden>
+        <label class="check"><input type="checkbox" id="kset-studio-on"> Studio på kiosken (tangenter og pads)</label>
+        <div class="field-label" id="kset-mode-h" style="margin-top: 8px">Platen mens han spiller</div>
+        <div class="seg" id="kset-mode" role="group" aria-labelledby="kset-mode-h">
+          <button type="button" data-v="mix">Spiller videre</button>
+          <button type="button" data-v="duck">Skrus ned</button>
+          <button type="button" data-v="pause">Pause</button>
+        </div>
+        <div class="seg" id="kset-duck" role="group" aria-label="Hvor mye ned" style="margin-top: 6px" hidden>
+          <button type="button" data-v="25">25 %</button>
+          <button type="button" data-v="50">50 %</button>
+          <button type="button" data-v="75">75 %</button>
+        </div>
+      </div>
+      <p class="kset-fact" id="kset-volume"></p>
+      <p class="plan-status" id="kset-status" role="status"></p>
+      <button class="btn" type="button" id="kset-reload" hidden>Last siden på nytt nå</button>
+    </div>
     <div class="note" id="voice-box" hidden>
       <label for="voice-pick">Stemmen som leser opp</label>
       <select id="voice-pick"></select>
@@ -886,6 +913,10 @@ const ADMIN_HTML = `<!doctype html>
       say = "Denne profilen har ingen vegg å vise meldinger på.";
     } else if (/no speaker to play/i.test(raw)) {
       say = "Hun har ingen høyttaler valgt ennå, så prøven kan ikke spilles.";
+    } else if (/already used by the profile "([^"]*)"/.test(raw)) {
+      say = "Den høyttaleren brukes allerede av " + raw.match(/already used by the profile "([^"]*)"/)[1] + ". Velg en annen.";
+    } else if (/unknown player/i.test(raw)) {
+      say = "Music Assistant kjenner ikke den høyttaleren. Er den slått på?";
     } else if (/unknown kiosk/i.test(raw)) {
       say = "Den kiosken har ikke meldt fra til serveren, så den kan ikke få beskjeder ennå.";
     } else if (/no speaker chosen for this kiosk/i.test(raw)) {
@@ -910,7 +941,7 @@ const ADMIN_HTML = `<!doctype html>
    * feeds it) or an open-gate child's wall (her day, her week, her settings). The switcher in
    * the header picks it, it is remembered on this phone, and each kiosk remembers its own tab.
    */
-  var HIS_TABS = ["queue", "search", "crate", "stats"], HER_TABS = ["today", "week", "crate", "stats", "setup"];
+  var HIS_TABS = ["queue", "search", "crate", "stats", "setup"], HER_TABS = ["today", "week", "crate", "stats", "setup"];
   var TAB_KEY = "platebunken.admin.tab";
   var SCOPE_KEY = "pb.admin.scope";
   var current = null;
@@ -944,6 +975,9 @@ const ADMIN_HTML = `<!doctype html>
     // Each tab keeps its own place: going to Søk and back must not lose row 90 of the queue.
     window.scrollTo(0, scrollAt[(scope || "") + tab] || 0);
     if (tab === "stats") loadStats();
+    if (tab === "setup") loadKset();
+    // Her voice and her shelves belong to her wall; his Oppsett is the kiosk card alone.
+    if (!herScope()) { $("voice-box").hidden = true; $("shelf-box").hidden = true; }
     nowFollow();
     if (herScope()) { weekProfile = scope; loadWeek(); }
     // Lazily: most visits are for the queue, and this list is every record he owns.
@@ -2305,6 +2339,148 @@ const ADMIN_HTML = `<!doctype html>
       nowTimer = setTimeout(function () { if (seq === nowSeq) loadNow(); }, 600);
     });
   }
+
+  /* ── Oppsett: the kiosk itself ─────────────────────────────────────
+   * Speaker, theme and (his kiosk only) the studio, from the phone: the same /api/settings the
+   * kiosk's own settings screen writes, for the kiosk chosen above. The ceiling and the start
+   * volume are facts from .env, shown and never offered. A theme or studio change reaches the
+   * page when it next loads, so a save offers that reload straight away (kioskCommands.ts).
+   */
+  var kset = { box: $("kset"), player: $("kset-player"), theme: $("kset-theme"), status: $("kset-status"), reload: $("kset-reload") };
+  var ksetNow = null, ksetSeq = 0, ksetReload = false;
+  function ksetPath(p) { return forScope(p); }
+  function loadKset() {
+    var seq = ++ksetSeq;
+    kset.status.textContent = ""; kset.reload.hidden = true; ksetReload = false;
+    getJSON(ksetPath("/api/settings")).then(function (s) {
+      if (seq !== ksetSeq) return;
+      ksetNow = s;
+      paintKset();
+      kset.box.hidden = false;
+      // After the settings, so a list MA cannot give still names the speaker that is chosen.
+      return getJSON(ksetPath("/api/speaker/players")).then(function (out) {
+        if (seq === ksetSeq) paintPlayers(out);
+      }, function (e) { if (seq === ksetSeq) paintPlayers({ error: e.message, players: [] }); });
+    }).catch(function (e) { if (seq === ksetSeq) { kset.box.hidden = true; showError(e.message); } });
+  }
+  function paintPlayers(out) {
+    var sel = kset.player, s = ksetNow || {};
+    sel.textContent = "";
+    var list = out.players || [];
+    if (!list.length) {
+      var o = el("option", null, s.playerName || s.playerId || (out.error ? "Får ikke hentet høyttalerne nå" : "Ingen høyttalere funnet"));
+      o.value = s.playerId || "";
+      sel.appendChild(o);
+      sel.disabled = true;
+      if (out.error) kset.status.textContent = friendly(out.error).msg;
+      return;
+    }
+    sel.disabled = false;
+    if (!list.some(function (p) { return p.current; })) {
+      var none = el("option", null, "Velg høyttaler");
+      none.value = ""; none.disabled = true; none.selected = true;
+      sel.appendChild(none);
+    }
+    list.forEach(function (p) {
+      var o = el("option", null, p.name + (p.takenBy ? " (brukes av " + p.takenBy + ")" : ""));
+      o.value = p.id;
+      o.disabled = !!p.takenBy;
+      o.selected = !!p.current;
+      sel.appendChild(o);
+    });
+  }
+  function paintKset() {
+    var s = ksetNow, her = herScope();
+    kset.theme.textContent = "";
+    var themes = s.themes || [];
+    var known = themes.some(function (t) { return t.id === s.theme; });
+    if (!known) {
+      var std = el("option", null, her ? "Standard (Puss, eller kiosk-adressen)" : "Standard");
+      std.value = ""; std.selected = true;
+      kset.theme.appendChild(std);
+    }
+    var plain = themes.filter(function (t) { return !t.season; }), seasons = themes.filter(function (t) { return t.season; });
+    function opts(parent, list) {
+      list.forEach(function (t) { var o = el("option", null, t.label); o.value = t.id; o.selected = t.id === s.theme; parent.appendChild(o); });
+    }
+    opts(kset.theme, plain);
+    if (seasons.length) { var g = document.createElement("optgroup"); g.label = "Årstider"; opts(g, seasons); kset.theme.appendChild(g); }
+    $("kset-theme-hint").textContent = her
+      ? "Veggens standard. Hun kan bytte selv med T, og har hun valgt et tema, beholder veggen hennes valg."
+      : "Standardtemaet. Han kan bytte selv med knappene på skjermen.";
+    var studio = $("kset-studio");
+    studio.hidden = !s.studioAvailable;
+    if (s.studioAvailable) {
+      $("kset-studio-on").checked = !!s.studioEnabled;
+      $("kset-mode").hidden = !s.studioEnabled; $("kset-mode-h").hidden = !s.studioEnabled;
+      $("kset-duck").hidden = !s.studioEnabled || s.studioRecordMode !== "duck";
+      segPaint($("kset-mode"), s.studioRecordMode);
+      segPaint($("kset-duck"), String(s.studioDuckPercent));
+    }
+    var v = $("kset-volume");
+    v.textContent = "";
+    v.appendChild(document.createTextNode("Volum: starter på "));
+    v.appendChild(el("b", null, s.volumeStart));
+    v.appendChild(document.createTextNode(" og går aldri over "));
+    v.appendChild(el("b", null, s.volumeCeiling));
+    v.appendChild(document.createTextNode(" av 100. Det er en sikkerhetsgrense satt på serveren, og den endres ikke herfra."));
+  }
+  function segPaint(seg, val) {
+    Array.prototype.forEach.call(seg.children, function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-v") === val ? "true" : "false"); });
+  }
+  function putKset(patch, okText, needsReload) {
+    var seq = ksetSeq;
+    kset.status.textContent = "Lagrer …";
+    return fetch(ksetPath("/api/settings"), {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch)
+    }).then(function (r) {
+      return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (out) {
+        if (!r.ok) throw new Error(out.error || "HTTP " + r.status);
+        return out;
+      });
+    }, function (e) { throw new Error("Ingen kontakt med serveren: " + e.message); }).then(function (s) {
+      if (seq !== ksetSeq) return;
+      ksetNow = s;
+      paintKset();
+      var kiosk = kioskOf[scope || defaultId];
+      // Sticky until used: a later save that needs no reload must not hide the one still due.
+      ksetReload = ksetReload || needsReload;
+      kset.status.textContent = okText + (ksetReload ? " Kiosken bruker det neste gang siden lastes." : "");
+      kset.reload.hidden = !(ksetReload && kiosk);
+    }).catch(function (e) {
+      if (seq !== ksetSeq) return;
+      kset.status.textContent = sayError("Ikke lagret. ", e.message);
+      paintKset();
+    });
+  }
+  kset.player.addEventListener("change", function () {
+    var name = kset.player.options[kset.player.selectedIndex].textContent;
+    putKset({ playerId: kset.player.value }, "Spiller nå på " + name + ".", false).then(loadKset);
+  });
+  kset.theme.addEventListener("change", function () {
+    if (!kset.theme.value) return;
+    putKset({ theme: kset.theme.value }, "Tema: " + kset.theme.options[kset.theme.selectedIndex].textContent + ".", true);
+  });
+  $("kset-studio-on").addEventListener("change", function (ev) {
+    putKset({ studioEnabled: ev.target.checked }, ev.target.checked ? "Studio er på." : "Studio er av.", true);
+  });
+  $("kset-mode").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button"); if (!b) return;
+    putKset({ studioRecordMode: b.getAttribute("data-v") }, "Lagret.", false);
+  });
+  $("kset-duck").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button"); if (!b) return;
+    putKset({ studioDuckPercent: Number(b.getAttribute("data-v")) }, "Lagret.", false);
+  });
+  kset.reload.addEventListener("click", function () {
+    var kiosk = kioskOf[scope || defaultId];
+    if (!kiosk) return;
+    kset.reload.disabled = true;
+    post("/api/review/kiosk-command", { kiosk: kiosk, command: "reload" }).then(function () {
+      kset.reload.hidden = true; ksetReload = false;
+      kset.status.textContent = kiosk + " laster siden på nytt innen et minutt.";
+    }).catch(function (e) { showError(e.message); }).then(function () { kset.reload.disabled = false; });
+  });
 
   var healthBtn = $("health"), healthPanel = $("health-panel");
   function loadHealth() {
