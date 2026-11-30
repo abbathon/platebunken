@@ -5,6 +5,45 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.6] — 2026-11-30
+
+### Added
+- Her listening shelves in /admin → Uke ("Hyllene hennes"): search Music Assistant for a radio
+  station or a podcast, add it, take it off again (with Angre). Until now only
+  `pb profile <id> --shelf` inside the container could. Open-with-review profiles only.
+- The next record out ("Kommer i morgen tidlig"): its cover, the place it will take, and when.
+- Bunken "Som skjermen hans": his crate as a cover grid in position order; a taken-out place is a
+  dashed tile that keeps its number.
+- "Godkjenn alle forespurte" on the Forespurt filter, with one Angre for the lot.
+- A status pill for both kiosks in the header. Each kiosk now names itself in its report, and the
+  server keeps one report per kiosk (they used to overwrite each other).
+- The gate takes the keyboard (digits, Backspace) and has a ⌫ key.
+- "Spiller nå" at the top of each kiosk's first tab (Kø for his, I dag for hers): what plays on
+  that kiosk's speaker, Pause/Fortsett, and the volume in the kiosk's 7 steps under the same
+  ceiling. Polled only while the tab is on screen.
+- Reload the page, restart Chromium or reboot a kiosk from the kiosk panel (reboot takes a second
+  tap; Angre while it waits). The laptop's freeze watch pulls the command within a minute; one
+  not picked up in ten minutes expires.
+- Oppsett for both kiosks: speaker, theme and (his kiosk) the studio, from the phone, through the
+  same /api/settings the kiosk's own settings screen writes. The ceiling and the start volume are
+  shown, never offered. A theme or studio change offers "Last siden på nytt nå". Her wall now
+  takes the theme set here as its default; her own pick (T) still wins.
+
+### Changed
+- /admin is about one kiosk at a time. A switcher at the top ("kiosk-1 · Bunken hans",
+  "kiosk-2 · Navnets vegg", remembered on the phone) picks it, and the tabs follow: his kiosk has
+  Kø, Søk, Bunken and Tall; hers has I dag (today's note large, with read-aloud and heard status;
+  the school plan in one line), Uka (the 7-day digest), Bunken (the records she pinned, as a
+  grid or a list, with Ta ut / Sett tilbake), Tall (her own listening numbers) and Oppsett (voice,
+  shelves). Each kiosk remembers its own tab; the wording follows the child (han/hun). One kiosk
+  only: no switcher, the page is as before.
+- Every decision can be undone: Angre on ✓ (taken back while it waits), "Ikke slipp" on a waiting
+  record, a second tap naming the places before "Slipp alle", "Blokker…" asks plata or artisten
+  and offers Angre, "Ta ned meldingen" offers Angre.
+- Errors are in Norwegian with a next step; the raw text is a small detail line.
+- Faint text passes WCAG AA; arrow keys move between tabs; each tab sets the page title;
+  "Statistikk" is "Tall".
+
 ## [0.9.5] — 2026-11-30
 
 ### Changed

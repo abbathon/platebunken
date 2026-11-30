@@ -131,6 +131,10 @@ async function post(path: string, body: Record<string, unknown> = {}): Promise<b
 
 export const profile = () => get<Profile | null>("/api/profile", null);
 
+/** The theme the parent set for her wall in /admin, or null. Her own pick still wins (temaFor). */
+export const parentTema = async (): Promise<string | null> =>
+  (await get<{ theme?: unknown } | null>("/api/settings", null))?.theme as string ?? null;
+
 /** Her wall: the store's crate for her profile, which is what she pinned. null = unreachable. */
 export async function wall(): Promise<WallAlbum[] | null> {
   const c = await get<{ slots?: { album: WallAlbum }[] } | null>("/api/crate", null);

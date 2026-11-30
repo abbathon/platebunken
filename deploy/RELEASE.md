@@ -6,7 +6,36 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## v0.9.5
+## v0.9.6
+
+- **Tag:** `v0.9.6`. CI builds `ghcr.io/abbathon/platebunken:0.9.6` from it; set `PLATEBUNKEN_TAG=0.9.6`. Deploy only after that build is green.
+- **Compose changes:** none. **Schema migration:** no (shelves live in the existing
+  `profile_setting` table; an approval taken back uses the existing `approved.withdrawn_at`).
+  **`.env` keys:** none.
+- **What changes:** /admin is refined: Uke around her day, undo for every decision, plain errors,
+  her shelves (search MA for stations and podcasts), the next record out, Bunken as a cover grid,
+  a status pill for both kiosks, "Spiller nå" per kiosk, reload/restart/reboot for a kiosk, and
+  Oppsett (speaker, theme, studio) for both kiosks. `/api/settings` gains `themes` and
+  `studioAvailable`.
+  New routes: `/api/review/now`, `/api/review/kiosk-command`, `/api/device/command`,
+  `/api/review/shelves`, `/api/review/unapprove`;
+  `/api/review` gains `next`; `GET /api/device/report` gains `machines` (one per kiosk).
+- **Kiosk: yes, both.** The report script now names its kiosk and profile, so the server keeps a
+  report per kiosk instead of one that both overwrite. Run the kiosk role on kiosk-1 and kiosk-2
+  (`ansible-playbook site.yml --tags kiosk`); until then /admin shows "Ukjent kiosk". The freeze
+  watch (root's cron, once a minute) also starts asking `GET /api/device/command?kiosk=<name>`
+  for a command from /admin: only reload, restart-chromium or reboot exist, and it fails quietly
+  if the server is older. The page is not restarted by the run.
+- **After deploy, check:** `/admin` has a kiosk switcher at the top; on her kiosk, Oppsett shows
+  "Hyllene hennes", and a search for "NRK" on Radio lists NRK stations. On his kiosk, Kø opens
+  with "Spiller nå" (or a quiet line when nothing plays). After the Ansible run, the pill
+  in the header reads "Begge kiosker ok" (or names the one to look at) within 15 minutes.
+  Then, from the panel, "Last siden på nytt" on each kiosk: within a minute the panel says the
+  kiosk took it, and the kiosk's freeze-watch log has a `COMMAND: reload` line.
+- **Rollback:** put `0.9.5` back in `.env` and `up -d`. Anything added stays on her shelf and
+  0.9.5 still shows it; 0.9.5 ignores the kiosk name in reports.
+
+## v0.9.5 (deployed 2026-11-30)
 
 - **Tag:** `v0.9.5`. CI builds `ghcr.io/abbathon/platebunken:0.9.5` from it; set `PLATEBUNKEN_TAG=0.9.5`. Deploy only after that build is green.
 - **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.

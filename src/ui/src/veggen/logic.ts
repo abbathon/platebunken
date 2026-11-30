@@ -112,9 +112,13 @@ export type TemaId = (typeof TEMA)[number]["id"];
 
 const isTema = (s: string | null | undefined): s is TemaId => TEMA.some((t) => t.id === s);
 
-/** What she chose, else the parent's `?tema=`, else Puss. */
-export function temaFor(saved: string | null, search: string): TemaId {
+/**
+ * What she chose, else the parent's theme from /admin (her profile's `theme` setting), else
+ * the kiosk URL's `?tema=`, else Puss. Hers always wins: the phone sets the default only.
+ */
+export function temaFor(saved: string | null, search: string, parent: string | null = null): TemaId {
   if (isTema(saved)) return saved;
+  if (isTema(parent)) return parent;
   const p = new URLSearchParams(search).get("tema");
   return isTema(p) ? p : "puss";
 }

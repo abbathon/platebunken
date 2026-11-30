@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { machineNow, parseBattery, parseMachineReport, parseSystem, recordMachine } from "./machine.ts";
+import { forgetMachines, machineNow, machinesNow, parseBattery, parseKiosk, parseMachineReport, parseSystem, recordMachine } from "./machine.ts";
 
 test("a battery, as the shell script sends it (strings from sysfs)", () => {
   assert.deepEqual(
@@ -54,4 +54,26 @@ test("the latest report carries its age", () => {
   const now = machineNow(t0 + 31 * 60_000);
   assert.equal(now?.ageMin, 31);
   assert.equal(now?.at, "2026-11-14T08:00:00.000Z");
+});
+
+test("two kiosks keep a report each, and each kiosk's own screen sees itself", () => {
+  forgetMachines();
+  const t0 = Date.parse("2026-11-30T10:00:00Z");
+  const sys = (pending: number) => ({ battery: null, system: parseSystem({ pending }) });
+  recordMachine(sys(1), t0, parseKiosk({ kiosk: "kiosk-1" }));
+  recordMachine(sys(2), t0 + 60_000, parseKiosk({ kiosk: "kiosk-2", profile: "sis" }));
+  const all = machinesNow(t0 + 120_000);
+  assert.deepEqual(all.map((m) => [m.kiosk, m.profile, m.system?.pending]), [["kiosk-1", null, 1], ["kiosk-2", "sis", 2]]);
+  assert.equal(machineNow(t0 + 120_000, "sis")?.system?.pending, 2, "her kiosk sees itself");
+  assert.equal(machineNow(t0 + 120_000, null)?.system?.pending, 1, "his kiosk sees itself");
+  assert.equal(machineNow(t0 + 120_000)?.system?.pending, 2, "no profile: the newest");
+});
+
+test("a kiosk that does not name itself is filed as unknown, until a named report replaces it", () => {
+  forgetMachines();
+  recordMachine({ battery: null, system: parseSystem({ pending: 0 }) }, 1, parseKiosk({}));
+  assert.deepEqual(machinesNow(2).map((m) => m.kiosk), [""]);
+  recordMachine({ battery: null, system: parseSystem({ pending: 0 }) }, 3, parseKiosk({ kiosk: "kiosk-1" }));
+  assert.deepEqual(machinesNow(4).map((m) => m.kiosk), ["kiosk-1"]);
+  assert.deepEqual(parseKiosk({ kiosk: "<b>x</b>", profile: "../etc" }), { id: "", profile: null }, "junk is no name");
 });

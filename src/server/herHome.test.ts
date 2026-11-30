@@ -41,6 +41,8 @@ const { setProfileSettings } = await import("../store/profiles.ts");
 const { createApp } = await import("./app.ts");
 const { forgetSearches } = await import("./openSearch.ts");
 const { config } = await import("./config.ts");
+const { recordMachine, forgetMachines } = await import("./machine.ts");
+const { forgetCommands } = await import("./kioskCommands.ts");
 
 const KID = config.profile.id;
 const SIS = "child_b";
@@ -75,23 +77,32 @@ interface FakeMa {
   announced?: Record<string, unknown>[];
   searchArgs: Record<string, unknown>[];
   queue?: PlayerQueue;
+  /** Every players/cmd/* sent, with its arguments. */
+  playerCmds?: { cmd: string; args: Record<string, unknown> }[];
+  volume?: number | null;
 }
 
 function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
   return async () => ({
     async command<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       state.calls.push(cmd);
-      if (cmd === "music/search") { state.searchArgs.push(args); return { albums: CATALOGUE } as T; }
+      if (cmd === "music/search") {
+        state.searchArgs.push(args);
+        return (items[`search:${(args.media_types as string[] | undefined)?.[0]}`] ?? { albums: CATALOGUE }) as T;
+      }
       if (cmd === "music/item_by_uri") {
         const it = items[String(args.uri)];
         if (!it) throw new Error("not found");
         return it as T;
       }
       if (cmd === "players/cmd/play_announcement") { (state.announced ??= []).push(args); return null as T; }
+      if (cmd.startsWith("players/cmd/")) { (state.playerCmds ??= []).push({ cmd, args }); return null as T; }
       if (cmd === "music/podcasts/podcast_episodes") return (items[`episodes:${args.item_id}`] ?? []) as T;
       throw new Error(`unexpected ${cmd}`);
     },
     queue: (id: string) => (state.queue && state.queue.queue_id === id ? state.queue : undefined),
+    player: (id: string) => (state.queue && state.queue.queue_id === id && state.volume !== undefined
+      ? { player_id: id, volume_level: state.volume } as never : undefined),
   });
 }
 
@@ -107,14 +118,14 @@ async function serve(t: { after: (fn: () => void) => void }, items: Record<strin
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const call = async (path: string, opts: { body?: unknown; profile?: string; cookie?: string; pin?: string } = {}) => {
+  const call = async (path: string, opts: { body?: unknown; profile?: string; cookie?: string; pin?: string; method?: string } = {}) => {
     const headers: Record<string, string> = {};
     if (opts.pin !== undefined) headers["x-platebunken-pin"] = opts.pin;
     if (opts.body !== undefined) headers["content-type"] = "application/json";
     if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
     if (opts.cookie) headers.cookie = opts.cookie;
     const r = await fetch(base + path, {
-      method: opts.body !== undefined ? "POST" : "GET",
+      method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
       headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
     const text = await r.text();
@@ -306,6 +317,105 @@ test("now playing is idle without a speaker, and reads her own speaker's queue",
   assert.equal(now.sub, "Singer · Record");
   assert.equal(now.uri, "qobuz://album/1");
   assert.equal(now.elapsed, 42, "paused: the snapshot does not advance");
+});
+
+/* ── what plays, for the parent: /api/review/now ─────────────────────── */
+
+const herQueue = (state: "playing" | "paused"): PlayerQueue => ({
+  queue_id: "her-speaker", display_name: "", active: true, available: true, items: 3, state,
+  current_index: 0, index_in_buffer: 0, elapsed_time: 10, elapsed_time_last_updated: 0,
+  current_item: { queue_item_id: "q", name: "x", media_item: {
+    item_id: "t", uri: "qobuz://track/1", name: "Song", track_number: 2, duration: 200, metadata: {},
+    album: { item_id: "1", name: "Record", uri: "qobuz://album/1" }, artists: [{ item_id: "a", name: "Singer" }],
+  } },
+  next_item: null, flow_mode: false, shuffle_enabled: false, repeat_mode: "off",
+});
+
+test("/api/review/now: idle and untouched without a speaker; her own speaker's track and volume with one", async (t) => {
+  const { db, ma, call } = await serve(t);
+  const none = (await call(`/api/review/now?profile=${SIS}`)).json;
+  assert.equal(none.now.state, "idle");
+  assert.equal(none.speaker, null);
+  assert.equal(none.volume, null);
+  const refused = (await call(`/api/review/now?profile=${SIS}`, { body: { action: "pause" } })).json;
+  assert.equal(refused.ok, false);
+  assert.equal(ma.playerCmds, undefined, "no speaker: MA is told nothing");
+
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = herQueue("playing");
+  ma.volume = 12;
+  const now = (await call(`/api/review/now?profile=${SIS}`)).json;
+  assert.equal(now.now.state, "playing");
+  assert.equal(now.now.title, "Song");
+  assert.equal(now.speaker, "her-speaker", "no name chosen: the id");
+  assert.equal(now.reachable, true);
+  assert.equal(now.volume, 12);
+  assert.equal(now.ceiling, config.volume.ceiling);
+});
+
+test("/api/review/now: pause and resume go to her speaker only, and resume never toggles a playing queue", async (t) => {
+  const { db, ma, call } = await serve(t);
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = herQueue("playing");
+  assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "pause" } })).json.ok, true);
+  assert.deepEqual(ma.playerCmds, [{ cmd: "players/cmd/pause", args: { player_id: "her-speaker" } }]);
+
+  // Still playing (a stale phone, a second tap): nothing is sent, so the toggle cannot pause it.
+  const again = (await call(`/api/review/now?profile=${SIS}`, { body: { action: "resume" } })).json;
+  assert.equal(again.ok, true);
+  assert.equal(ma.playerCmds!.length, 1);
+
+  ma.queue = herQueue("paused");
+  assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "resume" } })).json.ok, true);
+  assert.deepEqual(ma.playerCmds![1], { cmd: "players/cmd/play_pause", args: { player_id: "her-speaker" } });
+});
+
+test("/api/review/now: volume is a step out of steps, under the ceiling, and nonsense is refused", async (t) => {
+  const { db, ma, call } = await serve(t);
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = herQueue("playing");
+  const top = (await call(`/api/review/now?profile=${SIS}`, { body: { action: "volume", step: 99, steps: 7 } })).json;
+  assert.equal(top.ok, true);
+  assert.equal(top.level, config.volume.ceiling, "past the top is the ceiling, never more");
+  assert.deepEqual(ma.playerCmds, [{ cmd: "players/cmd/volume_set", args: { player_id: "her-speaker", volume_level: config.volume.ceiling } }]);
+  assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "volume", step: 3 } })).status, 400);
+  assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "stop" } })).status, 400);
+  assert.equal(ma.playerCmds!.length, 1, "refused: nothing sent");
+});
+
+/* ── commands for a kiosk laptop: /api/review/kiosk-command → /api/device/command ── */
+
+test("a kiosk command is queued from /admin, taken once by that laptop, and shown as taken", async (t) => {
+  const { call } = await serve(t);
+  forgetMachines(); forgetCommands();
+  t.after(() => { forgetMachines(); forgetCommands(); });
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-9", command: "reboot" } })).status, 400, "never reported: nothing queued");
+  recordMachine({ battery: null, system: { uptimeSec: 1 } } as never, Date.now(), { id: "kiosk-1", profile: null });
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "shutdown -h" } })).status, 400);
+  const q = (await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "restart" } })).json;
+  assert.equal(q.ok, true);
+  assert.equal((await call("/api/device/report")).json.machines[0].command.state, "waiting");
+  assert.deepEqual((await call("/api/device/command?kiosk=kiosk-2")).json, { command: null });
+  assert.deepEqual((await call("/api/device/command?kiosk=kiosk-1")).json, { id: q.id, command: "restart" });
+  assert.deepEqual((await call("/api/device/command?kiosk=kiosk-1")).json, { command: null }, "one-shot");
+  assert.equal((await call("/api/device/report")).json.machines[0].command.state, "taken");
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", cancel: q.id } })).json.ok, false, "too late for Angre");
+  assert.equal((await call("/api/device/command?kiosk=../x")).status, 400);
+});
+
+/* ── Oppsett from the phone: /api/settings?profile= ────────────────── */
+
+test("/admin's Oppsett: each kiosk gets its own themes and settings; the studio and the ceiling stay his and the server's", async (t) => {
+  const { call } = await serve(t);
+  const his = (await call("/api/settings")).json, hers = (await call(`/api/settings?profile=${SIS}`)).json;
+  assert.equal(his.themes[0].id, "natt");
+  assert.equal(hers.themes[0].id, "puss");
+  assert.equal(his.studioAvailable, true);
+  assert.equal(hers.studioAvailable, false, "the record guard acts on his speaker only");
+  const set = (await call(`/api/settings?profile=${SIS}`, { method: "PUT", body: { theme: "indigo", volumeCeiling: 100 } })).json;
+  assert.equal(set.theme, "indigo");
+  assert.equal(set.volumeCeiling, config.volume.ceiling, "never written from a phone");
+  assert.equal((await call("/api/settings")).json.theme, his.theme, "his theme untouched");
 });
 
 /* ── her weather (weather.ts) ─────────────────────────────────────────── */
@@ -523,4 +633,47 @@ test("Prøv takes NOTE_PIN and reads a sample in that voice on her speaker, quie
   assert.equal(ma.announced![0].volume_level, Math.round((2 / 7) * config.volume.ceiling));
   assert.equal((await call(`/api/review/voice?profile=${SIS}`)).json.chosen, null, "trying is not choosing");
   assert.equal((await call(`/api/review/voice/try?profile=${KID}`, { body: {}, pin: "246810" })).status, 409);
+});
+
+/* ── her shelves, chosen in /admin (shelfAdmin.ts, store/shelves.ts) ──── */
+
+const P1 = { item_id: "p1", provider: "radiobrowser", uri: "radiobrowser://radio/p1", name: "NRK P1", metadata: { images: [{ type: "thumb", proxy_id: "img-p1" }] } };
+const SUPER = { item_id: "s", provider: "radiobrowser", uri: "radiobrowser://radio/super", name: "NRK Super" };
+
+test("/admin finds stations in MA, puts them on her radio shelf in order, and takes one off", async (t) => {
+  const items = { "search:radio": { radio: [P1, SUPER, P1, { uri: "radiobrowser://track/x", name: "not a station" }], albums: CATALOGUE }, [P1.uri]: P1, [SUPER.uri]: SUPER };
+  const { ma, call } = await serve(t, items);
+  const found = (await call(`/api/review/shelves/search?profile=${SIS}&kind=radio&q=nrk`)).json.results;
+  assert.deepEqual(found.map((r: { title: string }) => r.title), ["NRK P1", "NRK Super"], "stations only, each once");
+  assert.ok(found[0].cover.sm.includes("img-p1"));
+  assert.deepEqual(ma.searchArgs.at(-1)!.media_types, ["radio"]);
+
+  await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "add", uri: SUPER.uri } });
+  await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "add", uri: P1.uri } });
+  const again = await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "add", uri: P1.uri } });
+  assert.deepEqual(again.json.radio, [SUPER.uri, P1.uri], "the parent's order; adding twice changes nothing");
+
+  const shelf = (await call(`/api/review/shelves?profile=${SIS}`)).json;
+  assert.deepEqual(shelf.radio.map((e: { title: string }) => e.title), ["NRK Super", "NRK P1"]);
+  const wall = (await call("/api/listen-shelves", { profile: SIS })).json;
+  assert.deepEqual(wall.radio.map((e: { title: string }) => e.title), ["NRK Super", "NRK P1"], "her wall shows them");
+
+  await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "remove", uri: SUPER.uri } });
+  assert.deepEqual((await call(`/api/review/shelves?profile=${SIS}`)).json.radio.map((e: { uri: string }) => e.uri), [P1.uri]);
+});
+
+test("a station MA no longer knows stays on the list, nameless, so it can be removed", async (t) => {
+  const { call } = await serve(t, {});
+  await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "add", uri: "radiobrowser://radio/gone" } });
+  assert.deepEqual((await call(`/api/review/shelves?profile=${SIS}`)).json.radio, [{ uri: "radiobrowser://radio/gone", title: null, cover: null }]);
+});
+
+test("shelves: a wrong kind, a podcast filed as radio, or his approval crate is refused", async (t) => {
+  const { call } = await serve(t, {});
+  assert.equal((await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "tv", action: "add", uri: "x://tv/1" } })).status, 400);
+  assert.equal((await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "add", uri: "podcastfeed://podcast/1" } })).status, 400);
+  assert.equal((await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "wipe", uri: P1.uri } })).status, 400);
+  assert.equal((await call(`/api/review/shelves?profile=${KID}`)).status, 409);
+  assert.equal((await call(`/api/review/shelves?profile=${KID}`, { body: { kind: "radio", action: "add", uri: P1.uri } })).status, 409);
+  assert.equal((await call(`/api/review/shelves/search?profile=${SIS}&kind=tv&q=x`)).status, 400);
 });
