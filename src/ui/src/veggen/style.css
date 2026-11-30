@@ -844,9 +844,12 @@ kbd {
 .sp-card small { font-size: 15px; line-height: 1.35; color: var(--ink-2); }
 .sp-card:hover { transform: translateY(-2px); }
 .sp-card:focus { transform: translateY(-3px); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring), 0 20px 36px -16px var(--hang-far); }
-.sp-subject--matte .sp-card { border-left: 6px solid var(--aura-2); }
-.sp-subject--norsk .sp-card { border-left: 6px solid var(--live); }
-.sp-subject--engelsk .sp-card { border-left: 6px solid var(--aura-3); }
+/* The subject is named once, in its heading, with a small mark in its colour; the cards stay plain. */
+.sp-subject__h { display: flex; align-items: center; gap: 10px; }
+.sp-subject__h::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--c, var(--ink-2)); }
+.sp-subject--matte { --c: var(--aura-2); }
+.sp-subject--norsk { --c: var(--live); }
+.sp-subject--engelsk { --c: var(--aura-3); }
 
 .sp-stars { display: inline-flex; gap: 4px; }
 .sp-stars i { width: 20px; height: 20px; background: color-mix(in oklab, var(--ink) 15%, transparent);
