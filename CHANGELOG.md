@@ -5,6 +5,15 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.3] — 2026-11-30
+
+### Security
+- Writing the note on her wall takes `NOTE_PIN`, a real secret (6–12 digits, from Bitwarden, never
+  sent to a browser). A note is read aloud on her speaker, and in 0.9.2 the note route took no PIN.
+  `GATE_PIN` could not do this job: /admin's page and `/api/settings` hand it to anyone. The PIN is
+  typed once on the parent's phone and kept there; five wrong tries lock note writing for 15
+  minutes; unset, notes cannot be written. The boot log says which.
+
 ## [0.9.2] — 2026-11-30
 
 Her wall learns the weather, her favourite songs, what she played, the words to the song, and
