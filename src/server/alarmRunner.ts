@@ -127,7 +127,7 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
         case "fadeOut": await fadeOut(pid); break;
         case "event":
           log(pid, e.name);
-          if (e.name !== "ringing") light.delete(pid);
+          if (e.name === "stopped") light.delete(pid);
           break;
       }
     }
@@ -148,7 +148,10 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
       || (before.phase === "venter" || before.phase === "av") && (nextRing(cfg, now - GRACE_MS) ?? Infinity) <= now;
     const r = step(before, { type: "tick", now, cfg, maxRingMs: cfg.maxRingMs, playing: due ? await playing(pid) : false });
     states.set(pid, r.state);
-    if (r.state.phase !== "lyser" && r.state.phase !== "ringer" && r.state.phase !== "slumrer") light.delete(pid);
+    // The wall stays lit through the ring and a snooze, and for "light only" or a chime as long
+    // as a ring would last; it goes back to the clock's own colours once it is over.
+    const lit = light.get(pid);
+    if (lit !== undefined && r.state.phase === "venter" && now > lit + cfg.maxRingMs) light.delete(pid);
     await carryOut(pid, r.effects, now, cfg.source);
     // The fade up, one step per tick while it rings.
     const s = sounds.get(pid);
