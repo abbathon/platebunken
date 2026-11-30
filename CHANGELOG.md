@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.5] — 2026-11-30
+
+### Changed
+- The voice list in /admin → Uke is grouped by language. Piper's server offers some 160 voices in
+  45 languages; Norwegian, Swedish, Danish and English are shown, the rest behind "Vis alle
+  språk". A chosen voice in another language opens the full list, so it is never hidden.
+
 ## [0.9.4] — 2026-11-30
 
 ### Added
