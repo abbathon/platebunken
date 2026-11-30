@@ -536,8 +536,10 @@ automations can be built on it.
   - `button`s for snooze and stop;
   - a `sensor` for the state (av / venter / lyser / ringer / slumrer);
   - an `event` (`ringing`, `snoozed`, `stopped`), so HA can, for example, fade up room lights.
-- **Names stay out of git.** Entity names and the broker credentials live in `.env` and
-  Bitwarden, never in git.
+- **Names stay out of git.** The HA device is named by the profile's label from the database
+  (entity names are generic: Vekkerklokke, Vekketid, ...); the broker credentials live in
+  `.env` and Bitwarden. Neither is in git. Built in `src/server/haBridge.ts` and `mqtt.ts`
+  (a small MQTT 3.1.1 client, no dependency), tested end to end against a local broker.
 - **What wakes her is her choice, made in Veggen:** a record from her wall or a radio
   station, "light first" (the wall eases from dusk to day before any sound), or both. The
   sound fades up gently from almost nothing to her normal level, never above the ceiling.

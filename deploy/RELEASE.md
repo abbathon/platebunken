@@ -6,6 +6,25 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased (next: the alarm in Home Assistant)
+
+- **Compose changes:** none. **Schema migration:** no. **`.env` keys:** new, all four needed
+  for the bridge: `MQTT_HOST`, `MQTT_USER`, `MQTT_PASSWORD`, and `MQTT_PORT` (default 1883).
+  `MQTT_DISCOVERY_PREFIX` is optional (default `homeassistant`). The login is the dedicated
+  non-admin HA user `platebunken-mqtt`; values in Bitwarden mgmt. **Not routine** (new secrets).
+  Without `MQTT_HOST` the release deploys as before and the boot log says `ha  off (MQTT_HOST)`.
+- **Needs:** Home Assistant 2026.5 or newer (the MQTT `time` entity).
+- **What changes:** the server dials out to the broker (plain TCP, no TLS) as client id
+  `platebunken-server`. It publishes retained `homeassistant/device/platebunken_<profile>/config`,
+  `platebunken/status` (online, and offline as its last will) and `platebunken/<profile>/alarm/state`;
+  events on `platebunken/<profile>/alarm/event`. It subscribes to `platebunken/+/alarm/set/+` and
+  `homeassistant/status`.
+- **After deploy, check:** the boot log says `ha  the alarm over MQTT` and then
+  `[mqtt] connected to …`; in HA → MQTT, one Platebunken device per profile with 9 entities.
+  `[mqtt] refused: bad username or password` means the login is wrong.
+- **Rollback:** the previous tag. To take the devices out of HA, publish an empty retained
+  message to each `homeassistant/device/platebunken_<profile>/config`.
+
 ## v0.9.11
 
 - **Tag:** `v0.9.11`. CI builds `ghcr.io/abbathon/platebunken:0.9.11` from it; set `PLATEBUNKEN_TAG=0.9.11`. Deploy only after that build is green.

@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- The alarm clock in Home Assistant, over MQTT discovery: one device per kiosk profile with the
+  alarm on/off, its time, days and ring length, Slumre and Stopp buttons, its state, the next
+  ring as a timestamp, and an event (ringing / snoozed / stopped) for automations such as room
+  lights. Changes from HA go through the same checks as /admin. Off unless `MQTT_HOST` is set;
+  the alarm rings whether or not HA or the broker is up.
+
 ## [0.9.11] — 2026-11-30
 
 ### Added
