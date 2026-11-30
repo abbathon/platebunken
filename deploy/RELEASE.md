@@ -6,6 +6,24 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.11
+
+- **Tag:** `v0.9.11`. CI builds `ghcr.io/abbathon/platebunken:0.9.11` from it; set `PLATEBUNKEN_TAG=0.9.11`. Deploy only after that build is green.
+- **Compose changes:** none. **Schema migration:** no (two new keys in the existing
+  `profile_setting` table). **`.env` keys:** none yet; the MQTT bridge (a later release) will add
+  `MQTT_URL`, `MQTT_USER` and `MQTT_PASSWORD`.
+- **What changes:** an alarm loop ticks every 5 s for every profile (off by default, so nothing
+  rings until a parent turns it on in /admin). New routes: `GET /api/alarm`, `PUT
+  /api/alarm/choice`, `POST /api/alarm/snooze|stop`, `GET|PUT /api/review/alarm`. The image
+  copies `src/alarm`.
+- **Kiosk:** the freeze watch learns the `wake` command (`xset` with LightDM's auth). Needs the
+  kiosk Ansible role on both kiosks (owner's go, heads-up to infra, `--check --diff` first,
+  kiosk-2 before kiosk-1). Without it, light first still lights the wall but cannot turn on a
+  blanked screen.
+- **After deploy, check:** `curl -s https://<platebunken-host>/api/alarm` answers with
+  `"enabled":false` and `"phase":"av"`.
+- **Rollback:** the previous tag in `.env` and `up -d`. The two setting rows are harmless.
+
 ## v0.9.10
 
 - **Tag:** `v0.9.10`. CI builds `ghcr.io/abbathon/platebunken:0.9.10` from it; set `PLATEBUNKEN_TAG=0.9.10`. Deploy only after that build is green.

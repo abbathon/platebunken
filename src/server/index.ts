@@ -12,6 +12,8 @@
  * means no `dist/` of compiled server code to get out of step with the source. (Only the PAGE
  * is built, by Vite, because a browser cannot do the same.)
  */
+import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
+import { createSpeech } from "./speech.ts";
 import { createServer } from "node:http";
 import { lookup } from "node:dns/promises";
 import { openStore } from "../store/db.ts";
@@ -53,7 +55,9 @@ routeListensWith({
   store: (profileId, l) => recordListen(db, profileId, l),
 });
 
-const server = createServer(createApp(db));
+/** The alarm clock (plan §6): one loop for every profile, ticking every few seconds. */
+const alarm = createAlarmRunner(db, createSpeech(config.haSpeech));
+const server = createServer(createApp(db, { alarm }));
 
 /**
  * What is true at boot, said once, where an operator will see it.
@@ -312,6 +316,7 @@ server.listen(config.port, config.host, () => {
   void backfillPlayerName();
   wake();
   setInterval(wake, CHECK_INTERVAL_MS).unref();
+  setInterval(() => void alarm.tick(), ALARM_TICK_MS).unref();
 });
 
 /**

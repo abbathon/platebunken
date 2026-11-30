@@ -5,7 +5,7 @@
  * and a kiosk that is off simply never picks one up.
  *
  * Threat model: like /api/device/report, these routes are unauthenticated on the home LAN.
- * The worst a forged request can do is one of the three commands below, which is no more than
+ * The worst a forged request can do is one of the commands below, which is no more than
  * the power button does; nothing else can be expressed. In memory on purpose: a server
  * restart drops a queued command rather than rebooting a laptop hours later.
  *
@@ -13,7 +13,11 @@
  * (marked taken) so /admin can say the laptop picked it up. Not taken within ten minutes, it
  * expires — a reboot meant for now must not happen when the laptop wakes tomorrow.
  */
-export const KIOSK_COMMANDS = ["reload", "restart", "reboot"] as const;
+/**
+ * `wake` turns a blanked display on (xset dpms force on). The alarm queues it for "light
+ * first" (alarmRunner.ts); /admin has no button for it.
+ */
+export const KIOSK_COMMANDS = ["reload", "restart", "reboot", "wake"] as const;
 export type KioskCommand = (typeof KIOSK_COMMANDS)[number];
 
 export const COMMAND_TTL_MS = 10 * 60_000;

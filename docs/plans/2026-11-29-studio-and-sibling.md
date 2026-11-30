@@ -549,12 +549,20 @@ automations can be built on it.
   automation presses the snooze or stop entity.
 - **His kiosk gets the same machinery, off by default.** If it is used, it shows only as a
   picture, no text (PRODUCT.md).
-- **Before building, confirm:**
-  - that the broker exists, and who issues its credentials;
-  - that neither kiosk suspends at night (idle-watch);
-  - how a ring that arrives while something else is playing behaves;
-  - what happens to a ring that was missed while the server was down: it is skipped, never
-    played late.
+- **Before building, confirm** (answered 2026-11-30):
+  - the broker: Mosquitto runs as an HA add-on, and its logins are HA users. Platebunken
+    gets a dedicated MQTT user from the infra session; the keys go in Bitwarden `mgmt` and
+    `.env`, and are named in `deploy/RELEASE.md` (that release is not routine);
+  - neither kiosk suspends: the base role masks `sleep.target` and `suspend.target`, and
+    `kiosk_suspend_seconds` is 0, so the idle watch is not installed (checked live on both);
+  - a ring while something else is playing: **a chime over it** (an MA announcement, as for
+    notes), nothing more. The music keeps playing; the `ringing` event still fires;
+  - a ring missed while the server was down is skipped, never played late.
+- **How long it rings:** at most 3 minutes by default, then it fades out and stops. The
+  length is a parent setting in /admin.
+- **Light first wakes the screen:** the kiosks blank with xset DPMS, so the server queues a
+  `wake` kiosk command shortly before the alarm, and the freeze watch (which already pulls
+  commands) runs `xset dpms force on`. This is a kiosk Ansible change on both kiosks.
 
 
 ## 7. Veggen, second batch (asked 2026-11-30)

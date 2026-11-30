@@ -77,6 +77,7 @@ COPY src/store ./src/store
 COPY src/server ./src/server
 COPY src/curate ./src/curate
 COPY src/ukeplan ./src/ukeplan
+COPY src/alarm ./src/alarm
 COPY src/cli.ts ./src/cli.ts
 COPY --from=build /app/dist/public ./dist/public
 

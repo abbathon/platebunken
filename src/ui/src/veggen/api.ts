@@ -105,6 +105,23 @@ export async function noteSpeak(id: string, step: number): Promise<boolean> {
   } catch { return false; }
 }
 
+/** Her alarm (server/alarmRunner.ts). The time, on/off and days are the parent's; `choice` is hers. */
+export type AlarmWake = "lyd" | "lys" | "begge";
+export type AlarmPhase = "av" | "venter" | "lyser" | "ringer" | "slumrer";
+export interface Alarm {
+  enabled: boolean; time: string; days: string;
+  phase: AlarmPhase; nextRing: number | null; lightFullAt: number | null; chimedAt: number | null;
+  choice: { wake: AlarmWake; source: string | null };
+}
+export const alarm = () => get<Alarm | null>("/api/alarm", null);
+export async function alarmChoice(patch: { wake?: AlarmWake; source?: string | null }): Promise<boolean> {
+  try {
+    const r = await fetch("/api/alarm/choice", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+    return r.ok;
+  } catch { return false; }
+}
+export const alarmPress = (button: "snooze" | "stop") => post(`/api/alarm/${button}`);
+
 export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
 
 async function get<T>(path: string, fallback: T): Promise<T> {

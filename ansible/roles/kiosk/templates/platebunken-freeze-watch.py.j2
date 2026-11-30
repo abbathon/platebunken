@@ -46,7 +46,9 @@ PROBE = ("JSON.stringify({up: Math.round(performance.now() / 1000),"
 FRAME_PROBE = "new Promise(r => requestAnimationFrame(() => r('ok')))"
 COMMAND_URL = "{{ kiosk_origin }}/api/device/command?kiosk={{ inventory_hostname | lower }}"
 KIOSK_URL = {{ kiosk_url | to_json }}
-COMMANDS = ("reload", "restart", "reboot")
+COMMANDS = ("reload", "restart", "reboot", "wake")
+# LightDM's own auth for display :0. Root may use it, so xset needs nothing from the kiosk user.
+X_ENV = {"DISPLAY": ":0", "XAUTHORITY": "/var/run/lightdm/root/:0"}
 
 
 class Timeout(Exception):
@@ -417,7 +419,7 @@ def pending_command():
 
 
 def run_command(cmd):
-    log(f"COMMAND: {cmd} (from /admin)")
+    log(f"COMMAND: {cmd} (from the server)")
     if cmd == "reload":
         # Back to the start page, not location.reload(): she may be inside Kor Arti' or Feide.
         # Navigation is deferred so the answer gets out before the page goes.
@@ -431,6 +433,15 @@ def run_command(cmd):
         restart_chromium()
     elif cmd == "reboot":
         run(["systemctl", "reboot"], timeout=30)
+    elif cmd == "wake":
+        # The alarm's light first: the display on, and the blanking clock restarted, so the
+        # wall's sunrise is seen. kiosk.sh's xset settings stay as they are.
+        env = {**os.environ, **X_ENV}
+        for args in (["/usr/bin/xset", "s", "reset"], ["/usr/bin/xset", "dpms", "force", "on"]):
+            try:
+                subprocess.run(args, env=env, timeout=10, check=False)
+            except Exception as e:
+                log(f"COMMAND: wake: {' '.join(args)} failed ({type(e).__name__})")
 
 
 def main():
