@@ -310,6 +310,8 @@ const ADMIN_HTML = `<!doctype html>
   .note-row input, .note-row select { flex: 1 1 160px; width: auto; }
   .note-row select { flex: 1 1 100%; min-width: 0; }
   .note-row input[type=number] { flex: 0 1 150px; }
+  .note .check { display: flex; align-items: center; gap: 8px; font-weight: 400; color: var(--dim); font-size: 13.5px; }
+  .note .check input { width: auto; padding: 0; margin: 0; }
   .note-count { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .week-row { flex-wrap: wrap; }
   .week-row .meta { flex: 1 1 140px; }
@@ -551,6 +553,7 @@ const ADMIN_HTML = `<!doctype html>
       <button class="btn" type="button" id="voice-try">Prøv</button>
       <button class="btn yes" type="button" id="voice-save">Bruk</button>
     </div>
+    <label class="check"><input type="checkbox" id="voice-all"> Vis alle språk</label>
     <p class="plan-status" id="voice-status" role="status"></p>
   </div>
   <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
@@ -2097,10 +2100,31 @@ const ADMIN_HTML = `<!doctype html>
    * Prøv. Prøv is spoken in her room, so it takes the note PIN; Bruk makes no sound.
    */
   var voiceBox = $("voice-box"), voicePick = $("voice-pick"), voiceSpeaker = $("voice-speaker"), voiceStatus = $("voice-status");
-  function voiceLabel(v) { return v.name + (v.name === v.id ? "" : " (" + v.id + ")"); }
+  /*
+   * Piper's server offers some 160 voices in 45 languages. Norwegian comes first, then the
+   * neighbours and English (her games); the rest only behind "Vis alle språk", or when the
+   * chosen voice is one of them. One group per language, named in Norwegian.
+   */
+  var VOICE_LANGS = ["no_NO", "nb_NO", "nn_NO", "sv_SE", "da_DK", "en_GB", "en_US"];
+  var voiceAll = $("voice-all"), voiceLast = null;
+  var langNames = null;
+  try { langNames = new Intl.DisplayNames(["nb"], { type: "language" }); } catch (e) { /* codes then */ }
+  /** "Svensk", or "Engelsk (USA)" when the list has the language from more than one country. */
+  function langName(code, many) {
+    if (code === "no_NO") return "Norsk";
+    var n = null;
+    try { n = langNames && langNames.of(many ? code.replace("_", "-") : code.split("_")[0]); } catch (e) { n = null; }
+    n = n || code;
+    return n.charAt(0).toUpperCase() + n.slice(1);
+  }
+  function langRank(code) { var i = VOICE_LANGS.indexOf(code); return i < 0 ? VOICE_LANGS.length : i; }
+  function voiceLabel(v) { return v.name; }
   function paintVoice(out) {
+    voiceLast = out;
     voiceBox.hidden = !out.configured;
     if (!out.configured) return;
+    // Repainting for the toggle keeps what is picked on the page, saved or not.
+    var keep = voicePick.options.length ? voicePick.value : null;
     voicePick.textContent = "";
     var std = out.standard;
     var first = el("option", "", "Standard: " + std.voice + (std.speaker === null ? "" : ", taler " + std.speaker));
@@ -2108,17 +2132,37 @@ const ADMIN_HTML = `<!doctype html>
     voicePick.appendChild(first);
     var list = out.voices || [];
     var chosen = out.chosen;
-    if (chosen && !list.some(function (v) { return v.id === chosen.voice; })) list = list.concat([{ id: chosen.voice, name: chosen.voice, languages: [] }]);
-    list.forEach(function (v) { var o = el("option", "", voiceLabel(v)); o.value = v.id; voicePick.appendChild(o); });
-    voicePick.value = chosen ? chosen.voice : "";
-    voiceSpeaker.value = chosen && chosen.speaker !== null ? String(chosen.speaker) : "";
-    voiceSpeaker.disabled = !chosen;
+    if (chosen && !list.some(function (v) { return v.id === chosen.voice; })) list = list.concat([{ id: chosen.voice, name: chosen.voice, languages: [chosen.voice.split("-")[0]] }]);
+    var want = keep !== null ? keep : (chosen ? chosen.voice : "");
+    var groups = {};
+    list.forEach(function (v) { var lang = v.languages[0] || "?"; (groups[lang] = groups[lang] || []).push(v); });
+    var langs = Object.keys(groups);
+    var hidden = langs.filter(function (l) { return langRank(l) === VOICE_LANGS.length; });
+    // A voice already picked in a hidden language shows them all, so it is never lost.
+    if (want && list.some(function (v) { return v.id === want && hidden.indexOf(v.languages[0]) >= 0; })) voiceAll.checked = true;
+    voiceAll.parentNode.style.display = hidden.length ? "" : "none";
+    var perBase = {};
+    langs.forEach(function (l) { var base = l.split("_")[0]; perBase[base] = (perBase[base] || 0) + 1; });
+    function name(l) { return langName(l, perBase[l.split("_")[0]] > 1); }
+    langs.filter(function (l) { return voiceAll.checked || langRank(l) < VOICE_LANGS.length; })
+      .sort(function (a, b) { return langRank(a) - langRank(b) || name(a).localeCompare(name(b), "nb"); })
+      .forEach(function (l) {
+        var g = el("optgroup");
+        g.label = name(l);
+        groups[l].forEach(function (v) { var o = el("option", "", voiceLabel(v)); o.value = v.id; g.appendChild(o); });
+        voicePick.appendChild(g);
+      });
+    voicePick.value = want;
+    if (voicePick.value !== want) voicePick.value = "";
+    if (keep === null) voiceSpeaker.value = chosen && chosen.speaker !== null ? String(chosen.speaker) : "";
+    voiceSpeaker.disabled = !voicePick.value;
     voiceStatus.textContent = out.voices ? (out.voices.length > 1 ? "" : "Bare én stemme er installert i Piper.")
       : "Fikk ikke stemmelisten fra Home Assistant.";
   }
+  voiceAll.addEventListener("change", function () { if (voiceLast) paintVoice(voiceLast); });
   function loadVoice() {
     if (!weekProfile) return;
-    getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(paintVoice).catch(function () { voiceBox.hidden = true; });
+    getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(function (out) { voicePick.textContent = ""; voiceAll.checked = false; paintVoice(out); }).catch(function () { voiceBox.hidden = true; });
   }
   function voiceChoice() {
     var sp = voiceSpeaker.value.trim();
