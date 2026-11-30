@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.8] — 2026-11-30
+
 ### Added
 - `GET /metrics` in Prometheus text for the infra repo's monitoring: `platebunken_up`,
   `platebunken_build_info{version}`, `platebunken_review_queue` and `platebunken_review_flagged`.
