@@ -234,19 +234,43 @@ function listenTile(it: ListenItem): string {
   </button>`;
 }
 
+/**
+ * Kor Arti' (plan §7): the school's song-learning site, opened as itself, because the licence is
+ * for the site and there is no API. Shown only when the kiosk URL carries `?korarti=1`, which a
+ * parent sets alongside the kiosk's allowlist (ansible kiosk_extra_urls). The link is Kor Arti's
+ * own Feide sign-in, which lands on its front page; Shift+Esc on the kiosk brings her back.
+ */
+const KORARTI = "https://www.korarti.no/simplesaml/module.php/saml/sp/login/default-sp?ReturnTo=%2F";
+const korArti = new URLSearchParams(location.search).get("korarti") === "1";
+
+function doorTile(): string {
+  return `<section class="vg-sec vg-sec--door" aria-labelledby="vg-h-door">
+    <h2 class="vg-h" id="vg-h-door">Syng med</h2>
+    <button class="vg-door" type="button" data-nav data-key="door:korarti" data-door="korarti">
+      <span class="vg-door__mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18.5a2.5 2.5 0 1 1-2-2.45V6.2l11-2.2v11.5a2.5 2.5 0 1 1-2-2.45V8.1l-7 1.4z"/></svg></span>
+      <span class="vg-door__txt"><b>Kor Arti'</b><small>Sanger fra skolen · logg inn med Feide</small><small class="vg-door__home">Hjem igjen: <kbd>Shift</kbd> + <kbd>Esc</kbd></small></span>
+    </button></section>`;
+}
+
+/** Leaving the wall for the site: the record pauses first, so the two never sing over each other. */
+async function openDoor(): Promise<void> {
+  if (shown().state === "playing") await api.playPause();
+  location.assign(KORARTI);
+}
+
 /** The rows a parent filled. A row with nothing in it is not drawn at all — never an empty box. */
 function renderLower(): void {
   const { radio, podcast, audiobook } = state.shelves;
   const listening = listeningOrder(podcast, audiobook);
   keepFocus(lower, () => {
-    lower.innerHTML =
+    lower.innerHTML = (korArti ? doorTile() : "") +
       (radio.length ? `<section class="vg-sec vg-sec--radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
       (listening.length ? `<section class="vg-sec vg-sec--listen" aria-labelledby="vg-h-listen">
         <h2 class="vg-h" id="vg-h-listen">${podcast.length && audiobook.length ? "Hørespill, podkast og bøker" : podcast.length ? "Hørespill og podkast" : "Lydbøker"}</h2>
         <div class="vg-listens">${listening.map(listenTile).join("")}</div></section>` : "");
   });
-  lower.hidden = !radio.length && !listening.length;
+  lower.hidden = !radio.length && !listening.length && !korArti;
 }
 
 // ── now playing ──────────────────────────────────────────────────────
@@ -586,7 +610,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door]");
   if (!t) return;
   if (t.dataset.seasonYes !== undefined) return acceptSeason();
   if (t.dataset.seasonNo !== undefined) return dismissSeason();
@@ -595,6 +619,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.detail) { e.stopPropagation(); return openSheet({ kind: "detail", uri: t.dataset.detail }); }
   if (t.dataset.openNow !== undefined) return openSheet({ kind: "now" });
   if (t.dataset.openClock !== undefined) return openSheet({ kind: "clock" });
+  if (t.dataset.door) { void openDoor(); return; }
   if (t.dataset.prev !== undefined) return previous();
   if (t.dataset.track) {
     const a = sheet?.kind === "detail" ? byUri.get(sheet.uri) : null;

@@ -5,6 +5,11 @@
     <property name="default" type="empty"/>
     <property name="custom" type="empty">
       <property name="override" type="bool" value="true"/>
+{% if kiosk_extra_urls | default([]) | length %}
+      <!-- The way home from another site (kiosk_extra_urls): there is no browser chrome to do it. -->
+      <property name="&lt;Shift&gt;Escape" type="string" value="/usr/local/bin/platebunken-home"/>
+      <property name="Home" type="string" value="/usr/local/bin/platebunken-home"/>
+{% endif %}
     </property>
   </property>
   <property name="xfwm4" type="empty">
