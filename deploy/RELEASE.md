@@ -6,7 +6,28 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## v0.9.1
+## v0.9.2
+
+- **Tag:** `v0.9.2`. CI builds `ghcr.io/abbathon/platebunken:0.9.2` from it; set `PLATEBUNKEN_TAG=0.9.2`. Deploy only after that build is green.
+- **Compose changes:** none.
+- **Schema migration:** no. The note lives in the existing `profile_setting` table.
+- **`.env` keys, all new, all from Bitwarden `mgmt` (Secrets Manager), same name on both sides:**
+  - `HA_URL`: Home Assistant's address (https, the name the container resolves).
+  - `PLATEBUNKEN_HA_TOKEN`: a long-lived token for the non-admin, local-only HA user `platebunken`.
+    Secret. Not `HA_TOKEN`, which is the infra session's own token.
+  - `HA_WEATHER_ENTITY`: the met.no `weather.*` entity. It names the place; never in the repo.
+  - `HA_TTS_VOICE`: the Piper voice for her notes (`no_NO-talesyntese-medium`).
+  - Not set: `HA_TTS_SPEAKER` (only for a voice with several speakers).
+  - Missing keys turn the feature off quietly; nothing else depends on them.
+- **After deploy, check the boot log:** `weather  from Home Assistant` and `speech   notes read
+  aloud by Home Assistant's Piper`. Either saying `off (...)` means a key did not arrive.
+- **After deploy, for the parent:** a note can be written at `/admin` → Uke. Her kiosk picks up the
+  new wall on its next page load.
+- **Rollback:** put `0.9.1` back in `.env` and `up -d`. 0.9.1 ignores the new keys and the note.
+- **Kiosk:** nothing required. Both kiosks got the leftover-Chromium guard by Ansible on
+  2026-11-30.
+
+## v0.9.1 (deployed 2026-11-30)
 
 - **Tag:** `v0.9.1`. CI builds `ghcr.io/abbathon/platebunken:0.9.1` from it; set `PLATEBUNKEN_TAG=0.9.1`. Deploy only after that build is green.
 - **Compose changes:** yes. `volumes.crate` is now `external: true`; the live host already has it
