@@ -30,6 +30,7 @@ import { cover, wireCrate } from "./crate.ts";
 import { listenHistory } from "../store/history.ts";
 import { createLyrics } from "./lyrics.ts";
 import { announce, createSpeech, noteLevel } from "./speech.ts";
+import { createPinGuard } from "./pinGuard.ts";
 import { currentNote, markHeard, recordSpoken, setNote, speechText } from "../store/note.ts";
 import { wireStats } from "./stats.ts";
 import { appendPlay, crateAlphabetical, getAlbum, recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
@@ -107,6 +108,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const weather = deps.weather ?? createWeather(config.haWeather);
   const lyrics = createLyrics();
   const speech = deps.speech ?? createSpeech(config.haSpeech);
+  const notePin = createPinGuard(config.notePin);
 
   /**
    * The default profile is PROFILE_ID, as it has been since schema v1. `index.ts` makes sure
@@ -615,6 +617,11 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, { note: currentNote(db, profileId), speech: speech.configured });
       }
       if (route === "/api/review/note" && method === "POST") {
+        // A note is spoken in her room: writing one takes NOTE_PIN (pinGuard.ts), checked first.
+        const pin = notePin.check(req.headers["x-platebunken-pin"]);
+        if (pin === "unset") return json(res, 503, { ok: false, error: "NOTE_PIN is not set on the server" });
+        if (pin === "locked") return json(res, 429, { ok: false, error: "too many wrong PINs; try again in 15 minutes" });
+        if (pin !== "ok") return json(res, 401, { ok: false, error: "wrong PIN", pin: true });
         if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "this profile has no wall for notes" });
         const p = await body(req);
         try {
