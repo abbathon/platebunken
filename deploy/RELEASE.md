@@ -6,7 +6,20 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## v0.9.5
+## v0.9.6
+
+- **Tag:** `v0.9.6`. CI builds `ghcr.io/abbathon/platebunken:0.9.6` from it; set `PLATEBUNKEN_TAG=0.9.6`. Deploy only after that build is green.
+- **Compose changes:** none. **Schema migration:** no (shelves live in the existing
+  `profile_setting` table). **`.env` keys:** none.
+- **What changes:** /admin → Uke gets "Hyllene hennes" (search MA for stations and podcasts, add,
+  remove). New routes under `/api/review/shelves`.
+- **After deploy, check:** `/admin` → Uke shows "Hyllene hennes"; a search for "NRK" on Radio
+  lists NRK stations.
+- **Rollback:** put `0.9.5` back in `.env` and `up -d`. Anything added stays on her shelf and
+  0.9.5 still shows it.
+- **Kiosk:** nothing.
+
+## v0.9.5 (deployed 2026-11-30)
 
 - **Tag:** `v0.9.5`. CI builds `ghcr.io/abbathon/platebunken:0.9.5` from it; set `PLATEBUNKEN_TAG=0.9.5`. Deploy only after that build is green.
 - **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.

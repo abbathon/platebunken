@@ -5,6 +5,15 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.6] — 2026-11-30
+
+### Added
+- Her listening shelves in /admin → Uke ("Hyllene hennes"): search Music Assistant for a radio
+  station or a podcast, add it to her shelf, take it off again. Until now only
+  `pb profile <id> --shelf` inside the container could. Same rule as the CLI: open-with-review
+  profiles only. A station MA no longer knows stays listed, by its uri, so it can be removed.
+  Books wait for an audiobook provider in MA.
+
 ## [0.9.5] — 2026-11-30
 
 ### Changed
