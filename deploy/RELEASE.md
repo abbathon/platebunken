@@ -6,7 +6,20 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## v0.9.2
+## v0.9.3
+
+- **Tag:** `v0.9.3`. CI builds `ghcr.io/abbathon/platebunken:0.9.3` from it; set `PLATEBUNKEN_TAG=0.9.3`. Deploy only after that build is green.
+- **Compose changes:** none. **Schema migration:** no.
+- **`.env` keys, new, from Bitwarden `mgmt` (Secrets Manager), same name on both sides:**
+  - `NOTE_PIN`: the parent's PIN for writing her note, 6 to 12 digits. Secret.
+- **After deploy, check the boot log:** `notes    writing takes NOTE_PIN`. "cannot be written" means
+  the key did not arrive or is not 6–12 digits.
+- **After deploy, for the parent:** the first note at `/admin` → Uke asks for the PIN once; the phone
+  keeps it.
+- **Rollback:** put `0.9.2` back in `.env` and `up -d` (notes then take no PIN again).
+- **Kiosk:** nothing.
+
+## v0.9.2 (deployed 2026-11-30)
 
 - **Tag:** `v0.9.2`. CI builds `ghcr.io/abbathon/platebunken:0.9.2` from it; set `PLATEBUNKEN_TAG=0.9.2`. Deploy only after that build is green.
 - **Compose changes:** none.

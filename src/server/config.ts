@@ -204,6 +204,12 @@ export const config = {
    * when a constant is written down twice.
    */
   gatePin: str("GATE_PIN", "1234"),
+  /**
+   * The parent's PIN for writing her note (pinGuard.ts): a real secret, 6 to 12 digits, never sent
+   * to a browser. Unlike GATE_PIN, which is a child gate written into /admin's page. Unset: notes
+   * cannot be written.
+   */
+  notePin: str("NOTE_PIN"),
 
   /**
    * ListenBrainz submission. Empty disables it entirely — silent, not broken.

@@ -534,6 +534,7 @@ const ADMIN_HTML = `<!doctype html>
     <textarea id="note-text" maxlength="200" rows="2" placeholder="Husk gymtøy! Middag kl. 17."></textarea>
     <div class="note-row">
       <input id="note-from" maxlength="30" placeholder="Fra (valgfritt): pappa" aria-label="Fra">
+      <input id="note-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="PIN for meldinger" aria-label="PIN for meldinger" hidden>
       <span class="note-count" id="note-count">0/200</span>
       <button class="btn yes" type="submit">Send</button>
       <button class="btn" type="button" id="note-clear">Fjern</button>
@@ -2041,12 +2042,35 @@ const ADMIN_HTML = `<!doctype html>
     if (!weekProfile) return;
     getJSON("/api/review/note?profile=" + encodeURIComponent(weekProfile)).then(paintNote).catch(function () { noteStatus.textContent = ""; });
   }
+  /*
+   * NOTE_PIN (server pinGuard.ts): a real secret, unlike the gate PIN above. Asked for once and
+   * kept on this phone; asked for again only when the server says it is wrong.
+   */
+  var notePinEl = $("note-pin");
+  function storedPin() { try { return localStorage.getItem("pb.note.pin") || ""; } catch (e) { return ""; } }
+  notePinEl.hidden = !!storedPin();
   function sendNote(text) {
     var from = noteFrom.value.trim();
+    var pin = storedPin() || notePinEl.value.trim();
     try { localStorage.setItem("pb.note.from", from); } catch (e) { /* storage blocked */ }
+    if (!pin) { notePinEl.hidden = false; notePinEl.focus(); noteStatus.textContent = "Skriv PIN for meldinger."; return; }
     noteStatus.textContent = "Sender …";
-    post("/api/review/note?profile=" + encodeURIComponent(weekProfile), { text: text, from: from || null }).then(function () {
-      noteText.value = ""; countNote(); loadNote();
+    fetch("/api/review/note?profile=" + encodeURIComponent(weekProfile), {
+      method: "POST", headers: { "content-type": "application/json", "x-platebunken-pin": pin },
+      body: JSON.stringify({ text: text, from: from || null }),
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }).then(function (out) {
+        if (r.status === 401) {
+          try { localStorage.removeItem("pb.note.pin"); } catch (e) { /* storage blocked */ }
+          notePinEl.value = ""; notePinEl.hidden = false; notePinEl.focus();
+          noteStatus.textContent = "Feil PIN. Prøv igjen.";
+          return;
+        }
+        if (!out.ok) { noteStatus.textContent = "Ikke sendt: " + out.error; return; }
+        try { localStorage.setItem("pb.note.pin", pin); } catch (e) { /* asked again next time */ }
+        notePinEl.value = ""; notePinEl.hidden = true;
+        noteText.value = ""; countNote(); loadNote();
+      });
     }).catch(function (e) { noteStatus.textContent = "Ikke sendt: " + e.message; });
   }
   $("note-form").addEventListener("submit", function (e) {
