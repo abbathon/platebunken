@@ -12,7 +12,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openStore } from "../store/db.ts";
 import { addFlag, counts, ensureProfile, reject, setTracks, suggest, upsertAlbum, type AlbumInput } from "../store/crate.ts";
-import { decide, releaseNow, reopen, wireReview } from "./review.ts";
+import { decide, nextRelease, releaseNow, reopen, unapprove, wireReview } from "./review.ts";
 
 const KID = "child_a";
 
@@ -308,4 +308,60 @@ test("a manual release cannot reach past the gate", () => {
   const out = releaseNow(db, KID, 10);
   assert.deepEqual(out.released, []);
   assert.equal(counts(db, KID).inCrate, 0);
+});
+
+/* ── taking back a ✓ (unapprove) ──────────────────────────────────────── */
+
+test("a ✓ taken back before release goes back in the queue and never reaches the crate", () => {
+  const db = store();
+  const a = offer(db, 1);
+  offer(db, 2);
+  assert.equal(decide(db, KID, a.uri, "approved").ok, true);
+  assert.deepEqual(wireReview(db, KID).waiting.map((w) => w.uri), [a.uri]);
+
+  assert.equal(unapprove(db, KID, a.uri).ok, true);
+  const after = wireReview(db, KID);
+  assert.deepEqual(after.waiting, [], "off the waiting shelf");
+  assert.ok(after.pending.some((c) => c.uri === a.uri), "back in the queue");
+  assert.deepEqual(releaseNow(db, KID, 5).released, [], "the morning release cannot pick it up");
+  assert.equal(counts(db, KID).waitingToRelease, 0);
+});
+
+test("approved again after being taken back, it waits again, at the end of the line", async () => {
+  const db = store();
+  const a = offer(db, 1), b = offer(db, 2);
+  decide(db, KID, a.uri, "approved");
+  decide(db, KID, b.uri, "approved");
+  unapprove(db, KID, a.uri);
+  // Real taps are seconds apart; the order is approved_at, so step past the millisecond.
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(decide(db, KID, a.uri, "approved").ok, true);
+  assert.deepEqual(wireReview(db, KID).waiting.map((w) => w.uri), [b.uri, a.uri]);
+  assert.deepEqual(releaseNow(db, KID, 5).released.map((r) => r.title), ["Album 2", "Album 1"]);
+});
+
+test("a released record cannot be taken back here: its position is his", () => {
+  const db = store();
+  const a = offer(db, 1);
+  decide(db, KID, a.uri, "approved");
+  releaseNow(db, KID, 1);
+  const out = unapprove(db, KID, a.uri);
+  assert.equal(out.ok, false);
+  assert.match(out.error!, /Ta ut/);
+  assert.equal(unapprove(db, KID, offer(db, 9).uri).ok, false, "never approved: nothing to take back");
+});
+
+test("next release: the position it will take, and today, tomorrow or soon", () => {
+  const db = store();
+  assert.equal(nextRelease(db, KID, 0), null, "nothing waiting, no card");
+  const a = offer(db, 1), b = offer(db, 2);
+  decide(db, KID, a.uri, "approved");
+  const early = new Date(); early.setHours(4, 0, 0, 0);
+  const late = new Date(); late.setHours(14, 0, 0, 0);
+  assert.deepEqual(nextRelease(db, KID, 1, early), { position: 0, when: "today", hour: 6 });
+  assert.equal(nextRelease(db, KID, 1, late)!.when, "soon");
+  releaseNow(db, KID, 1);
+  decide(db, KID, b.uri, "approved");
+  assert.deepEqual(nextRelease(db, KID, 1, late), { position: 1, when: "tomorrow", hour: 6 });
+  assert.ok(wireReview(db, KID).next, "wired into /api/review");
 });

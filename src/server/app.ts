@@ -41,7 +41,7 @@ import { createRecordGuard, type Pending } from "./studio.ts";
 import { policyFor } from "./gate.ts";
 import { bindingCookie, requestedProfile, type Surface } from "./profile.ts";
 import { wireDigest } from "./digest.ts";
-import { decide, recommend, releaseNow, reopen, setInCrate, wireCrateAdmin, wireReview } from "./review.ts";
+import { decide, recommend, releaseNow, reopen, setInCrate, unapprove, wireCrateAdmin, wireReview } from "./review.ts";
 import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
 import { adminHtml } from "./admin.ts";
 import { cacheOne } from "./tracks.ts";
@@ -435,6 +435,14 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         // 200 either way: `ok:false` with a reason is the page's own error path, and a
         // rejected decision is a normal answer rather than a broken request.
         return json(res, 200, out);
+      }
+
+      /** Take back a ✓ before the record has a position (review.ts `unapprove`). */
+      if (route === "/api/review/unapprove" && method === "POST") {
+        const payload = await body(req);
+        const uri = String(payload.uri ?? "");
+        if (!uri) return json(res, 400, { ok: false, error: "no album uri" });
+        return json(res, 200, unapprove(db, profileId, uri));
       }
 
       if (route === "/api/review/reopen" && method === "POST") {

@@ -18,10 +18,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   approve, crateEntries, getAlbum, heldForTracks, recentlyRejected, reject, release, reopenRejected, restore,
-  reviewQueue, setRecommended, tracks, waitingToRelease, withdraw, type QueueEntry, type WaitingAlbum,
+  reviewQueue, setRecommended, tracks, unapprove as unapproveInStore, waitingToRelease, withdraw, type QueueEntry, type WaitingAlbum,
 } from "../store/crate.ts";
 import { coverPath } from "../ma/images.ts";
 import { blockList } from "../store/blocks.ts";
+import { lastReleaseAt, localDate, RELEASE_HOUR } from "./trickle.ts";
 
 /** A phone, held in one hand. Bigger than the crate tile, smaller than a desktop hero. */
 const cover = (proxyId: string | null) =>
@@ -78,8 +79,26 @@ export interface WireWaiting {
   recommended: boolean;
 }
 
+/**
+ * The next record out, for the "I morgen tidlig" card: the position it will take and when the
+ * trickle will put it there. `today` is before RELEASE_HOUR with nothing released yet today,
+ * `tomorrow` when today's release has happened, `soon` when it is due now (the next check).
+ */
+export interface WireNext { position: number; when: "today" | "tomorrow" | "soon"; hour: number }
+
+export function nextRelease(db: DatabaseSync, profileId: string, waiting: number, now = new Date()): WireNext | null {
+  if (waiting <= 0) return null;
+  const position = Number((db.prepare(`SELECT COALESCE(MAX(position) + 1, 0) AS n FROM approved WHERE profile_id = ?`)
+    .get(profileId) as { n: number }).n);
+  const last = lastReleaseAt(db, profileId);
+  const when = last && localDate(last) === localDate(now) ? "tomorrow"
+    : now.getHours() < RELEASE_HOUR ? "today" : "soon";
+  return { position, when, hour: RELEASE_HOUR };
+}
+
 export interface WireReview {
   pending: WireCandidate[];
+  next: WireNext | null;
   /**
    * Approved, waiting for a position. In the exact order the trickle will release them, so
    * the parent can see what "release now" is about to put in front of the child.
@@ -111,9 +130,11 @@ export function wireReview(db: DatabaseSync, profileId: string): WireReview {
   // A blocked record is not a question any more: the parent already answered it, for both
   // children. Left out of the queue rather than shown with a ✓ that `decide` would refuse.
   const blocks = blockList(db);
+  const waiting = waitingToRelease(db, profileId).map(wireWaiting);
   return {
     pending: reviewQueue(db).filter((e) => !blocks.isBlocked(e.album)).map((e) => wire(db, e)),
-    waiting: waitingToRelease(db, profileId).map(wireWaiting),
+    next: nextRelease(db, profileId, waiting.length),
+    waiting,
     held: heldForTracks(db, profileId).map(wireWaiting),
     rejected: recentlyRejected(db, 10).map((e) => wire(db, e)),
   };
@@ -182,6 +203,20 @@ export function decide(db: DatabaseSync, profileId: string, uri: string, decisio
     }
     else reject(db, uri);
     return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/**
+ * Take back a ✓ while the record is still waiting (store `unapprove`). A released record keeps
+ * its position; the parent is told so rather than silently refused.
+ */
+export function unapprove(db: DatabaseSync, profileId: string, uri: string): DecideResult {
+  try {
+    return unapproveInStore(db, profileId, uri)
+      ? { ok: true }
+      : { ok: false, error: "Plata har allerede fått plass i bunken hans. Bruk «Ta ut» under Bunken." };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
