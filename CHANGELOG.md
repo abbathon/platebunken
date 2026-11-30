@@ -5,6 +5,14 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- /admin → Uke can choose the voice her notes are read in, per profile. The list is the Piper
+  voices Home Assistant has installed, read over HA's websocket (`tts/engine/voices`; the REST API
+  cannot list them) and kept 10 minutes. HA lists no speakers inside a voice, so a multi-speaker
+  voice such as nvcc takes a speaker number, found by ear with "Prøv": a sample read on her
+  speaker at 2/7, behind `NOTE_PIN` like a note. "Bruk" saves the choice. "Standard" is
+  `HA_TTS_VOICE`/`HA_TTS_SPEAKER` as before. No new `.env` keys.
+
 ## [0.9.3] — 2026-11-30
 
 ### Security
