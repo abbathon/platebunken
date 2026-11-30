@@ -71,6 +71,7 @@ const DROPPED = [2, 5, 7];
 
 interface FakeMa {
   calls: string[];
+  announced?: Record<string, unknown>[];
   searchArgs: Record<string, unknown>[];
   queue?: PlayerQueue;
 }
@@ -85,6 +86,7 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
         if (!it) throw new Error("not found");
         return it as T;
       }
+      if (cmd === "players/cmd/play_announcement") { (state.announced ??= []).push(args); return null as T; }
       if (cmd === "music/podcasts/podcast_episodes") return (items[`episodes:${args.item_id}`] ?? []) as T;
       throw new Error(`unexpected ${cmd}`);
     },
@@ -92,7 +94,7 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
   });
 }
 
-async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}, deps: { weather?: { get(): Promise<unknown> } } = {}) {
+async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}, deps: { weather?: { get(): Promise<unknown> }; speech?: { configured: boolean; audioUrl(t: string): Promise<string | null> } } = {}) {
   forgetSearches();
   const db = openStore(":memory:");
   crateStore.ensureProfile(db, KID, "child A");
@@ -378,4 +380,70 @@ test("lyrics: what plays on her speaker, from the queue's track; nothing when id
   });
   assert.equal((await call("/api/lyrics")).json, null, "the default profile's page never asks");
   assert.ok(!ma.calls.includes("metadata/get_track_lyrics"), "stored lyrics cost MA nothing");
+});
+
+/* ── the parent's note, read aloud (store/note.ts, speech.ts) ─────────── */
+
+const speechOk = (said: string[] = []) => ({ configured: true, audioUrl: async (t: string) => { said.push(t); return "http://ha.example/a.mp3"; } });
+
+test("a note set in /admin is on her wall, new until heard; his crate never gets one", async (t) => {
+  const { call } = await serve(t, {}, { speech: speechOk() });
+  const set = await call(`/api/review/note?profile=${SIS}`, { body: { text: "Husk gymtøy!", from: "pappa" } });
+  assert.equal(set.status, 200);
+  const n = (await call("/api/note", { profile: SIS })).json;
+  assert.deepEqual({ text: n.text, from: n.from, heard: n.heard }, { text: "Husk gymtøy!", from: "pappa", heard: false });
+  assert.equal((await call("/api/note/heard", { profile: SIS, body: { id: n.id } })).json.ok, true);
+  assert.equal((await call("/api/note", { profile: SIS })).json.heard, true);
+  assert.equal((await call("/api/note")).json, null, "the default profile has no wall to show it on");
+  assert.equal((await call(`/api/review/note?profile=${KID}`, { body: { text: "Hei", from: null } })).status, 409);
+});
+
+test("a note too long is refused, and an empty one clears it", async (t) => {
+  const { call } = await serve(t, {}, { speech: speechOk() });
+  assert.equal((await call(`/api/review/note?profile=${SIS}`, { body: { text: "x".repeat(201) } })).status, 400);
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Hei" } });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "" } });
+  assert.equal((await call("/api/note", { profile: SIS })).json, null);
+});
+
+test("Les opp: Piper's audio, played on her own speaker at her step (never below 2/7), and the parent sees it was read", async (t) => {
+  const said: string[] = [];
+  const { db, ma, call } = await serve(t, {}, { speech: speechOk(said) });
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Middag kl. 17 🍝", from: "mamma" } });
+  const n = (await call("/api/note", { profile: SIS })).json;
+  const out = await call("/api/note/speak", { profile: SIS, body: { id: n.id, step: 0, steps: 7 } });
+  assert.equal(out.json.ok, true);
+  assert.deepEqual(said, ["Melding fra mamma. Middag kl. 17"]);
+  assert.equal(ma.announced!.length, 1);
+  assert.equal(ma.announced![0].player_id, "her-speaker");
+  assert.equal(ma.announced![0].url, "http://ha.example/a.mp3");
+  assert.equal(ma.announced![0].volume_level, Math.round((2 / 7) * config.volume.ceiling));
+  const parent = (await call(`/api/review/note?profile=${SIS}`)).json;
+  assert.equal(parent.note.spoken.ok, true);
+  assert.equal(parent.speech, true);
+});
+
+test("speech failing: nothing is played, she gets a quiet no, and the parent sees ikke lest opp", async (t) => {
+  const { db, ma, call } = await serve(t, {}, { speech: { configured: true, audioUrl: async () => null } });
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Hei" } });
+  const n = (await call("/api/note", { profile: SIS })).json;
+  const out = await call("/api/note/speak", { profile: SIS, body: { id: n.id, step: 4, steps: 7 } });
+  assert.equal(out.status, 200);
+  assert.equal(out.json.ok, false);
+  assert.equal(ma.announced, undefined);
+  assert.equal((await call(`/api/review/note?profile=${SIS}`)).json.note.spoken.ok, false);
+});
+
+test("an old note's id speaks nothing, and without a speaker nothing is tried", async (t) => {
+  const said: string[] = [];
+  const { db, call } = await serve(t, {}, { speech: speechOk(said) });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "En" } });
+  const old = (await call("/api/note", { profile: SIS })).json.id;
+  assert.equal((await call("/api/note/speak", { profile: SIS, body: { id: old, step: 4, steps: 7 } })).json.ok, false, "no speaker yet");
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "To" } });
+  assert.equal((await call("/api/note/speak", { profile: SIS, body: { id: old, step: 4, steps: 7 } })).json.ok, false);
+  assert.deepEqual(said, []);
 });

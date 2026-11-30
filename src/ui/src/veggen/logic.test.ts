@@ -312,3 +312,19 @@ test("the line being sung is the last one whose time has come; before the first,
   assert.equal(lyricAt([{ t: null, text: "plain" }], 50), -1, "plain lyrics have no now");
   assert.equal(lyricAt([], 3), -1);
 });
+
+/* ── the parent's note: when it reads itself ─────────────────────────── */
+import { shouldAutoRead } from "./logic.ts";
+
+test("a new note reads itself once, the first time she wakes the wall, 07 to 19, never in a game", () => {
+  const n = { id: "a", text: "Hei", from: null, heard: false };
+  const day = new Date(2026, 10, 30, 15, 0);
+  assert.equal(shouldAutoRead(n, null, day, false), true);
+  assert.equal(shouldAutoRead(n, "a", day, false), false, "already read on this kiosk");
+  assert.equal(shouldAutoRead({ ...n, heard: true }, null, day, false), false, "she opened it already");
+  assert.equal(shouldAutoRead(n, null, day, true), false, "not in the middle of a game");
+  assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 6, 59), false), false);
+  assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 7, 0), false), true);
+  assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 19, 0), false), false, "dusk on the wall: no voice");
+  assert.equal(shouldAutoRead(null, null, day, false), false);
+});

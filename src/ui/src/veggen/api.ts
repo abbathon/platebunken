@@ -93,6 +93,18 @@ export const history = async () => (await get<{ items: HistoryItem[] }>("/api/hi
 export interface Lyrics { uri: string; synced: boolean; lines: { t: number | null; text: string }[] }
 export const lyrics = () => get<Lyrics | null>("/api/lyrics", null);
 
+/** The parent's note for today (server store/note.ts); null when there is none. */
+export interface Note { id: string; text: string; from: string | null; heard: boolean }
+export const note = () => get<Note | null>("/api/note", null);
+export const noteHeard = (id: string) => post("/api/note/heard", { id });
+/** Les opp: the server has HA's Piper say it on her player. true when it was sent to the speaker. */
+export async function noteSpeak(id: string, step: number): Promise<boolean> {
+  try {
+    const r = await fetch("/api/note/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, step, steps: VOLUME_STEPS }) });
+    return r.ok && !!(await r.json()).ok;
+  } catch { return false; }
+}
+
 export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
 
 async function get<T>(path: string, fallback: T): Promise<T> {

@@ -21,7 +21,7 @@
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
-import { favouriteSongs, historyDays, isHearted, lyricAt, weatherWords } from "./logic.ts";
+import { favouriteSongs, historyDays, isHearted, lyricAt, shouldAutoRead, weatherWords } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -645,7 +645,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak]");
   if (!t) return;
   if (t.dataset.seasonYes !== undefined) return acceptSeason();
   if (t.dataset.seasonNo !== undefined) return dismissSeason();
@@ -660,6 +660,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.dayView) { sheet = { kind: "day", view: t.dataset.dayView as "dag" | "uke" }; renderSheet(); return; }
   if (t.dataset.heart !== undefined) return toggleHeart();
   if (t.dataset.lyricsToggle !== undefined) return toggleLyrics();
+  if (t.dataset.noteSpeak !== undefined) { void speakNote(); return; }
   if (t.dataset.openHistory !== undefined) { void openHistory(); return; }
   if (t.dataset.song) return playSong(t.dataset.song);
   if (t.dataset.hist) return playHistory(Number(t.dataset.hist));
@@ -722,7 +723,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
   if (e.key === "h" || e.key === "H") { e.preventDefault(); void openHistory(); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
-  if ((plan || wx) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
+  if ((plan || wx || note) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
   if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
     e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
@@ -883,6 +884,7 @@ function settleHome(): void {
 function wake(): void {
   lastInputAt = Date.now();
   setRest("awake");
+  autoReadNote();
 }
 
 /** `?hvile=drift` or `?hvile=lytt` holds the wall at rest, for screenshots and for the parent to look. */
@@ -1030,6 +1032,7 @@ function renderSheet(): void {
   let body = "";
   if (sheet.kind === "day") {
     body = sheet.view === "uke" ? weekBody() : dayBody();
+    if (sheet.view === "dag") noteHeard();
   } else if (sheet.kind === "history") {
     body = historyBody();
   } else if (sheet.kind === "clock") {
@@ -1283,7 +1286,9 @@ function paintToday(): void {
   if (!chip) return;
   // No school line (a weekend, no plan uploaded): the chip still says the weather.
   const words = wx ? weatherWords(wx) : null;
-  const line = dayHeadline(plan, new Date()) ?? (words ? `${words.now} ${words.word}`.trim() : null);
+  const line = (note && !note.heard ? (note.from ? `Melding fra ${note.from}` : "Ny melding") : null)
+    ?? dayHeadline(plan, new Date()) ?? (words ? `${words.now} ${words.word}`.trim() : null);
+  chip.toggleAttribute("data-note", !!note && !note.heard);
   chip.hidden = !line;
   const out = chip.querySelector<HTMLElement>("[data-today-line]")!;
   if (line && out.textContent !== line) out.textContent = line;
@@ -1319,6 +1324,7 @@ function dayBody(): string {
         ${day ? lessonRows(day, f!.label === "I dag") : `<p class="vg-day__none">Ingen skole i planen nå.</p>`}
       </section>
       <aside class="vg-day__side">
+        ${noteBlock()}
         ${weatherBlock()}
         ${hw.length ? `<h3 class="vg-day__h">Lekse${f!.label === "I dag" ? " til i dag" : f!.label === "I morgen" ? " til i morgen" : ` til ${esc(f!.label.toLocaleLowerCase("nb"))}`}</h3>
           <ul class="vg-day__list">${hw.map((h) => `<li><b>${esc(h.weekly ? "Ukelekse" : "Lekse")}</b> ${esc(h.text)}${h.optional ? `<small>Valgfritt: ${esc(h.optional)}</small>` : ""}</li>`).join("")}</ul>` : ""}
@@ -1387,6 +1393,54 @@ function weatherBlock(): string {
       <p class="vg-wx__now">${w.now ? `<b>${esc(w.now)}</b>` : ""}<span>${esc(w.word)}</span></p>
       ${w.lines.length ? `<ul class="vg-wx__lines">${w.lines.map((l, i) => `<li>${i === laterAt ? wxIcon(wx!.later!.kind, " vg-wx__icon--sm") : ""}${esc(l)}</li>`).join("")}</ul>` : ""}
     </section>`;
+}
+
+// ── the parent's note, read aloud (plan §7b) ─────────────────────────
+let note: api.Note | null = null;
+const NOTE_READ_KEY = "veggen.melding.lest";
+let speaking = false;
+
+function noteBlock(): string {
+  if (!note) return "";
+  return `<h3 class="vg-day__h">${note.from ? `Fra ${esc(note.from)}` : "Melding"}</h3>
+    <section class="vg-note${note.heard ? "" : " is-new"}" aria-label="Melding">
+      <p class="vg-note__text">${esc(note.text)}</p>
+      <button class="vg-note__speak" type="button" data-nav data-key="s:note" data-note-speak>${I.loud}<span>Les opp</span></button>
+    </section>`;
+}
+
+/** Heard: the "new" mark goes, here and for the parent. Opening the sheet counts. */
+function noteHeard(): void {
+  if (!note || note.heard) return;
+  note.heard = true;
+  void api.noteHeard(note.id);
+  paintToday();
+}
+
+async function speakNote(): Promise<void> {
+  if (!note || speaking) return;
+  speaking = true;
+  toastLine(note.from ? `Melding fra ${note.from}` : "Melding");
+  const ok = await api.noteSpeak(note.id, state.step);
+  speaking = false;
+  if (ok) noteHeard();
+}
+
+/** Once per note on this kiosk, at the first wake after it came (logic.ts, shouldAutoRead). */
+function autoReadNote(): void {
+  let last: string | null = null;
+  try { last = localStorage.getItem(NOTE_READ_KEY); } catch { /* a convenience only */ }
+  if (!shouldAutoRead(note, last, new Date(), spillOpen())) return;
+  try { localStorage.setItem(NOTE_READ_KEY, note!.id); } catch { /* read it anyway */ }
+  void speakNote();
+}
+
+async function refreshNote(): Promise<void> {
+  const n = await api.note();
+  if (JSON.stringify(n) === JSON.stringify(note)) return;
+  note = n;
+  paintToday();
+  if (sheet?.kind === "day" && sheet.view === "dag") renderSheet();
 }
 
 async function refreshPlan(): Promise<void> {
@@ -1576,6 +1630,8 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshWall(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
   void refreshPlan();
+  void refreshNote();
+  setInterval(() => { if (!document.hidden) void refreshNote(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshPlan(); }, 15 * 60_000);
   setInterval(() => { if (!document.hidden) { paintToday(); if (sheet?.kind === "day" && sheet.view === "dag") renderSheet(); } }, 30_000);
 

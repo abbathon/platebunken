@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem } from "./api.ts";
+import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
 
 /**
  * The wall dims from 19:00 to 07:00.
@@ -386,4 +386,14 @@ export function lyricAt(lines: readonly { t: number | null; text?: string }[], e
     at = i;
   }
   return at;
+}
+
+/**
+ * Whether the parent's note should read itself now (plan §7b): once per note on this kiosk, the
+ * first time she wakes the wall after it came, in daylight on the wall (07–19), never in a game.
+ */
+export function shouldAutoRead(note: Note | null, lastReadId: string | null, now: Date, inGame: boolean): boolean {
+  if (!note || note.heard || note.id === lastReadId || inGame) return false;
+  const h = now.getHours();
+  return h >= EVENING_UNTIL && h < EVENING_FROM;
 }

@@ -29,6 +29,8 @@ import { staticServer } from "./static.ts";
 import { cover, wireCrate } from "./crate.ts";
 import { listenHistory } from "../store/history.ts";
 import { createLyrics } from "./lyrics.ts";
+import { announce, createSpeech, noteLevel } from "./speech.ts";
+import { currentNote, markHeard, recordSpoken, setNote, speechText } from "../store/note.ts";
 import { wireStats } from "./stats.ts";
 import { appendPlay, crateAlphabetical, getAlbum, recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
@@ -76,7 +78,7 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
 function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/lyrics" || route.startsWith("/api/spill")
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/lyrics" || route.startsWith("/api/note") || route.startsWith("/api/spill")
     || route.startsWith("/api/speaker/")) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -91,6 +93,8 @@ export interface AppDeps {
   ma?: () => Promise<Pick<MassClient, "command" | "queue">>;
   /** Her weather (weather.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY. */
   weather?: { get(): Promise<Weather | null> };
+  /** Her notes read aloud (speech.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE. */
+  speech?: { configured: boolean; audioUrl(text: string): Promise<string | null> };
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -102,6 +106,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const shelfCache = createShelfCache();
   const weather = deps.weather ?? createWeather(config.haWeather);
   const lyrics = createLyrics();
+  const speech = deps.speech ?? createSpeech(config.haSpeech);
 
   /**
    * The default profile is PROFILE_ID, as it has been since schema v1. `index.ts` makes sure
@@ -603,6 +608,46 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const media = client?.queue(out)?.current_item?.media_item ?? null;
         if (!client || !media?.uri) return json(res, 200, null);
         return json(res, 200, await lyrics.forTrack(client, media));
+      }
+
+      /* ── the parent's note on her wall, read aloud (store/note.ts, speech.ts) ── */
+      if (route === "/api/review/note" && method === "GET") {
+        return json(res, 200, { note: currentNote(db, profileId), speech: speech.configured });
+      }
+      if (route === "/api/review/note" && method === "POST") {
+        if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "this profile has no wall for notes" });
+        const p = await body(req);
+        try {
+          const note = setNote(db, profileId, { text: String(p.text ?? ""), from: p.from == null ? null : String(p.from) });
+          return json(res, 200, { ok: true, note });
+        } catch (e) {
+          return json(res, 400, { ok: false, error: (e as Error).message });
+        }
+      }
+      if (route === "/api/note" && method === "GET") {
+        const n = homeFor(profile) === "veggen" ? currentNote(db, profileId) : null;
+        return json(res, 200, n ? { id: n.id, text: n.text, from: n.from, heard: n.heardAt !== null } : null);
+      }
+      if (route === "/api/note/heard" && method === "POST") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, { ok: false });
+        return json(res, 200, { ok: markHeard(db, profileId, String((await body(req)).id ?? "")) });
+      }
+      /**
+       * Les opp: Piper's audio through HA, played by MA as an announcement on her own speaker.
+       * Always a 200: the page shows her nothing either way, and the parent reads `spoken`.
+       */
+      if (route === "/api/note/speak" && method === "POST") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, { ok: false });
+        const p = await body(req);
+        const n = currentNote(db, profileId);
+        if (!n || n.id !== String(p.id ?? "")) return json(res, 200, { ok: false });
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        if (!client) return json(res, 200, { ok: false });
+        const url = await speech.audioUrl(speechText(n));
+        const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, config.volume.ceiling));
+        recordSpoken(db, profileId, n.id, ok);
+        return json(res, 200, { ok });
       }
 
       /* ── settings ─────────────────────────────────────────────────────── */
