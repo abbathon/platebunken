@@ -6,7 +6,24 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## v0.9.3
+## v0.9.4
+
+- **Tag:** `v0.9.4`. CI builds `ghcr.io/abbathon/platebunken:0.9.4` from it; set `PLATEBUNKEN_TAG=0.9.4`. Deploy only after that build is green.
+- **Compose changes:** none. **Schema migration:** no. The voice choice lives in the existing
+  settings tables.
+- **`.env` keys:** none.
+- **New network use:** the server now also opens HA's websocket (`wss://` on `HA_URL`,
+  `/api/websocket`) with `PLATEBUNKEN_HA_TOKEN`, to list Piper's voices. It needs no admin rights.
+  A reverse proxy in front of HA must pass websocket upgrades; HA's own frontend needs the same.
+- **After deploy, check:** `/admin` → Uke shows "Stemmen som leser opp" with more than the
+  Standard entry. "Fikk ikke stemmelisten fra Home Assistant" means the websocket failed; the log
+  says why (`[speech] voices: ...`). Notes are still read in the standard voice either way.
+- **Rollback:** put `0.9.3` back in `.env` and `up -d`. 0.9.3 ignores a chosen voice and reads in
+  the standard one.
+- **Kiosk:** nothing required. The role change applies at the next Ansible run that changes
+  `kiosk.sh`; kiosk-1's loop is replaced at its next reboot or session restart.
+
+## v0.9.3 (deployed 2026-11-30)
 
 - **Tag:** `v0.9.3`. CI builds `ghcr.io/abbathon/platebunken:0.9.3` from it; set `PLATEBUNKEN_TAG=0.9.3`. Deploy only after that build is green.
 - **Compose changes:** none. **Schema migration:** no.

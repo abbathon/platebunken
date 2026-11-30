@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.4] — 2026-11-30
+
 ### Added
 - /admin → Uke can choose the voice her notes are read in, per profile. The list is the Piper
   voices Home Assistant has installed, read over HA's websocket (`tts/engine/voices`; the REST API
@@ -12,6 +14,11 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   voice such as nvcc takes a speaker number, found by ear with "Prøv": a sample read on her
   speaker at 2/7, behind `NOTE_PIN` like a note. "Bruk" saves the choice. "Standard" is
   `HA_TTS_VOICE`/`HA_TTS_SPEAKER` as before. No new `.env` keys.
+
+### Changed
+- The kiosk role restarts the launch loop when `kiosk.sh` changes, instead of leaving the old
+  script running until the next login. Older loops are stopped first, including ones from before
+  the pidfile existed.
 
 ## [0.9.3] — 2026-11-30
 
