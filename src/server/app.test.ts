@@ -314,3 +314,16 @@ test("her wall reads her plan; his crate gets none", async (t) => {
   assert.deepEqual((await call("/api/ukeplan", { profile: SIS })).json.weeks, [49]);
   assert.equal((await call("/api/ukeplan")).json, null);
 });
+
+/* ── her games (plan §8) ─────────────────────────────────────────────── */
+test("she records a round and gets her stars; the digest shows the practice; his crate has none", async (t) => {
+  const { call } = await serve(t);
+  const r = await call("/api/spill/round", { profile: SIS, body: { game: "regn", subject: "matte", level: 2, right: 10, asked: 10, seconds: 120 } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.stars, { "regn:2": 3 });
+  assert.equal((await call("/api/spill/round", { profile: SIS, body: { game: "regn", subject: "matte", level: 2, right: 11, asked: 10, seconds: 1 } })).status, 400);
+  assert.deepEqual((await call("/api/spill", { profile: SIS })).json.stars, { "regn:2": 3 });
+  const d = (await call(`/api/review/digest?profile=${SIS}&days=7`)).json;
+  assert.deepEqual(d.practice.minutes, { matte: 2 });
+  assert.equal((await call("/api/spill/round", { body: { game: "regn", subject: "matte", level: 2, right: 1, asked: 1, seconds: 1 } })).status, 409);
+});

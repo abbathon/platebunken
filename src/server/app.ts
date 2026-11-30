@@ -24,6 +24,7 @@ import { body, json, rawBody, routeOf } from "./http.ts";
 import { pdfText } from "../ukeplan/pdftext.ts";
 import { parseUkeplan } from "../ukeplan/parse.ts";
 import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
+import { bestStars, practiceSummary, recordRound } from "../store/practice.ts";
 import { staticServer } from "./static.ts";
 import { wireCrate } from "./crate.ts";
 import { wireStats } from "./stats.ts";
@@ -72,7 +73,7 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
 function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan"
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route.startsWith("/api/spill")
     || route.startsWith("/api/speaker/")) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -326,7 +327,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /** What an open-gate profile pinned and played lately, for the parent. Data only. */
       if (route === "/api/review/digest" && method === "GET") {
         const days = Number(new URL(req.url ?? "/", "http://localhost").searchParams.get("days") ?? 7);
-        return json(res, 200, wireDigest(db, profileId, days));
+        return json(res, 200, { ...wireDigest(db, profileId, days), practice: practiceSummary(db, profileId, days) });
       }
 
       /** The parent's list of profiles. Gates are changed with `pb profile`, never from here. */
@@ -474,6 +475,24 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           ok: true, weeks: plan.weeks, days: plan.days.length, homework: plan.homework.length,
           events: plan.messages.filter((m) => m.event).map((m) => m.event), kept: stored.weeks,
         });
+      }
+
+      /**
+       * The games on her wall (plan §8): a finished round, and her best stars back. Only a
+       * profile with a wall plays; the crate has no games and is not asked.
+       */
+      if (route === "/api/spill" && method === "GET") {
+        if (profile.gate !== "open-with-review") return json(res, 200, { stars: {} });
+        return json(res, 200, { stars: bestStars(db, profile.id) });
+      }
+      if (route === "/api/spill/round" && method === "POST") {
+        if (profile.gate !== "open-with-review") return json(res, 409, { ok: false });
+        const p = await body(req);
+        const ok = recordRound(db, profile.id, {
+          game: String(p.game ?? ""), subject: String(p.subject ?? ""), level: Number(p.level),
+          right: Number(p.right), asked: Number(p.asked), seconds: Number(p.seconds),
+        });
+        return json(res, ok ? 200 : 400, { ok, stars: ok ? bestStars(db, profile.id) : undefined });
       }
 
       if (route === "/api/ukeplan" && method === "GET") {

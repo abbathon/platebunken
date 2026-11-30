@@ -2069,9 +2069,33 @@ const ADMIN_HTML = `<!doctype html>
     return row;
   }
 
+  var GAME_NAME = { regn: "Regnestjerner", klokke: "Klokka", tall: "Tallmønster", kalender: "Kalender", stav: "Stav ordet", rim: "Rim og stavelser",
+    ordklasse: "Ordklasser", tegn: "Skilletegn", ordbok: "Ordbok", ord: "Words", spell: "Spell it", setning: "Sentence builder" };
+  var SUBJECT = { matte: "Matte", norsk: "Norsk", engelsk: "Engelsk", naturfag: "Naturfag", samfunnsfag: "Samfunnsfag" };
+
+  /** Øv og lek (plan §8): minutes per subject, and per game how often, how well, at which grades. */
+  function renderPractice(pr) {
+    if (!pr || !pr.games || !pr.games.length) return;
+    var box = el("div", "practice");
+    var mins = Object.keys(pr.minutes).map(function (k) { return (SUBJECT[k] || k) + " " + pr.minutes[k] + " min"; }).join(" · ");
+    box.appendChild(el("h2", null, "Øvd (" + mins + ")"));
+    pr.games.forEach(function (g) {
+      var pct = g.asked ? Math.round((g.right / g.asked) * 100) : 0;
+      var row = el("div", "mini week-row");
+      var meta = el("div", "meta");
+      meta.appendChild(el("div", "artist", GAME_NAME[g.game] || g.game));
+      meta.appendChild(el("div", "sub", (SUBJECT[g.subject] || g.subject) + " · " + g.rounds + (g.rounds === 1 ? " runde" : " runder") +
+        " · " + pct + " % riktig · " + g.levels.map(function (l) { return l + "."; }).join(", ") + " trinn"));
+      row.appendChild(meta);
+      box.appendChild(row);
+    });
+    weekBody.appendChild(box);
+  }
+
   function renderWeek(d) {
     weekBody.textContent = "";
     var pinned = d.pinned || [], played = d.played || [];
+    renderPractice(d.practice);
     if (!pinned.length && !played.length) {
       weekBody.appendChild(el("p", "empty", "Ingenting satt opp eller spilt de siste 7 dagene."));
       return;

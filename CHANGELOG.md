@@ -39,6 +39,12 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - Her day on the wall, from the ukeplan: a headline in the top bar ("Nå: Norsk · så Tema",
   "I morgen: Turdag"); "Hva skjer i dag?" (D) with the timetable and now marked, homework, what
   is coming with a countdown (julaften too) and the week's topics; and Uka (U), the five days.
+- Øv og lek: twelve small games on her wall, tied to the curriculum in force (LK20: MAT01-06,
+  NOR01-08, ENG01-06, read from Udir's data). Matte: Regnestjerner, Klokka, Tallmønster,
+  Kalender. Norsk: Stav ordet, Rim og stavelser, Ordklasser, Skilletegn, Ordbok. Engelsk:
+  Words, Spell it, Sentence builder. She picks the game and the grade (2.–7.), rounds of ten,
+  stars that only go up, a wrong answer shown kindly. L opens them; they sleep after 19:00.
+  Her rounds are kept per profile (`/api/spill`), and /admin → Uke shows the week's practice.
 - Kiosk: `kiosk_extra_urls` lets a parent allow named sites on one kiosk (empty by default). While
   it is set, the policy's home page is the kiosk URL and Shift+Esc or Home brings the kiosk back.
 

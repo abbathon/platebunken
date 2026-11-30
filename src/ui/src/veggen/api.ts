@@ -61,6 +61,15 @@ export interface Ukeplan {
 }
 export const ukeplan = () => get<Ukeplan | null>("/api/ukeplan", null);
 
+/** Her best stars per "game:level", and a finished round reported (store/practice.ts). */
+export const spill = async () => (await get<{ stars: Record<string, number> }>("/api/spill", { stars: {} })).stars;
+export async function spillRound(r: { game: string; subject: string; level: number; right: number; asked: number; seconds: number }): Promise<Record<string, number> | null> {
+  try {
+    const res = await fetch("/api/spill/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r) });
+    return res.ok ? ((await res.json()).stars ?? null) : null;
+  } catch { return null; }
+}
+
 export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
 
 async function get<T>(path: string, fallback: T): Promise<T> {

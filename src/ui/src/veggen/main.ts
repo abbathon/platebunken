@@ -24,6 +24,7 @@ import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
+import { closeSpill, openSpill, spillClick, spillKey, spillOpen, spillSubmit } from "./spill/ui.ts";
 
 // ── icons: drawn, one weight ─────────────────────────────────────────
 const I = {
@@ -170,6 +171,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <div id="vg-pal-host"></div>
   <div id="vg-tema-host"></div>
   <div id="vg-sheet-host"></div>
+  <div id="vg-spill-host"></div>
 </div>`;
 const vg = () => document.getElementById("vg")!;
 const home = document.getElementById("vg-home")!;
@@ -180,6 +182,7 @@ const palHost = document.getElementById("vg-pal-host")!;
 const lyttHost = document.getElementById("vg-lytt")!;
 const temaHost = document.getElementById("vg-tema-host")!;
 const sheetHost = document.getElementById("vg-sheet-host")!;
+const spillHost = document.getElementById("vg-spill-host")!;
 
 /** Redraw a region without losing her place: focus goes back to the same key if it survives. */
 function keepFocus(region: HTMLElement, draw: () => void): void {
@@ -249,11 +252,16 @@ const korArti = new URLSearchParams(location.search).get("korarti") === "1";
 
 function doorTile(): string {
   return `<section class="vg-sec vg-sec--door" aria-labelledby="vg-h-door">
-    <h2 class="vg-h" id="vg-h-door">Syng med</h2>
-    <button class="vg-door" type="button" data-nav data-key="door:korarti" data-door="korarti">
+    <h2 class="vg-h" id="vg-h-door">Øv og lek</h2>
+    <div class="vg-doors">
+    <button class="vg-door" type="button" data-nav data-key="door:spill" data-door="spill">
+      <span class="vg-door__mark vg-door__mark--spill" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></span>
+      <span class="vg-door__txt"><b>Spill og øv</b><small>Matte, norsk og engelsk · du velger trinn</small><small class="vg-door__home"><kbd>L</kbd></small></span>
+    </button>
+    ${korArti ? `<button class="vg-door" type="button" data-nav data-key="door:korarti" data-door="korarti">
       <span class="vg-door__mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18.5a2.5 2.5 0 1 1-2-2.45V6.2l11-2.2v11.5a2.5 2.5 0 1 1-2-2.45V8.1l-7 1.4z"/></svg></span>
       <span class="vg-door__txt"><b>Kor Arti'</b><small>Sanger fra skolen · logg inn med Feide</small><small class="vg-door__home">Hjem igjen: <kbd>Shift</kbd> + <kbd>Esc</kbd></small></span>
-    </button></section>`;
+    </button>` : ""}</div></section>`;
 }
 
 /** Leaving the wall for the site: the record pauses first, so the two never sing over each other. */
@@ -267,14 +275,14 @@ function renderLower(): void {
   const { radio, podcast, audiobook } = state.shelves;
   const listening = listeningOrder(podcast, audiobook);
   keepFocus(lower, () => {
-    lower.innerHTML = (korArti ? doorTile() : "") +
+    lower.innerHTML = doorTile() +
       (radio.length ? `<section class="vg-sec vg-sec--radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
       (listening.length ? `<section class="vg-sec vg-sec--listen" aria-labelledby="vg-h-listen">
         <h2 class="vg-h" id="vg-h-listen">${podcast.length && audiobook.length ? "Hørespill, podkast og bøker" : podcast.length ? "Hørespill og podkast" : "Lydbøker"}</h2>
         <div class="vg-listens">${listening.map(listenTile).join("")}</div></section>` : "");
   });
-  lower.hidden = !radio.length && !listening.length && !korArti;
+  lower.hidden = false;
 }
 
 // ── now playing ──────────────────────────────────────────────────────
@@ -467,12 +475,12 @@ type Dir = "left" | "right" | "up" | "down";
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
 /** The nearest control that lies that way from `from`: past its edge, and closest in line. */
-function nearest(dir: Dir, scope: ParentNode, from: HTMLElement): HTMLElement | null {
+function nearest(dir: Dir, scope: ParentNode, from: HTMLElement, selector = "[data-nav]"): HTMLElement | null {
   const r = from.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   const horizontal = dir === "left" || dir === "right";
   let best: HTMLElement | null = null, bestScore = Infinity;
-  for (const e of Array.from(scope.querySelectorAll<HTMLElement>("[data-nav]"))) {
+  for (const e of Array.from(scope.querySelectorAll<HTMLElement>(selector))) {
     if (e === from || !e.getClientRects().length || e.closest("[inert],[hidden]")) continue;
     const q = e.getBoundingClientRect();
     const dx = q.left + q.width / 2 - cx, dy = q.top + q.height / 2 - cy;
@@ -623,6 +631,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.detail) { e.stopPropagation(); return openSheet({ kind: "detail", uri: t.dataset.detail }); }
   if (t.dataset.openNow !== undefined) return openSheet({ kind: "now" });
   if (t.dataset.openClock !== undefined) return openSheet({ kind: "clock" });
+  if (t.dataset.door === "spill") { openGames(); return; }
   if (t.dataset.door) { void openDoor(); return; }
   if (t.dataset.openDay !== undefined) return openSheet({ kind: "day", view: "dag" });
   if (t.dataset.dayView) { sheet = { kind: "day", view: t.dataset.dayView as "dag" | "uke" }; renderSheet(); return; }
@@ -664,6 +673,7 @@ const VOL_DOWN = new Set(["-", "_", "AudioVolumeDown"]);
 document.addEventListener("keydown", (e) => {
   const was = rest;
   wake();
+  if (spillOpen()) return spillKey(e);
   if (state.open) return paletteKey(e);
   if (temaOpen) return temaKey(e);
   if (sheet) return sheetKey(e);
@@ -681,6 +691,7 @@ document.addEventListener("keydown", (e) => {
   }
   if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openSheet({ kind: "now" }); return; }
   if (e.key === "k" || e.key === "K") { e.preventDefault(); openSheet({ kind: "clock" }); return; }
+  if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
   if (plan && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
   if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
@@ -849,7 +860,7 @@ const restPin = new URLSearchParams(location.search).get("hvile");
 
 function checkRest(): void {
   if (restPin === "drift" || restPin === "lytt") return setRest(restPin);
-  setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", state.open || temaOpen || !!sheet));
+  setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", state.open || temaOpen || !!sheet || spillOpen()));
 }
 
 let lyttShape = "";
@@ -1178,6 +1189,60 @@ async function refreshPlan(): Promise<void> {
   plan = await api.ukeplan();
   paintToday();
   if (sheet?.kind === "day") renderSheet();
+}
+
+// ── Øv og lek: the games (spill/, plan §8) ───────────────────────────
+let spillStars: Record<string, number> = {};
+
+/**
+ * The games sleep when the wall goes to dusk: after 19:00 the door says so, kindly, and opens
+ * nothing. Open at 19:00 sharp, a round she is in the middle of carries on to its end.
+ */
+function openGames(): void {
+  if (spillOpen() || state.open || temaOpen) return;
+  if (sheet) closeSheet();
+  state.returnTo = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
+  if (document.documentElement.dataset.lys === "kveld" && new URLSearchParams(location.search).get("lys") !== "kveld") {
+    toastLine("Spillene sover nå. De våkner klokka 7.");
+    return;
+  }
+  home.inert = true;
+  dock.inert = true;
+  openSpill({
+    root: spillHost,
+    stars: () => spillStars,
+    report: async (round) => {
+      const s = await api.spillRound(round);
+      if (s) spillStars = s;
+      return s;
+    },
+    close: closeGames,
+    nearest: (d, scope, from) => nearest(d, scope, from, "[data-sp-nav]"),
+  });
+  void api.spill().then((s) => { spillStars = s; });
+}
+
+function closeGames(): void {
+  closeSpill();
+  spillHost.innerHTML = "";
+  home.inert = false;
+  dock.inert = false;
+  const back = state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]`) : null;
+  focus(back ?? firstOnWall());
+}
+
+spillHost.addEventListener("click", (e) => { spillClick(e); });
+spillHost.addEventListener("submit", (e) => spillSubmit(e));
+
+/** A line that says something and goes again, over the wall. */
+function toastLine(text: string): void {
+  document.querySelector(".vg-toast")?.remove();
+  const t = document.createElement("div");
+  t.className = "vg-toast";
+  t.setAttribute("role", "status");
+  t.textContent = text;
+  vg().append(t);
+  setTimeout(() => t.remove(), 4000);
 }
 
 // ── seasons: offered, never imposed ──────────────────────────────────
