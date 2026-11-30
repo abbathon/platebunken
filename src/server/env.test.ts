@@ -40,11 +40,6 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
  * for a feature that does not exist.
  */
 const DOCUMENTED_BUT_UNREAD: Record<string, string> = {
-  MQTT_HOST: "§12.8, not implemented",
-  MQTT_PORT: "§12.8, not implemented",
-  MQTT_USER: "§12.8, not implemented",
-  MQTT_PASSWORD: "§12.8, not implemented",
-  MQTT_DISCOVERY_PREFIX: "§12.8, not implemented",
   LASTFM_API_KEY: "§5 intended suggestion source; SOURCE_AVAILABLE.lastfm is false",
   MA_ADMIN_TOKEN: "used by scripts/ma-user.ts to mint the non-admin token; never by the server",
   PLAYER_ID_FALLBACK: "§7 second output; read by nothing yet",

@@ -9,7 +9,7 @@
  *               minute (fadeLevel), never above the ceiling. No choice made: a spoken chime.
  *   chime       an MA announcement over what already plays ("God morgen!", MA's chime first).
  *   fadeOut     down to nothing, paused, and her own volume put back for whatever comes next.
- *   event       logged; the MQTT bridge will publish these to HA.
+ *   event       logged, and passed to whoever listens (the MQTT bridge publishes them to HA).
  *
  * Nothing here throws into the loop: a speaker that will not answer is a log line, and the
  * machine carries on (it rang, as far as HA is concerned).
@@ -48,6 +48,8 @@ export interface AlarmRunner {
   tick(now?: number): Promise<void>;
   press(profileId: string, button: "snooze" | "stop", now?: number): Promise<boolean>;
   view(profileId: string): AlarmView;
+  /** Called with every ringing / snoozed / stopped, after it is carried out. */
+  onEvent(fn: (profileId: string, name: "ringing" | "snoozed" | "stopped") => void): void;
 }
 
 export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Date.now()): AlarmRunner {
@@ -56,6 +58,7 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
   const sounds = new Map<string, Sound>();
   const chimed = new Map<string, number>();
   let busy = false;
+  const listeners: ((pid: string, name: "ringing" | "snoozed" | "stopped") => void)[] = [];
 
   const isDefault = (pid: string) => pid === config.profile.id;
   const playerOf = (pid: string) => (isDefault(pid) ? speaker.target() : load(db, pid).playerId ?? "");
@@ -132,6 +135,9 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
         case "event":
           log(pid, e.name);
           if (e.name === "stopped") light.delete(pid);
+          for (const fn of listeners) {
+            try { fn(pid, e.name); } catch (err) { log(pid, `event listener: ${(err as Error).message}`); }
+          }
           break;
       }
     }
@@ -189,5 +195,6 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
       const s = stateOf(pid);
       return { phase: s.phase, nextRing: s.ringAt, lightFullAt: light.get(pid) ?? null, chimedAt: chimed.get(pid) ?? null };
     },
+    onEvent(fn) { listeners.push(fn); },
   };
 }
