@@ -389,10 +389,15 @@ test("a kiosk command is queued from /admin, taken once by that laptop, and show
   const { call } = await serve(t);
   forgetMachines(); forgetCommands();
   t.after(() => { forgetMachines(); forgetCommands(); });
-  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-9", command: "reboot" } })).status, 400, "never reported: nothing queued");
+  const pin = "246810";
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-9", command: "reboot" }, pin })).status, 400, "never reported: nothing queued");
   recordMachine({ battery: null, system: { uptimeSec: 1 } } as never, Date.now(), { id: "kiosk-1", profile: null });
-  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "shutdown -h" } })).status, 400);
-  const q = (await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "restart" } })).json;
+  // Anything on the LAN can reach this route: without NOTE_PIN, nothing is queued.
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "reboot" } })).status, 401);
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "reboot" }, pin: "000000" })).status, 401);
+  assert.deepEqual((await call("/api/device/command?kiosk=kiosk-1")).json, { command: null }, "refused: nothing to take");
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "shutdown -h" }, pin })).status, 400);
+  const q = (await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "restart" }, pin })).json;
   assert.equal(q.ok, true);
   assert.equal((await call("/api/device/report")).json.machines[0].command.state, "waiting");
   assert.deepEqual((await call("/api/device/command?kiosk=kiosk-2")).json, { command: null });

@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.7] — 2026-11-30
+
+### Security
+- Queuing a kiosk command (reload, restart Chromium, reboot) now takes NOTE_PIN, the same PIN
+  and lockout as notes. In 0.9.6 anything on the LAN could queue one. Taking a queued command
+  back (Angre) needs no PIN. Raised by the infra session before the kiosks were updated.
+
 ## [0.9.6] — 2026-11-30
 
 ### Added
