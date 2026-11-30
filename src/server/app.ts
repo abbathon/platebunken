@@ -26,7 +26,8 @@ import { parseUkeplan } from "../ukeplan/parse.ts";
 import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
 import { bestStars, practiceSummary, recordRound } from "../store/practice.ts";
 import { staticServer } from "./static.ts";
-import { wireCrate } from "./crate.ts";
+import { cover, wireCrate } from "./crate.ts";
+import { listenHistory } from "../store/history.ts";
 import { wireStats } from "./stats.ts";
 import { appendPlay, crateAlphabetical, getAlbum, recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
@@ -74,7 +75,7 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
 function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route.startsWith("/api/spill")
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route.startsWith("/api/spill")
     || route.startsWith("/api/speaker/")) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -511,6 +512,13 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (route === "/api/weather" && method === "GET") {
         if (homeFor(profile) !== "veggen") return json(res, 200, null);
         return json(res, 200, await weather.get());
+      }
+
+      /** "Hva spilte jeg?" (store/history.ts): her own listening, newest first. Only her home asks. */
+      if (route === "/api/history" && method === "GET") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, { items: [] });
+        const items = listenHistory(db, profileId, 40).map(({ coverProxyId, ...h }) => ({ ...h, cover: cover(coverProxyId) }));
+        return json(res, 200, { items });
       }
 
       if (route === "/api/review/request" && method === "POST") {

@@ -260,3 +260,40 @@ test("only what is known is said; calm wind and a dry day are left out", () => {
   assert.deepEqual(weatherWords(wx({ later: null, precip: 6 })).lines, ["Fra −4° til 1° i dag", "6 mm nedbør i dag", "Vind 5 m/s"]);
   assert.equal(weatherWords(wx({ temp: null })).now, "");
 });
+
+/* ── her songs and her history ───────────────────────────────────────── */
+import { favouriteSongs, historyDays, isHearted } from "./logic.ts";
+import type { HistoryItem, WallAlbum } from "./api.ts";
+
+const rec = (n: number, favs: number[]): WallAlbum => ({
+  uri: `q://album/${n}`, artist: `A${n}`, title: `R${n}`, year: null, cover: null,
+  tracks: [1, 2, 3].map((t) => ({ n: t, title: `S${n}.${t}`, uri: null, favouriteManual: favs.includes(t) })),
+});
+
+test("her songs: every hearted track on her wall, in wall order, with its record", () => {
+  const songs = favouriteSongs([rec(1, [3]), rec(2, []), rec(3, [1, 2])]);
+  assert.deepEqual(songs.map((s) => `${s.album.title}:${s.track.title}`), ["R1:S1.3", "R3:S3.1", "R3:S3.2"]);
+  assert.deepEqual(favouriteSongs([]), []);
+  assert.deepEqual(favouriteSongs([{ ...rec(4, []), tracks: undefined }]), []);
+});
+
+test("the heart knows the playing song: on her wall, with a track number, or not at all", () => {
+  const wall = [rec(1, [2])];
+  assert.equal(isHearted(wall, "q://album/1", 2), true);
+  assert.equal(isHearted(wall, "q://album/1", 1), false);
+  assert.equal(isHearted(wall, "q://album/9", 1), null, "not on her wall: no heart to show");
+  assert.equal(isHearted(wall, "q://album/1", null), null, "no track number: no heart");
+  assert.equal(isHearted(wall, "q://album/1", 7), null, "a number the record does not have");
+});
+
+test("her history in days: I dag, I går, then the weekday and date", () => {
+  const now = new Date(2026, 10, 30, 18, 0);
+  const h = (d: number, hh: number): HistoryItem => ({
+    album: "q://album/1", artist: "A", albumTitle: "R", cover: null, n: 1, title: "S", uri: null,
+    at: new Date(2026, 10, d, hh, 5).toISOString(),
+  });
+  const days = historyDays([h(30, 17), h(30, 9), h(29, 20), h(26, 8)], now);
+  assert.deepEqual(days.map((d) => [d.label, d.items.length]), [["I dag", 2], ["I går", 1], ["Torsdag 26. november", 1]]);
+  assert.deepEqual(days[0].items.map((i) => i.time), ["17:05", "09:05"]);
+  assert.deepEqual(historyDays([], now), []);
+});

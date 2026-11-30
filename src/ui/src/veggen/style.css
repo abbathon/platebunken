@@ -385,6 +385,27 @@ kbd {
 .vg-door:hover { background: var(--chip-focus); }
 .vg-door:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
 
+/* "Mine sanger" (plan §7a): her hearted songs, then the way to her history */
+.vg-songs {
+  display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: minmax(260px, calc(33.333% - 12px));
+  gap: 12px 18px; overflow-x: auto; scrollbar-width: none; padding: 8px; margin: -8px;
+}
+.vg-song {
+  display: flex; gap: 14px; align-items: center; min-width: 0; padding: 8px 14px 8px 8px; border-radius: 10px;
+  background: var(--chip); box-shadow: inset 0 0 0 1px var(--chip-line); transition: background .2s;
+}
+.vg-song__art { flex: none; width: 54px; height: 54px; border-radius: 6px; overflow: hidden; }
+.vg-song__art--icon { display: grid; place-items: center; background: var(--ink); color: var(--wall); }
+.vg-song__art--icon svg { width: 28px; height: 28px; fill: currentColor; }
+.vg-song__txt { min-width: 0; flex: 1; display: grid; gap: 3px; text-align: left; }
+.vg-song__txt b { font: 600 15px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-song__txt small { font-size: 13px; line-height: 1.25; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-song__heart { flex: none; width: 18px; height: 18px; color: var(--live); }
+.vg-song__heart svg { width: 100%; height: 100%; fill: currentColor; }
+.vg-song:hover { background: var(--chip-focus); }
+.vg-song:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+.vg-songs__hint { grid-row: 1 / -1; align-self: center; margin: 0; max-width: 34ch; font-size: 15px; line-height: 1.4; color: var(--ink-2); }
+
 /* ── the dock ─────────────────────────────────────────────────────── */
 .vg-dock {
   position: fixed; left: 50%; bottom: 22px; translate: -50% 0; z-index: 50;
@@ -691,6 +712,36 @@ kbd {
 .vg-track:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
 .vg-track:focus { background: var(--ink); color: var(--pal); }
 .vg-track:focus .vg-track__n, .vg-track:focus .vg-track__now { color: inherit; }
+.vg-track__heart { flex: none; width: 18px; height: 18px; color: var(--live); }
+.vg-track__heart svg { width: 100%; height: 100%; fill: currentColor; }
+.vg-track:focus .vg-track__heart { color: inherit; }
+
+/* the heart beside the playing song's name */
+.vg-sheet__titlerow { display: flex; align-items: flex-start; gap: 18px; padding-right: 90px; }
+.vg-sheet__titlerow .vg-sheet__h { padding-right: 0; flex: 0 1 auto; min-width: 0; }
+.vg-heart {
+  flex: none; display: grid; justify-items: center; gap: 4px; padding: 8px; border-radius: 14px; color: var(--ink-2);
+  transition: color .2s, transform .2s cubic-bezier(.16, 1, .3, 1);
+}
+.vg-heart svg { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+.vg-heart[aria-pressed="true"] { color: var(--live); }
+.vg-heart[aria-pressed="true"] svg { fill: currentColor; animation: vg-heart .4s cubic-bezier(.16, 1, .3, 1); }
+.vg-heart:focus { box-shadow: 0 0 0 3px var(--ring); }
+@keyframes vg-heart { 0% { transform: scale(.6); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .vg-heart[aria-pressed="true"] svg { animation: none; } }
+
+/* "Hva spilte jeg?" */
+.vg-history { overflow-y: auto; align-content: start; gap: 8px; }
+.vg-hist__list { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; }
+.vg-hist { width: 100%; display: flex; align-items: center; gap: 14px; padding: 6px 12px 6px 6px; border-radius: 10px; text-align: left; transition: background .15s; }
+.vg-hist__art { flex: none; width: 44px; height: 44px; border-radius: 5px; overflow: hidden; }
+.vg-hist__txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.vg-hist__txt b { font: 600 16px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-hist__txt small { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-hist__t { flex: none; font: 500 14px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.vg-hist:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.vg-hist:focus { background: var(--ink); color: var(--pal); }
+.vg-hist:focus small, .vg-hist:focus .vg-hist__t { color: inherit; opacity: .8; }
 :root[data-lys="kveld"] .vg-track:focus { background: rgb(255 255 255 / .12); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ring); }
 :root[data-lys="kveld"] .vg-sheet__play, :root[data-lys="kveld"] .vg-sheet__btn--main { background: var(--ring); color: var(--pal); }
 
@@ -758,6 +809,7 @@ kbd {
 @media (max-width: 1700px) { .vg-today kbd { display: none; } }
 
 .vg-sheet--day { grid-template-columns: minmax(0, 1fr); width: min(1320px, calc(100vw - 96px)); }
+.vg-sheet--history { grid-template-columns: minmax(0, 1fr); width: min(760px, calc(100vw - 96px)); }
 .vg-day { display: grid; gap: 22px; min-width: 0; max-height: calc(100vh - 200px); }
 .vg-daytabs { display: flex; gap: 6px; padding: 4px; width: max-content; border-radius: 999px; background: color-mix(in oklab, var(--ink) 7%, transparent); }
 .vg-daytabs button { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px 0 20px; border-radius: 999px; font: 600 16px/1 Lexend, sans-serif; color: var(--ink-2); }
