@@ -71,6 +71,7 @@ const DROPPED = [2, 5, 7];
 
 interface FakeMa {
   calls: string[];
+  announced?: Record<string, unknown>[];
   searchArgs: Record<string, unknown>[];
   queue?: PlayerQueue;
 }
@@ -85,6 +86,7 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
         if (!it) throw new Error("not found");
         return it as T;
       }
+      if (cmd === "players/cmd/play_announcement") { (state.announced ??= []).push(args); return null as T; }
       if (cmd === "music/podcasts/podcast_episodes") return (items[`episodes:${args.item_id}`] ?? []) as T;
       throw new Error(`unexpected ${cmd}`);
     },
@@ -92,7 +94,7 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
   });
 }
 
-async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}) {
+async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}, deps: { weather?: { get(): Promise<unknown> }; speech?: { configured: boolean; audioUrl(t: string): Promise<string | null> } } = {}) {
   forgetSearches();
   const db = openStore(":memory:");
   crateStore.ensureProfile(db, KID, "child A");
@@ -100,7 +102,7 @@ async function serve(t: { after: (fn: () => void) => void }, items: Record<strin
   createProfile(db, { id: QUIET, label: "child C", gate: "open-with-review" });
   block(db, { kind: "artist", artist: "Artist5x", title: null, uri: null });
   const ma: FakeMa = { calls: [], searchArgs: [] };
-  const server: Server = createServer(createApp(db, { ma: fakeMa(ma, items) }));
+  const server: Server = createServer(createApp(db, { ma: fakeMa(ma, items), ...deps } as never));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -302,4 +304,146 @@ test("now playing is idle without a speaker, and reads her own speaker's queue",
   assert.equal(now.sub, "Singer · Record");
   assert.equal(now.uri, "qobuz://album/1");
   assert.equal(now.elapsed, 42, "paused: the snapshot does not advance");
+});
+
+/* ── her weather (weather.ts) ─────────────────────────────────────────── */
+
+test("her wall gets the weather; his crate never asks HA anything", async (t) => {
+  let asked = 0;
+  const w = { kind: "sol", word: "Sol", temp: 3, high: 5, low: -1, precip: 0, wind: 2, later: null };
+  const { call } = await serve(t, {}, { weather: { get: async () => { asked++; return w; } } });
+  assert.deepEqual((await call("/api/weather", { profile: SIS })).json, w);
+  assert.equal(asked, 1);
+  const his = await call("/api/weather");
+  assert.equal(his.status, 200);
+  assert.equal(his.json, null);
+  assert.equal(asked, 1, "the default profile does not reach HA");
+});
+
+test("no weather configured is a quiet null, not an error", async (t) => {
+  const { call } = await serve(t, {}, { weather: { get: async () => null } });
+  const r = await call("/api/weather", { profile: SIS });
+  assert.equal(r.status, 200);
+  assert.equal(r.json, null);
+});
+
+/* ── her songs and her history (plan §7a) ─────────────────────────────── */
+
+test("a heart on a song from her wall comes back on the wall; a record not on it cannot be hearted", async (t) => {
+  const { db, call } = await serve(t);
+  await call("/api/search?q=artist", { profile: SIS });
+  await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/1" } });
+  crateStore.setTracks(db, "qobuz://album/1", [{ n: 1, title: "One" }, { n: 2, title: "Two" }]);
+  assert.equal((await call("/api/favourite", { profile: SIS, body: { uri: "qobuz://album/1", track: 2, on: true } })).json.ok, true);
+  const tracks = (await call("/api/crate", { profile: SIS })).json.slots[0].album.tracks;
+  assert.deepEqual(tracks.map((x: { favouriteManual: boolean }) => x.favouriteManual), [false, true]);
+  assert.equal((await call("/api/favourite", { profile: SIS, body: { uri: "qobuz://album/6", track: 1, on: true } })).json.ok, false);
+  assert.equal(crateStore.manualFavourites(db, KID).size, 0, "his likes are untouched");
+});
+
+test("her history: what she heard, with covers; his crate gets nothing", async (t) => {
+  const { db, call } = await serve(t);
+  const { recordListen } = await import("../store/stats.ts");
+  await call("/api/search?q=artist", { profile: SIS });
+  await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/1" } });
+  crateStore.setTracks(db, "qobuz://album/1", [{ n: 1, title: "One", uri: "qobuz://track/11" }]);
+  const l = { albumUri: "qobuz://album/1", trackUri: null, trackNumber: 1, startedAt: new Date(), heardSec: 90, durationSec: 120, completed: false, deliberate: true };
+  recordListen(db, SIS, l);
+  recordListen(db, KID, l);
+  const her = (await call("/api/history", { profile: SIS })).json;
+  assert.equal(her.items.length, 1);
+  assert.equal(her.items[0].title, "One");
+  assert.equal(her.items[0].uri, "qobuz://track/11");
+  assert.match(her.items[0].cover.sm, /imageproxy/);
+  assert.equal("coverProxyId" in her.items[0], false);
+  assert.deepEqual((await call("/api/history")).json, { items: [] });
+});
+
+/* ── lyrics (lyrics.ts) ─────────────────────────────────────────────── */
+
+test("lyrics: what plays on her speaker, from the queue's track; nothing when idle or for his crate", async (t) => {
+  const { db, ma, call } = await serve(t);
+  assert.equal((await call("/api/lyrics", { profile: SIS })).json, null, "no speaker: none");
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = {
+    queue_id: "her-speaker", display_name: "", active: true, available: true, items: 1, state: "playing",
+    current_index: 0, index_in_buffer: 0, elapsed_time: 3, elapsed_time_last_updated: 0,
+    current_item: { queue_item_id: "q", name: "x", media_item: {
+      item_id: "t", uri: "qobuz://track/1", name: "Song", track_number: 1, duration: 200,
+      metadata: { lrc_lyrics: "[00:01.00]Første\n[00:04.00]Andre" },
+      album: { item_id: "1", name: "Record", uri: "qobuz://album/1" }, artists: [{ item_id: "a", name: "Singer" }],
+    } },
+    next_item: null, flow_mode: false, shuffle_enabled: false, repeat_mode: "off",
+  } as never;
+  assert.deepEqual((await call("/api/lyrics", { profile: SIS })).json, {
+    uri: "qobuz://track/1", synced: true, lines: [{ t: 1, text: "Første" }, { t: 4, text: "Andre" }],
+  });
+  assert.equal((await call("/api/lyrics")).json, null, "the default profile's page never asks");
+  assert.ok(!ma.calls.includes("metadata/get_track_lyrics"), "stored lyrics cost MA nothing");
+});
+
+/* ── the parent's note, read aloud (store/note.ts, speech.ts) ─────────── */
+
+const speechOk = (said: string[] = []) => ({ configured: true, audioUrl: async (t: string) => { said.push(t); return "http://ha.example/a.mp3"; } });
+
+test("a note set in /admin is on her wall, new until heard; his crate never gets one", async (t) => {
+  const { call } = await serve(t, {}, { speech: speechOk() });
+  const set = await call(`/api/review/note?profile=${SIS}`, { body: { text: "Husk gymtøy!", from: "pappa" } });
+  assert.equal(set.status, 200);
+  const n = (await call("/api/note", { profile: SIS })).json;
+  assert.deepEqual({ text: n.text, from: n.from, heard: n.heard }, { text: "Husk gymtøy!", from: "pappa", heard: false });
+  assert.equal((await call("/api/note/heard", { profile: SIS, body: { id: n.id } })).json.ok, true);
+  assert.equal((await call("/api/note", { profile: SIS })).json.heard, true);
+  assert.equal((await call("/api/note")).json, null, "the default profile has no wall to show it on");
+  assert.equal((await call(`/api/review/note?profile=${KID}`, { body: { text: "Hei", from: null } })).status, 409);
+});
+
+test("a note too long is refused, and an empty one clears it", async (t) => {
+  const { call } = await serve(t, {}, { speech: speechOk() });
+  assert.equal((await call(`/api/review/note?profile=${SIS}`, { body: { text: "x".repeat(201) } })).status, 400);
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Hei" } });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "" } });
+  assert.equal((await call("/api/note", { profile: SIS })).json, null);
+});
+
+test("Les opp: Piper's audio, played on her own speaker at her step (never below 2/7), and the parent sees it was read", async (t) => {
+  const said: string[] = [];
+  const { db, ma, call } = await serve(t, {}, { speech: speechOk(said) });
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Middag kl. 17 🍝", from: "mamma" } });
+  const n = (await call("/api/note", { profile: SIS })).json;
+  const out = await call("/api/note/speak", { profile: SIS, body: { id: n.id, step: 0, steps: 7 } });
+  assert.equal(out.json.ok, true);
+  assert.deepEqual(said, ["Melding fra mamma. Middag kl. 17"]);
+  assert.equal(ma.announced!.length, 1);
+  assert.equal(ma.announced![0].player_id, "her-speaker");
+  assert.equal(ma.announced![0].url, "http://ha.example/a.mp3");
+  assert.equal(ma.announced![0].volume_level, Math.round((2 / 7) * config.volume.ceiling));
+  const parent = (await call(`/api/review/note?profile=${SIS}`)).json;
+  assert.equal(parent.note.spoken.ok, true);
+  assert.equal(parent.speech, true);
+});
+
+test("speech failing: nothing is played, she gets a quiet no, and the parent sees ikke lest opp", async (t) => {
+  const { db, ma, call } = await serve(t, {}, { speech: { configured: true, audioUrl: async () => null } });
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Hei" } });
+  const n = (await call("/api/note", { profile: SIS })).json;
+  const out = await call("/api/note/speak", { profile: SIS, body: { id: n.id, step: 4, steps: 7 } });
+  assert.equal(out.status, 200);
+  assert.equal(out.json.ok, false);
+  assert.equal(ma.announced, undefined);
+  assert.equal((await call(`/api/review/note?profile=${SIS}`)).json.note.spoken.ok, false);
+});
+
+test("an old note's id speaks nothing, and without a speaker nothing is tried", async (t) => {
+  const said: string[] = [];
+  const { db, call } = await serve(t, {}, { speech: speechOk(said) });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "En" } });
+  const old = (await call("/api/note", { profile: SIS })).json.id;
+  assert.equal((await call("/api/note/speak", { profile: SIS, body: { id: old, step: 4, steps: 7 } })).json.ok, false, "no speaker yet");
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "To" } });
+  assert.equal((await call("/api/note/speak", { profile: SIS, body: { id: old, step: 4, steps: 7 } })).json.ok, false);
+  assert.deepEqual(said, []);
 });

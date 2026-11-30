@@ -5,6 +5,39 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.2] — 2026-11-30
+
+Her wall learns the weather, her favourite songs, what she played, the words to the song, and
+reads the parent's note aloud. See `docs/plans/2026-11-29-studio-and-sibling.md` §7b. His crate is
+unchanged.
+
+### Added
+- The weather in "Hva skjer i dag?", from Home Assistant's met.no entity: a picture, the degrees
+  now, the day's span, what is coming ("Snø senere i dag, 3 mm") and wind from 4 m/s. The top-bar
+  chip says the weather when there is no school line. One HA answer per ten minutes for every
+  wall; the last good one stands for up to three hours when HA is away.
+- A heart on the playing song (the now sheet, or J anywhere) for a record on her wall, and
+  "Mine sanger" on her wall, each playing exactly that song. Uses the existing per-profile manual
+  favourite.
+- "Hva spilte jeg?" (H): what she heard, by day, from the listen log. Her profile only; twenty
+  seconds or more; the same song twice in a row is one line; nothing the parent has blocked since.
+- The words to the song in the now-playing view (Sangtekst, or T in the now sheet), from Music
+  Assistant's LRCLIB provider. Synced lines light up and stay centred; plain lyrics read as verses.
+  Every answer is kept half an hour (LRCLIB allows one request in thirty seconds). Never logged or
+  stored by us.
+- The parent's note, read aloud: written in /admin → Uke (one a day, optional "Fra", gone at
+  midnight), shown in the chip and at the top of "Hva skjer i dag?". It reads itself once at the
+  first wake after it came (07–19, never in a game) and again on "Les opp": HA's Piper makes the
+  audio, the server checks it is there, and Music Assistant plays it as an announcement on her
+  player with its chime, at her volume but never below step 2 of 7. /admin shows whether she has
+  heard it, and "ikke lest opp" when the voice failed.
+
+### Changed
+- The kiosk loop never launches into a Chromium that is already running (a leftover from a
+  restarted session opened ~350 windows on kiosk-2 on 2026-11-30). The freeze watch reports
+  `platebunken_kiosk_pages` and restarts Chromium after two runs with more than 20 pages.
+  Applied to both kiosks by Ansible; takes full effect at each kiosk's next session start.
+
 ## [0.9.1] — 2026-11-30
 
 Her wall grows up: it moves, takes her own and the season's colours, keeps time, knows her school
@@ -23,7 +56,7 @@ byte-identical).
   default rides in the kiosk URL as `?tema=`. `?hvile=drift|lytt` holds the rest states for review.
 - Veggen's own clock: an analog face and the 24-hour time with seconds, with the day and date
   in Norwegian ("Mandag 30. november").
-- Her wall is titled with her name ("Adas vegg", Norwegian genitive). `/api/profile` now carries
+- Her wall is titled with her name ("Karis vegg", Norwegian genitive). `/api/profile` now carries
   the label for an open-with-review profile only; his answer is unchanged.
 - A record's own page: press its title (or I) for the cover, year, the whole track list (any track
   plays from there) and Spill. Stations, podcasts and books get theirs too, with how far she got.

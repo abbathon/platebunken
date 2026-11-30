@@ -30,6 +30,10 @@ LOG_MAX = 5_000_000
 EVIDENCE = "{{ kiosk_freeze_evidence_dir }}"
 EVIDENCE_KEEP = 10
 RECOVER_AFTER = {{ kiosk_freeze_recover_after }}
+# More page targets than this, two runs in a row, is a window leak, not a page she opened: the
+# kiosk shows one page. kiosk-2 reached ~350 on 2026-11-30 (kiosk.sh relaunching into a leftover
+# Chromium) before the OOM killer stepped in. Kor Arti' and Feide navigate in the same window.
+PAGES_MAX = 20
 STATE = "/var/lib/platebunken-freeze-watch"
 CHROMIUM_BIN = "/usr/lib/chromium/chromium"
 UPGRADE_RESTART_HOURS = range(3, 5)
@@ -343,7 +347,27 @@ def freezes(add=0):
     return n
 
 
-def write_metrics(page_ok, freezes_total):
+def page_count():
+    """How many page targets Chromium has open, or None if it will not say."""
+    try:
+        targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json/list", timeout=5))
+        return sum(1 for t in targets if t.get("type") == "page")
+    except Exception:
+        return None
+
+
+def too_many(value=None):
+    """Runs in a row with more than PAGES_MAX pages, kept beside the freeze strikes."""
+    path = f"{STATE}/too_many_pages"
+    if value is None:
+        try:
+            return int(open(path).read())
+        except (OSError, ValueError):
+            return 0
+    open(path, "w").write(str(value))
+
+
+def write_metrics(page_ok, freezes_total, pages=None):
     if not os.path.isdir(METRICS_DIR):
         return
     body = (
@@ -356,6 +380,11 @@ def write_metrics(page_ok, freezes_total):
         "# HELP platebunken_kiosk_freezes_total Freezes recovered by restarting Chromium.\n"
         "# TYPE platebunken_kiosk_freezes_total counter\n"
         f"platebunken_kiosk_freezes_total {freezes_total}\n"
+        + (
+            "# HELP platebunken_kiosk_pages Page targets open in Chromium; the kiosk shows one.\n"
+            "# TYPE platebunken_kiosk_pages gauge\n"
+            f"platebunken_kiosk_pages {pages}\n" if pages is not None else ""
+        ) +
         "# HELP platebunken_kiosk_info The profile this kiosk shows.\n"
         "# TYPE platebunken_kiosk_info gauge\n"
         'platebunken_kiosk_info{profile="' + PROFILE + '"} 1\n'
@@ -396,12 +425,21 @@ def main():
     except Exception as e:
         page = f"ERROR({type(e).__name__}: {e})"
 
+    pages = page_count()
     n = strikes() + 1 if page == "TIMEOUT" else 0
     strikes(n)
-    log(f"page={page} frame={frame} {audio()} {usage()}" + (f" strike={n}/{RECOVER_AFTER}" if n else ""))
+    log(f"page={page} frame={frame} pages={pages if pages is not None else '?'} {audio()} {usage()}" + (f" strike={n}/{RECOVER_AFTER}" if n else ""))
     ok = not (page == "TIMEOUT" or str(page).startswith("ERROR"))
     if n < RECOVER_AFTER:
-        write_metrics(ok, freezes())
+        write_metrics(ok, freezes(), pages)
+
+    leak = too_many() + 1 if pages is not None and pages > PAGES_MAX else 0
+    too_many(leak)
+    if leak >= 2:
+        restart_chromium()
+        too_many(0)
+        log(f"LEAK: {pages} pages open on two runs in a row; restarted Chromium")
+        return
 
     if n >= RECOVER_AFTER:
         out = save_evidence()

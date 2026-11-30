@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan } from "./api.ts";
+import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
 
 /**
  * The wall dims from 19:00 to 07:00.
@@ -133,7 +133,7 @@ export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
 }
 
 /**
- * The wall's title is her name: "Adas vegg". The name is the profile's label, which comes from
+ * The wall's title is her name: "Karis vegg". The name is the profile's label, which comes from
  * the server's environment or the parent's page and never from this repository. A label that
  * is plainly a placeholder ("child B", "profile_2") is not a name, and the wall stays "Veggen min".
  * Norwegian genitive: an s, or an apostrophe after a name that already ends in s, x or z.
@@ -315,4 +315,85 @@ export function dayHeadline(plan: Ukeplan | null, now: Date): string | null {
   }
   const first = day.lessons.find((l) => !l.pause);
   return `${f.label}: ${event ? event.title : first ? `${first.title} først` : "skole"}`;
+}
+
+/* ── her weather, in words (plan §7a) ─────────────────────────────── */
+
+/** Whole degrees with a real minus sign, the way a weather report prints them. */
+export const degrees = (n: number) => `${n < 0 ? "\u2212" : ""}${Math.abs(n)}°`;
+
+/** Wind under this is not worth a line: "lett bris" on the Beaufort scale ends at 3.3 m/s. */
+const WINDY_MS = 4;
+
+/**
+ * What "Hva skjer i dag?" says about the weather: the temperature now, the condition in words,
+ * and up to three short lines (the day's span, what is coming, wind), each only when known.
+ */
+export function weatherWords(w: Weather): { now: string; word: string; lines: string[] } {
+  const lines: string[] = [];
+  if (w.high !== null && w.low !== null) lines.push(`Fra ${degrees(w.low)} til ${degrees(w.high)} i dag`);
+  else if (w.high !== null) lines.push(`Opptil ${degrees(w.high)} i dag`);
+  const mm = w.precip !== null ? Math.round(w.precip) : 0;
+  if (w.later) lines.push(`${w.later.word} senere i dag${mm > 0 ? `, ${mm} mm` : ""}`);
+  else if (mm > 0) lines.push(`${mm} mm nedbør i dag`);
+  if (w.wind !== null && w.wind >= WINDY_MS) lines.push(`Vind ${w.wind} m/s`);
+  return { now: w.temp !== null ? degrees(w.temp) : "", word: w.word, lines };
+}
+
+/* ── her songs and her history (plan §7a) ─────────────────────────── */
+
+/** "Mine sanger": every song she hearted on her wall, in the wall's order. */
+export function favouriteSongs(wall: readonly WallAlbum[]): { album: WallAlbum; track: WallTrack }[] {
+  return wall.flatMap((album) => (album.tracks ?? []).filter((t) => t.favouriteManual).map((track) => ({ album, track })));
+}
+
+/**
+ * Whether the playing song has her heart: true or false, or null when there is no heart to
+ * show (a record not on her wall, which the server would refuse, or no track number).
+ */
+export function isHearted(wall: readonly WallAlbum[], albumUri: string | null, track: number | null): boolean | null {
+  if (!albumUri || track === null) return null;
+  const t = wall.find((a) => a.uri === albumUri)?.tracks?.find((x) => x.n === track);
+  return t ? !!t.favouriteManual : null;
+}
+
+const isoDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+/** Her history in days, newest first: "I dag", "I går", then "Torsdag 26. november". */
+export function historyDays(items: readonly HistoryItem[], now: Date): { label: string; items: (HistoryItem & { time: string })[] }[] {
+  const today = isoDay(now);
+  const yesterday = isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  const out: { key: string; label: string; items: (HistoryItem & { time: string })[] }[] = [];
+  for (const it of items) {
+    const d = new Date(it.at);
+    const key = isoDay(d);
+    let day = out[out.length - 1];
+    if (!day || day.key !== key) {
+      day = { key, label: key === today ? "I dag" : key === yesterday ? "I går" : dateLine(d), items: [] };
+      out.push(day);
+    }
+    day.items.push({ ...it, time: digital(d) });
+  }
+  return out.map(({ label, items }) => ({ label, items }));
+}
+
+/** Which synced lyric line is being sung at `elapsed` seconds: -1 before the first, or for plain lyrics. */
+export function lyricAt(lines: readonly { t: number | null; text?: string }[], elapsed: number): number {
+  let at = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].t;
+    if (t === null || t > elapsed) break;
+    at = i;
+  }
+  return at;
+}
+
+/**
+ * Whether the parent's note should read itself now (plan §7b): once per note on this kiosk, the
+ * first time she wakes the wall after it came, in daylight on the wall (07–19), never in a game.
+ */
+export function shouldAutoRead(note: Note | null, lastReadId: string | null, now: Date, inGame: boolean): boolean {
+  if (!note || note.heard || note.id === lastReadId || inGame) return false;
+  const h = now.getHours();
+  return h >= EVENING_UNTIL && h < EVENING_FROM;
 }

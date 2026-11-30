@@ -87,10 +87,11 @@ test("the wall rests after a quiet minute: it drifts, or listens if something is
 import { SEASONS, clockHands, dateLine, digital, isoWeek, seasonAt, seasonTema, stepAt, wallTitle, weekOf } from "./logic.ts";
 
 test("the wall is titled with her name, in Norwegian genitive, and falls back to Veggen min", () => {
-  assert.equal(wallTitle("Ada"), "Adas vegg");
-  assert.equal(wallTitle("Mons"), "Mons' vegg");
-  assert.equal(wallTitle("Max"), "Max' vegg");
-  assert.equal(wallTitle("  Ada  "), "Adas vegg");
+  assert.equal(wallTitle("Kari"), "Karis vegg");
+  assert.equal(wallTitle("Ola Nordmann"), "Ola Nordmanns vegg");
+  assert.equal(wallTitle("Kari S"), "Kari S' vegg");
+  assert.equal(wallTitle("Ola X"), "Ola X' vegg");
+  assert.equal(wallTitle("  Kari  "), "Karis vegg");
   assert.equal(wallTitle(""), "Veggen min");
   assert.equal(wallTitle(null), "Veggen min");
   // An opaque id or a placeholder label is not a name.
@@ -231,4 +232,99 @@ test("the headline on the wall says the one thing worth knowing now", () => {
   assert.equal(dayHeadline(PLAN, at2(30, 9)), "Nå: Norsk · så Tema");
   assert.equal(dayHeadline(PLAN, at2(30, 15)), "I morgen: Turdag");
   assert.equal(dayHeadline(null, at2(30, 15)), null);
+});
+
+/* ── her weather, in words (weatherWords) ────────────────────────────── */
+import { degrees, weatherWords } from "./logic.ts";
+import type { Weather } from "./api.ts";
+
+const wx = (w: Partial<Weather> = {}): Weather => ({
+  kind: "delvis", word: "Litt sol og skyer", temp: -2, high: 1, low: -4, precip: 3.1, wind: 5, later: { kind: "snø", word: "Snø" }, ...w,
+});
+
+test("degrees are written with a real minus sign, and zero has none", () => {
+  assert.equal(degrees(-2), "−2°");
+  assert.equal(degrees(0), "0°");
+  assert.equal(degrees(12), "12°");
+});
+
+test("the weather in words: now, the day's span, what is coming, and rain in mm", () => {
+  assert.deepEqual(weatherWords(wx()), {
+    now: "−2°", word: "Litt sol og skyer",
+    lines: ["Fra −4° til 1° i dag", "Snø senere i dag, 3 mm", "Vind 5 m/s"],
+  });
+});
+
+test("only what is known is said; calm wind and a dry day are left out", () => {
+  assert.deepEqual(weatherWords(wx({ high: null, low: null, precip: 0, later: null, wind: 2 })).lines, []);
+  assert.deepEqual(weatherWords(wx({ high: 4, low: null, later: null, precip: 0.4 })).lines, ["Opptil 4° i dag", "Vind 5 m/s"]);
+  assert.deepEqual(weatherWords(wx({ later: null, precip: 6 })).lines, ["Fra −4° til 1° i dag", "6 mm nedbør i dag", "Vind 5 m/s"]);
+  assert.equal(weatherWords(wx({ temp: null })).now, "");
+});
+
+/* ── her songs and her history ───────────────────────────────────────── */
+import { favouriteSongs, historyDays, isHearted } from "./logic.ts";
+import type { HistoryItem, WallAlbum } from "./api.ts";
+
+const rec = (n: number, favs: number[]): WallAlbum => ({
+  uri: `q://album/${n}`, artist: `A${n}`, title: `R${n}`, year: null, cover: null,
+  tracks: [1, 2, 3].map((t) => ({ n: t, title: `S${n}.${t}`, uri: null, favouriteManual: favs.includes(t) })),
+});
+
+test("her songs: every hearted track on her wall, in wall order, with its record", () => {
+  const songs = favouriteSongs([rec(1, [3]), rec(2, []), rec(3, [1, 2])]);
+  assert.deepEqual(songs.map((s) => `${s.album.title}:${s.track.title}`), ["R1:S1.3", "R3:S3.1", "R3:S3.2"]);
+  assert.deepEqual(favouriteSongs([]), []);
+  assert.deepEqual(favouriteSongs([{ ...rec(4, []), tracks: undefined }]), []);
+});
+
+test("the heart knows the playing song: on her wall, with a track number, or not at all", () => {
+  const wall = [rec(1, [2])];
+  assert.equal(isHearted(wall, "q://album/1", 2), true);
+  assert.equal(isHearted(wall, "q://album/1", 1), false);
+  assert.equal(isHearted(wall, "q://album/9", 1), null, "not on her wall: no heart to show");
+  assert.equal(isHearted(wall, "q://album/1", null), null, "no track number: no heart");
+  assert.equal(isHearted(wall, "q://album/1", 7), null, "a number the record does not have");
+});
+
+test("her history in days: I dag, I går, then the weekday and date", () => {
+  const now = new Date(2026, 10, 30, 18, 0);
+  const h = (d: number, hh: number): HistoryItem => ({
+    album: "q://album/1", artist: "A", albumTitle: "R", cover: null, n: 1, title: "S", uri: null,
+    at: new Date(2026, 10, d, hh, 5).toISOString(),
+  });
+  const days = historyDays([h(30, 17), h(30, 9), h(29, 20), h(26, 8)], now);
+  assert.deepEqual(days.map((d) => [d.label, d.items.length]), [["I dag", 2], ["I går", 1], ["Torsdag 26. november", 1]]);
+  assert.deepEqual(days[0].items.map((i) => i.time), ["17:05", "09:05"]);
+  assert.deepEqual(historyDays([], now), []);
+});
+
+/* ── lyrics: which line is being sung ─────────────────────────────────── */
+import { lyricAt } from "./logic.ts";
+
+test("the line being sung is the last one whose time has come; before the first, none", () => {
+  const lines = [{ t: 5, text: "a" }, { t: 9.5, text: "b" }, { t: 20, text: "c" }];
+  assert.equal(lyricAt(lines, 0), -1);
+  assert.equal(lyricAt(lines, 5), 0);
+  assert.equal(lyricAt(lines, 9.4), 0);
+  assert.equal(lyricAt(lines, 9.5), 1);
+  assert.equal(lyricAt(lines, 300), 2);
+  assert.equal(lyricAt([{ t: null, text: "plain" }], 50), -1, "plain lyrics have no now");
+  assert.equal(lyricAt([], 3), -1);
+});
+
+/* ── the parent's note: when it reads itself ─────────────────────────── */
+import { shouldAutoRead } from "./logic.ts";
+
+test("a new note reads itself once, the first time she wakes the wall, 07 to 19, never in a game", () => {
+  const n = { id: "a", text: "Hei", from: null, heard: false };
+  const day = new Date(2026, 10, 30, 15, 0);
+  assert.equal(shouldAutoRead(n, null, day, false), true);
+  assert.equal(shouldAutoRead(n, "a", day, false), false, "already read on this kiosk");
+  assert.equal(shouldAutoRead({ ...n, heard: true }, null, day, false), false, "she opened it already");
+  assert.equal(shouldAutoRead(n, null, day, true), false, "not in the middle of a game");
+  assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 6, 59), false), false);
+  assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 7, 0), false), true);
+  assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 19, 0), false), false, "dusk on the wall: no voice");
+  assert.equal(shouldAutoRead(null, null, day, false), false);
 });
