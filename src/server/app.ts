@@ -33,7 +33,7 @@ import { announce, createSpeech, isVoiceName, noteLevel, speakerNumber, type Lis
 import { createPinGuard } from "./pinGuard.ts";
 import { currentNote, markHeard, recordSpoken, setNote, speechText } from "../store/note.ts";
 import { wireStats } from "./stats.ts";
-import { appendPlay, crateAlphabetical, getAlbum, recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
+import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
 import { block, blockList, blocks, unblock } from "../store/blocks.ts";
 import { load, load as loadSettings, save, wireSettings } from "./settings.ts";
@@ -55,6 +55,7 @@ import { createShelfCache, EMPTY_SHELVES, shelfUris } from "./listenShelves.ts";
 import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenShelves } from "../store/shelves.ts";
 import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
+import { metricsText } from "./metrics.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
 
@@ -232,6 +233,14 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (route === "/healthz") {
         db.prepare("SELECT 1").get();
         return json(res, 200, { ok: true, canPlay: speaker.canPlay() });
+      }
+
+      /* Prometheus text for the infra repo's monitoring (metrics.ts). Counts only. */
+      if (route === "/metrics" && method === "GET") {
+        const text = metricsText({ review: reviewCounts(db) });
+        res.writeHead(200, { "content-type": "text/plain; version=0.0.4; charset=utf-8", "cache-control": "no-store" });
+        res.end(text);
+        return;
       }
 
       /* ── the crate ───────────────────────────────────────────────────── */
