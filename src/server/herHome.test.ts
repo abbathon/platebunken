@@ -81,7 +81,10 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
   return async () => ({
     async command<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       state.calls.push(cmd);
-      if (cmd === "music/search") { state.searchArgs.push(args); return { albums: CATALOGUE } as T; }
+      if (cmd === "music/search") {
+        state.searchArgs.push(args);
+        return (items[`search:${(args.media_types as string[] | undefined)?.[0]}`] ?? { albums: CATALOGUE }) as T;
+      }
       if (cmd === "music/item_by_uri") {
         const it = items[String(args.uri)];
         if (!it) throw new Error("not found");
@@ -523,4 +526,47 @@ test("Prøv takes NOTE_PIN and reads a sample in that voice on her speaker, quie
   assert.equal(ma.announced![0].volume_level, Math.round((2 / 7) * config.volume.ceiling));
   assert.equal((await call(`/api/review/voice?profile=${SIS}`)).json.chosen, null, "trying is not choosing");
   assert.equal((await call(`/api/review/voice/try?profile=${KID}`, { body: {}, pin: "246810" })).status, 409);
+});
+
+/* ── her shelves, chosen in /admin (shelfAdmin.ts, store/shelves.ts) ──── */
+
+const P1 = { item_id: "p1", provider: "radiobrowser", uri: "radiobrowser://radio/p1", name: "NRK P1", metadata: { images: [{ type: "thumb", proxy_id: "img-p1" }] } };
+const SUPER = { item_id: "s", provider: "radiobrowser", uri: "radiobrowser://radio/super", name: "NRK Super" };
+
+test("/admin finds stations in MA, puts them on her radio shelf in order, and takes one off", async (t) => {
+  const items = { "search:radio": { radio: [P1, SUPER, P1, { uri: "radiobrowser://track/x", name: "not a station" }], albums: CATALOGUE }, [P1.uri]: P1, [SUPER.uri]: SUPER };
+  const { ma, call } = await serve(t, items);
+  const found = (await call(`/api/review/shelves/search?profile=${SIS}&kind=radio&q=nrk`)).json.results;
+  assert.deepEqual(found.map((r: { title: string }) => r.title), ["NRK P1", "NRK Super"], "stations only, each once");
+  assert.ok(found[0].cover.sm.includes("img-p1"));
+  assert.deepEqual(ma.searchArgs.at(-1)!.media_types, ["radio"]);
+
+  await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "add", uri: SUPER.uri } });
+  await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "add", uri: P1.uri } });
+  const again = await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "add", uri: P1.uri } });
+  assert.deepEqual(again.json.radio, [SUPER.uri, P1.uri], "the parent's order; adding twice changes nothing");
+
+  const shelf = (await call(`/api/review/shelves?profile=${SIS}`)).json;
+  assert.deepEqual(shelf.radio.map((e: { title: string }) => e.title), ["NRK Super", "NRK P1"]);
+  const wall = (await call("/api/listen-shelves", { profile: SIS })).json;
+  assert.deepEqual(wall.radio.map((e: { title: string }) => e.title), ["NRK Super", "NRK P1"], "her wall shows them");
+
+  await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "remove", uri: SUPER.uri } });
+  assert.deepEqual((await call(`/api/review/shelves?profile=${SIS}`)).json.radio.map((e: { uri: string }) => e.uri), [P1.uri]);
+});
+
+test("a station MA no longer knows stays on the list, nameless, so it can be removed", async (t) => {
+  const { call } = await serve(t, {});
+  await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "add", uri: "radiobrowser://radio/gone" } });
+  assert.deepEqual((await call(`/api/review/shelves?profile=${SIS}`)).json.radio, [{ uri: "radiobrowser://radio/gone", title: null, cover: null }]);
+});
+
+test("shelves: a wrong kind, a podcast filed as radio, or his approval crate is refused", async (t) => {
+  const { call } = await serve(t, {});
+  assert.equal((await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "tv", action: "add", uri: "x://tv/1" } })).status, 400);
+  assert.equal((await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "add", uri: "podcastfeed://podcast/1" } })).status, 400);
+  assert.equal((await call(`/api/review/shelves?profile=${SIS}`, { body: { kind: "radio", action: "wipe", uri: P1.uri } })).status, 400);
+  assert.equal((await call(`/api/review/shelves?profile=${KID}`)).status, 409);
+  assert.equal((await call(`/api/review/shelves?profile=${KID}`, { body: { kind: "radio", action: "add", uri: P1.uri } })).status, 409);
+  assert.equal((await call(`/api/review/shelves/search?profile=${SIS}&kind=tv&q=x`)).status, 400);
 });

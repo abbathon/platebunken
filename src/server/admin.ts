@@ -556,6 +556,20 @@ const ADMIN_HTML = `<!doctype html>
     <label class="check"><input type="checkbox" id="voice-all"> Vis alle språk</label>
     <p class="plan-status" id="voice-status" role="status"></p>
   </div>
+  <form class="note" id="shelf-box" autocomplete="off" hidden>
+    <label for="shelf-q">Hyllene hennes</label>
+    <div class="seg" id="shelf-kind" role="group" aria-label="Hylle">
+      <button type="button" data-kind="radio" aria-pressed="true">Radio</button>
+      <button type="button" data-kind="podcast" aria-pressed="false">Podkast</button>
+    </div>
+    <div id="shelf-list"></div>
+    <div class="note-row">
+      <input id="shelf-q" type="search" maxlength="100" placeholder="Søk, f.eks. NRK" aria-label="Søk i Music Assistant">
+      <button class="btn" type="submit">Søk</button>
+    </div>
+    <div id="shelf-results"></div>
+    <p class="plan-status" id="shelf-status" role="status"></p>
+  </form>
   <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
   <div id="week-body"><p class="empty">Laster…</p></div>
 </section>
@@ -2160,6 +2174,75 @@ const ADMIN_HTML = `<!doctype html>
       : "Fikk ikke stemmelisten fra Home Assistant.";
   }
   voiceAll.addEventListener("change", function () { if (voiceLast) paintVoice(voiceLast); });
+
+  /*
+   * Her listening shelves (server shelfAdmin.ts): what is on the radio and podcast shelves,
+   * Music Assistant's search for that kind, and add / remove. Books wait for an MA provider.
+   */
+  var shelfBox = $("shelf-box"), shelfList = $("shelf-list"), shelfResults = $("shelf-results"), shelfStatus = $("shelf-status");
+  var shelfKind = "radio", shelfNow = null, shelfBusy = false;
+  var SHELF_WORD = { radio: "radiokanal", podcast: "podkast" };
+  function shelfPath(path) { return path + (path.indexOf("?") < 0 ? "?" : "&") + "profile=" + encodeURIComponent(weekProfile); }
+  function listenRow(e, label, onClick) {
+    var row = el("div", "mini week-row");
+    row.appendChild(art(e, "art"));
+    var meta = el("div", "meta");
+    meta.appendChild(el("div", "artist", e.title || "Ukjent for Music Assistant"));
+    if (!e.title) meta.appendChild(el("div", "sub", e.uri));
+    row.appendChild(meta);
+    var btns = el("div", "week-btns");
+    var b = button("btn", label);
+    b.addEventListener("click", function () { onClick(b); });
+    btns.appendChild(b);
+    row.appendChild(btns);
+    return row;
+  }
+  function changeShelf(action, uri, title) {
+    if (shelfBusy) return;
+    shelfBusy = true;
+    post(shelfPath("/api/review/shelves"), { kind: shelfKind, action: action, uri: uri }).then(function (out) {
+      if (!out.ok) { shelfStatus.textContent = "Ikke endret: " + out.error; return; }
+      shelfStatus.textContent = (action === "add" ? "Lagt på hylla: " : "Tatt av hylla: ") + (title || uri);
+      return loadShelves();
+    }).catch(function (e) { shelfStatus.textContent = e.message; }).then(function () { shelfBusy = false; });
+  }
+  function paintShelf() {
+    shelfList.textContent = "";
+    var list = (shelfNow && shelfNow[shelfKind]) || [];
+    if (!list.length) shelfList.appendChild(el("p", "week-help", "Ingen " + SHELF_WORD[shelfKind] + " på hylla ennå. Søk og legg til under."));
+    list.forEach(function (e) { shelfList.appendChild(listenRow(e, "Fjern", function () { changeShelf("remove", e.uri, e.title); })); });
+    Array.prototype.forEach.call($("shelf-kind").children, function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-kind") === shelfKind ? "true" : "false"); });
+    $("shelf-q").placeholder = shelfKind === "radio" ? "Søk, f.eks. NRK" : "Søk, f.eks. Supernytt";
+  }
+  function loadShelves() {
+    if (!weekProfile) return Promise.resolve();
+    return getJSON(shelfPath("/api/review/shelves")).then(function (out) {
+      shelfBox.hidden = false;
+      shelfNow = out;
+      if (!out.ma) shelfStatus.textContent = "Får ikke kontakt med Music Assistant nå.";
+      paintShelf();
+    }).catch(function () { shelfBox.hidden = true; });
+  }
+  Array.prototype.forEach.call($("shelf-kind").children, function (b) {
+    b.addEventListener("click", function () { shelfKind = b.getAttribute("data-kind"); shelfResults.textContent = ""; shelfStatus.textContent = ""; paintShelf(); });
+  });
+  shelfBox.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var q = $("shelf-q").value.trim();
+    if (!q || !weekProfile) return;
+    shelfStatus.textContent = "Søker …";
+    shelfResults.textContent = "";
+    var kind = shelfKind;
+    getJSON(shelfPath("/api/review/shelves/search?kind=" + kind + "&q=" + encodeURIComponent(q))).then(function (out) {
+      if (kind !== shelfKind) return;
+      var on = ((shelfNow && shelfNow[kind]) || []).map(function (e) { return e.uri; });
+      var res = (out.results || []).filter(function (e) { return on.indexOf(e.uri) < 0; });
+      shelfStatus.textContent = res.length ? "" : "Fant ingen " + SHELF_WORD[kind] + " for «" + q + "».";
+      res.forEach(function (e) {
+        shelfResults.appendChild(listenRow(e, "Legg til", function (b) { b.disabled = true; changeShelf("add", e.uri, e.title); b.closest(".mini").remove(); }));
+      });
+    }).catch(function (e) { shelfStatus.textContent = "Søket feilet: " + e.message; });
+  });
   function loadVoice() {
     if (!weekProfile) return;
     getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(function (out) { voicePick.textContent = ""; voiceAll.checked = false; paintVoice(out); }).catch(function () { voiceBox.hidden = true; });
@@ -2208,6 +2291,8 @@ const ADMIN_HTML = `<!doctype html>
     if (!weekProfile) return;
     loadNote();
     loadVoice();
+    shelfResults.textContent = ""; shelfStatus.textContent = "";
+    loadShelves();
     var seq = ++weekSeq;
     getJSON("/api/review/digest?days=7&profile=" + encodeURIComponent(weekProfile)).then(function (d) {
       if (seq === weekSeq) renderWeek(d);

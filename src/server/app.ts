@@ -52,7 +52,8 @@ import type { MassClient } from "../ma/client.ts";
 import { HOME_FILE, homeFor } from "./home.ts";
 import { admit, openSearch } from "./openSearch.ts";
 import { createShelfCache, EMPTY_SHELVES, shelfUris } from "./listenShelves.ts";
-import { shelves as chosenShelves } from "../store/shelves.ts";
+import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenShelves } from "../store/shelves.ts";
+import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
 import { createWeather, type Weather } from "./weather.ts";
 
@@ -682,6 +683,42 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (!url) return json(res, 200, { ok: false, error: "Piper made no audio for that voice and speaker" });
         const ok = await announce(client, out, url, noteLevel(null, 7, config.volume.ceiling));
         return json(res, 200, ok ? { ok } : { ok, error: "the speaker did not play it" });
+      }
+      /*
+       * Her listening shelves from /admin (shelfAdmin.ts): what is on them, MA's search for the
+       * shelf's kind, add and remove. Same rule as `pb profile --shelf`: open-with-review only.
+       */
+      if (route === "/api/review/shelves" && method === "GET") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const chosen = chosenShelves(db, profileId);
+        const client = await maOrNull();
+        return json(res, 200, {
+          radio: await describeShelf(client, chosen.radio),
+          podcast: await describeShelf(client, chosen.podcast),
+          audiobook: await describeShelf(client, chosen.audiobook),
+          ma: client !== null,
+        });
+      }
+      if (route === "/api/review/shelves/search" && method === "GET") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const params = new URL(req.url ?? "/", "http://x").searchParams;
+        const kind = params.get("kind") ?? "";
+        if (!isShelf(kind)) return json(res, 400, { ok: false, error: "kind must be radio, podcast or audiobook" });
+        return json(res, 200, { results: await searchForShelf(await maOrNull(), kind, (params.get("q") ?? "").slice(0, 100)) });
+      }
+      if (route === "/api/review/shelves" && method === "POST") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const p = await body(req);
+        const kind = String(p.kind ?? ""), uri = String(p.uri ?? ""), action = String(p.action ?? "");
+        if (!isShelf(kind)) return json(res, 400, { ok: false, error: "kind must be radio, podcast or audiobook" });
+        if (action !== "add" && action !== "remove") return json(res, 400, { ok: false, error: "action must be add or remove" });
+        const bad = action === "add" ? shelfUriError(kind, uri) : null;
+        if (bad) return json(res, 400, { ok: false, error: bad });
+        const list = action === "add" ? addToShelf(db, profileId, kind, uri) : removeFromShelf(db, profileId, kind, uri);
+        return json(res, 200, { ok: true, [kind]: list });
       }
       if (route === "/api/note" && method === "GET") {
         const n = homeFor(profile) === "veggen" ? currentNote(db, profileId) : null;
