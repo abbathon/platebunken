@@ -1,0 +1,186 @@
+/**
+ * The alarm clock, running (plan §6). The decisions are src/alarm/alarm.ts's; this file only
+ * feeds it the time every few seconds and carries out what it asks for, per profile:
+ *
+ *   wakeScreen  a `wake` command for the kiosk showing the profile (kioskCommands.ts); its
+ *               freeze watch turns the display on within a minute.
+ *   light       the wall's sunrise, read by the page from GET /api/alarm (lightFullAt).
+ *   sound       her record or station on her player, from MA level 1 up to her level over a
+ *               minute (fadeLevel), never above the ceiling. No choice made: a spoken chime.
+ *   chime       an MA announcement over what already plays ("God morgen!", MA's chime first).
+ *   fadeOut     down to nothing, paused, and her own volume put back for whatever comes next.
+ *   event       logged; the MQTT bridge will publish these to HA.
+ *
+ * Nothing here throws into the loop: a speaker that will not answer is a log line, and the
+ * machine carries on (it rang, as far as HA is concerned).
+ */
+import type { DatabaseSync } from "node:sqlite";
+import { GRACE_MS, fadeLevel, initialAlarm, nextRing, step, type AlarmPhase, type AlarmState, type Effect } from "../alarm/alarm.ts";
+import { alarmConfig } from "../alarm/store.ts";
+import { listProfiles } from "../store/profiles.ts";
+import { config } from "./config.ts";
+import { commandState, queueCommand } from "./kioskCommands.ts";
+import { machinesNow } from "./machine.ts";
+import { load } from "./settings.ts";
+import * as speaker from "./speaker.ts";
+import { announce, noteLevel, type SpeechVoice } from "./speech.ts";
+
+export const TICK_MS = 5_000;
+const GREETING = "God morgen!";
+const FADE_OUT_STEPS = 6;
+const FADE_OUT_STEP_MS = 500;
+
+export interface AlarmView {
+  phase: AlarmPhase;
+  /** The next sound time (ms since epoch), or null when off. */
+  nextRing: number | null;
+  /** While the wall's sunrise runs: when it is fully up. */
+  lightFullAt: number | null;
+}
+
+interface Sound { player: string; since: number; herLevel: number; restore: number | null }
+
+interface Speech { audioUrl(message: string, voice?: SpeechVoice | null): Promise<string | null> }
+
+export interface AlarmRunner {
+  tick(now?: number): Promise<void>;
+  press(profileId: string, button: "snooze" | "stop", now?: number): Promise<boolean>;
+  view(profileId: string): AlarmView;
+}
+
+export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Date.now()): AlarmRunner {
+  const states = new Map<string, AlarmState>();
+  const light = new Map<string, number>();
+  const sounds = new Map<string, Sound>();
+  let busy = false;
+
+  const isDefault = (pid: string) => pid === config.profile.id;
+  const playerOf = (pid: string) => (isDefault(pid) ? speaker.target() : load(db, pid).playerId ?? "");
+  const kioskOf = (pid: string) =>
+    machinesNow().find((m) => m.kiosk && (m.profile ?? config.profile.id) === pid)?.kiosk ?? null;
+  const stateOf = (pid: string) => states.get(pid) ?? initialAlarm(started);
+  const log = (pid: string, m: string) => console.log(`[alarm] ${pid}: ${m}`);
+  const voiceOf = (pid: string): SpeechVoice | null => {
+    const s = load(db, pid);
+    return s.ttsVoice ? { voice: s.ttsVoice, speaker: s.ttsSpeaker } : null;
+  };
+
+  async function greet(pid: string, player: string): Promise<void> {
+    const url = await speech.audioUrl(GREETING, voiceOf(pid));
+    if (!url) return log(pid, "no greeting audio (speech is off or failed)");
+    await announce(await speaker.ma(), player, url, noteLevel(null, 7, config.volume.ceiling));
+  }
+
+  async function startSound(pid: string, source: string | null, now: number): Promise<void> {
+    const player = playerOf(pid);
+    if (!player || !speaker.canPlay()) return log(pid, "no speaker; rang silently");
+    const before = await speaker.playerNow(player).catch(() => null);
+    const restore = before?.volume ?? null;
+    // Her level is what her speaker was left at, but never so low that she would not hear it.
+    const herLevel = Math.max(restore ?? config.volume.start, noteLevel(null, 7, config.volume.ceiling));
+    if (!source) return void greet(pid, player);
+    try {
+      await speaker.setPlayerVolume(player, 1); // volume BEFORE audio, as speaker.play does
+      await (await speaker.ma()).playAlbum(player, source);
+      sounds.set(pid, { player, since: now, herLevel, restore });
+    } catch (e) {
+      log(pid, `could not play ${source}: ${(e as Error).message}; greeting instead`);
+      if (restore !== null) await speaker.setPlayerVolume(player, restore).catch(() => {});
+      await greet(pid, player);
+    }
+  }
+
+  async function fadeOut(pid: string): Promise<void> {
+    const s = sounds.get(pid);
+    sounds.delete(pid);
+    if (!s) return;
+    try {
+      const from = (await speaker.playerNow(s.player))?.volume ?? s.herLevel;
+      for (let i = FADE_OUT_STEPS - 1; i >= 0; i--) {
+        await speaker.setPlayerVolume(s.player, Math.round((from * i) / FADE_OUT_STEPS));
+        await new Promise((r) => setTimeout(r, FADE_OUT_STEP_MS));
+      }
+      await speaker.pausePlayer(s.player);
+      if (s.restore !== null) await speaker.setPlayerVolume(s.player, s.restore);
+    } catch (e) {
+      log(pid, `fade out: ${(e as Error).message}`);
+    }
+  }
+
+  async function carryOut(pid: string, effects: Effect[], now: number, source: string | null): Promise<void> {
+    for (const e of effects) {
+      switch (e.kind) {
+        case "wakeScreen": {
+          const k = kioskOf(pid);
+          // Never over a command the parent queued and the kiosk has not taken yet.
+          if (k && commandState(k, now)?.state !== "waiting") queueCommand(k, "wake", now);
+          else log(pid, "no kiosk shows this profile; screen not woken");
+          break;
+        }
+        case "light": light.set(pid, e.fullAt); break;
+        case "sound": await startSound(pid, source, now); break;
+        case "chime": {
+          const player = playerOf(pid);
+          if (player && speaker.canPlay()) await greet(pid, player);
+          break;
+        }
+        case "fadeOut": await fadeOut(pid); break;
+        case "event":
+          log(pid, e.name);
+          if (e.name !== "ringing") light.delete(pid);
+          break;
+      }
+    }
+  }
+
+  async function playing(pid: string): Promise<boolean> {
+    const player = playerOf(pid);
+    if (!player || !speaker.canPlay()) return false;
+    const p = await speaker.playerNow(player).catch(() => null);
+    return p?.state === "playing";
+  }
+
+  async function tickOne(pid: string, now: number): Promise<void> {
+    const cfg = alarmConfig(db, pid);
+    const before = stateOf(pid);
+    // Asking the speaker costs a lookup; only worth it when a ring could start on this tick.
+    const due = before.ringAt !== null && now >= before.ringAt
+      || (before.phase === "venter" || before.phase === "av") && (nextRing(cfg, now - GRACE_MS) ?? Infinity) <= now;
+    const r = step(before, { type: "tick", now, cfg, maxRingMs: cfg.maxRingMs, playing: due ? await playing(pid) : false });
+    states.set(pid, r.state);
+    if (r.state.phase !== "lyser" && r.state.phase !== "ringer" && r.state.phase !== "slumrer") light.delete(pid);
+    await carryOut(pid, r.effects, now, cfg.source);
+    // The fade up, one step per tick while it rings.
+    const s = sounds.get(pid);
+    if (s && r.state.phase === "ringer") {
+      await speaker.setPlayerVolume(s.player, fadeLevel(now - s.since, s.herLevel, config.volume.ceiling)).catch(() => {});
+    }
+  }
+
+  return {
+    async tick(now = Date.now()) {
+      if (busy) return; // a slow MA must not stack ticks on top of each other
+      busy = true;
+      try {
+        for (const p of listProfiles(db)) {
+          await tickOne(p.id, now).catch((e) => log(p.id, `tick: ${(e as Error).message}`));
+        }
+      } finally {
+        busy = false;
+      }
+    },
+    async press(pid, button, now = Date.now()) {
+      const cfg = alarmConfig(db, pid);
+      const before = stateOf(pid);
+      const r = step(before, { type: button, now, cfg, maxRingMs: cfg.maxRingMs });
+      states.set(pid, r.state);
+      await carryOut(pid, r.effects, now, cfg.source);
+      return r.effects.length > 0;
+    },
+    view(pid) {
+      // The loop ticks every few seconds, so the machine's own state is current enough.
+      const s = stateOf(pid);
+      return { phase: s.phase, nextRing: s.ringAt, lightFullAt: light.get(pid) ?? null };
+    },
+  };
+}

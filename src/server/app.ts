@@ -57,6 +57,8 @@ import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
 import { metricsText } from "./metrics.ts";
 import { ADMIN_COOKIE, createAdminSessions, newSecret } from "./adminSession.ts";
+import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
+import { alarmChoice, alarmParent, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
 
@@ -84,7 +86,7 @@ function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
     || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/lyrics" || route.startsWith("/api/note") || route.startsWith("/api/spill")
-    || route.startsWith("/api/speaker/")) return "child";
+    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm")) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
 }
@@ -108,6 +110,8 @@ export interface AppDeps {
     voices?(): Promise<ListedVoice[] | null>;
     audioUrl(text: string, voice?: SpeechVoice | null): Promise<string | null>;
   };
+  /** The alarm loop (alarmRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
+  alarm?: AlarmRunner;
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -120,6 +124,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const weather = deps.weather ?? createWeather(config.haWeather);
   const lyrics = createLyrics();
   const speech = deps.speech ?? createSpeech(config.haSpeech);
+  const alarm = deps.alarm ?? createAlarmRunner(db, speech);
   const notePin = createPinGuard(config.notePin);
   /*
    * The parent's login (adminSession.ts). The signing secret lives in the store, created on
@@ -387,7 +392,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (typeof p.cancel === "string") {
           return json(res, 200, cancelCommand(p.kiosk, p.cancel) ? { ok: true } : { ok: false, error: "the kiosk already took it" });
         }
-        if (!isKioskCommand(p.command)) return json(res, 400, { ok: false, error: "command must be reload, restart or reboot" });
+        if (!isKioskCommand(p.command)) return json(res, 400, { ok: false, error: "command must be reload, restart, reboot or wake" });
         return json(res, 200, { ok: true, ...queueCommand(p.kiosk, p.command) });
       }
 
@@ -772,6 +777,20 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         }
       }
 
+      /*
+       * The alarm clock (plan §6). Her wall reads the state and her own choice, and sends the
+       * two buttons; the time, on/off, days and ring length are the parent's (/admin, and HA
+       * over MQTT later), behind the login above.
+       */
+      if (route === "/api/review/alarm" && method === "GET") {
+        return json(res, 200, { ...alarmParent(db, profileId), ...alarm.view(profileId), ringMinutes: RING_MINUTES });
+      }
+      if (route === "/api/review/alarm" && method === "PUT") {
+        setAlarmParent(db, profileId, await body(req));
+        await alarm.tick();
+        return json(res, 200, { ...alarmParent(db, profileId), ...alarm.view(profileId), ringMinutes: RING_MINUTES });
+      }
+
       /* ── the parent's note on her wall, read aloud (store/note.ts, speech.ts) ── */
       if (route === "/api/review/note" && method === "GET") {
         return json(res, 200, { note: currentNote(db, profileId), speech: speech.configured });
@@ -883,6 +902,19 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, config.volume.ceiling));
         recordSpoken(db, profileId, n.id, ok);
         return json(res, 200, { ok });
+      }
+
+      /* ── the alarm on her wall (alarmRunner.ts) ──────────────────────────── */
+      if (route === "/api/alarm" && method === "GET") {
+        const p = alarmParent(db, profileId);
+        return json(res, 200, { enabled: p.enabled, time: p.time, days: p.days, ...alarm.view(profileId), choice: alarmChoice(db, profileId) });
+      }
+      if (route === "/api/alarm/choice" && method === "PUT") {
+        return json(res, 200, { ok: true, choice: setAlarmChoice(db, profileId, await body(req)) });
+      }
+      if ((route === "/api/alarm/snooze" || route === "/api/alarm/stop") && method === "POST") {
+        const ok = await alarm.press(profileId, route.endsWith("snooze") ? "snooze" : "stop");
+        return json(res, 200, { ok, ...alarm.view(profileId) });
       }
 
       /* ── settings ─────────────────────────────────────────────────────── */
