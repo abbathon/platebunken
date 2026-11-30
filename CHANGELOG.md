@@ -36,6 +36,9 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   Upload it at /admin → Uke, or check one with `pb ukeplan <pdf>`; `--profile <id> --write` keeps
   it. A new plan replaces the weeks it covers. The reader is our own (src/ukeplan/pdftext.ts,
   node:zlib only), so there is still no runtime dependency. The PDF itself is not kept.
+- Her day on the wall, from the ukeplan: a headline in the top bar ("Nå: Norsk · så Tema",
+  "I morgen: Turdag"); "Hva skjer i dag?" (D) with the timetable and now marked, homework, what
+  is coming with a countdown (julaften too) and the week's topics; and Uka (U), the five days.
 - Kiosk: `kiosk_extra_urls` lets a parent allow named sites on one kiosk (empty by default). While
   it is set, the policy's home page is the kiosk URL and Shift+Esc or Home brings the kiosk back.
 

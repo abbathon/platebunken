@@ -590,3 +590,23 @@ previous/next and the track list, and five seasonal themes, offered once as each
   opens the site itself in the kiosk, with a way home. Needs the kiosk's Chromium allowlist widened
   to korarti.no and the Feide login domains, through Ansible and with the owner's go. She logs in
   herself. No Feide credentials are stored on the kiosk.
+
+### 7a. Update 2026-11-30, later
+
+- **Built:** the ukeplan, end to end. The school's PDF is read on the server
+  (src/ukeplan/, its own zlib-based reader, no dependency), kept per profile, uploaded at
+  /admin → Uke or with `pb ukeplan`. Her wall shows a headline in the top bar ("Nå: Norsk · så
+  Tema", "I morgen: Turdag"), "Hva skjer i dag?" (D: the day's timetable with now marked,
+  homework, what is coming with a countdown including julaften, the week's topics) and Uka (U).
+  Clock faces (Klassisk, Alle tall, Læreklokke, Romertall, Enkel) and the big clock with the
+  time in words (K). The Kor Arti' door, with `kiosk_extra_urls` applied to kiosk-2.
+- **HA facts** (infra session, read-only token, 2026-11-30): weather comes from the met.no
+  integration, so the wall reads yr through HA, not MET directly. There is no Local Calendar,
+  so the timetable lives in Platebunken, not HA. The Mosquitto add-on is installed, and its
+  logins are HA users the owner makes. There is no audiobook source.
+- **Asked, not built:** favourite songs (a heart on the playing track, "Mine sanger"), notes
+  from the parent read aloud (TTS; HA's `tts` service, or the browser's own voices; check which
+  Norwegian voice is good enough), lyrics in the now-playing view (MA's lrclib provider is
+  configured), and a play history on her wall ("Hva spilte jeg?").
+- **To test on the device:** the Feide sign-in from kiosk-2. Her school may hand off to another
+  identity provider beyond feide.no; if so, add that host to her `kiosk_extra_urls`.

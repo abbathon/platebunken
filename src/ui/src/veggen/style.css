@@ -743,6 +743,65 @@ kbd {
 @keyframes tumble { 50% { transform: translate(var(--w), 56vh) rotate(200deg); } to { transform: translate(calc(var(--w) * -.5), 112vh) rotate(380deg); } }
 .vg[data-rest="lytt"] .vg-weather { opacity: .5; transition: opacity 1.4s; }
 
+
+/* ── her day: the chip in the top bar, "Hva skjer i dag?" and the week (main.ts) ── */
+.vg-top { flex-wrap: nowrap; }
+.vg-today {
+  display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 34vw; height: 48px; padding: 0 10px 0 16px; margin-left: 28px; margin-right: auto;
+  border-radius: 999px; background: var(--chip); color: var(--ink); font: 600 16px/1 Lexend, sans-serif;
+  box-shadow: 0 1px 2px var(--hang), inset 0 0 0 1px var(--chip-line); transition: background .2s;
+}
+.vg-today > span:not(.vg-today__dot) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-today__dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 4px color-mix(in oklab, var(--live) 20%, transparent); }
+.vg-today:hover { background: var(--chip-focus); }
+.vg-today:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+@media (max-width: 1700px) { .vg-today kbd { display: none; } }
+
+.vg-sheet--day { grid-template-columns: minmax(0, 1fr); width: min(1320px, calc(100vw - 96px)); }
+.vg-day { display: grid; gap: 22px; min-width: 0; max-height: calc(100vh - 200px); }
+.vg-daytabs { display: flex; gap: 6px; padding: 4px; width: max-content; border-radius: 999px; background: color-mix(in oklab, var(--ink) 7%, transparent); }
+.vg-daytabs button { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px 0 20px; border-radius: 999px; font: 600 16px/1 Lexend, sans-serif; color: var(--ink-2); }
+.vg-daytabs button[aria-selected="true"] { background: var(--pal); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
+.vg-daytabs button:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.vg-day__cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 48px; min-height: 0; }
+.vg-day__none { margin: 8px 0 0; font-size: 20px; color: var(--ink-2); }
+.vg-plan { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; overflow-y: auto; }
+.vg-plan__row { position: relative; display: flex; align-items: baseline; gap: 22px; padding: 11px 16px; border-radius: 12px; }
+.vg-plan__t { width: 3.2em; flex: none; font: 500 17px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.vg-plan__what { font: 600 22px/1.2 Lexend, sans-serif; letter-spacing: -.01em; }
+.vg-plan__row em { margin-left: auto; padding: 4px 9px; border-radius: 999px; background: var(--live); color: #fff; font: 700 12px/1 Lexend, sans-serif; font-style: normal; text-transform: uppercase; letter-spacing: .06em; }
+.vg-plan__row.is-pause .vg-plan__what { font-weight: 400; font-size: 17px; color: var(--ink-2); }
+.vg-plan__row.is-pause { padding-block: 6px; }
+.vg-plan__row.is-now { background: color-mix(in oklab, var(--live) 12%, transparent); box-shadow: inset 3px 0 0 var(--live); }
+.vg-plan__row.is-next { box-shadow: inset 3px 0 0 color-mix(in oklab, var(--ink) 30%, transparent); }
+.vg-plan__row.is-done { opacity: .45; }
+.vg-plan__row.is-end .vg-plan__what { font-weight: 500; font-size: 17px; color: var(--ink-2); }
+.vg-day__side { display: grid; align-content: start; gap: 10px; min-width: 0; overflow-y: auto; }
+.vg-day__h { margin: 14px 0 2px; font: 600 13px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
+.vg-day__h:first-child { margin-top: 4px; }
+.vg-day__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.vg-day__list li { display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px; background: color-mix(in oklab, var(--ink) 5%, transparent); font-size: 17px; line-height: 1.4; }
+.vg-day__list b { font-weight: 700; }
+.vg-day__list small { font-size: 14px; color: var(--ink-2); }
+.vg-day__soon li { grid-template-columns: 1fr auto; align-items: baseline; }
+.vg-day__soon li span { font: 700 15px/1 Lexend, sans-serif; color: var(--live); white-space: nowrap; }
+.vg-day__soon li small { grid-column: 1 / -1; }
+.vg-day__topics li { display: block; font-size: 16px; }
+
+.vg-week { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; min-height: 0; overflow-y: auto; }
+.vg-week__day { display: grid; align-content: start; gap: 10px; padding: 16px; border-radius: 16px; background: color-mix(in oklab, var(--ink) 4%, transparent); }
+.vg-week__day.is-today { background: color-mix(in oklab, var(--live) 10%, transparent); box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--live) 50%, transparent); }
+.vg-week__day.is-past { opacity: .5; }
+.vg-week__h { margin: 0; font: 700 20px/1.1 Lexend, sans-serif; }
+.vg-week__h span { font-weight: 400; color: var(--ink-2); }
+.vg-week__ev { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--ink); color: var(--pal); font: 700 15px/1.25 Lexend, sans-serif; }
+.vg-week__ev span { font-weight: 400; opacity: .8; }
+.vg-week__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font: 500 15px/1.3 Lexend, sans-serif; }
+.vg-week__list li { display: grid; grid-template-columns: 3.1em 1fr; gap: 6px; }
+.vg-week__list span { color: var(--ink-2); font-variant-numeric: tabular-nums; font-weight: 400; }
+.vg-week__end, .vg-week__none { margin: 0; font-size: 14px; color: var(--ink-2); }
+.vg-week__hw { margin: 0; font: 600 13px/1 Lexend, sans-serif; color: var(--live); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .vg-cover:focus { transform: none; }

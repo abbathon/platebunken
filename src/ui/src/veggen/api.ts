@@ -49,6 +49,18 @@ export interface NowPlaying {
   cover: Cover | null;
 }
 
+/** Her school plan as the server keeps it (store/ukeplan.ts); null until a parent uploads one. */
+export interface PlanLesson { start: string; end: string; title: string; parts: string[]; pause: boolean }
+export interface PlanDay { date: string; week: number; lessons: PlanLesson[]; ends: string | null }
+export interface PlanHomework { week: number; due: string | null; weekly: boolean; text: string; optional: string | null }
+export interface PlanEvent { date: string; time: string | null; title: string }
+export interface Ukeplan {
+  weeks: number[]; days: PlanDay[]; homework: PlanHomework[]; reading: string[];
+  topics: { subject: string; text: string }[]; goals: { subject: string; text: string }[];
+  messages: string[]; events: PlanEvent[]; updatedAt: string;
+}
+export const ukeplan = () => get<Ukeplan | null>("/api/ukeplan", null);
+
 export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
 
 async function get<T>(path: string, fallback: T): Promise<T> {

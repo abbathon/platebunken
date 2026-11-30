@@ -174,3 +174,61 @@ test("the time in words, the way a Norwegian second-grader learns it", () => {
   assert.equal(t(7, 13), "Klokka er snart kvart over sju");
   assert.equal(t(7, 58), "Klokka er snart åtte");
 });
+
+// ── her day and week from the school plan (2026-11-30) ───────────────
+import { countdown, dayHeadline, focusDay, homeworkFor, lessonNow, upcoming } from "./logic.ts";
+import type { Ukeplan } from "./api.ts";
+
+const L = (start: string, end: string, title: string, pause = false) => ({ start, end, title, parts: [title], pause });
+const PLAN: Ukeplan = {
+  weeks: [49], updatedAt: "", reading: [], topics: [], goals: [], messages: [],
+  days: [
+    { date: "2026-11-30", week: 49, ends: "13:00", lessons: [L("08:30", "09:30", "Norsk"), L("09:30", "09:45", "Lillefri", true), L("09:45", "13:00", "Tema")] },
+    { date: "2026-12-01", week: 49, ends: "13:00", lessons: [L("08:30", "13:00", "Engelsk")] },
+    { date: "2026-12-04", week: 49, ends: "12:55", lessons: [L("08:30", "12:55", "Gym")] },
+  ],
+  homework: [
+    { week: 49, due: "2026-12-01", weekly: false, text: "Les side 120", optional: null },
+    { week: 49, due: null, weekly: true, text: "Mattearket", optional: null },
+  ],
+  events: [{ date: "2026-12-01", time: null, title: "Turdag" }, { date: "2026-12-15", time: "17:00", title: "Juleavslutning" }],
+};
+const at2 = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m);
+
+test("the day to show: today until an hour after school, then the next school day", () => {
+  assert.deepEqual(focusDay(PLAN, at2(30, 7)), { date: "2026-11-30", label: "I dag" });
+  assert.deepEqual(focusDay(PLAN, at2(30, 13, 59)), { date: "2026-11-30", label: "I dag" });
+  assert.deepEqual(focusDay(PLAN, at2(30, 14, 1)), { date: "2026-12-01", label: "I morgen" });
+  // Tuesday afternoon: Wednesday has no plan, so Friday, by name.
+  assert.deepEqual(focusDay(PLAN, new Date(2026, 11, 1, 15)), { date: "2026-12-04", label: "Fredag" });
+  assert.equal(focusDay(PLAN, new Date(2026, 11, 4, 16)), null, "nothing after the last day in the plan");
+  assert.equal(focusDay(null, at2(30, 7)), null);
+});
+
+test("the lesson on now, or the next one; a break counts as now but never as next", () => {
+  const day = PLAN.days[0];
+  assert.deepEqual(lessonNow(day, "08:00"), { now: null, next: 0 });
+  assert.deepEqual(lessonNow(day, "09:00"), { now: 0, next: 2 });
+  assert.deepEqual(lessonNow(day, "09:35"), { now: 1, next: 2 });
+  assert.deepEqual(lessonNow(day, "13:30"), { now: null, next: null });
+});
+
+test("homework due on the day shown, and the week's own", () => {
+  assert.deepEqual(homeworkFor(PLAN, "2026-12-01").map((h) => h.text), ["Les side 120", "Mattearket"]);
+  assert.deepEqual(homeworkFor(PLAN, "2026-11-30").map((h) => h.text), ["Mattearket"]);
+});
+
+test("coming up: the plan's events and julaften, soonest first, with a countdown", () => {
+  const u = upcoming(PLAN, at2(30, 18), 30);
+  assert.deepEqual(u.map((e) => [e.title, countdown(e.date, at2(30, 18))]), [
+    ["Turdag", "i morgen"], ["Juleavslutning", "om 15 dager"], ["Julaften", "om 24 dager"],
+  ]);
+  assert.equal(countdown("2026-11-30", at2(30, 18)), "i dag");
+});
+
+test("the headline on the wall says the one thing worth knowing now", () => {
+  assert.equal(dayHeadline(PLAN, at2(30, 7)), "I dag: Norsk først");
+  assert.equal(dayHeadline(PLAN, at2(30, 9)), "Nå: Norsk · så Tema");
+  assert.equal(dayHeadline(PLAN, at2(30, 15)), "I morgen: Turdag");
+  assert.equal(dayHeadline(null, at2(30, 15)), null);
+});
