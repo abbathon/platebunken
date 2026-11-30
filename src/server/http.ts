@@ -39,6 +39,21 @@ export function body(req: IncomingMessage, limit = 8192): Promise<Record<string,
   });
 }
 
+/** The raw request body, or null past `limit` bytes (the upload is refused, not cut short). */
+export function rawBody(req: IncomingMessage, limit: number): Promise<Buffer | null> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let n = 0;
+    req.on("data", (c: Buffer) => {
+      n += c.length;
+      if (n > limit) { chunks.length = 0; resolve(null); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on("end", () => resolve(n > limit ? null : Buffer.concat(chunks)));
+    req.on("error", () => resolve(null));
+  });
+}
+
 /** Path without query string or trailing slash. "/api/speaker/play/" -> "/api/speaker/play". */
 export function routeOf(url: string | undefined): string {
   const path = (url ?? "/").split("?")[0]!;

@@ -1,0 +1,67 @@
+/**
+ * The games' engine (plan §8): what a question is, how an answer is checked, and a seeded
+ * generator so every question can be made again in a test. No DOM here (ui.ts draws).
+ */
+
+/** Type the answer (digits or a word); choose one of a few; or put items in order. */
+export type Question =
+  | { kind: "type"; prompt: string; answer: string; accept?: string[]; visual?: string; hint?: string; unit?: string }
+  | { kind: "choose"; prompt: string; choices: string[]; answer: number; visual?: string; hint?: string }
+  | { kind: "order"; prompt: string; items: string[]; answer: string[]; visual?: string; hint?: string };
+
+export interface Rng { next(): number; int(lo: number, hi: number): number; pick<T>(xs: readonly T[]): T }
+
+/** mulberry32: small, fast, and the same everywhere. */
+export function rng(seed: number): Rng {
+  let a = seed >>> 0;
+  const next = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return { next, int: (lo, hi) => lo + Math.floor(next() * (hi - lo + 1)), pick: (xs) => xs[Math.floor(next() * xs.length)] };
+}
+
+export function shuffle<T>(xs: readonly T[], r: Rng): T[] {
+  const out = [...xs];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(r.next() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
+
+/** Shuffled, and never handed over already in order (which would be no question at all). */
+export function mix<T>(xs: readonly T[], r: Rng): T[] {
+  let out = shuffle(xs, r);
+  for (let k = 0; k < 12 && xs.length > 1 && out.every((x, i) => x === xs[i]); k++) out = shuffle(xs, r);
+  if (xs.length > 1 && out.every((x, i) => x === xs[i])) out = [...xs.slice(1), xs[0]];
+  return out;
+}
+
+const norm = (s: string) => s.trim().toLocaleLowerCase("nb").replace(/\s+/g, " ").replace(/[.!?]$/, "");
+const asNumber = (s: string) => {
+  const t = s.trim().replace(/\s+/g, "").replace(",", ".").replace(/^\+/, "");
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null;
+};
+
+export function check(q: Question, given: string | number | string[]): boolean {
+  if (q.kind === "choose") return given === q.answer;
+  if (q.kind === "order") return Array.isArray(given) && given.length === q.answer.length && given.every((g, i) => g === q.answer[i]);
+  const g = String(given);
+  const want = asNumber(q.answer);
+  if (want !== null) { const n = asNumber(g); return n !== null && Math.abs(n - want) < 1e-9; }
+  return [q.answer, ...(q.accept ?? [])].some((a) => norm(a) === norm(g));
+}
+
+/** One game on the wall: a subject, the levels it has, and a question at a level. */
+export interface Game {
+  id: string;
+  subject: "matte" | "norsk" | "engelsk" | "naturfag" | "samfunnsfag";
+  name: string;
+  /** One line, what she practises. */
+  about: string;
+  levels: readonly number[];
+  make(level: number, r: Rng): Question;
+}
+
+export const ROUND = 10;

@@ -61,3 +61,174 @@ test("the bar moves between polls only while playing, and stops at the end", () 
   assert.equal(elapsedNow(np, 0, 5000), 12);
   assert.equal(elapsedNow({ ...np, state: "paused" }, 0, 5000), 10);
 });
+
+// ── themes and rest (2026-11-29) ─────────────────────────────────────
+import { IDLE_MS, TEMA, restFor, temaFor } from "./logic.ts";
+
+test("her saved theme wins over the parent's default, and nonsense falls back to Puss", () => {
+  assert.equal(temaFor(null, ""), "puss");
+  assert.equal(temaFor(null, "?tema=salvie"), "salvie");
+  assert.equal(temaFor("papir", "?tema=salvie"), "papir");
+  assert.equal(temaFor("neon", "?tema=salvie"), "salvie");
+  assert.equal(temaFor("neon", "?tema=disco"), "puss");
+  assert.ok(TEMA.every((t) => t.id === t.id.toLowerCase() && t.name.length > 0));
+  assert.equal(new Set(TEMA.map((t) => t.id)).size, TEMA.length);
+});
+
+test("the wall rests after a quiet minute: it drifts, or listens if something is playing", () => {
+  assert.equal(restFor(IDLE_MS - 1, true, false), "awake");
+  assert.equal(restFor(IDLE_MS, false, false), "drift");
+  assert.equal(restFor(IDLE_MS, true, false), "lytt");
+  // Never while she is in the middle of something: the palette or the theme picker.
+  assert.equal(restFor(IDLE_MS * 5, true, true), "awake");
+});
+
+// ── her name, the clock, the seasons, the volume (2026-11-30) ────────
+import { SEASONS, clockHands, dateLine, digital, isoWeek, seasonAt, seasonTema, stepAt, wallTitle, weekOf } from "./logic.ts";
+
+test("the wall is titled with her name, in Norwegian genitive, and falls back to Veggen min", () => {
+  assert.equal(wallTitle("Ada"), "Adas vegg");
+  assert.equal(wallTitle("Mons"), "Mons' vegg");
+  assert.equal(wallTitle("Max"), "Max' vegg");
+  assert.equal(wallTitle("  Ada  "), "Adas vegg");
+  assert.equal(wallTitle(""), "Veggen min");
+  assert.equal(wallTitle(null), "Veggen min");
+  // An opaque id or a placeholder label is not a name.
+  assert.equal(wallTitle("child B"), "Veggen min");
+});
+
+test("the clock reads like a Norwegian wall clock: 24 hours, weekday and date in words", () => {
+  const d = new Date(2026, 10, 30, 7, 5, 30);
+  assert.equal(digital(d), "07:05");
+  assert.equal(dateLine(d), "Mandag 30. november");
+  assert.equal(dateLine(new Date(2026, 11, 24)), "Torsdag 24. desember");
+  const h = clockHands(d);
+  assert.equal(h.m, (5 + 30 / 60) * 6);
+  assert.equal(h.h, (7 + 5.5 / 60) * 30);
+  assert.equal(h.s, 180);
+});
+
+test("the week starts on Monday and carries its ISO number", () => {
+  const days = weekOf(new Date(2026, 11, 3)); // a Thursday
+  assert.equal(days.length, 7);
+  assert.equal(days[0].getDay(), 1);
+  assert.equal(days[0].getDate(), 30);
+  assert.equal(days[6].getDate(), 6);
+  assert.equal(weekOf(new Date(2026, 10, 29))[0].getDate(), 23, "a Sunday belongs to the week before");
+  assert.equal(isoWeek(new Date(2026, 10, 30)), 49);
+  assert.equal(isoWeek(new Date(2027, 0, 1)), 53);
+  assert.equal(isoWeek(new Date(2027, 0, 4)), 1);
+});
+
+test("the seasons follow the Norwegian year, and jul is all of December to Epiphany", () => {
+  assert.equal(seasonAt(new Date(2026, 10, 30)), "host");
+  assert.equal(seasonAt(new Date(2026, 11, 1)), "jul");
+  assert.equal(seasonAt(new Date(2027, 0, 6)), "jul");
+  assert.equal(seasonAt(new Date(2027, 0, 7)), "vinter");
+  assert.equal(seasonAt(new Date(2027, 2, 1)), "var");
+  assert.equal(seasonAt(new Date(2027, 5, 1)), "sommer");
+  assert.equal(seasonAt(new Date(2027, 8, 1)), "host");
+  assert.ok(SEASONS.every((s) => TEMA.some((t) => t.id === seasonTema(s))), "every season has a theme to offer");
+  assert.equal(temaFor("jul", ""), "jul", "a seasonal theme she picked is kept like any other");
+});
+
+test("a press along the volume bar lands on the nearest step, never past the ends", () => {
+  assert.equal(stepAt(0, 7), 0);
+  assert.equal(stepAt(1, 7), 7);
+  assert.equal(stepAt(0.5, 7), 4);
+  assert.equal(stepAt(0.07, 7), 0);
+  assert.equal(stepAt(0.08, 7), 1);
+  assert.equal(stepAt(-2, 7), 0);
+  assert.equal(stepAt(9, 7), 7);
+});
+
+// ── clock faces and the time in words (2026-11-30) ───────────────────
+import { KLOKKE, klokkeFor, timeInWords } from "./logic.ts";
+
+test("her clock face is hers to choose, with the parent's ?klokke= as the default", () => {
+  assert.equal(klokkeFor(null, ""), "klassisk");
+  assert.equal(klokkeFor(null, "?klokke=laer"), "laer");
+  assert.equal(klokkeFor("romersk", "?klokke=laer"), "romersk");
+  assert.equal(klokkeFor("sbb", ""), "klassisk");
+  assert.equal(new Set(KLOKKE.map((k) => k.id)).size, KLOKKE.length);
+});
+
+test("the time in words, the way a Norwegian second-grader learns it", () => {
+  const t = (h: number, m: number) => timeInWords(new Date(2026, 10, 30, h, m));
+  assert.equal(t(7, 0), "Klokka er sju");
+  assert.equal(t(13, 0), "Klokka er ett");
+  assert.equal(t(0, 0), "Klokka er tolv");
+  assert.equal(t(7, 5), "Klokka er fem over sju");
+  assert.equal(t(7, 10), "Klokka er ti over sju");
+  assert.equal(t(7, 15), "Klokka er kvart over sju");
+  assert.equal(t(7, 20), "Klokka er ti på halv åtte");
+  assert.equal(t(7, 25), "Klokka er fem på halv åtte");
+  assert.equal(t(7, 30), "Klokka er halv åtte");
+  assert.equal(t(7, 35), "Klokka er fem over halv åtte");
+  assert.equal(t(7, 40), "Klokka er ti over halv åtte");
+  assert.equal(t(7, 45), "Klokka er kvart på åtte");
+  assert.equal(t(7, 50), "Klokka er ti på åtte");
+  assert.equal(t(7, 55), "Klokka er fem på åtte");
+  assert.equal(t(12, 45), "Klokka er kvart på ett");
+  assert.equal(t(7, 2), "Klokka er litt over sju");
+  assert.equal(t(7, 13), "Klokka er snart kvart over sju");
+  assert.equal(t(7, 58), "Klokka er snart åtte");
+});
+
+// ── her day and week from the school plan (2026-11-30) ───────────────
+import { countdown, dayHeadline, focusDay, homeworkFor, lessonNow, upcoming } from "./logic.ts";
+import type { Ukeplan } from "./api.ts";
+
+const L = (start: string, end: string, title: string, pause = false) => ({ start, end, title, parts: [title], pause });
+const PLAN: Ukeplan = {
+  weeks: [49], updatedAt: "", reading: [], topics: [], goals: [], messages: [],
+  days: [
+    { date: "2026-11-30", week: 49, ends: "13:00", lessons: [L("08:30", "09:30", "Norsk"), L("09:30", "09:45", "Lillefri", true), L("09:45", "13:00", "Tema")] },
+    { date: "2026-12-01", week: 49, ends: "13:00", lessons: [L("08:30", "13:00", "Engelsk")] },
+    { date: "2026-12-04", week: 49, ends: "12:55", lessons: [L("08:30", "12:55", "Gym")] },
+  ],
+  homework: [
+    { week: 49, due: "2026-12-01", weekly: false, text: "Les side 120", optional: null },
+    { week: 49, due: null, weekly: true, text: "Mattearket", optional: null },
+  ],
+  events: [{ date: "2026-12-01", time: null, title: "Turdag" }, { date: "2026-12-15", time: "17:00", title: "Juleavslutning" }],
+};
+const at2 = (d: number, h: number, m = 0) => new Date(2026, 10, d, h, m);
+
+test("the day to show: today until an hour after school, then the next school day", () => {
+  assert.deepEqual(focusDay(PLAN, at2(30, 7)), { date: "2026-11-30", label: "I dag" });
+  assert.deepEqual(focusDay(PLAN, at2(30, 13, 59)), { date: "2026-11-30", label: "I dag" });
+  assert.deepEqual(focusDay(PLAN, at2(30, 14, 1)), { date: "2026-12-01", label: "I morgen" });
+  // Tuesday afternoon: Wednesday has no plan, so Friday, by name.
+  assert.deepEqual(focusDay(PLAN, new Date(2026, 11, 1, 15)), { date: "2026-12-04", label: "Fredag" });
+  assert.equal(focusDay(PLAN, new Date(2026, 11, 4, 16)), null, "nothing after the last day in the plan");
+  assert.equal(focusDay(null, at2(30, 7)), null);
+});
+
+test("the lesson on now, or the next one; a break counts as now but never as next", () => {
+  const day = PLAN.days[0];
+  assert.deepEqual(lessonNow(day, "08:00"), { now: null, next: 0 });
+  assert.deepEqual(lessonNow(day, "09:00"), { now: 0, next: 2 });
+  assert.deepEqual(lessonNow(day, "09:35"), { now: 1, next: 2 });
+  assert.deepEqual(lessonNow(day, "13:30"), { now: null, next: null });
+});
+
+test("homework due on the day shown, and the week's own", () => {
+  assert.deepEqual(homeworkFor(PLAN, "2026-12-01").map((h) => h.text), ["Les side 120", "Mattearket"]);
+  assert.deepEqual(homeworkFor(PLAN, "2026-11-30").map((h) => h.text), ["Mattearket"]);
+});
+
+test("coming up: the plan's events and julaften, soonest first, with a countdown", () => {
+  const u = upcoming(PLAN, at2(30, 18), 30);
+  assert.deepEqual(u.map((e) => [e.title, countdown(e.date, at2(30, 18))]), [
+    ["Turdag", "i morgen"], ["Juleavslutning", "om 15 dager"], ["Julaften", "om 24 dager"],
+  ]);
+  assert.equal(countdown("2026-11-30", at2(30, 18)), "i dag");
+});
+
+test("the headline on the wall says the one thing worth knowing now", () => {
+  assert.equal(dayHeadline(PLAN, at2(30, 7)), "I dag: Norsk først");
+  assert.equal(dayHeadline(PLAN, at2(30, 9)), "Nå: Norsk · så Tema");
+  assert.equal(dayHeadline(PLAN, at2(30, 15)), "I morgen: Turdag");
+  assert.equal(dayHeadline(null, at2(30, 15)), null);
+});
