@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.11] — 2026-11-30
+
 ### Added
 - An alarm clock on her wall (plan §6). You set the time, on/off, days and how long it may ring
   (1–30 min, 3 by default) in /admin → her kiosk → Oppsett; it is off until you turn it on. She
