@@ -6,12 +6,24 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## v0.9.1 (unreleased)
+## v0.9.1
 
+- **Tag:** `v0.9.1`. CI builds `ghcr.io/abbathon/platebunken:0.9.1` from it; set `PLATEBUNKEN_TAG=0.9.1`. Deploy only after that build is green.
 - **Compose changes:** yes. `volumes.crate` is now `external: true`; the live host already has it
   (2026-11-29). A fresh host must run `docker volume create platebunken-crate` before the first
   `up`.
-- **Schema migration:** no. **`.env` keys:** none.
+- **Schema migration:** no. New data (her school plan, her game rounds) lives in the existing
+  `profile_setting` table.
+- **`.env` keys:** none. (Weather from Home Assistant is a later release.)
+- **After deploy, optional, for the parent:**
+  - Upload the school's ukeplan PDF at `/admin` → Uke (or `pb ukeplan <pdf> --profile <profile id> --write`
+    inside the container). Until one is uploaded, her wall simply has no day line.
+  - Her kiosk already carries `?korarti=1` (Ansible, 2026-11-30), so the Kor Arti' door shows on
+    the first reload.
+- **Rollback:** put `0.9.0` back in `.env` and `up -d`. 0.9.0 ignores the new `profile_setting`
+  keys, so nothing needs restoring.
+- **Kiosk:** nothing required. kiosk-2 has had `kiosk_extra_urls` and the way-home shortcut since
+  2026-11-30.
 
 ## v0.9.0 (deployed 2026-11-29)
 
