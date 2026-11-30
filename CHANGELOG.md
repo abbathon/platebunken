@@ -18,6 +18,12 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - A status pill for both kiosks in the header. Each kiosk now names itself in its report, and the
   server keeps one report per kiosk (they used to overwrite each other).
 - The gate takes the keyboard (digits, Backspace) and has a ⌫ key.
+- "Spiller nå" at the top of each kiosk's first tab (Kø for his, I dag for hers): what plays on
+  that kiosk's speaker, Pause/Fortsett, and the volume in the kiosk's 7 steps under the same
+  ceiling. Polled only while the tab is on screen.
+- Reload the page, restart Chromium or reboot a kiosk from the kiosk panel (reboot takes a second
+  tap; Angre while it waits). The laptop's freeze watch pulls the command within a minute; one
+  not picked up in ten minutes expires.
 
 ### Changed
 - /admin is about one kiosk at a time. A switcher at the top ("kiosk-1 · Bunken hans",

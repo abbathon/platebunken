@@ -11,6 +11,9 @@
 #   2. after {{ kiosk_freeze_recover_after }} TIMEOUTs in a row, saves what a frozen Chromium
 #      looks like from the outside to {{ kiosk_freeze_evidence_dir }}/<time>/ and then restarts
 #      Chromium only — the launcher's loop brings the crate back, no reboot, no parent;
+#   0. first, asks the server whether the parent queued a command from /admin (reload the page,
+#      restart Chromium, reboot) and runs it. The laptop pulls; the server cannot reach in, and
+#      only those three exist (src/server/kioskCommands.ts);
 #   3. between 03:00 and 05:00, restarts Chromium if apt has replaced its binary since it
 #      started (unattended-upgrades runs at 03:30). Chromium on Linux misbehaves after an
 #      in-place upgrade: new renderers no longer match the running browser.
@@ -41,6 +44,9 @@ PROBE = ("JSON.stringify({up: Math.round(performance.now() / 1000),"
          " heapMB: Math.round(performance.memory.usedJSHeapSize / 1e6),"
          " nodes: document.getElementsByTagName('*').length})")
 FRAME_PROBE = "new Promise(r => requestAnimationFrame(() => r('ok')))"
+COMMAND_URL = "{{ kiosk_origin }}/api/device/command?kiosk={{ inventory_hostname | lower }}"
+KIOSK_URL = {{ kiosk_url | to_json }}
+COMMANDS = ("reload", "restart", "reboot")
 
 
 class Timeout(Exception):
@@ -399,6 +405,34 @@ def write_metrics(page_ok, freezes_total, pages=None):
         pass
 
 
+def pending_command():
+    """The command /admin queued for this kiosk, once, or None. Quiet when the server is away."""
+    try:
+        with urllib.request.urlopen(COMMAND_URL, timeout=5) as r:
+            c = json.load(r)
+    except Exception:
+        return None
+    cmd = c.get("command") if isinstance(c, dict) else None
+    return cmd if cmd in COMMANDS else None
+
+
+def run_command(cmd):
+    log(f"COMMAND: {cmd} (from /admin)")
+    if cmd == "reload":
+        # Back to the start page, not location.reload(): she may be inside Kor Arti' or Feide.
+        # Navigation is deferred so the answer gets out before the page goes.
+        try:
+            evaluate(f"setTimeout(() => location.assign({json.dumps(KIOSK_URL)}), 100), 'ok'", timeout=5)
+            return
+        except Exception as e:
+            log(f"COMMAND: reload failed ({type(e).__name__}); restarting Chromium instead")
+            cmd = "restart"
+    if cmd == "restart":
+        restart_chromium()
+    elif cmd == "reboot":
+        run(["systemctl", "reboot"], timeout=30)
+
+
 def main():
     if len(sys.argv) > 1:
         print(evaluate(sys.argv[1], timeout=15))
@@ -410,6 +444,12 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         return  # the previous round is still saving evidence
+
+    cmd = pending_command()
+    if cmd:
+        run_command(cmd)
+        strikes(0)
+        return
 
     frame = "-"
     try:

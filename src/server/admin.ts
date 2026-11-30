@@ -150,6 +150,9 @@ const ADMIN_HTML = `<!doctype html>
   .kiosk-h i { width: 9px; height: 9px; border-radius: 999px; background: var(--yes); flex: none; }
   .kiosk-h i[data-level="warn"] { background: var(--warn); }
   .kiosk-h i[data-level="bad"] { background: var(--hot); }
+  .kiosk-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .kiosk-acts .btn { flex: 1 1 auto; min-height: 40px; padding: 6px 10px; font-size: 13.5px; }
+  .kiosk-cmd { margin: 6px 0 0; font-size: 13px; color: var(--dim); }
 
   /* ── shared atoms ────────────────────────────────────────────── */
   .art { width: 56px; height: 56px; flex: none; border-radius: 7px; object-fit: cover;
@@ -883,6 +886,8 @@ const ADMIN_HTML = `<!doctype html>
       say = "Denne profilen har ingen vegg å vise meldinger på.";
     } else if (/no speaker to play/i.test(raw)) {
       say = "Hun har ingen høyttaler valgt ennå, så prøven kan ikke spilles.";
+    } else if (/unknown kiosk/i.test(raw)) {
+      say = "Den kiosken har ikke meldt fra til serveren, så den kan ikke få beskjeder ennå.";
     } else if (/no speaker chosen for this kiosk/i.test(raw)) {
       say = "Denne kiosken har ingen høyttaler valgt.";
     } else if (/Piper made no audio/i.test(raw)) {
@@ -2374,6 +2379,7 @@ const ADMIN_HTML = `<!doctype html>
         lines.appendChild(p);
       });
       box.appendChild(lines);
+      if (m.kiosk) box.appendChild(kioskActs(m));
       healthPanel.appendChild(box);
     });
     healthBtn.setAttribute("data-level", level);
@@ -2384,6 +2390,61 @@ const ADMIN_HTML = `<!doctype html>
     $("health-word").textContent = word;
     healthBtn.setAttribute("aria-label", word + ". Vis detaljer.");
   }
+  /*
+   * Reload, restart Chromium, reboot: queued here, picked up by the laptop's freeze watch
+   * within a minute (kioskCommands.ts). Reboot takes a second tap. Angre while it waits.
+   */
+  var CMD_WORD = { reload: "Last siden på nytt", restart: "Start nettleseren på nytt", reboot: "Start maskinen på nytt" };
+  var CMD_SOON = { reload: "laster siden på nytt", restart: "starter nettleseren på nytt", reboot: "starter på nytt" };
+  var CMD_DONE = { reload: "laste siden på nytt", restart: "starte nettleseren på nytt", reboot: "starte maskinen på nytt" };
+  function clock(ms) { var d = new Date(ms); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+  function cmdLine(c) {
+    if (!c) return null;
+    var what = CMD_DONE[c.command] || c.command;
+    if (c.state === "waiting") return "Bedt om å " + what + " kl. " + clock(c.queuedAt) + ". Kiosken henter det innen et minutt.";
+    if (c.state === "taken") return "Kiosken hentet «" + what + "» kl. " + clock(c.takenAt) + ".";
+    return "«" + what + "» ble aldri hentet: kiosken svarte ikke på ti minutter. Er den på?";
+  }
+  function kioskActs(m) {
+    var wrap = el("div");
+    var line = cmdLine(m.command);
+    var note = el("p", "kiosk-cmd", line || "");
+    note.hidden = !line;
+    var acts = el("div", "kiosk-acts");
+    ["reload", "restart", "reboot"].forEach(function (cmd) {
+      var b = button("btn", CMD_WORD[cmd]);
+      var timer = null;
+      b.addEventListener("click", function () {
+        if (cmd === "reboot" && !b.classList.contains("armed")) {
+          b.classList.add("armed");
+          b.textContent = "Trykk igjen: start " + m.kiosk + " på nytt";
+          timer = setTimeout(function () { b.classList.remove("armed"); b.textContent = CMD_WORD[cmd]; }, 5000);
+          return;
+        }
+        clearTimeout(timer);
+        b.classList.remove("armed");
+        b.textContent = CMD_WORD[cmd];
+        b.disabled = true;
+        post("/api/review/kiosk-command", { kiosk: m.kiosk, command: cmd }).then(function (q) {
+          note.textContent = cmdLine({ command: cmd, state: "waiting", queuedAt: q.queuedAt });
+          note.hidden = false;
+          toast(m.kiosk + " " + CMD_SOON[cmd] + " innen et minutt.", {
+            action: "Angre", ms: 8000, onAction: function () {
+              post("/api/review/kiosk-command", { kiosk: m.kiosk, cancel: q.id }).then(function () {
+                note.hidden = true;
+                toast("Avbrutt. Kiosken gjør ingenting.", { ms: 2500 });
+              }).catch(function () { toast("For sent: kiosken har allerede hentet det.", { bad: true }); });
+            }
+          });
+        }).catch(function (e) { showError(e.message); }).then(function () { b.disabled = false; });
+      });
+      acts.appendChild(b);
+    });
+    wrap.appendChild(acts);
+    wrap.appendChild(note);
+    return wrap;
+  }
+
   healthBtn.addEventListener("click", function () {
     var open = healthPanel.hidden;
     healthPanel.hidden = !open;
