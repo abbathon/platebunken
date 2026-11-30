@@ -100,6 +100,13 @@ export const TEMA = [
   { id: "rose", name: "Rosé" },
   { id: "papir", name: "Papir" },
   { id: "indigo", name: "Indigo" },
+  // The seasons (seasonAt below): offered in the picker in their own row, the one in season
+  // marked; hers to choose like any other, and kept when the season ends until she changes it.
+  { id: "jul", name: "Jul", season: true },
+  { id: "vinter", name: "Vinter", season: true },
+  { id: "var", name: "Vår", season: true },
+  { id: "sommer", name: "Sommer", season: true },
+  { id: "host", name: "Høst", season: true },
 ] as const;
 export type TemaId = (typeof TEMA)[number]["id"];
 
@@ -123,4 +130,70 @@ export type Rest = "awake" | "drift" | "lytt";
 export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
   if (busy || idleMs < IDLE_MS) return "awake";
   return playing ? "lytt" : "drift";
+}
+
+/**
+ * The wall's title is her name: "Adas vegg". The name is the profile's label, which comes from
+ * the server's environment or the parent's page and never from this repository. A label that
+ * is plainly a placeholder ("child B", "profile_2") is not a name, and the wall stays "Veggen min".
+ * Norwegian genitive: an s, or an apostrophe after a name that already ends in s, x or z.
+ */
+export function wallTitle(label: string | null | undefined): string {
+  const n = (label ?? "").trim();
+  if (!n || /[_\d]/.test(n) || /^(child|profile|barn|profil)\b/i.test(n)) return "Veggen min";
+  return /[sxz]$/i.test(n) ? `${n}' vegg` : `${n}s vegg`;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** 07:05. The 24-hour clock, as every clock in Norway reads. */
+export const digital = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+const DAYS = ["Søndag", "Mandag", "Tirsdag", "Onsdag", "Torsdag", "Fredag", "Lørdag"] as const;
+const MONTHS = ["januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "desember"] as const;
+export const dayName = (d: Date) => DAYS[d.getDay()];
+export const monthName = (d: Date) => MONTHS[d.getMonth()];
+
+/**
+ * "Mandag 30. november". Written out here rather than asked of Intl: the kiosk's Chromium may
+ * not carry the nb locale's data, and a seven-year-old's wall must not read "Monday".
+ */
+export const dateLine = (d: Date) => `${dayName(d)} ${d.getDate()}. ${monthName(d)}`;
+
+/** The hands, in degrees clockwise from twelve. The hour hand creeps, as a real one does. */
+export function clockHands(d: Date): { h: number; m: number; s: number } {
+  const s = d.getSeconds(), m = d.getMinutes() + s / 60, h = (d.getHours() % 12) + m / 60;
+  return { h: h * 30, m: m * 6, s: s * 6 };
+}
+
+/** Monday to Sunday of the week `d` is in, each at midnight. */
+export function weekOf(d: Date): Date[] {
+  const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, i) => new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i));
+}
+
+/** The ISO week number, which is what Norwegian schools and calendars call "uke 49". */
+export function isoWeek(d: Date): number {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+  t.setUTCDate(t.getUTCDate() + 3 - ((t.getUTCDay() + 6) % 7));
+  const jan4 = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));
+  return 1 + Math.round(((t.getTime() - jan4.getTime()) / 86_400_000 - 3 + ((jan4.getUTCDay() + 6) % 7)) / 7);
+}
+
+/** The Norwegian year: jul from 1 December to Epiphany, then winter, spring, summer, autumn. */
+export const SEASONS = ["jul", "vinter", "var", "sommer", "host"] as const;
+export type Season = (typeof SEASONS)[number];
+export function seasonAt(d: Date): Season {
+  const m = d.getMonth(), day = d.getDate();
+  if (m === 11 || (m === 0 && day <= 6)) return "jul";
+  if (m <= 1) return "vinter";
+  if (m <= 4) return "var";
+  if (m <= 7) return "sommer";
+  return "host";
+}
+export const seasonTema = (s: Season): TemaId => s;
+
+/** A press or drag along the volume bar, 0..1 across it, to the nearest of `steps` steps. */
+export function stepAt(fraction: number, steps: number): number {
+  return Math.max(0, Math.min(steps, Math.round(Math.max(0, Math.min(1, fraction)) * steps)));
 }

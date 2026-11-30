@@ -133,6 +133,67 @@
   --aura-1: #2a2c4c; --aura-2: #4a4c8a; --aura-3: #5c4570; --thread: #c9c3ff;
 }
 
+
+/* ── the seasons (logic.ts, seasonAt). Hers to pick like the others; offered once as each
+   one turns. Still paints for a real wall, dressed for the time of year rather than costumed:
+   no clip-art, only colour and, for three of them, a little weather (main.ts, paintWeather). */
+/* Jul: linen and spruce by day, a cranberry for the live mark and candle gold in the light;
+   at dusk the room is spruce-dark and lit by candles. */
+:root[data-tema="jul"], .vg-swatch[data-tema="jul"], .vg-season[data-tema="jul"] {
+  --wall: #e5dfd2; --ink: #163126; --ink-2: #4a5f54; --ring: #163126;
+  --dock: #163126; --dock-key: #f4efe4; --pal: #faf7f1; --pal-hint: #5b6b61; --live: #b3202f;
+  --aura-1: #f7f2e7; --aura-2: #d0a85c; --aura-3: #c07a72; --thread: #163126; --flake: #fffdf8;
+}
+:root[data-lys="kveld"][data-tema="jul"], :root[data-lys="kveld"] .vg-swatch[data-tema="jul"], :root[data-lys="kveld"] .vg-season[data-tema="jul"] {
+  --wall: #13231c; --ink: #f2ecdf; --ink-2: #b4bfad; --ring: #e9c27a;
+  --dock: #0b1611; --dock-key: #e9c27a; --pal: #1e3128; --pal-hint: #a7b4a7; --live: #ff6d6d;
+  --aura-1: #1d3329; --aura-2: #7a6430; --aura-3: #6a2c30; --thread: #e9c27a; --flake: rgb(255 250 235 / .8);
+}
+/* Vinter: frost-white and slate by day; polar night with a trace of nordlys after dark. */
+:root[data-tema="vinter"], .vg-swatch[data-tema="vinter"], .vg-season[data-tema="vinter"] {
+  --wall: #dde4e9; --ink: #172838; --ink-2: #4b5c6d; --ring: #172838;
+  --dock: #172838; --dock-key: #eef3f7; --pal: #f6f9fb; --pal-hint: #56677a; --live: #c03852;
+  --aura-1: #f7fafc; --aura-2: #a6bfd4; --aura-3: #cdd0e3; --thread: #172838; --flake: #ffffff;
+}
+:root[data-lys="kveld"][data-tema="vinter"], :root[data-lys="kveld"] .vg-swatch[data-tema="vinter"], :root[data-lys="kveld"] .vg-season[data-tema="vinter"] {
+  --wall: #121a26; --ink: #e8eef5; --ink-2: #a6b3c3; --ring: #b9dcef;
+  --dock: #0a0f17; --dock-key: #b9dcef; --pal: #1d2736; --pal-hint: #a1aec0; --live: #ff7a92;
+  --aura-1: #1b2636; --aura-2: #2b5a52; --aura-3: #3b3a66; --thread: #b9dcef; --flake: rgb(235 245 255 / .75);
+}
+/* Vår: new birch leaves and blossom. */
+:root[data-tema="var"], .vg-swatch[data-tema="var"], .vg-season[data-tema="var"] {
+  --wall: #dfe3cc; --ink: #22321e; --ink-2: #4e5e47; --ring: #22321e;
+  --dock: #22321e; --dock-key: #f2f5e8; --pal: #f8faf2; --pal-hint: #5b6a53; --live: #c0436a;
+  --aura-1: #f5f7ea; --aura-2: #b2cc88; --aura-3: #e8b6c3; --thread: #22321e; --flake: #f3c3cf;
+}
+:root[data-lys="kveld"][data-tema="var"], :root[data-lys="kveld"] .vg-swatch[data-tema="var"], :root[data-lys="kveld"] .vg-season[data-tema="var"] {
+  --wall: #1c2218; --ink: #ecf0e2; --ink-2: #b0b9a3; --ring: #e8c3cf;
+  --dock: #11150e; --dock-key: #e8c3cf; --pal: #283022; --pal-hint: #a9b39e; --live: #ff7fa3;
+  --aura-1: #263020; --aura-2: #4a6234; --aura-3: #6a3e4c; --thread: #e8c3cf; --flake: rgb(240 190 205 / .6);
+}
+/* Sommer: sea-glass and sun by day; a light summer night, never quite dark. */
+:root[data-tema="sommer"], .vg-swatch[data-tema="sommer"], .vg-season[data-tema="sommer"] {
+  --wall: #d3e1e1; --ink: #11303a; --ink-2: #435f68; --ring: #11303a;
+  --dock: #11303a; --dock-key: #eef6f5; --pal: #f5faf9; --pal-hint: #4f6a72; --live: #d0463a;
+  --aura-1: #f6fbf8; --aura-2: #f0c67e; --aura-3: #86bcc6; --thread: #11303a;
+}
+:root[data-lys="kveld"][data-tema="sommer"], :root[data-lys="kveld"] .vg-swatch[data-tema="sommer"], :root[data-lys="kveld"] .vg-season[data-tema="sommer"] {
+  --wall: #252a3d; --ink: #eeeef6; --ink-2: #b1b3c9; --ring: #f6c78e;
+  --dock: #161927; --dock-key: #f6c78e; --pal: #30354b; --pal-hint: #aaadc4; --live: #ff8a7a;
+  --aura-1: #30364d; --aura-2: #7a5a4a; --aura-3: #3d5e74; --thread: #f6c78e;
+}
+/* Høst: wheat, rust and ochre; a few leaves come down. */
+:root[data-tema="host"], .vg-swatch[data-tema="host"], .vg-season[data-tema="host"] {
+  --wall: #e2d3bd; --ink: #3a2414; --ink-2: #634a37; --ring: #3a2414;
+  --dock: #3a2414; --dock-key: #f7efe3; --pal: #fbf6ee; --pal-hint: #725a47; --live: #a8321e;
+  --aura-1: #f5ebdc; --aura-2: #c9773c; --aura-3: #b99d3e; --thread: #3a2414; --flake: #c46a32;
+}
+:root[data-lys="kveld"][data-tema="host"], :root[data-lys="kveld"] .vg-swatch[data-tema="host"], :root[data-lys="kveld"] .vg-season[data-tema="host"] {
+  --wall: #2a1f17; --ink: #f3e9dc; --ink-2: #c3b09c; --ring: #eab46e;
+  --dock: #1a130d; --dock-key: #eab46e; --pal: #372a20; --pal-hint: #bba895; --live: #ff7a5c;
+  --aura-1: #382a1f; --aura-2: #7a3e1c; --aura-3: #6a5a22; --thread: #eab46e; --flake: #b8602c;
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
@@ -320,8 +381,10 @@ kbd {
 .vg-dock[data-state="idle"] { width: auto; min-height: 56px; padding: 0 24px; justify-content: center; }
 .vg-dock__idle { font-size: 15px; color: var(--dock-ink-2); }
 .vg-dock[data-state="idle"] { gap: 20px; }
-.vg-dock__keys { flex: none; font-size: 12px; color: var(--dock-ink-2); white-space: nowrap; }
-@media (max-width: 1400px) { .vg-dock__keys { display: none; } }
+/* The playing record and its words are one button: pressed, it opens what is playing now. */
+.vg-dock__open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 0 10px 0 0; border-radius: 12px; transition: background .2s; }
+.vg-dock__open:hover { background: rgb(255 255 255 / .06); }
+.vg-dock__open:focus { box-shadow: 0 0 0 3px var(--dock), 0 0 0 6px var(--dock-key); }
 .vg-dock__art { width: 56px; height: 56px; flex: none; border-radius: 8px; overflow: hidden; }
 .vg-dock__txt { flex: 1; min-width: 0; display: grid; gap: 3px; }
 .vg-dock__txt b { font: 600 16px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -341,12 +404,20 @@ kbd {
 .vg-dock__btn:hover { background: rgb(255 255 255 / .16); }
 .vg-dock__btn--main:hover { background: #fff; }
 .vg-dock__btn:focus { box-shadow: 0 0 0 3px var(--dock), 0 0 0 6px var(--dock-key); }
-.vg-vol { display: flex; align-items: flex-end; gap: 3px; height: 22px; flex: none; padding-left: 4px; }
-.vg-vol i { width: 4px; border-radius: 2px; background: rgb(255 255 255 / .2); }
-.vg-vol i:nth-child(1) { height: 30%; } .vg-vol i:nth-child(2) { height: 40%; } .vg-vol i:nth-child(3) { height: 50%; }
-.vg-vol i:nth-child(4) { height: 62%; } .vg-vol i:nth-child(5) { height: 74%; } .vg-vol i:nth-child(6) { height: 86%; }
-.vg-vol i:nth-child(7) { height: 100%; }
-.vg-vol i.on { background: var(--dock-key); }
+/* The volume: quieter · the bar · louder. The bar is the target, not the ends: tall enough to
+   hit with a trackpad, the steps rising left to right so it reads as "more" without a word. */
+.vg-vol { display: flex; align-items: center; gap: 2px; flex: none; height: 48px; padding: 0 4px; border-radius: 12px; color: var(--dock-ink-2); }
+.vg-vol:focus { box-shadow: 0 0 0 3px var(--dock), 0 0 0 6px var(--dock-key); color: var(--dock-ink); }
+.vg-vol__end { width: 34px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: inherit; transition: background .2s, color .2s; }
+.vg-vol__end svg { width: 22px; height: 22px; fill: currentColor; }
+.vg-vol__end:hover { background: rgb(255 255 255 / .1); color: var(--dock-ink); }
+.vg-vol__track { display: flex; align-items: flex-end; gap: 4px; height: 40px; padding: 6px 4px; cursor: pointer; touch-action: none; }
+.vg-vol__track i { width: 9px; border-radius: 3px; background: rgb(255 255 255 / .2); transition: background .15s; pointer-events: none; }
+.vg-vol__track i:nth-child(1) { height: 40%; } .vg-vol__track i:nth-child(2) { height: 50%; } .vg-vol__track i:nth-child(3) { height: 60%; }
+.vg-vol__track i:nth-child(4) { height: 70%; } .vg-vol__track i:nth-child(5) { height: 80%; } .vg-vol__track i:nth-child(6) { height: 90%; }
+.vg-vol__track i:nth-child(7) { height: 100%; }
+.vg-vol__track i.on { background: var(--dock-key); }
+.vg-vol__track:hover i:not(.on) { background: rgb(255 255 255 / .3); }
 
 .vg-eq rect { fill: currentColor; transform-origin: 50% 100%; transform-box: fill-box; animation: eq 1s ease-in-out infinite alternate; }
 .vg-eq rect:nth-child(2) { animation-delay: -.4s; } .vg-eq rect:nth-child(3) { animation-delay: -.7s; }
@@ -489,8 +560,141 @@ kbd {
 .vg-lytt__live { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; font: 600 12px/1 Lexend, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--live); }
 .vg-lytt__live i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 
+
+/* ── the clock ────────────────────────────────────────────────────── */
+/* A real face she is learning to read, with the digital time and the day beside it to check. */
+.vg-top { padding-top: 16px; padding-bottom: 4px; }
+.vg-clock { display: flex; align-items: center; gap: 14px; margin-right: 10px; }
+.vg-clock__face { width: 92px; height: 92px; flex: none; filter: drop-shadow(calc((0.5 - var(--sun)) * 3px) 3px 4px var(--hang)); }
+.vg-clock__rim { fill: color-mix(in oklab, var(--pal) 82%, var(--wall)); stroke: color-mix(in oklab, var(--ink) 14%, transparent); stroke-width: 1.5; }
+.vg-clock__tick { stroke: var(--ink-2); stroke-width: 1; stroke-linecap: round; opacity: .55; }
+.vg-clock__tick.is-hour { stroke: var(--ink); stroke-width: 2.2; opacity: .9; }
+.vg-clock__num { font: 700 12px/1 Lexend, sans-serif; fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+.vg-clock__h, .vg-clock__m, .vg-clock__s { stroke-linecap: round; }
+.vg-clock__h { stroke: var(--ink); stroke-width: 5; }
+.vg-clock__m { stroke: var(--ink); stroke-width: 3.2; }
+.vg-clock__s { stroke: var(--live); stroke-width: 1.4; }
+.vg-clock__pin { fill: var(--live); }
+.vg-clock__txt { display: grid; gap: 3px; }
+.vg-clock__txt b { font: 700 34px/1 Lexend, sans-serif; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.vg-clock__sec { font-weight: 400; color: var(--ink-2); }
+.vg-clock__txt small { font: 500 15px/1.1 Lexend, sans-serif; color: var(--ink-2); white-space: nowrap; }
+@media (max-width: 1500px) { .vg-find span { display: none; } }
+
+/* Titles open the record's own page. The caption already shows on focus; it shows on hover
+   too, and takes the pointer, so a click on the words is a click on the words. */
+.vg-cover:hover .vg-cover__cap { opacity: 1; translate: -50% 0; }
+.vg-cover:hover .vg-cover__cap, .vg-cover:focus .vg-cover__cap { pointer-events: auto; cursor: pointer; }
+.vg-cover__cap:hover { background: color-mix(in oklab, var(--dock) 88%, #fff); }
+.vg-radio__name:hover, .vg-listen__txt:hover b { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+
+/* ── sheets: a record's own page, and what is playing now (main.ts) ── */
+.vg-sheet {
+  position: fixed; z-index: 90; left: 50%; top: 50%; translate: -50% -50%;
+  width: min(1180px, calc(100vw - 96px)); max-height: calc(100vh - 120px);
+  display: grid; grid-template-columns: min(40vh, 440px) minmax(0, 1fr); gap: 44px; align-items: start;
+  padding: 40px; border-radius: 22px; background: var(--pal); color: var(--ink); overflow: hidden;
+  box-shadow: 0 4px 10px rgb(10 18 32 / .15), 0 40px 80px -20px rgb(10 18 32 / .55);
+  animation: sheet .35s cubic-bezier(.16, 1, .3, 1);
+}
+@keyframes sheet { from { opacity: 0; transform: translateY(16px) scale(.985); } }
+.vg-sheet__x {
+  position: absolute; top: 18px; right: 18px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 10px;
+  border-radius: 999px; color: var(--ink-2); font-size: 13px;
+}
+.vg-sheet__x svg { width: 20px; height: 20px; fill: currentColor; }
+.vg-sheet__x:hover { color: var(--ink); background: color-mix(in oklab, var(--ink) 7%, transparent); }
+.vg-sheet__x:focus { color: var(--ink); box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.vg-sheet__art {
+  aspect-ratio: 1; border-radius: 6px; overflow: hidden;
+  box-shadow: calc((0.5 - var(--sun)) * 6px) 6px 10px var(--hang), calc((0.5 - var(--sun)) * 20px) 30px 50px -20px var(--hang-far);
+}
+.vg-sheet__art .vg-sleeve--small { font-size: 72px; }
+.vg-sheet__art--round { border-radius: 50%; }
+.vg-sheet__art--book { aspect-ratio: 2 / 3; width: 72%; justify-self: center; border-radius: 3px 8px 8px 3px; }
+.vg-sheet__main { min-width: 0; display: grid; align-content: start; max-height: calc(100vh - 200px); padding-top: 6px; }
+.vg-sheet__kind { margin: 0 0 10px; font: 600 13px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
+.vg-sheet__h { margin: 0; padding-right: 90px; font: 800 clamp(30px, 2.4vw, 46px)/1.08 Lexend, sans-serif; letter-spacing: -.025em; text-wrap: balance; }
+.vg-sheet__sub { margin: 10px 0 0; font: 400 clamp(17px, 1.2vw, 22px)/1.3 Lexend, sans-serif; color: var(--ink-2); }
+.vg-sheet__prog { display: grid; gap: 8px; margin-top: 26px; }
+.vg-sheet__bar { display: block; height: 6px; border-radius: 3px; background: color-mix(in oklab, var(--ink) 12%, transparent); overflow: hidden; }
+.vg-sheet__bar i { display: block; height: 100%; border-radius: inherit; transform-origin: left; transform: scaleX(0); background: var(--ink); transition: transform 1s linear; }
+.vg-sheet__times { display: flex; justify-content: space-between; font: 500 14px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.vg-sheet__live { color: var(--live); margin: 0; }
+.vg-sheet__live i { background: var(--live); }
+.vg-sheet__ctl { display: flex; align-items: center; gap: 14px; margin-top: 24px; }
+/* The sheet's own controls reuse the dock's, in the sheet's colours. */
+.vg-sheet { --dock: var(--pal); --dock-ink: var(--ink); --dock-ink-2: var(--ink-2); }
+.vg-sheet__btn { width: 52px; height: 52px; background: color-mix(in oklab, var(--ink) 8%, transparent); }
+.vg-sheet__btn:hover { background: color-mix(in oklab, var(--ink) 14%, transparent); }
+.vg-sheet__btn--main { width: 64px; height: 64px; background: var(--ink); color: var(--pal); }
+.vg-sheet__btn--main:hover { background: color-mix(in oklab, var(--ink) 88%, var(--pal)); }
+.vg-sheet__btn--main svg { width: 28px; height: 28px; }
+.vg-sheet__btn:focus, .vg-sheet__play:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.vg-sheet .vg-vol { margin-left: auto; color: var(--ink-2); }
+.vg-sheet .vg-vol:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.vg-sheet .vg-vol__end:hover { background: color-mix(in oklab, var(--ink) 7%, transparent); }
+.vg-sheet .vg-vol__track i { background: color-mix(in oklab, var(--ink) 16%, transparent); }
+.vg-sheet .vg-vol__track i.on { background: var(--ink); }
+.vg-sheet__play {
+  display: inline-flex; align-items: center; gap: 10px; height: 56px; padding: 0 28px 0 22px; border-radius: 999px;
+  background: var(--ink); color: var(--pal); font: 700 18px/1 Lexend, sans-serif;
+}
+.vg-sheet__play svg { width: 24px; height: 24px; fill: currentColor; }
+.vg-sheet__play:hover { background: color-mix(in oklab, var(--ink) 88%, var(--pal)); }
+.vg-tracks {
+  list-style: none; margin: 26px 0 0; padding: 6px 0 0; border-top: 1px solid var(--pal-line);
+  overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ink) 25%, transparent) transparent;
+}
+.vg-track { width: 100%; display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-radius: 10px; transition: background .15s; }
+.vg-track__n { width: 2ch; flex: none; text-align: right; font: 500 15px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.vg-track__t { flex: 1; min-width: 0; font: 500 17px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-track__now { display: none; width: 22px; height: 22px; color: var(--live); }
+.vg-track__now svg { width: 100%; height: 100%; }
+.vg-track[data-playing] .vg-track__now { display: block; }
+.vg-track[data-playing] .vg-track__t { font-weight: 700; }
+.vg-track:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.vg-track:focus { background: var(--ink); color: var(--pal); }
+.vg-track:focus .vg-track__n, .vg-track:focus .vg-track__now { color: inherit; }
+:root[data-lys="kveld"] .vg-track:focus { background: rgb(255 255 255 / .12); color: var(--ink); box-shadow: inset 0 0 0 2px var(--ring); }
+:root[data-lys="kveld"] .vg-sheet__play, :root[data-lys="kveld"] .vg-sheet__btn--main { background: var(--ring); color: var(--pal); }
+
+/* ── the theme picker's second row, and the season offer ──────────── */
+.vg-tema__sub { margin: 18px 4px 12px; font: 600 12px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
+.vg-swatch__name em { margin-left: 6px; padding: 2px 6px; border-radius: 999px; font: 700 10px/1 Lexend, sans-serif; font-style: normal; text-transform: uppercase; letter-spacing: .06em; background: var(--live); color: #fff; vertical-align: 2px; }
+.vg-season {
+  position: fixed; z-index: 60; top: 104px; right: clamp(24px, 4vw, 64px);
+  display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 12px; border-radius: 18px;
+  background: var(--pal); color: var(--ink);
+  box-shadow: 0 4px 10px rgb(10 18 32 / .15), 0 30px 60px -20px rgb(10 18 32 / .5);
+  animation: pal .5s cubic-bezier(.16, 1, .3, 1);
+}
+.vg-season__wall { width: 104px; height: 64px; flex: none; }
+.vg-season__wall i { top: 16px; width: 20px; height: 20px; }
+.vg-season__wall i:nth-child(1) { left: 16px; } .vg-season__wall i:nth-child(2) { left: 42px; } .vg-season__wall i:nth-child(3) { left: 68px; }
+.vg-season__txt { display: grid; gap: 4px; margin-right: 6px; }
+.vg-season__txt b { font: 700 17px/1.1 Lexend, sans-serif; }
+.vg-season__txt small { font-size: 14px; color: var(--ink-2); }
+.vg-season__btn { height: 42px; padding: 0 18px; border-radius: 999px; background: var(--ink); color: var(--pal); font: 700 15px/1 Lexend, sans-serif; }
+.vg-season__btn--no { background: none; color: var(--ink-2); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--ink) 25%, transparent); }
+.vg-season__btn:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+
+/* ── weather for the seasonal themes (main.ts, paintWeather) ──────── */
+.vg-weather { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.vg-weather i {
+  position: absolute; top: -6vh; left: var(--x); width: calc(7px * var(--z)); height: calc(7px * var(--z)); border-radius: 50%;
+  background: var(--flake, #fff); opacity: .7; will-change: transform;
+  animation: fall var(--d) linear var(--t) infinite;
+}
+:root[data-lys="dag"] .vg-weather--snow i { box-shadow: 0 0 0 .5px color-mix(in oklab, var(--ink) 10%, transparent), 0 1px 3px color-mix(in oklab, var(--ink) 18%, transparent); }
+.vg-weather--leaf i, .vg-weather--petal i { width: calc(13px * var(--z)); height: calc(9px * var(--z)); border-radius: 0 80% 0 80%; opacity: .55; animation-name: tumble; }
+.vg-weather--petal i { width: calc(9px * var(--z)); height: calc(7px * var(--z)); border-radius: 60% 0 60% 0; }
+@keyframes fall { 50% { transform: translate(var(--w), 56vh); } to { transform: translate(0, 112vh); } }
+@keyframes tumble { 50% { transform: translate(var(--w), 56vh) rotate(200deg); } to { transform: translate(calc(var(--w) * -.5), 112vh) rotate(380deg); } }
+.vg[data-rest="lytt"] .vg-weather { opacity: .5; transition: opacity 1.4s; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .vg-cover:focus { transform: none; }
-  .vg-silk { display: none; }
+  .vg-silk, .vg-weather { display: none; }
 }

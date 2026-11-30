@@ -82,3 +82,62 @@ test("the wall rests after a quiet minute: it drifts, or listens if something is
   // Never while she is in the middle of something: the palette or the theme picker.
   assert.equal(restFor(IDLE_MS * 5, true, true), "awake");
 });
+
+// ── her name, the clock, the seasons, the volume (2026-11-30) ────────
+import { SEASONS, clockHands, dateLine, digital, isoWeek, seasonAt, seasonTema, stepAt, wallTitle, weekOf } from "./logic.ts";
+
+test("the wall is titled with her name, in Norwegian genitive, and falls back to Veggen min", () => {
+  assert.equal(wallTitle("Ada"), "Adas vegg");
+  assert.equal(wallTitle("Mons"), "Mons' vegg");
+  assert.equal(wallTitle("Max"), "Max' vegg");
+  assert.equal(wallTitle("  Ada  "), "Adas vegg");
+  assert.equal(wallTitle(""), "Veggen min");
+  assert.equal(wallTitle(null), "Veggen min");
+  // An opaque id or a placeholder label is not a name.
+  assert.equal(wallTitle("child B"), "Veggen min");
+});
+
+test("the clock reads like a Norwegian wall clock: 24 hours, weekday and date in words", () => {
+  const d = new Date(2026, 10, 30, 7, 5, 30);
+  assert.equal(digital(d), "07:05");
+  assert.equal(dateLine(d), "Mandag 30. november");
+  assert.equal(dateLine(new Date(2026, 11, 24)), "Torsdag 24. desember");
+  const h = clockHands(d);
+  assert.equal(h.m, (5 + 30 / 60) * 6);
+  assert.equal(h.h, (7 + 5.5 / 60) * 30);
+  assert.equal(h.s, 180);
+});
+
+test("the week starts on Monday and carries its ISO number", () => {
+  const days = weekOf(new Date(2026, 11, 3)); // a Thursday
+  assert.equal(days.length, 7);
+  assert.equal(days[0].getDay(), 1);
+  assert.equal(days[0].getDate(), 30);
+  assert.equal(days[6].getDate(), 6);
+  assert.equal(weekOf(new Date(2026, 10, 29))[0].getDate(), 23, "a Sunday belongs to the week before");
+  assert.equal(isoWeek(new Date(2026, 10, 30)), 49);
+  assert.equal(isoWeek(new Date(2027, 0, 1)), 53);
+  assert.equal(isoWeek(new Date(2027, 0, 4)), 1);
+});
+
+test("the seasons follow the Norwegian year, and jul is all of December to Epiphany", () => {
+  assert.equal(seasonAt(new Date(2026, 10, 30)), "host");
+  assert.equal(seasonAt(new Date(2026, 11, 1)), "jul");
+  assert.equal(seasonAt(new Date(2027, 0, 6)), "jul");
+  assert.equal(seasonAt(new Date(2027, 0, 7)), "vinter");
+  assert.equal(seasonAt(new Date(2027, 2, 1)), "var");
+  assert.equal(seasonAt(new Date(2027, 5, 1)), "sommer");
+  assert.equal(seasonAt(new Date(2027, 8, 1)), "host");
+  assert.ok(SEASONS.every((s) => TEMA.some((t) => t.id === seasonTema(s))), "every season has a theme to offer");
+  assert.equal(temaFor("jul", ""), "jul", "a seasonal theme she picked is kept like any other");
+});
+
+test("a press along the volume bar lands on the nearest step, never past the ends", () => {
+  assert.equal(stepAt(0, 7), 0);
+  assert.equal(stepAt(1, 7), 7);
+  assert.equal(stepAt(0.5, 7), 4);
+  assert.equal(stepAt(0.07, 7), 0);
+  assert.equal(stepAt(0.08, 7), 1);
+  assert.equal(stepAt(-2, 7), 0);
+  assert.equal(stepAt(9, 7), 7);
+});

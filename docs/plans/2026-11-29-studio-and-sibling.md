@@ -555,3 +555,38 @@ automations can be built on it.
   - how a ring that arrives while something else is playing behaves;
   - what happens to a ring that was missed while the server was down: it is skipped, never
     played late.
+
+
+## 7. Veggen, second batch (asked 2026-11-30)
+
+**Built on `feature/veggen-motion`:** clock (analog and 24-hour with seconds, Norwegian date),
+her name as the title (from the profile label, never the repo), a real volume control, a page per
+record (title or I) and per station/podcast/book, the now-playing page (bar or N) with progress,
+previous/next and the track list, and five seasonal themes, offered once as each season turns.
+
+**Decided, not built (needs things only the owner can give):**
+
+- **Week calendar and "Hva skjer i dag?"** Events come from Home Assistant calendar entities. The
+  server reads them with an HA long-lived token over REST (`/api/calendars/<entity>`). Token and
+  entity ids live in `.env` only. The infra session's HA MCP cannot see calendars or ids.
+  "I dag" shows today's events, the weather, flag days and holidays with a countdown (jul, her
+  birthday from `.env`), and a note from the parent set from HA (an MQTT `text` entity, see §6)
+  or /admin, cleared at midnight. Name days only if the list's licence allows it: check first.
+- **Weather from yr.** MET Norway's Locationforecast for her place. Coordinates go in `.env`,
+  never the repo. Follow MET's terms of service (an identifying User-Agent, caching, If-Modified-Since;
+  read them before building). Drawn as a simple icon and words, not a chart.
+- **School timetable.** It arrives as a PDF every two weeks. A small CLI (`platebunken timetable
+  <pdf>`) extracts the table and writes the events to a local HA calendar (`calendar.create_event`),
+  so the week view has one source. Needs a sample PDF to build against.
+- **NRK radio.** Music Assistant's radiobrowser provider already finds the NRK stations
+  (verified 2026-11-30). They go on her radio shelf from /admin like any station; NRK Super and
+  NRK podcasts to check the same way.
+- **Audiobooks.** MA has no audiobook provider configured (verified: jellyfin, qobuz,
+  podcast_index and radiobrowser only, audiobook search returns 0). The options are the owner's:
+  Audiobookshelf as a new MA provider, or a Jellyfin books library if MA's Jellyfin provider serves it
+  (check MA's docs).
+- **Kor Arti'** (korarti.no, Norsk kulturskoleråd's song-learning site, school licence, Feide
+  login). No API, and the licence covers using it on the site. So a door on her wall ("Syng med")
+  opens the site itself in the kiosk, with a way home. Needs the kiosk's Chromium allowlist widened
+  to korarti.no and the Feide login domains, through Ansible and with the owner's go. She logs in
+  herself. No Feide credentials are stored on the kiosk.
