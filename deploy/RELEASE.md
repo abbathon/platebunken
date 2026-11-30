@@ -6,6 +6,18 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.7
+
+- **Tag:** `v0.9.7`. CI builds `ghcr.io/abbathon/platebunken:0.9.7` from it; set `PLATEBUNKEN_TAG=0.9.7`. Deploy only after that build is green.
+- **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none (uses the existing `NOTE_PIN`).
+- **What changes:** `POST /api/review/kiosk-command` refuses to queue without `x-platebunken-pin`
+  = NOTE_PIN (401; 429 after the notes' lockout). /admin asks for that PIN in the kiosk panel.
+- **Kiosk:** no change beyond 0.9.6. Run the 0.9.6 kiosk role only once this is live, so no
+  kiosk ever pulls from an unauthenticated queue.
+- **After deploy, check:** `curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"kiosk":"kiosk-1","command":"reload"}' https://<platebunken-host>/api/review/kiosk-command`
+  prints `401`.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.6` and `up -d` (the queue is open again until 0.9.7 returns).
+
 ## v0.9.6
 
 - **Tag:** `v0.9.6`. CI builds `ghcr.io/abbathon/platebunken:0.9.6` from it; set `PLATEBUNKEN_TAG=0.9.6`. Deploy only after that build is green.
