@@ -118,14 +118,14 @@ async function serve(t: { after: (fn: () => void) => void }, items: Record<strin
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const call = async (path: string, opts: { body?: unknown; profile?: string; cookie?: string; pin?: string } = {}) => {
+  const call = async (path: string, opts: { body?: unknown; profile?: string; cookie?: string; pin?: string; method?: string } = {}) => {
     const headers: Record<string, string> = {};
     if (opts.pin !== undefined) headers["x-platebunken-pin"] = opts.pin;
     if (opts.body !== undefined) headers["content-type"] = "application/json";
     if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
     if (opts.cookie) headers.cookie = opts.cookie;
     const r = await fetch(base + path, {
-      method: opts.body !== undefined ? "POST" : "GET",
+      method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"),
       headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
     const text = await r.text();
@@ -401,6 +401,21 @@ test("a kiosk command is queued from /admin, taken once by that laptop, and show
   assert.equal((await call("/api/device/report")).json.machines[0].command.state, "taken");
   assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", cancel: q.id } })).json.ok, false, "too late for Angre");
   assert.equal((await call("/api/device/command?kiosk=../x")).status, 400);
+});
+
+/* ── Oppsett from the phone: /api/settings?profile= ────────────────── */
+
+test("/admin's Oppsett: each kiosk gets its own themes and settings; the studio and the ceiling stay his and the server's", async (t) => {
+  const { call } = await serve(t);
+  const his = (await call("/api/settings")).json, hers = (await call(`/api/settings?profile=${SIS}`)).json;
+  assert.equal(his.themes[0].id, "natt");
+  assert.equal(hers.themes[0].id, "puss");
+  assert.equal(his.studioAvailable, true);
+  assert.equal(hers.studioAvailable, false, "the record guard acts on his speaker only");
+  const set = (await call(`/api/settings?profile=${SIS}`, { method: "PUT", body: { theme: "indigo", volumeCeiling: 100 } })).json;
+  assert.equal(set.theme, "indigo");
+  assert.equal(set.volumeCeiling, config.volume.ceiling, "never written from a phone");
+  assert.equal((await call("/api/settings")).json.theme, his.theme, "his theme untouched");
 });
 
 /* ── her weather (weather.ts) ─────────────────────────────────────────── */

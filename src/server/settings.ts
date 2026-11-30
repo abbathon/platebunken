@@ -17,6 +17,7 @@ import { settings as readDefault, setSettings as writeDefault } from "../store/c
 import { profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { config } from "./config.ts";
 import { isVoiceName, speakerNumber } from "./speech.ts";
+import { CRATE_THEMES, WALL_THEMES } from "./themeNames.ts";
 
 /**
  * Where a profile's settings live. The default profile (PROFILE_ID) keeps the v3 `setting`
@@ -212,6 +213,10 @@ export function wireSettings(db: DatabaseSync, profileId?: string) {
      * rather than as a control that quietly does nothing.
      */
     sourcesAvailable: SOURCE_AVAILABLE,
+    /** The themes this profile's screen has: his crate's worlds, or the wall's paints (/admin). */
+    themes: isDefaultProfile(profileId) ? CRATE_THEMES : WALL_THEMES,
+    /** The studio's record guard acts on the default profile's speaker only (app.ts, studio.ts). */
+    studioAvailable: isDefaultProfile(profileId),
     /**
      * The child gate's four digits, so the page does not carry its own copy. Sending it is not
      * a leak: it was already compiled into the bundle, and it is a child gate — see config.ts.

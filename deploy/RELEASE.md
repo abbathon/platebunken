@@ -14,7 +14,9 @@ be deployed.
   **`.env` keys:** none.
 - **What changes:** /admin is refined: Uke around her day, undo for every decision, plain errors,
   her shelves (search MA for stations and podcasts), the next record out, Bunken as a cover grid,
-  a status pill for both kiosks, "Spiller nå" per kiosk, and reload/restart/reboot for a kiosk.
+  a status pill for both kiosks, "Spiller nå" per kiosk, reload/restart/reboot for a kiosk, and
+  Oppsett (speaker, theme, studio) for both kiosks. `/api/settings` gains `themes` and
+  `studioAvailable`.
   New routes: `/api/review/now`, `/api/review/kiosk-command`, `/api/device/command`,
   `/api/review/shelves`, `/api/review/unapprove`;
   `/api/review` gains `next`; `GET /api/device/report` gains `machines` (one per kiosk).

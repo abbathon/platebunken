@@ -24,6 +24,10 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - Reload the page, restart Chromium or reboot a kiosk from the kiosk panel (reboot takes a second
   tap; Angre while it waits). The laptop's freeze watch pulls the command within a minute; one
   not picked up in ten minutes expires.
+- Oppsett for both kiosks: speaker, theme and (his kiosk) the studio, from the phone, through the
+  same /api/settings the kiosk's own settings screen writes. The ceiling and the start volume are
+  shown, never offered. A theme or studio change offers "Last siden på nytt nå". Her wall now
+  takes the theme set here as its default; her own pick (T) still wins.
 
 ### Changed
 - /admin is about one kiosk at a time. A switcher at the top ("kiosk-1 · Bunken hans",
