@@ -742,6 +742,27 @@ const ADMIN_HTML = `<!doctype html>
       <label class="check"><input type="checkbox" id="voice-all"> Vis alle språk</label>
       <p class="plan-status" id="voice-status" role="status"></p>
     </div>
+    <div class="note" id="alarm-box" hidden>
+      <label class="check"><input type="checkbox" id="alarm-on"> Vekkerklokke på veggen hennes</label>
+      <div class="note-row" style="align-items: end">
+        <div class="spk">
+          <label class="field-label" for="alarm-time">Klokkeslett</label>
+          <input id="alarm-time" type="time" step="60">
+        </div>
+        <div class="spk">
+          <label class="field-label" for="alarm-len">Ringer i (minutter)</label>
+          <input id="alarm-len" type="number" min="1" max="30" step="1" inputmode="numeric">
+        </div>
+      </div>
+      <div class="field-label" id="alarm-days-h">Dager</div>
+      <div class="seg" id="alarm-days" role="group" aria-labelledby="alarm-days-h">
+        <button type="button" data-v="hverdager">Hverdager</button>
+        <button type="button" data-v="alle">Alle dager</button>
+        <button type="button" data-v="helg">Helg</button>
+      </div>
+      <p class="hint">Hun velger selv på veggen om lyd, lys eller begge vekker henne, og hvilken kanal eller plate. Lyset starter ti minutter før. Slumre gir ni minutter til.</p>
+      <p class="plan-status" id="alarm-status" role="status"></p>
+    </div>
     <form class="note" id="shelf-box" autocomplete="off" hidden>
       <label for="shelf-q">Hyllene hennes</label>
       <div class="seg" id="shelf-kind" role="group" aria-label="Hylle">
@@ -3126,6 +3147,47 @@ const ADMIN_HTML = `<!doctype html>
     }).catch(function (e) { shelfStatus.textContent = sayError("Søket feilet. ", e.message); });
   });
   function paintSettingsShown() { /* each card hides itself; the tab stays */ }
+  /* ── her alarm clock (plan §6; alarmRunner.ts) ── */
+  var alarmBox = $("alarm-box"), alarmStatus = $("alarm-status");
+  var ALARM_PHASE = { ringer: "Ringer nå.", slumrer: "Slumrer nå.", lyser: "Veggen lyser opp nå." };
+  var ALARM_DAY = ["søn", "man", "tir", "ons", "tor", "fre", "lør"];
+  function paintAlarm(a) {
+    alarmBox.hidden = false;
+    $("alarm-on").checked = a.enabled;
+    $("alarm-time").value = a.time;
+    $("alarm-len").value = a.maxRingMinutes;
+    segPaint($("alarm-days"), a.days);
+    var next = a.nextRing ? new Date(a.nextRing) : null;
+    alarmStatus.textContent = ALARM_PHASE[a.phase] || (a.enabled && next
+      ? "Neste: " + ALARM_DAY[next.getDay()] + " " + String(next.getHours()).padStart(2, "0") + ":" + String(next.getMinutes()).padStart(2, "0") + "."
+      : "Av.");
+  }
+  function loadAlarm() {
+    if (!weekProfile) return;
+    getJSON("/api/review/alarm?profile=" + encodeURIComponent(weekProfile)).then(paintAlarm).catch(function () { alarmBox.hidden = true; });
+  }
+  function saveAlarm(patch) {
+    if (!weekProfile) return;
+    alarmStatus.textContent = "Lagrer …";
+    fetch("/api/review/alarm?profile=" + encodeURIComponent(weekProfile), {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch),
+    }).then(function (r) {
+      return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (out) {
+        if (!r.ok) throw new Error(out.error || "HTTP " + r.status);
+        paintAlarm(out);
+      });
+    }).catch(function (e) { alarmStatus.textContent = sayError("Ikke lagret. ", e.message); });
+  }
+  $("alarm-on").addEventListener("change", function () { saveAlarm({ enabled: $("alarm-on").checked }); });
+  $("alarm-time").addEventListener("change", function () { if ($("alarm-time").value) saveAlarm({ time: $("alarm-time").value }); });
+  $("alarm-len").addEventListener("change", function () {
+    var n = Math.round(Number($("alarm-len").value));
+    if (n >= 1 && n <= 30) saveAlarm({ maxRingMinutes: n }); else alarmStatus.textContent = "Mellom 1 og 30 minutter.";
+  });
+  Array.prototype.forEach.call($("alarm-days").children, function (b) {
+    b.addEventListener("click", function () { saveAlarm({ days: b.getAttribute("data-v") }); });
+  });
+
   function loadVoice() {
     if (!weekProfile) return;
     getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(function (out) { voicePick.textContent = ""; voiceAll.checked = false; paintVoice(out); paintSettingsShown(); }).catch(function () { voiceBox.hidden = true; paintSettingsShown(); });
@@ -3163,6 +3225,7 @@ const ADMIN_HTML = `<!doctype html>
     loadNote();
     loadPlan();
     loadVoice();
+    loadAlarm();
     shelfResults.textContent = ""; shelfStatus.textContent = ""; $("shelf-hits-h").hidden = true;
     loadShelves();
     var seq = ++weekSeq;

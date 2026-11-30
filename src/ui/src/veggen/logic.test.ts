@@ -332,3 +332,12 @@ test("a new note reads itself once, the first time she wakes the wall, 07 to 19,
   assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 19, 0), false), false, "dusk on the wall: no voice");
   assert.equal(shouldAutoRead(null, null, day, false), false);
 });
+
+/* ── the alarm chip (alarmWhen) ─────────────────────────────────────── */
+import { alarmWhen } from "./logic.ts";
+
+test("the alarm chip: just the time for the next 24 hours, the day's short name before it after that", () => {
+  const now = new Date(2026, 11, 7, 20, 0); // Monday evening
+  assert.equal(alarmWhen(new Date(2026, 11, 8, 6, 45).getTime(), now), "06:45");
+  assert.equal(alarmWhen(new Date(2026, 11, 12, 8, 0).getTime(), now), "lør 08:00");
+});

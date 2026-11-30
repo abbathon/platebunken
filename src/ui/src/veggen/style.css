@@ -1040,3 +1040,138 @@ kbd {
   .vg-cover:focus { transform: none; }
   .vg-silk, .vg-weather { display: none; }
 }
+
+
+/* ── the alarm (main.ts, plan §6) ─────────────────────────────────────
+   One sunrise, used three times: the chip's bell, the dawn over her wall, and the morning
+   scene. Its colours are the same in every paint (the sun is not a theme): a low amber, a
+   rose above it, and the theme's own day wall at the top, so the morning still feels like
+   her room. */
+:root {
+  --dawn-low: #f3a35c;
+  --dawn-mid: #f4c9a6;
+  --dawn-ink: #2a1a12;
+  --dawn-ink-2: #6b4a38;
+}
+
+/* the chip beside the clock: the next ring, only while the alarm is on */
+.vg-alarm {
+  display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px 0 12px; margin-right: 4px;
+  border-radius: 999px; background: var(--chip); color: var(--ink);
+  font: 600 18px/1 Lexend, sans-serif; font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 2px var(--hang), inset 0 0 0 1px var(--chip-line); transition: background .2s;
+}
+.vg-alarm svg { width: 22px; height: 22px; fill: currentColor; }
+.vg-alarm:hover { background: var(--chip-focus); }
+.vg-alarm:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+
+/* the dawn: the dusk lifting off a day wall, with the light coming up from the floor */
+.vg-dawn { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; }
+.vg-dawn[hidden] { display: none; }
+.vg-dawn__veil { position: absolute; inset: 0; background: #0d1119; }
+.vg-dawn__glow {
+  position: absolute; inset: 0; opacity: 0;
+  background:
+    radial-gradient(60% 55% at 50% 100%, color-mix(in oklab, var(--dawn-low) 85%, transparent), transparent 72%),
+    radial-gradient(120% 70% at 50% 110%, color-mix(in oklab, var(--dawn-mid) 55%, transparent), transparent 70%);
+  mix-blend-mode: screen;
+}
+
+/* the morning scene: over everything while it rings or slumbers */
+.vg-wake {
+  position: fixed; inset: 0; z-index: 110; display: grid; place-items: center; overflow: hidden;
+  color: var(--dawn-ink);
+  background: linear-gradient(to top, var(--dawn-low) 0%, var(--dawn-mid) 38%, var(--wall) 92%);
+  animation: vg-wake-in 1.4s cubic-bezier(.16, 1, .3, 1);
+}
+.vg-wake.is-quiet-in { animation: none; }
+.vg-wake.is-leaving { animation: vg-wake-out .7s cubic-bezier(.5, 0, .75, 0) forwards; pointer-events: none; }
+@keyframes vg-wake-in { from { opacity: 0; filter: brightness(.35) saturate(.6); } }
+@keyframes vg-wake-out { to { opacity: 0; filter: blur(6px); } }
+.vg-wake__sky { position: absolute; inset: 0; pointer-events: none; }
+/* the sun: a soft disc rising behind the words; it stops rising while she slumbers */
+.vg-wake__sun {
+  position: absolute; left: 50%; bottom: -34vmin; width: 78vmin; height: 78vmin; translate: -50% 0; border-radius: 50%;
+  background: radial-gradient(circle, #fff3d8 0%, #ffd79a 34%, color-mix(in oklab, var(--dawn-low) 70%, transparent) 58%, transparent 71%);
+  animation: vg-sun-rise 3min cubic-bezier(.25, .1, .25, 1) forwards;
+}
+.vg-wake[data-phase="slumrer"] .vg-wake__sun { animation-play-state: paused; opacity: .7; transition: opacity 2s; }
+@keyframes vg-sun-rise { from { transform: translateY(18vmin); } to { transform: translateY(-8vmin); } }
+
+.vg-wake__body { position: relative; display: grid; justify-items: center; gap: 6px; padding: 0 24px; text-align: center; }
+.vg-wake__hi { margin: 0; font: 600 clamp(26px, 2.4vw, 40px)/1.1 Lexend, sans-serif; color: var(--dawn-ink-2); }
+.vg-wake__time {
+  margin: 0; font: 800 clamp(120px, 16vw, 260px)/.92 Lexend, sans-serif; letter-spacing: -.04em;
+  font-variant-numeric: tabular-nums; color: var(--dawn-ink);
+}
+.vg-wake__line {
+  display: flex; align-items: center; gap: 10px; min-height: 32px; margin: 10px 0 0;
+  font: 500 clamp(18px, 1.5vw, 24px)/1.2 Lexend, sans-serif; color: var(--dawn-ink-2);
+}
+.vg-wake__line svg { width: 22px; height: 22px; fill: currentColor; }
+.vg-wake__btns { display: flex; gap: 20px; margin-top: clamp(28px, 5vh, 56px); }
+.vg-wake__btn {
+  display: grid; justify-items: start; align-content: center; gap: 6px; min-width: 260px; min-height: 120px; padding: 20px 28px;
+  border-radius: 24px; text-align: left; color: var(--dawn-ink);
+  background: rgb(255 250 244 / .62);
+  box-shadow: 0 2px 4px rgb(80 40 10 / .12), 0 24px 48px -18px rgb(80 40 10 / .45), inset 0 0 0 1px rgb(255 255 255 / .5);
+  transition: background .2s, transform .2s cubic-bezier(.16, 1, .3, 1);
+}
+.vg-wake__btn span { font: 800 34px/1 Lexend, sans-serif; letter-spacing: -.02em; }
+.vg-wake__btn small { font: 500 16px/1 Lexend, sans-serif; color: var(--dawn-ink-2); }
+.vg-wake__btn--stop small { color: rgb(255 246 236 / .72); }
+.vg-wake__btn kbd { --kbd: rgb(42 26 18 / .1); margin-top: 6px; }
+.vg-wake__btn:hover { background: rgb(255 250 244 / .85); transform: translateY(-2px); }
+.vg-wake__btn--stop { background: var(--dawn-ink); color: #fff6ec; }
+.vg-wake__btn--stop kbd { --kbd: rgb(255 246 236 / .16); }
+.vg-wake__btn--stop:hover { background: color-mix(in oklab, var(--dawn-ink) 86%, #fff); }
+.vg-wake__btn:focus-visible { outline: none; box-shadow: 0 0 0 4px var(--dawn-mid), 0 0 0 8px var(--dawn-ink); }
+@media (prefers-reduced-motion: reduce) {
+  .vg-wake, .vg-wake.is-leaving, .vg-wake__sun { animation: none; }
+}
+
+/* the clock sheet's Vekkerklokka: the clock steps back to make room */
+.vg-sheet--clock:has(.vg-wakeset) { grid-template-columns: min(30vh, 300px) minmax(0, 1fr); row-gap: 28px; }
+.vg-wakeset {
+  grid-column: 1 / -1; min-width: 0; display: grid; gap: 18px; padding-top: 26px;
+  border-top: 1px solid var(--pal-line);
+}
+.vg-wakeset--off { display: flex; align-items: center; gap: 12px; color: var(--ink-2); }
+.vg-wakeset--off svg { width: 24px; height: 24px; fill: currentColor; }
+.vg-wakeset--off p { margin: 0; font: 500 18px/1.3 Lexend, sans-serif; }
+.vg-wakeset__h { display: flex; align-items: baseline; gap: 12px; margin: 0; font: 700 24px/1 Lexend, sans-serif; letter-spacing: -.01em; }
+.vg-wakeset__h svg { width: 24px; height: 24px; fill: currentColor; align-self: center; }
+.vg-wakeset__h b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.vg-wakeset__h small { font: 500 17px/1 Lexend, sans-serif; color: var(--ink-2); }
+.vg-wakeset__row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 18px; }
+.vg-wakeset__q { margin: 0; font: 600 16px/1.2 Lexend, sans-serif; color: var(--ink-2); }
+.vg-wakeset__note { margin: 0 0 0 168px; font: 500 16px/1.4 Lexend, sans-serif; color: var(--ink-2); }
+.vg-wakeset__opts { display: flex; gap: 12px; }
+.vg-wakeset__opt {
+  display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 22px 0 16px; border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 7%, transparent); color: var(--ink); font: 700 18px/1 Lexend, sans-serif;
+  transition: background .2s;
+}
+.vg-wakeset__ico { display: flex; }
+.vg-wakeset__ico svg { width: 22px; height: 22px; fill: currentColor; }
+.vg-wakeset__opt:hover { background: color-mix(in oklab, var(--ink) 13%, transparent); }
+.vg-wakeset__opt[aria-checked="true"] { background: var(--ink); color: var(--pal); }
+.vg-wakeset__opt:focus, .vg-wakeset__src:focus { outline: none; box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.vg-wakeset__srcs {
+  display: flex; gap: 14px; overflow-x: auto; padding: 8px 6px 10px; margin: -8px -6px -10px;
+  scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ink) 25%, transparent) transparent;
+}
+.vg-wakeset__src { flex: none; display: grid; justify-items: center; gap: 8px; width: 104px; padding: 6px; border-radius: 14px; }
+.vg-wakeset__src:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.vg-wakeset__art {
+  position: relative; display: grid; place-items: center; width: 80px; height: 80px; border-radius: 6px; overflow: hidden;
+  box-shadow: calc((0.5 - var(--sun)) * 3px) 3px 6px var(--hang);
+}
+.vg-wakeset__src.is-round .vg-wakeset__art { border-radius: 50%; }
+.vg-wakeset__art .vg-img { width: 100%; height: 100%; object-fit: cover; }
+.vg-wakeset__art .vg-sleeve { width: 100%; height: 100%; }
+.vg-wakeset__hello { display: grid; place-items: center; width: 100%; height: 100%; background: linear-gradient(to top, var(--dawn-low), var(--dawn-mid)); color: var(--dawn-ink); }
+.vg-wakeset__hello svg { width: 34px; height: 34px; fill: currentColor; }
+.vg-wakeset__name { max-width: 100%; font: 600 14px/1.2 Lexend, sans-serif; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vg-wakeset__src[aria-checked="true"] .vg-wakeset__art { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ink); }
+.vg-wakeset__src[aria-checked="true"] .vg-wakeset__name { font-weight: 800; }

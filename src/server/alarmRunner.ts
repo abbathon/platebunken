@@ -36,6 +36,8 @@ export interface AlarmView {
   nextRing: number | null;
   /** While the wall's sunrise runs: when it is fully up. */
   lightFullAt: number | null;
+  /** When the alarm last only chimed over something already playing (the wall says "God morgen!"). */
+  chimedAt: number | null;
 }
 
 interface Sound { player: string; since: number; herLevel: number; restore: number | null }
@@ -52,6 +54,7 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
   const states = new Map<string, AlarmState>();
   const light = new Map<string, number>();
   const sounds = new Map<string, Sound>();
+  const chimed = new Map<string, number>();
   let busy = false;
 
   const isDefault = (pid: string) => pid === config.profile.id;
@@ -120,6 +123,7 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
         case "light": light.set(pid, e.fullAt); break;
         case "sound": await startSound(pid, source, now); break;
         case "chime": {
+          chimed.set(pid, now);
           const player = playerOf(pid);
           if (player && speaker.canPlay()) await greet(pid, player);
           break;
@@ -183,7 +187,7 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
     view(pid) {
       // The loop ticks every few seconds, so the machine's own state is current enough.
       const s = stateOf(pid);
-      return { phase: s.phase, nextRing: s.ringAt, lightFullAt: light.get(pid) ?? null };
+      return { phase: s.phase, nextRing: s.ringAt, lightFullAt: light.get(pid) ?? null, chimedAt: chimed.get(pid) ?? null };
     },
   };
 }
