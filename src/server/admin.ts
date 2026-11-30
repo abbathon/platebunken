@@ -2347,6 +2347,8 @@ const ADMIN_HTML = `<!doctype html>
    * page when it next loads, so a save offers that reload straight away (kioskCommands.ts).
    */
   var kset = { box: $("kset"), player: $("kset-player"), theme: $("kset-theme"), status: $("kset-status"), reload: $("kset-reload") };
+  var ksetPin = pinField();
+  kset.box.insertBefore(ksetPin, kset.reload);
   var ksetNow = null, ksetSeq = 0, ksetReload = false;
   function ksetPath(p) { return forScope(p); }
   function loadKset() {
@@ -2476,7 +2478,8 @@ const ADMIN_HTML = `<!doctype html>
     var kiosk = kioskOf[scope || defaultId];
     if (!kiosk) return;
     kset.reload.disabled = true;
-    post("/api/review/kiosk-command", { kiosk: kiosk, command: "reload" }).then(function () {
+    sendKioskCommand(kiosk, "reload", ksetPin, function (t) { kset.status.textContent = t; }).then(function (q) {
+      if (!q) return;
       kset.reload.hidden = true; ksetReload = false;
       kset.status.textContent = kiosk + " laster siden på nytt innen et minutt.";
     }).catch(function (e) { showError(e.message); }).then(function () { kset.reload.disabled = false; });
@@ -2581,12 +2584,54 @@ const ADMIN_HTML = `<!doctype html>
     if (c.state === "taken") return "Kiosken hentet «" + what + "» kl. " + clock(c.takenAt) + ".";
     return "«" + what + "» ble aldri hentet: kiosken svarte ikke på ti minutter. Er den på?";
   }
+  /*
+   * Queue a kiosk command with NOTE_PIN (the server refuses without it: the LAN may hold guest
+   * devices). The PIN is the one notes use and is remembered the same way. With none stored,
+   * the PIN field is shown and the parent taps again; a wrong one is forgotten and asked for anew.
+   * Resolves to the queued command, or null when it was not sent.
+   */
+  function sendKioskCommand(kiosk, cmd, pinEl, say) {
+    var pin = storedPin() || pinEl.value.trim();
+    if (!pin) {
+      pinEl.hidden = false; pinEl.focus();
+      say("Skriv PIN for meldinger, og trykk igjen.");
+      return Promise.resolve(null);
+    }
+    return fetch("/api/review/kiosk-command", {
+      method: "POST", headers: { "content-type": "application/json", "x-platebunken-pin": pin },
+      body: JSON.stringify({ kiosk: kiosk, command: cmd })
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }).then(function (out) {
+        if (r.status === 401) {
+          try { localStorage.removeItem("pb.note.pin"); } catch (e) { /* storage blocked */ }
+          pinEl.value = ""; pinEl.hidden = false; pinEl.focus();
+          say("Feil PIN for meldinger. Prøv igjen.");
+          return null;
+        }
+        if (!out.ok) throw new Error(out.error || "Noe gikk galt.");
+        try { localStorage.setItem("pb.note.pin", pin); } catch (e) { /* asked again next time */ }
+        pinEl.value = ""; pinEl.hidden = true;
+        return out;
+      });
+    }, function (e) { throw new Error("Ingen kontakt med serveren: " + e.message); });
+  }
+  function pinField() {
+    var i = el("input", "field");
+    i.type = "password"; i.inputMode = "numeric"; i.autocomplete = "off"; i.maxLength = 12;
+    i.placeholder = "PIN for meldinger";
+    i.setAttribute("aria-label", "PIN for meldinger, ikke koden for å åpne siden");
+    i.hidden = true;
+    return i;
+  }
+
   function kioskActs(m) {
     var wrap = el("div");
     var line = cmdLine(m.command);
     var note = el("p", "kiosk-cmd", line || "");
     note.hidden = !line;
     var acts = el("div", "kiosk-acts");
+    var pinEl = pinField();
+    function say(t) { note.textContent = t; note.hidden = false; }
     ["reload", "restart", "reboot"].forEach(function (cmd) {
       var b = button("btn", CMD_WORD[cmd]);
       var timer = null;
@@ -2601,7 +2646,8 @@ const ADMIN_HTML = `<!doctype html>
         b.classList.remove("armed");
         b.textContent = CMD_WORD[cmd];
         b.disabled = true;
-        post("/api/review/kiosk-command", { kiosk: m.kiosk, command: cmd }).then(function (q) {
+        sendKioskCommand(m.kiosk, cmd, pinEl, say).then(function (q) {
+          if (!q) return;
           note.textContent = cmdLine({ command: cmd, state: "waiting", queuedAt: q.queuedAt });
           note.hidden = false;
           toast(m.kiosk + " " + CMD_SOON[cmd] + " innen et minutt.", {
@@ -2617,6 +2663,8 @@ const ADMIN_HTML = `<!doctype html>
       acts.appendChild(b);
     });
     wrap.appendChild(acts);
+    pinEl.style.marginTop = "8px";
+    wrap.appendChild(pinEl);
     wrap.appendChild(note);
     return wrap;
   }
