@@ -302,6 +302,13 @@ const ADMIN_HTML = `<!doctype html>
   .plan-up { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 0 0; }
   .plan-up .btn { cursor: pointer; }
   .plan-status { color: var(--dim); font-size: 13.5px; line-height: 1.5; }
+  .note { display: grid; gap: 8px; margin: 18px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .note label { font-weight: 600; font-size: 14px; }
+  .note textarea, .note input { font: inherit; color: inherit; background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; box-sizing: border-box; }
+  .note textarea { resize: vertical; min-height: 64px; }
+  .note-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .note-row input { flex: 1 1 160px; width: auto; }
+  .note-count { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .week-row { flex-wrap: wrap; }
   .week-row .meta { flex: 1 1 140px; }
   .week-btns { display: flex; gap: 6px; flex: none; }
@@ -522,6 +529,17 @@ const ADMIN_HTML = `<!doctype html>
     <input id="plan-file" type="file" accept="application/pdf,.pdf" hidden>
     <span class="plan-status" id="plan-status" role="status"></span>
   </div>
+  <form class="note" id="note-form" autocomplete="off">
+    <label for="note-text">Melding på veggen i dag</label>
+    <textarea id="note-text" maxlength="200" rows="2" placeholder="Husk gymtøy! Middag kl. 17."></textarea>
+    <div class="note-row">
+      <input id="note-from" maxlength="30" placeholder="Fra (valgfritt): pappa" aria-label="Fra">
+      <span class="note-count" id="note-count">0/200</span>
+      <button class="btn yes" type="submit">Send</button>
+      <button class="btn" type="button" id="note-clear">Fjern</button>
+    </div>
+    <p class="plan-status" id="note-status" role="status"></p>
+  </form>
   <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
   <div id="week-body"><p class="empty">Laster…</p></div>
 </section>
@@ -2001,8 +2019,45 @@ const ADMIN_HTML = `<!doctype html>
       }).catch(function (e) { status.textContent = "Kunne ikke sende planen: " + e.message; });
   });
 
+  /**
+   * The note on her wall today (plan §7b): one at a time, gone at midnight, read aloud on her
+   * player. The sender is remembered on this phone only. The status says whether she has heard
+   * it and whether the voice could read it, so a note that was never spoken is seen here.
+   */
+  var noteText = $("note-text"), noteFrom = $("note-from"), noteStatus = $("note-status");
+  try { noteFrom.value = localStorage.getItem("pb.note.from") || ""; } catch (e) { /* storage blocked */ }
+  function hm(iso) { var d = new Date(iso); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
+  function countNote() { $("note-count").textContent = noteText.value.length + "/200"; }
+  noteText.addEventListener("input", countNote);
+  function paintNote(out) {
+    var n = out && out.note;
+    if (!n) { noteStatus.textContent = "Ingen melding i dag."; return; }
+    noteStatus.textContent = "På veggen: «" + n.text + "»" + (n.from ? " Fra " + n.from + "." : "") +
+      (n.heardAt ? " Hørt kl. " + hm(n.heardAt) + "." : " Ikke hørt ennå.") +
+      (n.spoken ? (n.spoken.ok ? " Lest opp kl. " + hm(n.spoken.at) + "." : " Ikke lest opp (kl. " + hm(n.spoken.at) + ").") : "") +
+      (out.speech ? "" : " Opplesing er av.");
+  }
+  function loadNote() {
+    if (!weekProfile) return;
+    getJSON("/api/review/note?profile=" + encodeURIComponent(weekProfile)).then(paintNote).catch(function () { noteStatus.textContent = ""; });
+  }
+  function sendNote(text) {
+    var from = noteFrom.value.trim();
+    try { localStorage.setItem("pb.note.from", from); } catch (e) { /* storage blocked */ }
+    noteStatus.textContent = "Sender …";
+    post("/api/review/note?profile=" + encodeURIComponent(weekProfile), { text: text, from: from || null }).then(function () {
+      noteText.value = ""; countNote(); loadNote();
+    }).catch(function (e) { noteStatus.textContent = "Ikke sendt: " + e.message; });
+  }
+  $("note-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (weekProfile && noteText.value.trim()) sendNote(noteText.value);
+  });
+  $("note-clear").addEventListener("click", function () { if (weekProfile) sendNote(""); });
+
   function loadWeek() {
     if (!weekProfile) return;
+    loadNote();
     var seq = ++weekSeq;
     getJSON("/api/review/digest?days=7&profile=" + encodeURIComponent(weekProfile)).then(function (d) {
       if (seq === weekSeq) renderWeek(d);

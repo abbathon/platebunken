@@ -827,6 +827,21 @@ kbd {
 .vg-today__dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 4px color-mix(in oklab, var(--live) 20%, transparent); }
 .vg-today:hover { background: var(--chip-focus); }
 .vg-today:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+/* an unheard note: the dot breathes until she has heard it or opened the day */
+.vg-today[data-note] .vg-today__dot { animation: vg-note-dot 1.6s ease-in-out infinite; }
+@keyframes vg-note-dot { 50% { box-shadow: 0 0 0 8px color-mix(in oklab, var(--live) 8%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .vg-today[data-note] .vg-today__dot { animation: none; } }
+
+/* the parent's note (plan §7b) */
+.vg-note { display: grid; gap: 12px; padding: 16px 18px; border-radius: 14px; background: color-mix(in oklab, var(--live) 8%, var(--pal)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--live) 22%, transparent); }
+.vg-note.is-new { box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--live) 55%, transparent); }
+.vg-note__text { margin: 0; font: 600 21px/1.4 Lexend, sans-serif; text-wrap: pretty; }
+.vg-note__speak {
+  justify-self: start; display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px 9px 12px; border-radius: 999px;
+  background: var(--ink); color: var(--pal); font: 600 15px/1 Lexend, sans-serif;
+}
+.vg-note__speak svg { width: 20px; height: 20px; fill: currentColor; }
+.vg-note__speak:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
 @media (max-width: 1700px) { .vg-today kbd { display: none; } }
 
 .vg-sheet--day { grid-template-columns: minmax(0, 1fr); width: min(1320px, calc(100vw - 96px)); }
