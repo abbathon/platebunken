@@ -176,6 +176,16 @@ export function reviewQueue(db: DatabaseSync): QueueEntry[] {
   }));
 }
 
+/** How many records wait for a decision, and how many of those carry a flag (/metrics). */
+export function reviewCounts(db: DatabaseSync): { waiting: number; flagged: number } {
+  const r = db.prepare(
+    `SELECT COUNT(*) AS waiting,
+            COALESCE(SUM(EXISTS (SELECT 1 FROM flag f WHERE f.uri = c.uri)), 0) AS flagged
+       FROM candidate c WHERE c.decision IS NULL`,
+  ).get() as { waiting: number; flagged: number };
+  return { waiting: Number(r.waiting), flagged: Number(r.flagged) };
+}
+
 /**
  * The gate. Approving does not release: the album is in the crate's future, not yet in the
  * crate. `release()` decides when it appears, so a dozen approvals on a Sunday still arrive

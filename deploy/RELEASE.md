@@ -6,6 +6,17 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.8
+
+- **Tag:** `v0.9.8`. CI builds `ghcr.io/abbathon/platebunken:0.9.8` from it; set `PLATEBUNKEN_TAG=0.9.8`. Deploy only after that build is green.
+- **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.
+- **What changes:** new `GET /metrics` (Prometheus text, counts only, no names or titles). For
+  the infra repo to scrape on the LAN; adding the scrape target and rule is the infra side's.
+- **Kiosk:** no change. (0.9.6's kiosk role run is still due once 0.9.7 or later is live.)
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.7` and `up -d`.
+- **After deploy, check:** `curl -s https://<platebunken-host>/metrics` shows `platebunken_up 1`
+  and the release in `platebunken_build_info`.
+
 ## v0.9.7
 
 - **Tag:** `v0.9.7`. CI builds `ghcr.io/abbathon/platebunken:0.9.7` from it; set `PLATEBUNKEN_TAG=0.9.7`. Deploy only after that build is green.

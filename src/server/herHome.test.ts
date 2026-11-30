@@ -423,6 +423,27 @@ test("/admin's Oppsett: each kiosk gets its own themes and settings; the studio 
   assert.equal((await call("/api/settings")).json.theme, his.theme, "his theme untouched");
 });
 
+/* ── /metrics for the infra repo's Prometheus ──────────────────────────── */
+
+test("/metrics: the review queue and its flagged records as counts, and nothing that names a record", async (t) => {
+  const { db, call } = await serve(t);
+  const before = (await call("/metrics")).text;
+  assert.match(before, /^platebunken_up 1$/m);
+  assert.match(before, /^platebunken_build_info\{version="[0-9.]+"\} 1$/m);
+  assert.match(before, /^platebunken_review_queue 0$/m);
+  assert.match(before, /^platebunken_review_flagged 0$/m);
+  for (const n of [1, 2, 3]) {
+    crateStore.upsertAlbum(db, crateStore.fromMassAlbum(result(n, false)));
+    crateStore.suggest(db, uriOf(n), "seed");
+  }
+  crateStore.addFlag(db, uriOf(2), "explicit", "test");
+  crateStore.addFlag(db, uriOf(2), "unknown", "test");
+  const after = (await call("/metrics")).text;
+  assert.match(after, /^platebunken_review_queue 3$/m);
+  assert.match(after, /^platebunken_review_flagged 1$/m, "a record with two flags counts once");
+  assert.doesNotMatch(after, /Title|Artist|qobuz/);
+});
+
 /* ── her weather (weather.ts) ─────────────────────────────────────────── */
 
 test("her wall gets the weather; his crate never asks HA anything", async (t) => {
