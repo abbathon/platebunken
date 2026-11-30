@@ -95,7 +95,7 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
   });
 }
 
-async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}, deps: { weather?: { get(): Promise<unknown> }; speech?: { configured: boolean; audioUrl(t: string): Promise<string | null> } } = {}) {
+async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}, deps: { weather?: { get(): Promise<unknown> }; speech?: { configured: boolean; audioUrl(t: string, v?: unknown): Promise<string | null>; voices?(): Promise<unknown>; standard?: unknown } } = {}) {
   forgetSearches();
   const db = openStore(":memory:");
   crateStore.ensureProfile(db, KID, "child A");
@@ -466,4 +466,61 @@ test("five wrong PINs lock note writing, even with the right one", async (t) => 
   for (let i = 0; i < 5; i++) await call(url, { body: { text: "x" }, pin: "111111" });
   const r = await call(url, { body: { text: "Hei" }, pin: "246810" });
   assert.equal(r.status, 429);
+});
+
+/* ── her voice, chosen in /admin (speech.ts, settings ttsVoice) ───────── */
+
+const VOICES = [{ id: "no_NO-nvcc-medium", name: "nvcc", languages: ["no_NO"] }, { id: "no_NO-talesyntese-medium", name: "talesyntese", languages: ["no_NO"] }];
+const speechVoices = (heard: { text: string; voice: unknown }[] = []) => ({
+  configured: true,
+  standard: { voice: "no_NO-talesyntese-medium", speaker: null },
+  voices: async () => VOICES,
+  audioUrl: async (text: string, voice?: unknown) => { heard.push({ text, voice: voice ?? null }); return "http://ha.example/a.mp3"; },
+});
+
+test("/admin lists Piper's voices; a chosen voice and speaker read her notes, and blank goes back to the standard", async (t) => {
+  const heard: { text: string; voice: unknown }[] = [];
+  const { db, call } = await serve(t, {}, { speech: speechVoices(heard) });
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  const v = (await call(`/api/review/voice?profile=${SIS}`)).json;
+  assert.deepEqual(v.voices.map((x: { id: string }) => x.id), ["no_NO-nvcc-medium", "no_NO-talesyntese-medium"]);
+  assert.deepEqual(v.standard, { voice: "no_NO-talesyntese-medium", speaker: null });
+  assert.equal(v.chosen, null);
+
+  const set = await call(`/api/review/voice?profile=${SIS}`, { body: { voice: "no_NO-nvcc-medium", speaker: 3 } });
+  assert.deepEqual(set.json.chosen, { voice: "no_NO-nvcc-medium", speaker: 3 });
+  assert.equal((await call(`/api/review/voice?profile=${KID}`)).json.chosen, null, "her brother keeps his own");
+
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Hei" }, pin: "246810" });
+  const n = (await call("/api/note", { profile: SIS })).json;
+  await call("/api/note/speak", { profile: SIS, body: { id: n.id, step: 4, steps: 7 } });
+  assert.deepEqual(heard.at(-1)!.voice, { voice: "no_NO-nvcc-medium", speaker: 3 });
+
+  await call(`/api/review/voice?profile=${SIS}`, { body: { voice: "", speaker: 3 } });
+  assert.equal((await call(`/api/review/voice?profile=${SIS}`)).json.chosen, null);
+  await call("/api/note/speak", { profile: SIS, body: { id: n.id, step: 4, steps: 7 } });
+  assert.equal(heard.at(-1)!.voice, null, "the standard voice again");
+});
+
+test("a voice that is not a Piper name, or a speaker that is not a number, is refused", async (t) => {
+  const { call } = await serve(t, {}, { speech: speechVoices() });
+  assert.equal((await call(`/api/review/voice?profile=${SIS}`, { body: { voice: "../../etc" } })).status, 400);
+  assert.equal((await call(`/api/review/voice?profile=${SIS}`, { body: { voice: "no_NO-nvcc-medium", speaker: "tre" } })).status, 400);
+  assert.equal((await call(`/api/review/voice?profile=${SIS}`, { body: { voice: "no_NO-nvcc-medium", speaker: -1 } })).status, 400);
+});
+
+test("Prøv takes NOTE_PIN and reads a sample in that voice on her speaker, quietly", async (t) => {
+  const heard: { text: string; voice: unknown }[] = [];
+  const { db, ma, call } = await serve(t, {}, { speech: speechVoices(heard) });
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  const url = `/api/review/voice/try?profile=${SIS}`;
+  assert.equal((await call(url, { body: { voice: "no_NO-nvcc-medium", speaker: 5 } })).status, 401);
+  assert.equal(ma.announced, undefined);
+  const r = await call(url, { body: { voice: "no_NO-nvcc-medium", speaker: 5 }, pin: "246810" });
+  assert.equal(r.json.ok, true);
+  assert.deepEqual(heard.at(-1)!.voice, { voice: "no_NO-nvcc-medium", speaker: 5 });
+  assert.equal(ma.announced![0].player_id, "her-speaker");
+  assert.equal(ma.announced![0].volume_level, Math.round((2 / 7) * config.volume.ceiling));
+  assert.equal((await call(`/api/review/voice?profile=${SIS}`)).json.chosen, null, "trying is not choosing");
+  assert.equal((await call(`/api/review/voice/try?profile=${KID}`, { body: {}, pin: "246810" })).status, 409);
 });
