@@ -241,7 +241,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /** Whose wall this is, and what it may show. For her page, later; his page never asks. */
       if (route === "/api/profile" && method === "GET") {
-        // Her wall is titled with her name ("Adas vegg"), so her answer carries the label. The
+        // Her wall is titled with her name ("Karis vegg"), so her answer carries the label. The
         // label comes from the environment or the parent's page, never from the repo. His
         // answer is left exactly as it was: the crate never shows a name.
         const base = { id: profile.id, gate: profile.gate, text: profile.text, search: profile.search, explicitFilter: profile.explicitFilter };

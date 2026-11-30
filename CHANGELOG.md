@@ -23,7 +23,7 @@ byte-identical).
   default rides in the kiosk URL as `?tema=`. `?hvile=drift|lytt` holds the rest states for review.
 - Veggen's own clock: an analog face and the 24-hour time with seconds, with the day and date
   in Norwegian ("Mandag 30. november").
-- Her wall is titled with her name ("Adas vegg", Norwegian genitive). `/api/profile` now carries
+- Her wall is titled with her name ("Karis vegg", Norwegian genitive). `/api/profile` now carries
   the label for an open-with-review profile only; his answer is unchanged.
 - A record's own page: press its title (or I) for the cover, year, the whole track list (any track
   plays from there) and Spill. Stations, podcasts and books get theirs too, with how far she got.

@@ -133,7 +133,7 @@ export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
 }
 
 /**
- * The wall's title is her name: "Adas vegg". The name is the profile's label, which comes from
+ * The wall's title is her name: "Karis vegg". The name is the profile's label, which comes from
  * the server's environment or the parent's page and never from this repository. A label that
  * is plainly a placeholder ("child B", "profile_2") is not a name, and the wall stays "Veggen min".
  * Norwegian genitive: an s, or an apostrophe after a name that already ends in s, x or z.

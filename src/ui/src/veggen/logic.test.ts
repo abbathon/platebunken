@@ -87,10 +87,11 @@ test("the wall rests after a quiet minute: it drifts, or listens if something is
 import { SEASONS, clockHands, dateLine, digital, isoWeek, seasonAt, seasonTema, stepAt, wallTitle, weekOf } from "./logic.ts";
 
 test("the wall is titled with her name, in Norwegian genitive, and falls back to Veggen min", () => {
-  assert.equal(wallTitle("Ada"), "Adas vegg");
-  assert.equal(wallTitle("Mons"), "Mons' vegg");
-  assert.equal(wallTitle("Max"), "Max' vegg");
-  assert.equal(wallTitle("  Ada  "), "Adas vegg");
+  assert.equal(wallTitle("Kari"), "Karis vegg");
+  assert.equal(wallTitle("Ola Nordmann"), "Ola Nordmanns vegg");
+  assert.equal(wallTitle("Kari S"), "Kari S' vegg");
+  assert.equal(wallTitle("Ola X"), "Ola X' vegg");
+  assert.equal(wallTitle("  Kari  "), "Karis vegg");
   assert.equal(wallTitle(""), "Veggen min");
   assert.equal(wallTitle(null), "Veggen min");
   // An opaque id or a placeholder label is not a name.
