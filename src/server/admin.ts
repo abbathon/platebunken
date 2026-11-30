@@ -304,10 +304,12 @@ const ADMIN_HTML = `<!doctype html>
   .plan-status { color: var(--dim); font-size: 13.5px; line-height: 1.5; }
   .note { display: grid; gap: 8px; margin: 18px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
   .note label { font-weight: 600; font-size: 14px; }
-  .note textarea, .note input { font: inherit; color: inherit; background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; box-sizing: border-box; }
+  .note textarea, .note input, .note select { font: inherit; color: inherit; background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; box-sizing: border-box; }
   .note textarea { resize: vertical; min-height: 64px; }
-  .note-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-  .note-row input { flex: 1 1 160px; width: auto; }
+  .note-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
+  .note-row input, .note-row select { flex: 1 1 160px; width: auto; }
+  .note-row select { flex: 1 1 100%; min-width: 0; }
+  .note-row input[type=number] { flex: 0 1 150px; }
   .note-count { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .week-row { flex-wrap: wrap; }
   .week-row .meta { flex: 1 1 140px; }
@@ -541,6 +543,16 @@ const ADMIN_HTML = `<!doctype html>
     </div>
     <p class="plan-status" id="note-status" role="status"></p>
   </form>
+  <div class="note" id="voice-box" hidden>
+    <label for="voice-pick">Stemmen som leser opp</label>
+    <div class="note-row">
+      <select id="voice-pick"></select>
+      <input id="voice-speaker" type="number" min="0" max="999" step="1" inputmode="numeric" placeholder="Taler (valgfritt)" aria-label="Taler, et nummer">
+      <button class="btn" type="button" id="voice-try">Prøv</button>
+      <button class="btn yes" type="button" id="voice-save">Bruk</button>
+    </div>
+    <p class="plan-status" id="voice-status" role="status"></p>
+  </div>
   <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
   <div id="week-body"><p class="empty">Laster…</p></div>
 </section>
@@ -2079,9 +2091,79 @@ const ADMIN_HTML = `<!doctype html>
   });
   $("note-clear").addEventListener("click", function () { if (weekProfile) sendNote(""); });
 
+  /*
+   * Her voice (server speech.ts): Piper's voices as Home Assistant lists them. HA lists no
+   * speakers inside a voice, so a multi-speaker voice (nvcc) takes a number, found by ear with
+   * Prøv. Prøv is spoken in her room, so it takes the note PIN; Bruk makes no sound.
+   */
+  var voiceBox = $("voice-box"), voicePick = $("voice-pick"), voiceSpeaker = $("voice-speaker"), voiceStatus = $("voice-status");
+  function voiceLabel(v) { return v.name + (v.name === v.id ? "" : " (" + v.id + ")"); }
+  function paintVoice(out) {
+    voiceBox.hidden = !out.configured;
+    if (!out.configured) return;
+    voicePick.textContent = "";
+    var std = out.standard;
+    var first = el("option", "", "Standard: " + std.voice + (std.speaker === null ? "" : ", taler " + std.speaker));
+    first.value = "";
+    voicePick.appendChild(first);
+    var list = out.voices || [];
+    var chosen = out.chosen;
+    if (chosen && !list.some(function (v) { return v.id === chosen.voice; })) list = list.concat([{ id: chosen.voice, name: chosen.voice, languages: [] }]);
+    list.forEach(function (v) { var o = el("option", "", voiceLabel(v)); o.value = v.id; voicePick.appendChild(o); });
+    voicePick.value = chosen ? chosen.voice : "";
+    voiceSpeaker.value = chosen && chosen.speaker !== null ? String(chosen.speaker) : "";
+    voiceSpeaker.disabled = !chosen;
+    voiceStatus.textContent = out.voices ? (out.voices.length > 1 ? "" : "Bare én stemme er installert i Piper.")
+      : "Fikk ikke stemmelisten fra Home Assistant.";
+  }
+  function loadVoice() {
+    if (!weekProfile) return;
+    getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(paintVoice).catch(function () { voiceBox.hidden = true; });
+  }
+  function voiceChoice() {
+    var sp = voiceSpeaker.value.trim();
+    return { voice: voicePick.value, speaker: voicePick.value && sp !== "" ? Number(sp) : null };
+  }
+  voicePick.addEventListener("change", function () { voiceSpeaker.disabled = !voicePick.value; if (!voicePick.value) voiceSpeaker.value = ""; });
+  function postVoice(path, headers, done) {
+    fetch(path + "?profile=" + encodeURIComponent(weekProfile), {
+      method: "POST", headers: Object.assign({ "content-type": "application/json" }, headers), body: JSON.stringify(voiceChoice()),
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }).then(function (out) { done(r.status, out); });
+    }).catch(function (e) { voiceStatus.textContent = "Feil: " + e.message; });
+  }
+  $("voice-save").addEventListener("click", function () {
+    if (!weekProfile) return;
+    voiceStatus.textContent = "Lagrer …";
+    postVoice("/api/review/voice", {}, function (status, out) {
+      voiceStatus.textContent = out.ok ? (out.chosen ? "Meldinger leses nå med " + out.chosen.voice + (out.chosen.speaker === null ? "." : ", taler " + out.chosen.speaker + ".") : "Meldinger leses med standardstemmen.")
+        : "Ikke lagret: " + out.error;
+    });
+  });
+  $("voice-try").addEventListener("click", function () {
+    if (!weekProfile) return;
+    var pin = storedPin() || notePinEl.value.trim();
+    if (!pin) { notePinEl.hidden = false; notePinEl.focus(); voiceStatus.textContent = "Skriv PIN for meldinger i feltet over."; return; }
+    voiceStatus.textContent = "Spiller av på høyttaleren hennes …";
+    postVoice("/api/review/voice/try", { "x-platebunken-pin": pin }, function (status, out) {
+      if (status === 401) {
+        try { localStorage.removeItem("pb.note.pin"); } catch (e) { /* storage blocked */ }
+        notePinEl.value = ""; notePinEl.hidden = false; notePinEl.focus();
+        voiceStatus.textContent = "Feil PIN. Skriv den i feltet over.";
+        return;
+      }
+      if (out.ok) {
+        try { localStorage.setItem("pb.note.pin", pin); } catch (e) { /* asked again next time */ }
+        notePinEl.value = ""; notePinEl.hidden = true;
+      }
+      voiceStatus.textContent = out.ok ? "Spilt av. Trykk Bruk for å beholde den." : "Ikke spilt: " + out.error;
+    });
+  });
+
   function loadWeek() {
     if (!weekProfile) return;
     loadNote();
+    loadVoice();
     var seq = ++weekSeq;
     getJSON("/api/review/digest?days=7&profile=" + encodeURIComponent(weekProfile)).then(function (d) {
       if (seq === weekSeq) renderWeek(d);

@@ -29,7 +29,7 @@ import { staticServer } from "./static.ts";
 import { cover, wireCrate } from "./crate.ts";
 import { listenHistory } from "../store/history.ts";
 import { createLyrics } from "./lyrics.ts";
-import { announce, createSpeech, noteLevel } from "./speech.ts";
+import { announce, createSpeech, isVoiceName, noteLevel, speakerNumber, type ListedVoice, type SpeechVoice } from "./speech.ts";
 import { createPinGuard } from "./pinGuard.ts";
 import { currentNote, markHeard, recordSpoken, setNote, speechText } from "../store/note.ts";
 import { wireStats } from "./stats.ts";
@@ -95,7 +95,12 @@ export interface AppDeps {
   /** Her weather (weather.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY. */
   weather?: { get(): Promise<Weather | null> };
   /** Her notes read aloud (speech.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE. */
-  speech?: { configured: boolean; audioUrl(text: string): Promise<string | null> };
+  speech?: {
+    configured: boolean;
+    standard?: SpeechVoice | null;
+    voices?(): Promise<ListedVoice[] | null>;
+    audioUrl(text: string, voice?: SpeechVoice | null): Promise<string | null>;
+  };
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -109,6 +114,13 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const lyrics = createLyrics();
   const speech = deps.speech ?? createSpeech(config.haSpeech);
   const notePin = createPinGuard(config.notePin);
+  /** A profile's own voice from /admin, or null for the standard one (speech.ts). */
+  const voiceOf = (profileId: string): SpeechVoice | null => {
+    const s = load(db, profileId);
+    return s.ttsVoice ? { voice: s.ttsVoice, speaker: s.ttsSpeaker } : null;
+  };
+  /** What a voice sounds like, for "Prøv" in /admin. */
+  const VOICE_SAMPLE = "Hei! Sånn høres denne stemmen ut.";
 
   /**
    * The default profile is PROFILE_ID, as it has been since schema v1. `index.ts` makes sure
@@ -631,6 +643,46 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           return json(res, 400, { ok: false, error: (e as Error).message });
         }
       }
+      /*
+       * Her voice (speech.ts): Piper's voices as HA lists them, the standard one from `.env`, and
+       * the one this profile reads in. Choosing makes no sound, so it takes no PIN; "Prøv" is
+       * spoken in her room, so it takes NOTE_PIN like a note.
+       */
+      if (route === "/api/review/voice" && method === "GET") {
+        const s = load(db, profileId);
+        return json(res, 200, {
+          configured: speech.configured,
+          standard: speech.standard ?? null,
+          chosen: s.ttsVoice ? { voice: s.ttsVoice, speaker: s.ttsSpeaker } : null,
+          voices: speech.voices ? await speech.voices() : null,
+        });
+      }
+      if (route === "/api/review/voice" && method === "POST") {
+        const p = await body(req);
+        const voice = p.voice == null || p.voice === "" ? null : p.voice;
+        if (voice !== null && !isVoiceName(voice)) return json(res, 400, { ok: false, error: "not a Piper voice name" });
+        if (p.speaker != null && p.speaker !== "" && speakerNumber(p.speaker) === null) return json(res, 400, { ok: false, error: "a speaker is a number from 0 to 999" });
+        save(db, { ttsVoice: voice, ttsSpeaker: voice === null ? null : speakerNumber(p.speaker) }, profileId);
+        const s = load(db, profileId);
+        return json(res, 200, { ok: true, chosen: s.ttsVoice ? { voice: s.ttsVoice, speaker: s.ttsSpeaker } : null });
+      }
+      if (route === "/api/review/voice/try" && method === "POST") {
+        const pin = notePin.check(req.headers["x-platebunken-pin"]);
+        if (pin === "unset") return json(res, 503, { ok: false, error: "NOTE_PIN is not set on the server" });
+        if (pin === "locked") return json(res, 429, { ok: false, error: "too many wrong PINs; try again in 15 minutes" });
+        if (pin !== "ok") return json(res, 401, { ok: false, error: "wrong PIN", pin: true });
+        if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "this profile has no wall for notes" });
+        const p = await body(req);
+        if (p.voice != null && p.voice !== "" && !isVoiceName(p.voice)) return json(res, 400, { ok: false, error: "not a Piper voice name" });
+        const voice = isVoiceName(p.voice) ? { voice: p.voice, speaker: speakerNumber(p.speaker) } : null;
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        if (!client) return json(res, 200, { ok: false, error: "no speaker to play it on" });
+        const url = await speech.audioUrl(VOICE_SAMPLE, voice);
+        if (!url) return json(res, 200, { ok: false, error: "Piper made no audio for that voice and speaker" });
+        const ok = await announce(client, out, url, noteLevel(null, 7, config.volume.ceiling));
+        return json(res, 200, ok ? { ok } : { ok, error: "the speaker did not play it" });
+      }
       if (route === "/api/note" && method === "GET") {
         const n = homeFor(profile) === "veggen" ? currentNote(db, profileId) : null;
         return json(res, 200, n ? { id: n.id, text: n.text, from: n.from, heard: n.heardAt !== null } : null);
@@ -651,7 +703,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const out = player();
         const client = out ? await maOrNull() : null;
         if (!client) return json(res, 200, { ok: false });
-        const url = await speech.audioUrl(speechText(n));
+        const url = await speech.audioUrl(speechText(n), voiceOf(profileId));
         const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, config.volume.ceiling));
         recordSpoken(db, profileId, n.id, ok);
         return json(res, 200, { ok });

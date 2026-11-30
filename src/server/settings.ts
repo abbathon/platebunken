@@ -16,6 +16,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { settings as readDefault, setSettings as writeDefault } from "../store/crate.ts";
 import { profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { config } from "./config.ts";
+import { isVoiceName, speakerNumber } from "./speech.ts";
 
 /**
  * Where a profile's settings live. The default profile (PROFILE_ID) keeps the v3 `setting`
@@ -90,6 +91,13 @@ export interface StoredSettings {
   playerId: string | null;
   /** That player's display name, cached at the moment it was chosen. See `setTarget`. */
   playerName: string | null;
+  /**
+   * The Piper voice her notes are read in (speech.ts), chosen in /admin. Null means the
+   * standard voice from `.env` (HA_TTS_VOICE, with HA_TTS_SPEAKER).
+   */
+  ttsVoice: string | null;
+  /** A speaker inside a multi-speaker voice; null is the voice's own default. Only with ttsVoice. */
+  ttsSpeaker: number | null;
 }
 
 /**
@@ -129,6 +137,8 @@ export const DEFAULTS: StoredSettings = {
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   playerId: null,
   playerName: null,
+  ttsVoice: null,
+  ttsSpeaker: null,
 };
 
 const isMark = (v: unknown): v is FavouriteMark =>
@@ -173,6 +183,8 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
     },
     playerId: typeof s.playerId === "string" && s.playerId ? s.playerId : null,
     playerName: typeof s.playerName === "string" && s.playerName ? s.playerName : null,
+    ttsVoice: isVoiceName(s.ttsVoice) ? s.ttsVoice : null,
+    ttsSpeaker: isVoiceName(s.ttsVoice) ? speakerNumber(s.ttsSpeaker) : null,
   };
 }
 
