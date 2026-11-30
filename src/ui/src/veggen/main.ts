@@ -21,6 +21,7 @@
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
+import { weatherWords } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -692,7 +693,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openSheet({ kind: "now" }); return; }
   if (e.key === "k" || e.key === "K") { e.preventDefault(); openSheet({ kind: "clock" }); return; }
   if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
-  if (plan && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
+  if ((plan || wx) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
   if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
     e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
@@ -1104,6 +1105,8 @@ function sheetKey(e: KeyboardEvent): void {
 
 // ── her day and week, from the school's plan (plan §7) ───────────────
 let plan: api.Ukeplan | null = null;
+/** Her weather (server/weather.ts), refreshed with the plan. null: the sheet leaves it out. */
+let wx: api.Weather | null = null;
 
 const dmy = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 const longDate = (iso: string) => dateLine(dmy(iso));
@@ -1112,7 +1115,9 @@ const longDate = (iso: string) => dateLine(dmy(iso));
 function paintToday(): void {
   const chip = document.querySelector<HTMLElement>("[data-open-day]");
   if (!chip) return;
-  const line = dayHeadline(plan, new Date());
+  // No school line (a weekend, no plan uploaded): the chip still says the weather.
+  const words = wx ? weatherWords(wx) : null;
+  const line = dayHeadline(plan, new Date()) ?? (words ? `${words.now} ${words.word}`.trim() : null);
   chip.hidden = !line;
   const out = chip.querySelector<HTMLElement>("[data-today-line]")!;
   if (line && out.textContent !== line) out.textContent = line;
@@ -1148,6 +1153,7 @@ function dayBody(): string {
         ${day ? lessonRows(day, f!.label === "I dag") : `<p class="vg-day__none">Ingen skole i planen nå.</p>`}
       </section>
       <aside class="vg-day__side">
+        ${weatherBlock()}
         ${hw.length ? `<h3 class="vg-day__h">Lekse${f!.label === "I dag" ? " til i dag" : f!.label === "I morgen" ? " til i morgen" : ` til ${esc(f!.label.toLocaleLowerCase("nb"))}`}</h3>
           <ul class="vg-day__list">${hw.map((h) => `<li><b>${esc(h.weekly ? "Ukelekse" : "Lekse")}</b> ${esc(h.text)}${h.optional ? `<small>Valgfritt: ${esc(h.optional)}</small>` : ""}</li>`).join("")}</ul>` : ""}
         ${soon.length ? `<h3 class="vg-day__h">Snart</h3>
@@ -1185,8 +1191,40 @@ function weekBody(): string {
   </div>`;
 }
 
+/**
+ * The weather's pictures: a few strokes in the ink colour, so they sit in every theme. The
+ * words beside them carry the meaning; the picture is for a glance from across the room.
+ */
+const CLOUD_HI = `<path d="M15 28h19a8 8 0 0 0 .7-16A11 11 0 0 0 14 14.5 7 7 0 0 0 15 28z"/>`;
+const WX_ICON: Readonly<Record<api.WeatherKind, string>> = {
+  sol: `<circle cx="24" cy="24" r="8"/><path d="M24 6v5M24 37v5M6 24h5M37 24h5M11.3 11.3l3.5 3.5M33.2 33.2l3.5 3.5M11.3 36.7l3.5-3.5M33.2 14.8l3.5-3.5"/>`,
+  natt: `<path d="M30 8a16 16 0 1 0 10 26A13 13 0 0 1 30 8z"/>`,
+  delvis: `<circle cx="17" cy="16" r="6"/><path d="M17 4v3M5 16h3M8.5 7.5l2 2M25.5 7.5l-2 2"/><path d="M19 40h17a7 7 0 0 0 .6-14A10 10 0 0 0 18 27.5 6.3 6.3 0 0 0 19 40z"/>`,
+  sky: `<path d="M15 36h19a8 8 0 0 0 .7-16A11 11 0 0 0 14 22.5 7 7 0 0 0 15 36z"/>`,
+  tåke: `<path d="M8 16h32M12 24h26M8 32h32M14 40h20"/>`,
+  regn: `${CLOUD_HI}<path d="M17 33l-2 6M25 33l-2 6M33 33l-2 6"/>`,
+  sludd: `${CLOUD_HI}<path d="M17 33l-2 6M33 33l-2 6"/><path class="dot" d="M25 36v.01M21 43v.01M29 43v.01"/>`,
+  snø: `${CLOUD_HI}<path class="dot" d="M17 35v.01M25 38v.01M33 35v.01M21 43v.01M29 43v.01"/>`,
+  torden: `${CLOUD_HI}<path d="M26 30l-5 8h6l-4 8"/>`,
+  vind: `<path d="M6 20h24a5 5 0 1 0-5-5M6 28h32a5 5 0 1 1-5 5M6 36h16"/>`,
+};
+const wxIcon = (k: api.WeatherKind, cls = "") =>
+  `<svg class="vg-wx__icon${cls}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${WX_ICON[k]}</svg>`;
+
+function weatherBlock(): string {
+  if (!wx) return "";
+  const w = weatherWords(wx);
+  const laterAt = wx.later ? w.lines.findIndex((l) => l.startsWith(`${wx!.later!.word} senere`)) : -1;
+  return `<h3 class="vg-day__h">Været</h3>
+    <section class="vg-wx" aria-label="Været">
+      ${wxIcon(wx.kind)}
+      <p class="vg-wx__now">${w.now ? `<b>${esc(w.now)}</b>` : ""}<span>${esc(w.word)}</span></p>
+      ${w.lines.length ? `<ul class="vg-wx__lines">${w.lines.map((l, i) => `<li>${i === laterAt ? wxIcon(wx!.later!.kind, " vg-wx__icon--sm") : ""}${esc(l)}</li>`).join("")}</ul>` : ""}
+    </section>`;
+}
+
 async function refreshPlan(): Promise<void> {
-  plan = await api.ukeplan();
+  [plan, wx] = await Promise.all([api.ukeplan(), api.weather()]);
   paintToday();
   if (sheet?.kind === "day") renderSheet();
 }

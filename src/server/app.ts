@@ -49,6 +49,7 @@ import { admit, openSearch } from "./openSearch.ts";
 import { createShelfCache, EMPTY_SHELVES, shelfUris } from "./listenShelves.ts";
 import { shelves as chosenShelves } from "../store/shelves.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
+import { createWeather, type Weather } from "./weather.ts";
 
 /**
  * A failure reaching Music Assistant is a 502 and a log line, never an exception that takes
@@ -73,7 +74,7 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
 function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route.startsWith("/api/spill")
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route.startsWith("/api/spill")
     || route.startsWith("/api/speaker/")) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -86,6 +87,8 @@ function surfaceOf(route: string): Surface | null {
  */
 export interface AppDeps {
   ma?: () => Promise<Pick<MassClient, "command" | "queue">>;
+  /** Her weather (weather.ts). The server reads HA_URL, HA_TOKEN and HA_WEATHER_ENTITY. */
+  weather?: { get(): Promise<Weather | null> };
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -95,6 +98,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   /** MA, or null when it is not configured or will not answer. Never throws. */
   const maOrNull = async () => { try { return (await maFor()) ?? null; } catch { return null; } };
   const shelfCache = createShelfCache();
+  const weather = deps.weather ?? createWeather(config.haWeather);
 
   /**
    * The default profile is PROFILE_ID, as it has been since schema v1. `index.ts` makes sure
@@ -498,6 +502,15 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (route === "/api/ukeplan" && method === "GET") {
         if (profile.gate !== "open-with-review") return json(res, 200, null);
         return json(res, 200, storedUkeplan(db, profile.id));
+      }
+
+      /**
+       * Her weather, for "Hva skjer i dag?". Only her home asks; his crate gets null without
+       * Home Assistant being asked anything. null too when HA is not configured or is away.
+       */
+      if (route === "/api/weather" && method === "GET") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, null);
+        return json(res, 200, await weather.get());
       }
 
       if (route === "/api/review/request" && method === "POST") {

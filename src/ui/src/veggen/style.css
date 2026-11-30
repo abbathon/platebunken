@@ -788,6 +788,20 @@ kbd {
 .vg-day__soon li small { grid-column: 1 / -1; }
 .vg-day__topics li { display: block; font-size: 16px; }
 
+/* her weather (server/weather.ts): a picture, the degrees, the words */
+.vg-wx {
+  display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 16px; row-gap: 8px;
+  padding: 14px 16px; border-radius: 14px; background: color-mix(in oklab, var(--ink) 5%, transparent);
+}
+.vg-wx__icon { width: 56px; height: 56px; fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.vg-wx__icon .dot { stroke-width: 4.5; }
+.vg-wx__icon--sm { width: 22px; height: 22px; stroke-width: 3.2; flex: none; }
+.vg-wx__now { margin: 0; display: grid; gap: 2px; }
+.vg-wx__now b { font: 700 34px/1 Lexend, sans-serif; font-variant-numeric: tabular-nums; }
+.vg-wx__now span { font-size: 17px; color: var(--ink-2); }
+.vg-wx__lines { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 16px; }
+.vg-wx__lines li { display: flex; align-items: center; gap: 8px; }
+
 .vg-week { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; min-height: 0; overflow-y: auto; }
 .vg-week__day { display: grid; align-content: start; gap: 10px; padding: 16px; border-radius: 16px; background: color-mix(in oklab, var(--ink) 4%, transparent); }
 .vg-week__day.is-today { background: color-mix(in oklab, var(--live) 10%, transparent); box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--live) 50%, transparent); }

@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan } from "./api.ts";
+import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather } from "./api.ts";
 
 /**
  * The wall dims from 19:00 to 07:00.
@@ -315,4 +315,27 @@ export function dayHeadline(plan: Ukeplan | null, now: Date): string | null {
   }
   const first = day.lessons.find((l) => !l.pause);
   return `${f.label}: ${event ? event.title : first ? `${first.title} først` : "skole"}`;
+}
+
+/* ── her weather, in words (plan §7a) ─────────────────────────────── */
+
+/** Whole degrees with a real minus sign, the way a weather report prints them. */
+export const degrees = (n: number) => `${n < 0 ? "\u2212" : ""}${Math.abs(n)}°`;
+
+/** Wind under this is not worth a line: "lett bris" on the Beaufort scale ends at 3.3 m/s. */
+const WINDY_MS = 4;
+
+/**
+ * What "Hva skjer i dag?" says about the weather: the temperature now, the condition in words,
+ * and up to three short lines (the day's span, what is coming, wind), each only when known.
+ */
+export function weatherWords(w: Weather): { now: string; word: string; lines: string[] } {
+  const lines: string[] = [];
+  if (w.high !== null && w.low !== null) lines.push(`Fra ${degrees(w.low)} til ${degrees(w.high)} i dag`);
+  else if (w.high !== null) lines.push(`Opptil ${degrees(w.high)} i dag`);
+  const mm = w.precip !== null ? Math.round(w.precip) : 0;
+  if (w.later) lines.push(`${w.later.word} senere i dag${mm > 0 ? `, ${mm} mm` : ""}`);
+  else if (mm > 0) lines.push(`${mm} mm nedbør i dag`);
+  if (w.wind !== null && w.wind >= WINDY_MS) lines.push(`Vind ${w.wind} m/s`);
+  return { now: w.temp !== null ? degrees(w.temp) : "", word: w.word, lines };
 }

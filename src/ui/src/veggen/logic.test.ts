@@ -232,3 +232,31 @@ test("the headline on the wall says the one thing worth knowing now", () => {
   assert.equal(dayHeadline(PLAN, at2(30, 15)), "I morgen: Turdag");
   assert.equal(dayHeadline(null, at2(30, 15)), null);
 });
+
+/* ── her weather, in words (weatherWords) ────────────────────────────── */
+import { degrees, weatherWords } from "./logic.ts";
+import type { Weather } from "./api.ts";
+
+const wx = (w: Partial<Weather> = {}): Weather => ({
+  kind: "delvis", word: "Litt sol og skyer", temp: -2, high: 1, low: -4, precip: 3.1, wind: 5, later: { kind: "snø", word: "Snø" }, ...w,
+});
+
+test("degrees are written with a real minus sign, and zero has none", () => {
+  assert.equal(degrees(-2), "−2°");
+  assert.equal(degrees(0), "0°");
+  assert.equal(degrees(12), "12°");
+});
+
+test("the weather in words: now, the day's span, what is coming, and rain in mm", () => {
+  assert.deepEqual(weatherWords(wx()), {
+    now: "−2°", word: "Litt sol og skyer",
+    lines: ["Fra −4° til 1° i dag", "Snø senere i dag, 3 mm", "Vind 5 m/s"],
+  });
+});
+
+test("only what is known is said; calm wind and a dry day are left out", () => {
+  assert.deepEqual(weatherWords(wx({ high: null, low: null, precip: 0, later: null, wind: 2 })).lines, []);
+  assert.deepEqual(weatherWords(wx({ high: 4, low: null, later: null, precip: 0.4 })).lines, ["Opptil 4° i dag", "Vind 5 m/s"]);
+  assert.deepEqual(weatherWords(wx({ later: null, precip: 6 })).lines, ["Fra −4° til 1° i dag", "6 mm nedbør i dag", "Vind 5 m/s"]);
+  assert.equal(weatherWords(wx({ temp: null })).now, "");
+});

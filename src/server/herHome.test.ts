@@ -92,7 +92,7 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
   });
 }
 
-async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}) {
+async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}, deps: { weather?: { get(): Promise<unknown> } } = {}) {
   forgetSearches();
   const db = openStore(":memory:");
   crateStore.ensureProfile(db, KID, "child A");
@@ -100,7 +100,7 @@ async function serve(t: { after: (fn: () => void) => void }, items: Record<strin
   createProfile(db, { id: QUIET, label: "child C", gate: "open-with-review" });
   block(db, { kind: "artist", artist: "Artist5x", title: null, uri: null });
   const ma: FakeMa = { calls: [], searchArgs: [] };
-  const server: Server = createServer(createApp(db, { ma: fakeMa(ma, items) }));
+  const server: Server = createServer(createApp(db, { ma: fakeMa(ma, items), ...deps } as never));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -302,4 +302,25 @@ test("now playing is idle without a speaker, and reads her own speaker's queue",
   assert.equal(now.sub, "Singer · Record");
   assert.equal(now.uri, "qobuz://album/1");
   assert.equal(now.elapsed, 42, "paused: the snapshot does not advance");
+});
+
+/* ── her weather (weather.ts) ─────────────────────────────────────────── */
+
+test("her wall gets the weather; his crate never asks HA anything", async (t) => {
+  let asked = 0;
+  const w = { kind: "sol", word: "Sol", temp: 3, high: 5, low: -1, precip: 0, wind: 2, later: null };
+  const { call } = await serve(t, {}, { weather: { get: async () => { asked++; return w; } } });
+  assert.deepEqual((await call("/api/weather", { profile: SIS })).json, w);
+  assert.equal(asked, 1);
+  const his = await call("/api/weather");
+  assert.equal(his.status, 200);
+  assert.equal(his.json, null);
+  assert.equal(asked, 1, "the default profile does not reach HA");
+});
+
+test("no weather configured is a quiet null, not an error", async (t) => {
+  const { call } = await serve(t, {}, { weather: { get: async () => null } });
+  const r = await call("/api/weather", { profile: SIS });
+  assert.equal(r.status, 200);
+  assert.equal(r.json, null);
 });
