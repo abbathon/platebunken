@@ -219,6 +219,24 @@ const ADMIN_HTML = `<!doctype html>
   .next-pos b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .next-acts { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
   .next-acts .btn { flex: 1 1 auto; }
+
+  /* What plays on this kiosk's speaker now, with the three things a parent does about it. */
+  .nowcard { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+             margin-top: 14px; padding: 10px 12px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
+  .nowcard .art { width: 56px; height: 56px; border-radius: 7px; font-size: 20px; }
+  .nowcard.quiet { grid-template-columns: minmax(0, 1fr); padding: 9px 12px; color: var(--dim); font-size: 14px; }
+  .now-state { color: var(--dim); font-size: 12.5px; font-weight: 620; letter-spacing: .02em; }
+  .now-state.on { color: #a8c79c; }
+  .now-what { font-weight: 640; font-size: 15px; line-height: 1.25; margin-top: 2px; overflow-wrap: anywhere; }
+  .now-what span { display: block; color: var(--dim); font-weight: 500; font-size: 13.5px; }
+  .nowcard > .btn { min-width: 96px; }
+  .vol { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; }
+  .vol > span { color: var(--dim); font-size: 13px; margin-right: 6px; }
+  .vol button { flex: 1 1 0; min-height: 40px; border-radius: 6px; border: 1px solid var(--line); background: var(--raise);
+                color: var(--dim); font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
+  .vol button.lit { background: #34402f; border-color: #5f9a58; color: var(--ink); }
+  .vol button[aria-pressed="true"] { background: #3f6e3c; color: #fff; }
+  .vol button:disabled { opacity: .55; cursor: default; }
   .queueline button { padding: 0; border: 0; background: none; border-radius: 5px; flex: none; }
   .queueline button[aria-pressed="true"] img, .queueline button[aria-pressed="true"] .none { outline: 2px solid var(--acc); outline-offset: 1px; }
   .pick { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px;
@@ -557,6 +575,7 @@ const ADMIN_HTML = `<!doctype html>
 <div class="health-panel" id="health-panel" hidden></div>
 
 <section id="view-queue" role="tabpanel" aria-labelledby="tab-queue">
+  <div class="nowcard quiet" id="nowcard" role="region" aria-label="Spiller nå" hidden></div>
   <div class="next" id="next" hidden>
     <div id="next-art"></div>
     <div>
@@ -864,6 +883,8 @@ const ADMIN_HTML = `<!doctype html>
       say = "Denne profilen har ingen vegg å vise meldinger på.";
     } else if (/no speaker to play/i.test(raw)) {
       say = "Hun har ingen høyttaler valgt ennå, så prøven kan ikke spilles.";
+    } else if (/no speaker chosen for this kiosk/i.test(raw)) {
+      say = "Denne kiosken har ingen høyttaler valgt.";
     } else if (/Piper made no audio/i.test(raw)) {
       say = "Stemmen laget ingen lyd. Prøv et annet talernummer, eller la feltet stå tomt.";
     } else if (/did not play it/i.test(raw)) {
@@ -918,6 +939,7 @@ const ADMIN_HTML = `<!doctype html>
     // Each tab keeps its own place: going to Søk and back must not lose row 90 of the queue.
     window.scrollTo(0, scrollAt[(scope || "") + tab] || 0);
     if (tab === "stats") loadStats();
+    nowFollow();
     if (herScope()) { weekProfile = scope; loadWeek(); }
     // Lazily: most visits are for the queue, and this list is every record he owns.
     if (tab === "crate" && crateAlbums === null) loadCrate();
@@ -2190,6 +2212,95 @@ const ADMIN_HTML = `<!doctype html>
    * updates and freezes are the parent's side of "the child never sees an error". The pill is
    * the summary; a tap opens the lines. One fetch, on unlock and when the phone comes back.
    */
+  /* ── Spiller nå ────────────────────────────────────────────────────
+   * What plays on the chosen kiosk's speaker, at the top of its first tab (Kø for his, I dag
+   * for hers): pause or carry on, and the volume in the kiosk's own 7 steps, under the same
+   * ceiling as the child's button (/api/review/now). Polled only while that tab is on screen
+   * and the phone is awake; a step tapped shows at once and the next poll confirms it.
+   */
+  var NOW_STEPS = 7, NOW_MS = 5000;
+  var nowCard = $("nowcard"), nowTimer = null, nowSeq = 0, nowBusy = false;
+  function nowHome() { return herScope() ? "today" : "queue"; }
+  function nowFollow() {
+    clearTimeout(nowTimer); nowTimer = null;
+    nowSeq++;
+    var home = nowHome();
+    if (current !== home || app.hidden || document.hidden) return;
+    var view = $("view-" + home);
+    if (nowCard.parentNode !== view || view.firstElementChild !== nowCard) view.insertBefore(nowCard, view.firstChild);
+    loadNow();
+  }
+  function loadNow() {
+    var seq = nowSeq;
+    clearTimeout(nowTimer);
+    getJSON(forScope("/api/review/now")).then(function (d) {
+      if (seq === nowSeq && !nowBusy) paintNow(d);
+    }, function () {
+      if (seq === nowSeq) paintNow(null);
+    }).then(function () {
+      if (seq === nowSeq) nowTimer = setTimeout(loadNow, NOW_MS);
+    });
+  }
+  function nowQuiet(text) {
+    nowCard.className = "nowcard quiet";
+    nowCard.textContent = text;
+    nowCard.hidden = false;
+  }
+  function paintNow(d) {
+    if (!d) return nowQuiet("Fikk ikke spurt serveren hva som spiller.");
+    if (d.speaker === null) return nowQuiet("Ingen høyttaler er valgt for denne kiosken.");
+    if (!d.reachable) return nowQuiet("Får ikke kontakt med Music Assistant akkurat nå.");
+    var n = d.now;
+    if (n.state === "idle" || !n.title) return nowQuiet("Stille på " + d.speaker + ".");
+    nowCard.className = "nowcard";
+    nowCard.textContent = "";
+    nowCard.appendChild(art(n, "art", false));
+    var mid = el("div");
+    var playing = n.state === "playing";
+    mid.appendChild(el("div", "now-state" + (playing ? " on" : ""), (playing ? "Spiller nå" : "På pause") + " · " + d.speaker));
+    var what = el("div", "now-what", n.title);
+    if (n.sub) what.appendChild(el("span", null, n.sub));
+    mid.appendChild(what);
+    nowCard.appendChild(mid);
+    var tog = button("btn" + (playing ? "" : " yes"), playing ? "Pause" : "Fortsett");
+    tog.addEventListener("click", function () { nowAct({ action: playing ? "pause" : "resume" }, tog); });
+    nowCard.appendChild(tog);
+    nowCard.appendChild(volRow(d));
+    nowCard.hidden = false;
+  }
+  function volRow(d) {
+    var row = el("div", "vol");
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Volum");
+    row.appendChild(el("span", null, "Volum"));
+    var at = d.volume === null || !d.ceiling ? null : Math.max(0, Math.min(NOW_STEPS, Math.round(d.volume / d.ceiling * NOW_STEPS)));
+    for (var i = 1; i <= NOW_STEPS; i++) (function (step) {
+      var b = button(at !== null && step <= at ? "lit" : null, String(step));
+      b.setAttribute("aria-pressed", step === at ? "true" : "false");
+      b.setAttribute("aria-label", "Volum " + step + " av " + NOW_STEPS);
+      b.addEventListener("click", function () {
+        row.querySelectorAll("button").forEach(function (x, j) {
+          x.className = j + 1 <= step ? "lit" : "";
+          x.setAttribute("aria-pressed", j + 1 === step ? "true" : "false");
+        });
+        nowAct({ action: "volume", step: step, steps: NOW_STEPS }, null);
+      });
+      row.appendChild(b);
+    })(i);
+    return row;
+  }
+  function nowAct(payload, btn) {
+    if (btn) btn.disabled = true;
+    nowBusy = true;
+    post(forScope("/api/review/now"), payload).catch(function (e) { showError(e.message); }).then(function () {
+      nowBusy = false;
+      // MA reports the change a moment after the reply; ask again shortly, not at once.
+      clearTimeout(nowTimer);
+      var seq = nowSeq;
+      nowTimer = setTimeout(function () { if (seq === nowSeq) loadNow(); }, 600);
+    });
+  }
+
   var healthBtn = $("health"), healthPanel = $("health-panel");
   function loadHealth() {
     getJSON("/api/device/report").then(paintHealth).catch(function () { paintHealth(null, true); });
@@ -3055,6 +3166,7 @@ const ADMIN_HTML = `<!doctype html>
 
   // The phone is usually reopened rather than refreshed.
   document.addEventListener("visibilitychange", function () {
+    nowFollow();
     if (document.hidden || app.hidden) return;
     refresh();
     loadHealth();

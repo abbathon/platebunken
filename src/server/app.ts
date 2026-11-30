@@ -91,8 +91,11 @@ function surfaceOf(route: string): Surface | null {
  * search, the listening shelves and the queues. The tests pass a fake; the server passes
  * nothing, and gets the shared connection when MA is configured and null when it is not.
  */
+/** What the routes use of MA. `player` is optional so a fake need not model players. */
+type MaPick = Pick<MassClient, "command" | "queue"> & Partial<Pick<MassClient, "player">>;
+
 export interface AppDeps {
-  ma?: () => Promise<Pick<MassClient, "command" | "queue">>;
+  ma?: () => Promise<MaPick>;
   /** Her weather (weather.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY. */
   weather?: { get(): Promise<Weather | null> };
   /** Her notes read aloud (speech.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE. */
@@ -106,7 +109,7 @@ export interface AppDeps {
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const serveStatic = staticServer(config.publicDir);
-  const maFor: () => Promise<Pick<MassClient, "command" | "queue">> | null =
+  const maFor: () => Promise<MaPick> | null =
     deps.ma ?? (() => (maConfigured() ? speaker.ma() : null));
   /** MA, or null when it is not configured or will not answer. Never throws. */
   const maOrNull = async () => { try { return (await maFor()) ?? null; } catch { return null; } };
@@ -649,8 +652,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const out = player();
         const client = out ? await maOrNull() : null;
         const coverFor = (uri: string) => getAlbum(db, uri)?.coverProxyId ?? null;
-        let volume: number | null = null;
-        if (client && out) { try { volume = (await speaker.playerNow(out))?.volume ?? null; } catch { volume = null; } }
+        // From the same client as the queue, not speaker.playerNow: that one opens its own MA.
+        const volume = (client && out ? client.player?.(out)?.volume_level : null) ?? null;
         return json(res, 200, {
           now: client ? nowFrom(client.queue(out), Date.now() / 1000, coverFor) : IDLE,
           speaker: out ? (load(db, profileId).playerName ?? out) : null,
@@ -665,7 +668,12 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const p = await body(req);
         try {
           if (p.action === "pause") await client.command("players/cmd/pause", { player_id: out });
-          else if (p.action === "resume") await client.command("players/cmd/play", { player_id: out });
+          else if (p.action === "resume") {
+            // play_pause is the command this project has watched work (speaker.resumePlayer); it
+            // is a toggle, so it is sent only to a paused queue — a second tap never pauses.
+            if (client.queue(out)?.state !== "paused") return json(res, 200, { ok: true, unchanged: true });
+            await client.command("players/cmd/play_pause", { player_id: out });
+          }
           else if (p.action === "volume") {
             const level = speaker.levelFor(p.step, p.steps);
             if (level === null) return json(res, 400, { ok: false, error: "step and steps required" });
