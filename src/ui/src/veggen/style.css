@@ -369,6 +369,22 @@ kbd {
 .vg-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink) 14%, transparent); overflow: hidden; }
 .vg-bar i { display: block; height: 100%; background: var(--ink); border-radius: inherit; }
 
+/* Kor Arti': a door off the wall, to a site of its own. */
+.vg-lower:has(> .vg-sec--door) { grid-template-columns: auto auto minmax(0, 1fr); }
+.vg-lower:has(> .vg-sec--door:only-child) { grid-template-columns: auto; }
+.vg-door {
+  display: flex; align-items: center; gap: 16px; padding: 12px 22px 12px 12px; border-radius: 14px;
+  background: var(--chip); box-shadow: inset 0 0 0 1px var(--chip-line); transition: background .2s;
+}
+.vg-door__mark { width: 64px; height: 64px; flex: none; display: grid; place-items: center; border-radius: 12px; background: var(--ink); color: var(--wall); }
+.vg-door__mark svg { width: 32px; height: 32px; fill: currentColor; }
+.vg-door__txt { display: grid; gap: 3px; }
+.vg-door__txt b { font: 700 18px/1.2 Lexend, sans-serif; }
+.vg-door__txt small { font-size: 13px; color: var(--ink-2); }
+.vg-door__home { margin-top: 3px; }
+.vg-door:hover { background: var(--chip-focus); }
+.vg-door:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+
 /* ── the dock ─────────────────────────────────────────────────────── */
 .vg-dock {
   position: fixed; left: 50%; bottom: 22px; translate: -50% 0; z-index: 50;

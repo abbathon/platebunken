@@ -28,6 +28,10 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   rim, a short blue hour hand and a long red minute hand), Romertall and Enkel; `?klokke=` is the
   parent's default. Pressing the clock (or K) opens it large, with the time in words the way it
   is taught ("Klokka er ti på halv åtte").
+- Kor Arti' on her wall: a "Syng med" door to the school's song site (Feide sign-in), shown when
+  the kiosk URL carries `?korarti=1`. The record on the speaker pauses before she leaves.
+- Kiosk: `kiosk_extra_urls` lets a parent allow named sites on one kiosk (empty by default). While
+  it is set, the policy's home page is the kiosk URL and Shift+Esc or Home brings the kiosk back.
 
 ### Changed
 - Veggen's volume is a control rather than a gauge: quieter / louder at the ends, and the bar

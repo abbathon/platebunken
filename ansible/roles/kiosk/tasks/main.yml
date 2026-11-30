@@ -183,6 +183,18 @@
     dest: /etc/X11/xorg.conf.d/10-kiosk.conf
     mode: "0644"
 
+- name: The way home from another site
+  # Bound to Shift+Esc and Home in xfce4-keyboard-shortcuts while kiosk_extra_urls is non-empty.
+  # It asks the page to go to kiosk_url over the loopback debug port, as the freeze watch does.
+  ansible.builtin.copy:
+    dest: /usr/local/bin/platebunken-home
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible — platebunken/ansible/roles/kiosk. Back to the kiosk's own page.
+      exec /usr/local/bin/platebunken-freeze-watch.py 'location.href.startsWith({{ kiosk_url.split('?')[0] | to_json }}) || location.assign({{ kiosk_url | to_json }})'
+  when: kiosk_extra_urls | default([]) | length > 0
+
 - name: Chromium managed policy
   # §8: DeveloperToolsAvailability 2, URLBlocklist ["*"] + an allowlist of exactly one page.
   # While kiosk_remote_debugging_port is on it is 1 instead: at 2 the debug port opens but
