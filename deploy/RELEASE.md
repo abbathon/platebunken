@@ -14,15 +14,21 @@ be deployed.
   **`.env` keys:** none.
 - **What changes:** /admin is refined: Uke around her day, undo for every decision, plain errors,
   her shelves (search MA for stations and podcasts), the next record out, Bunken as a cover grid,
-  and a status pill for both kiosks. New routes: `/api/review/shelves`, `/api/review/unapprove`;
+  a status pill for both kiosks, "Spiller nå" per kiosk, and reload/restart/reboot for a kiosk.
+  New routes: `/api/review/now`, `/api/review/kiosk-command`, `/api/device/command`,
+  `/api/review/shelves`, `/api/review/unapprove`;
   `/api/review` gains `next`; `GET /api/device/report` gains `machines` (one per kiosk).
 - **Kiosk: yes, both.** The report script now names its kiosk and profile, so the server keeps a
   report per kiosk instead of one that both overwrite. Run the kiosk role on kiosk-1 and kiosk-2
-  (`ansible-playbook site.yml --tags kiosk`); until then /admin shows "Ukjent kiosk". Nothing
-  else on the kiosks changes, and the page is not restarted by it.
+  (`ansible-playbook site.yml --tags kiosk`); until then /admin shows "Ukjent kiosk". The freeze
+  watch (root's cron, once a minute) also starts asking `GET /api/device/command?kiosk=<name>`
+  for a command from /admin: only reload, restart-chromium or reboot exist, and it fails quietly
+  if the server is older. The page is not restarted by the run.
 - **After deploy, check:** `/admin` → Uke shows her name and "Hyllene hennes" under
   Innstillinger; a search for "NRK" on Radio lists NRK stations. After the Ansible run, the pill
   in the header reads "Begge kiosker ok" (or names the one to look at) within 15 minutes.
+  Then, from the panel, "Last siden på nytt" on each kiosk: within a minute the panel says the
+  kiosk took it, and the kiosk's freeze-watch log has a `COMMAND: reload` line.
 - **Rollback:** put `0.9.5` back in `.env` and `up -d`. Anything added stays on her shelf and
   0.9.5 still shows it; 0.9.5 ignores the kiosk name in reports.
 

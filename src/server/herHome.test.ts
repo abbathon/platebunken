@@ -41,6 +41,8 @@ const { setProfileSettings } = await import("../store/profiles.ts");
 const { createApp } = await import("./app.ts");
 const { forgetSearches } = await import("./openSearch.ts");
 const { config } = await import("./config.ts");
+const { recordMachine, forgetMachines } = await import("./machine.ts");
+const { forgetCommands } = await import("./kioskCommands.ts");
 
 const KID = config.profile.id;
 const SIS = "child_b";
@@ -379,6 +381,26 @@ test("/api/review/now: volume is a step out of steps, under the ceiling, and non
   assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "volume", step: 3 } })).status, 400);
   assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "stop" } })).status, 400);
   assert.equal(ma.playerCmds!.length, 1, "refused: nothing sent");
+});
+
+/* ── commands for a kiosk laptop: /api/review/kiosk-command → /api/device/command ── */
+
+test("a kiosk command is queued from /admin, taken once by that laptop, and shown as taken", async (t) => {
+  const { call } = await serve(t);
+  forgetMachines(); forgetCommands();
+  t.after(() => { forgetMachines(); forgetCommands(); });
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-9", command: "reboot" } })).status, 400, "never reported: nothing queued");
+  recordMachine({ battery: null, system: { uptimeSec: 1 } } as never, Date.now(), { id: "kiosk-1", profile: null });
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "shutdown -h" } })).status, 400);
+  const q = (await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "restart" } })).json;
+  assert.equal(q.ok, true);
+  assert.equal((await call("/api/device/report")).json.machines[0].command.state, "waiting");
+  assert.deepEqual((await call("/api/device/command?kiosk=kiosk-2")).json, { command: null });
+  assert.deepEqual((await call("/api/device/command?kiosk=kiosk-1")).json, { id: q.id, command: "restart" });
+  assert.deepEqual((await call("/api/device/command?kiosk=kiosk-1")).json, { command: null }, "one-shot");
+  assert.equal((await call("/api/device/report")).json.machines[0].command.state, "taken");
+  assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", cancel: q.id } })).json.ok, false, "too late for Angre");
+  assert.equal((await call("/api/device/command?kiosk=../x")).status, 400);
 });
 
 /* ── her weather (weather.ts) ─────────────────────────────────────────── */

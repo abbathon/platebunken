@@ -55,6 +55,7 @@ import { createShelfCache, EMPTY_SHELVES, shelfUris } from "./listenShelves.ts";
 import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenShelves } from "../store/shelves.ts";
 import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
+import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
 
 /**
@@ -308,6 +309,28 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, { ok: setManualFavourite(db, profileId, uri, trackN, payload.on) });
       }
 
+      /*
+       * Reload, restart Chromium or reboot, from /admin (kioskCommands.ts). The laptop pulls:
+       * its freeze watch asks here once a minute. Only for a kiosk that has reported, so a
+       * typo queues nothing; unauthenticated on the LAN like the report itself.
+       */
+      if (route === "/api/device/command" && method === "GET") {
+        const kiosk = new URL(req.url ?? "/", "http://x").searchParams.get("kiosk");
+        if (!isKioskName(kiosk)) return json(res, 400, { ok: false, error: "kiosk required" });
+        return json(res, 200, takeCommand(kiosk) ?? { command: null });
+      }
+      if (route === "/api/review/kiosk-command" && method === "POST") {
+        const p = await body(req);
+        if (!isKioskName(p.kiosk) || !machinesNow().some((m) => m.kiosk === p.kiosk)) {
+          return json(res, 400, { ok: false, error: "unknown kiosk" });
+        }
+        if (typeof p.cancel === "string") {
+          return json(res, 200, cancelCommand(p.kiosk, p.cancel) ? { ok: true } : { ok: false, error: "the kiosk already took it" });
+        }
+        if (!isKioskCommand(p.command)) return json(res, 400, { ok: false, error: "command must be reload, restart or reboot" });
+        return json(res, 200, { ok: true, ...queueCommand(p.kiosk, p.command) });
+      }
+
       /**
        * The kiosk laptop reporting itself (machine.ts): battery, patch status, freeze
        * recoveries, every 15 minutes from a timer on the laptop. Unauthenticated like
@@ -327,7 +350,10 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const labels = new Map(listProfiles(db).map((p) => [p.id, p.label] as const));
         const machines = machinesNow().map((m) => {
           const pid = m.profile ?? (m.kiosk ? config.profile.id : null);
-          return { ...m, profileLabel: pid ? labels.get(pid) ?? pid : null, default: pid === config.profile.id };
+          return {
+            ...m, profileLabel: pid ? labels.get(pid) ?? pid : null, default: pid === config.profile.id,
+            command: m.kiosk ? commandState(m.kiosk) : null,
+          };
         });
         return json(res, 200, { machine: machineNow(), machines });
       }
