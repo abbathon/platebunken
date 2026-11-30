@@ -75,6 +75,9 @@ interface FakeMa {
   announced?: Record<string, unknown>[];
   searchArgs: Record<string, unknown>[];
   queue?: PlayerQueue;
+  /** Every players/cmd/* sent, with its arguments. */
+  playerCmds?: { cmd: string; args: Record<string, unknown> }[];
+  volume?: number | null;
 }
 
 function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
@@ -91,10 +94,13 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
         return it as T;
       }
       if (cmd === "players/cmd/play_announcement") { (state.announced ??= []).push(args); return null as T; }
+      if (cmd.startsWith("players/cmd/")) { (state.playerCmds ??= []).push({ cmd, args }); return null as T; }
       if (cmd === "music/podcasts/podcast_episodes") return (items[`episodes:${args.item_id}`] ?? []) as T;
       throw new Error(`unexpected ${cmd}`);
     },
     queue: (id: string) => (state.queue && state.queue.queue_id === id ? state.queue : undefined),
+    player: (id: string) => (state.queue && state.queue.queue_id === id && state.volume !== undefined
+      ? { player_id: id, volume_level: state.volume } as never : undefined),
   });
 }
 
@@ -309,6 +315,70 @@ test("now playing is idle without a speaker, and reads her own speaker's queue",
   assert.equal(now.sub, "Singer · Record");
   assert.equal(now.uri, "qobuz://album/1");
   assert.equal(now.elapsed, 42, "paused: the snapshot does not advance");
+});
+
+/* ── what plays, for the parent: /api/review/now ─────────────────────── */
+
+const herQueue = (state: "playing" | "paused"): PlayerQueue => ({
+  queue_id: "her-speaker", display_name: "", active: true, available: true, items: 3, state,
+  current_index: 0, index_in_buffer: 0, elapsed_time: 10, elapsed_time_last_updated: 0,
+  current_item: { queue_item_id: "q", name: "x", media_item: {
+    item_id: "t", uri: "qobuz://track/1", name: "Song", track_number: 2, duration: 200, metadata: {},
+    album: { item_id: "1", name: "Record", uri: "qobuz://album/1" }, artists: [{ item_id: "a", name: "Singer" }],
+  } },
+  next_item: null, flow_mode: false, shuffle_enabled: false, repeat_mode: "off",
+});
+
+test("/api/review/now: idle and untouched without a speaker; her own speaker's track and volume with one", async (t) => {
+  const { db, ma, call } = await serve(t);
+  const none = (await call(`/api/review/now?profile=${SIS}`)).json;
+  assert.equal(none.now.state, "idle");
+  assert.equal(none.speaker, null);
+  assert.equal(none.volume, null);
+  const refused = (await call(`/api/review/now?profile=${SIS}`, { body: { action: "pause" } })).json;
+  assert.equal(refused.ok, false);
+  assert.equal(ma.playerCmds, undefined, "no speaker: MA is told nothing");
+
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = herQueue("playing");
+  ma.volume = 12;
+  const now = (await call(`/api/review/now?profile=${SIS}`)).json;
+  assert.equal(now.now.state, "playing");
+  assert.equal(now.now.title, "Song");
+  assert.equal(now.speaker, "her-speaker", "no name chosen: the id");
+  assert.equal(now.reachable, true);
+  assert.equal(now.volume, 12);
+  assert.equal(now.ceiling, config.volume.ceiling);
+});
+
+test("/api/review/now: pause and resume go to her speaker only, and resume never toggles a playing queue", async (t) => {
+  const { db, ma, call } = await serve(t);
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = herQueue("playing");
+  assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "pause" } })).json.ok, true);
+  assert.deepEqual(ma.playerCmds, [{ cmd: "players/cmd/pause", args: { player_id: "her-speaker" } }]);
+
+  // Still playing (a stale phone, a second tap): nothing is sent, so the toggle cannot pause it.
+  const again = (await call(`/api/review/now?profile=${SIS}`, { body: { action: "resume" } })).json;
+  assert.equal(again.ok, true);
+  assert.equal(ma.playerCmds!.length, 1);
+
+  ma.queue = herQueue("paused");
+  assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "resume" } })).json.ok, true);
+  assert.deepEqual(ma.playerCmds![1], { cmd: "players/cmd/play_pause", args: { player_id: "her-speaker" } });
+});
+
+test("/api/review/now: volume is a step out of steps, under the ceiling, and nonsense is refused", async (t) => {
+  const { db, ma, call } = await serve(t);
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = herQueue("playing");
+  const top = (await call(`/api/review/now?profile=${SIS}`, { body: { action: "volume", step: 99, steps: 7 } })).json;
+  assert.equal(top.ok, true);
+  assert.equal(top.level, config.volume.ceiling, "past the top is the ceiling, never more");
+  assert.deepEqual(ma.playerCmds, [{ cmd: "players/cmd/volume_set", args: { player_id: "her-speaker", volume_level: config.volume.ceiling } }]);
+  assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "volume", step: 3 } })).status, 400);
+  assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "stop" } })).status, 400);
+  assert.equal(ma.playerCmds!.length, 1, "refused: nothing sent");
 });
 
 /* ── her weather (weather.ts) ─────────────────────────────────────────── */
