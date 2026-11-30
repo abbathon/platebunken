@@ -41,19 +41,21 @@ import { createRecordGuard, type Pending } from "./studio.ts";
 import { policyFor } from "./gate.ts";
 import { bindingCookie, requestedProfile, type Surface } from "./profile.ts";
 import { wireDigest } from "./digest.ts";
-import { decide, recommend, releaseNow, reopen, setInCrate, wireCrateAdmin, wireReview } from "./review.ts";
+import { decide, recommend, releaseNow, reopen, setInCrate, unapprove, wireCrateAdmin, wireReview } from "./review.ts";
 import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
 import { adminHtml } from "./admin.ts";
 import { cacheOne } from "./tracks.ts";
 import * as speaker from "./speaker.ts";
-import { machineNow, parseMachineReport, recordMachine } from "./machine.ts";
+import { machineNow, machinesNow, parseKiosk, parseMachineReport, recordMachine } from "./machine.ts";
 import { assignments, ownerOf, takenMessage } from "./assignments.ts";
 import type { MassClient } from "../ma/client.ts";
 import { HOME_FILE, homeFor } from "./home.ts";
 import { admit, openSearch } from "./openSearch.ts";
 import { createShelfCache, EMPTY_SHELVES, shelfUris } from "./listenShelves.ts";
-import { shelves as chosenShelves } from "../store/shelves.ts";
+import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenShelves } from "../store/shelves.ts";
+import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
+import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
 
 /**
@@ -90,8 +92,11 @@ function surfaceOf(route: string): Surface | null {
  * search, the listening shelves and the queues. The tests pass a fake; the server passes
  * nothing, and gets the shared connection when MA is configured and null when it is not.
  */
+/** What the routes use of MA. `player` is optional so a fake need not model players. */
+type MaPick = Pick<MassClient, "command" | "queue"> & Partial<Pick<MassClient, "player">>;
+
 export interface AppDeps {
-  ma?: () => Promise<Pick<MassClient, "command" | "queue">>;
+  ma?: () => Promise<MaPick>;
   /** Her weather (weather.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY. */
   weather?: { get(): Promise<Weather | null> };
   /** Her notes read aloud (speech.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE. */
@@ -105,7 +110,7 @@ export interface AppDeps {
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const serveStatic = staticServer(config.publicDir);
-  const maFor: () => Promise<Pick<MassClient, "command" | "queue">> | null =
+  const maFor: () => Promise<MaPick> | null =
     deps.ma ?? (() => (maConfigured() ? speaker.ma() : null));
   /** MA, or null when it is not configured or will not answer. Never throws. */
   const maOrNull = async () => { try { return (await maFor()) ?? null; } catch { return null; } };
@@ -172,7 +177,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
    * `remoteAddress` is the one number actually worth comparing — and it stays right wherever
    * this process is moved to next.
    */
-  function device(req: IncomingMessage) {
+  function device(req: IncomingMessage, profileId: string) {
     const serverAddresses = Object.values(networkInterfaces()).flat()
       .filter((n): n is NonNullable<typeof n> => !!n && n.family === "IPv4" && !n.internal)
       .map((n) => n.address);
@@ -191,7 +196,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       matches: expected && client ? client === expected : null,
       maHost: config.ma.host,
       /** The kiosk laptop as it last reported itself (machine.ts). null until it has. */
-      machine: machineNow(),
+      machine: machineNow(Date.now(), profileId === config.profile.id ? null : profileId),
     };
   }
 
@@ -304,6 +309,28 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, { ok: setManualFavourite(db, profileId, uri, trackN, payload.on) });
       }
 
+      /*
+       * Reload, restart Chromium or reboot, from /admin (kioskCommands.ts). The laptop pulls:
+       * its freeze watch asks here once a minute. Only for a kiosk that has reported, so a
+       * typo queues nothing; unauthenticated on the LAN like the report itself.
+       */
+      if (route === "/api/device/command" && method === "GET") {
+        const kiosk = new URL(req.url ?? "/", "http://x").searchParams.get("kiosk");
+        if (!isKioskName(kiosk)) return json(res, 400, { ok: false, error: "kiosk required" });
+        return json(res, 200, takeCommand(kiosk) ?? { command: null });
+      }
+      if (route === "/api/review/kiosk-command" && method === "POST") {
+        const p = await body(req);
+        if (!isKioskName(p.kiosk) || !machinesNow().some((m) => m.kiosk === p.kiosk)) {
+          return json(res, 400, { ok: false, error: "unknown kiosk" });
+        }
+        if (typeof p.cancel === "string") {
+          return json(res, 200, cancelCommand(p.kiosk, p.cancel) ? { ok: true } : { ok: false, error: "the kiosk already took it" });
+        }
+        if (!isKioskCommand(p.command)) return json(res, 400, { ok: false, error: "command must be reload, restart or reboot" });
+        return json(res, 200, { ok: true, ...queueCommand(p.kiosk, p.command) });
+      }
+
       /**
        * The kiosk laptop reporting itself (machine.ts): battery, patch status, freeze
        * recoveries, every 15 minutes from a timer on the laptop. Unauthenticated like
@@ -311,14 +338,24 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        * the next real one, and every field is validated to a number, a date or a version.
        */
       if (route === "/api/device/report" && method === "POST") {
-        const report = parseMachineReport(await body(req));
+        const payload = await body(req);
+        const report = parseMachineReport(payload);
         if (!report) return json(res, 400, { ok: false, error: "battery or system required" });
-        recordMachine(report);
+        recordMachine(report, Date.now(), parseKiosk(payload));
         return json(res, 200, { ok: true });
       }
 
       if (route === "/api/device/report" && method === "GET") {
-        return json(res, 200, { machine: machineNow() });
+        // Every kiosk, each with the name of the child whose screen it is (default: his crate).
+        const labels = new Map(listProfiles(db).map((p) => [p.id, p.label] as const));
+        const machines = machinesNow().map((m) => {
+          const pid = m.profile ?? (m.kiosk ? config.profile.id : null);
+          return {
+            ...m, profileLabel: pid ? labels.get(pid) ?? pid : null, default: pid === config.profile.id,
+            command: m.kiosk ? commandState(m.kiosk) : null,
+          };
+        });
+        return json(res, 200, { machine: machineNow(), machines });
       }
 
       /**
@@ -434,6 +471,14 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         // 200 either way: `ok:false` with a reason is the page's own error path, and a
         // rejected decision is a normal answer rather than a broken request.
         return json(res, 200, out);
+      }
+
+      /** Take back a ✓ before the record has a position (review.ts `unapprove`). */
+      if (route === "/api/review/unapprove" && method === "POST") {
+        const payload = await body(req);
+        const uri = String(payload.uri ?? "");
+        if (!uri) return json(res, 400, { ok: false, error: "no album uri" });
+        return json(res, 200, unapprove(db, profileId, uri));
       }
 
       if (route === "/api/review/reopen" && method === "POST") {
@@ -624,6 +669,49 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, await lyrics.forTrack(client, media));
       }
 
+      /*
+       * What plays on a kiosk's speaker now, for the parent, and the three things worth doing
+       * about it from a phone: pause, carry on, or turn it down. Volume goes through the same
+       * `levelFor` as the child's own button, so the ceiling (VOLUME_CEILING) holds here too.
+       */
+      if (route === "/api/review/now" && method === "GET") {
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        const coverFor = (uri: string) => getAlbum(db, uri)?.coverProxyId ?? null;
+        // From the same client as the queue, not speaker.playerNow: that one opens its own MA.
+        const volume = (client && out ? client.player?.(out)?.volume_level : null) ?? null;
+        return json(res, 200, {
+          now: client ? nowFrom(client.queue(out), Date.now() / 1000, coverFor) : IDLE,
+          speaker: out ? (load(db, profileId).playerName ?? out) : null,
+          reachable: client !== null,
+          volume, ceiling: config.volume.ceiling,
+        });
+      }
+      if (route === "/api/review/now" && method === "POST") {
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        if (!out || !client) return json(res, 200, { ok: false, error: out ? "Music Assistant is not reachable" : "no speaker chosen for this kiosk" });
+        const p = await body(req);
+        try {
+          if (p.action === "pause") await client.command("players/cmd/pause", { player_id: out });
+          else if (p.action === "resume") {
+            // play_pause is the command this project has watched work (speaker.resumePlayer); it
+            // is a toggle, so it is sent only to a paused queue — a second tap never pauses.
+            if (client.queue(out)?.state !== "paused") return json(res, 200, { ok: true, unchanged: true });
+            await client.command("players/cmd/play_pause", { player_id: out });
+          }
+          else if (p.action === "volume") {
+            const level = speaker.levelFor(p.step, p.steps);
+            if (level === null) return json(res, 400, { ok: false, error: "step and steps required" });
+            await client.command("players/cmd/volume_set", { player_id: out, volume_level: level });
+            return json(res, 200, { ok: true, level });
+          } else return json(res, 400, { ok: false, error: "action must be pause, resume or volume" });
+          return json(res, 200, { ok: true });
+        } catch (e) {
+          return json(res, 200, { ok: false, error: (e as Error).message });
+        }
+      }
+
       /* ── the parent's note on her wall, read aloud (store/note.ts, speech.ts) ── */
       if (route === "/api/review/note" && method === "GET") {
         return json(res, 200, { note: currentNote(db, profileId), speech: speech.configured });
@@ -682,6 +770,42 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (!url) return json(res, 200, { ok: false, error: "Piper made no audio for that voice and speaker" });
         const ok = await announce(client, out, url, noteLevel(null, 7, config.volume.ceiling));
         return json(res, 200, ok ? { ok } : { ok, error: "the speaker did not play it" });
+      }
+      /*
+       * Her listening shelves from /admin (shelfAdmin.ts): what is on them, MA's search for the
+       * shelf's kind, add and remove. Same rule as `pb profile --shelf`: open-with-review only.
+       */
+      if (route === "/api/review/shelves" && method === "GET") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const chosen = chosenShelves(db, profileId);
+        const client = await maOrNull();
+        return json(res, 200, {
+          radio: await describeShelf(client, chosen.radio),
+          podcast: await describeShelf(client, chosen.podcast),
+          audiobook: await describeShelf(client, chosen.audiobook),
+          ma: client !== null,
+        });
+      }
+      if (route === "/api/review/shelves/search" && method === "GET") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const params = new URL(req.url ?? "/", "http://x").searchParams;
+        const kind = params.get("kind") ?? "";
+        if (!isShelf(kind)) return json(res, 400, { ok: false, error: "kind must be radio, podcast or audiobook" });
+        return json(res, 200, { results: await searchForShelf(await maOrNull(), kind, (params.get("q") ?? "").slice(0, 100)) });
+      }
+      if (route === "/api/review/shelves" && method === "POST") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const p = await body(req);
+        const kind = String(p.kind ?? ""), uri = String(p.uri ?? ""), action = String(p.action ?? "");
+        if (!isShelf(kind)) return json(res, 400, { ok: false, error: "kind must be radio, podcast or audiobook" });
+        if (action !== "add" && action !== "remove") return json(res, 400, { ok: false, error: "action must be add or remove" });
+        const bad = action === "add" ? shelfUriError(kind, uri) : null;
+        if (bad) return json(res, 400, { ok: false, error: bad });
+        const list = action === "add" ? addToShelf(db, profileId, kind, uri) : removeFromShelf(db, profileId, kind, uri);
+        return json(res, 200, { ok: true, [kind]: list });
       }
       if (route === "/api/note" && method === "GET") {
         const n = homeFor(profile) === "veggen" ? currentNote(db, profileId) : null;
@@ -769,7 +893,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       }
 
       if (route === "/api/speaker/device" && method === "GET") {
-        return json(res, 200, device(req));
+        return json(res, 200, device(req, profileId));
       }
 
       if (route === "/api/speaker/players" && method === "GET") {

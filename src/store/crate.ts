@@ -209,10 +209,42 @@ export function approve(db: DatabaseSync, profileId: string, uri: string): void 
   try {
     db.prepare(`UPDATE candidate SET decision = 'approved', decided_at = ? WHERE uri = ? AND decision IS NULL`).run(t, uri);
     db.prepare(
+      // An approval the parent took back before it was released (unapprove) comes back as a
+      // new one, at the end of the line. A released row is never touched: its position is his.
       `INSERT INTO approved (profile_id, uri, approved_at) VALUES (?, ?, ?)
-       ON CONFLICT(profile_id, uri) DO NOTHING`,
+       ON CONFLICT(profile_id, uri) DO UPDATE SET withdrawn_at = NULL, approved_at = excluded.approved_at
+        WHERE approved.position IS NULL AND approved.withdrawn_at IS NOT NULL`,
     ).run(profileId, uri, t);
     db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+/**
+ * Take back a ✓ before the record has a position: the parent undoing an approval.
+ *
+ * The approval gate is the product's one hard boundary, and until now it was the only decision
+ * with no way back. A released record is never touched — its position is his, and the crate
+ * is append-only — so this only works while the record is still waiting. Rows are never
+ * deleted (`approved_never_deleted`): the waiting row is stamped `withdrawn_at`, which every
+ * waiting-list query excludes, and the candidacy goes back to undecided so it is in the queue
+ * again exactly as before. Approving it again clears the stamp (see `approve`).
+ *
+ * Returns false when there was nothing to take back: already released, or never approved.
+ */
+export function unapprove(db: DatabaseSync, profileId: string, uri: string): boolean {
+  db.exec("BEGIN");
+  try {
+    const out = db.prepare(
+      `UPDATE approved SET withdrawn_at = ?
+        WHERE profile_id = ? AND uri = ? AND position IS NULL AND withdrawn_at IS NULL`,
+    ).run(now(), profileId, uri);
+    if (Number(out.changes) === 0) { db.exec("ROLLBACK"); return false; }
+    db.prepare(`UPDATE candidate SET decision = NULL, decided_at = NULL WHERE uri = ? AND decision = 'approved'`).run(uri);
+    db.exec("COMMIT");
+    return true;
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;
@@ -299,7 +331,7 @@ export function recentlyRejected(db: DatabaseSync, limit = 10): QueueEntry[] {
  */
 const RELEASABLE = `
   SELECT uri, recommended FROM approved
-   WHERE profile_id = ? AND position IS NULL
+   WHERE profile_id = ? AND position IS NULL AND withdrawn_at IS NULL
      AND EXISTS (SELECT 1 FROM track t WHERE t.album_uri = approved.uri)
    ORDER BY recommended DESC, approved_at ASC, rowid ASC LIMIT ?`;
 
@@ -332,7 +364,7 @@ export function waitingToRelease(db: DatabaseSync, profileId: string, limit = 20
 export function heldForTracks(db: DatabaseSync, profileId: string, limit = 20): WaitingAlbum[] {
   const rows = db.prepare(
     `SELECT uri, recommended FROM approved
-      WHERE profile_id = ? AND position IS NULL
+      WHERE profile_id = ? AND position IS NULL AND withdrawn_at IS NULL
         AND NOT EXISTS (SELECT 1 FROM track t WHERE t.album_uri = approved.uri)
       ORDER BY recommended DESC, approved_at ASC, rowid ASC LIMIT ?`,
   ).all(profileId, limit) as { uri: string; recommended: number }[];
@@ -352,7 +384,7 @@ export function heldForTracks(db: DatabaseSync, profileId: string, limit = 20): 
  */
 export function setRecommended(db: DatabaseSync, profileId: string, uri: string, on: boolean): boolean {
   const out = db.prepare(
-    `UPDATE approved SET recommended = ? WHERE profile_id = ? AND uri = ? AND position IS NULL`,
+    `UPDATE approved SET recommended = ? WHERE profile_id = ? AND uri = ? AND position IS NULL AND withdrawn_at IS NULL`,
   ).run(on ? 1 : 0, profileId, uri);
   return Number(out.changes) > 0;
 }
@@ -489,6 +521,8 @@ export interface CrateEntry {
   title: string;
   year: number | null;
   coverProxyId: string | null;
+  /** His permanent slot. A withdrawn record keeps it, as an empty tile. */
+  position: number;
   releasedAt: string | null;
   withdrawnAt: string | null;
   plays: number;
@@ -502,7 +536,7 @@ export interface CrateEntry {
 export function crateEntries(db: DatabaseSync, profileId: string): CrateEntry[] {
   return (db.prepare(
     `SELECT a.uri, a.artist, a.title, a.year, a.cover_proxy_id AS cover,
-            p.released_at, p.withdrawn_at,
+            p.position, p.released_at, p.withdrawn_at,
             (SELECT COUNT(*) FROM ${CHOICES} x WHERE x.profile_id = p.profile_id AND x.uri = p.uri) AS plays,
             (SELECT MAX(played_at) FROM play x WHERE x.profile_id = p.profile_id AND x.uri = p.uri) AS last
        FROM approved p JOIN album a ON a.uri = p.uri
@@ -514,6 +548,7 @@ export function crateEntries(db: DatabaseSync, profileId: string): CrateEntry[] 
     title: r.title as string,
     year: (r.year as number | null) ?? null,
     coverProxyId: (r.cover as string | null) ?? null,
+    position: Number(r.position),
     releasedAt: (r.released_at as string | null) ?? null,
     withdrawnAt: (r.withdrawn_at as string | null) ?? null,
     plays: Number(r.plays),
@@ -556,11 +591,11 @@ export function counts(db: DatabaseSync, profileId: string): Counts {
     withdrawn: one(`SELECT COUNT(*) AS n FROM approved WHERE profile_id = ? AND withdrawn_at IS NOT NULL`, profileId),
     waitingToRelease: one(
       `SELECT COUNT(*) AS n FROM approved
-        WHERE profile_id = ? AND position IS NULL
+        WHERE profile_id = ? AND position IS NULL AND withdrawn_at IS NULL
           AND EXISTS (SELECT 1 FROM track t WHERE t.album_uri = approved.uri)`, profileId),
     heldForTracks: one(
       `SELECT COUNT(*) AS n FROM approved
-        WHERE profile_id = ? AND position IS NULL
+        WHERE profile_id = ? AND position IS NULL AND withdrawn_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM track t WHERE t.album_uri = approved.uri)`, profileId),
     silentSlots: one(
       `SELECT COUNT(*) AS n FROM approved

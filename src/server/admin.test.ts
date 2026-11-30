@@ -73,7 +73,7 @@ test("the weekly digest tab starts hidden, so a one-child household sees the pag
 test("blocked records are drawn with an undo, in Søk and in Uke", () => {
   const page = adminHtml("1234");
   assert.ok(page.includes('"chip blocked", "blokkert"'), "the mark");
-  assert.equal((page.match(/\/api\/blocks\/remove/g) ?? []).length, 2, "and an unblock in both places");
+  assert.equal((page.match(/\/api\/blocks\/remove/g) ?? []).length, 3, "an unblock in Søk and in Uke, and Angre on a new block");
 });
 
 test("the hidden attribute is made to actually hide things", () => {

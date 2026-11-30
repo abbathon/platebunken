@@ -1582,8 +1582,15 @@ applyKlokke(klokke);
 setInterval(paintClock, 1000);
 setTimeout(offerSeason, 4000);
 
-try { tema = temaFor(localStorage.getItem(TEMA_KEY), location.search); } catch { tema = temaFor(null, location.search); }
+let savedTema: string | null = null;
+try { savedTema = localStorage.getItem(TEMA_KEY); } catch { /* a private window: no pick of hers to keep */ }
+tema = temaFor(savedTema, location.search);
 applyTema(tema);
+// The parent's theme from /admin arrives a moment later; it only matters if she has not picked one.
+void api.parentTema().then((p) => {
+  const next = temaFor(savedTema, location.search, p);
+  if (next !== tema && !temaOpen) { tema = next; applyTema(tema); }
+});
 setInterval(checkRest, 1000);
 startSilk({
   canvas: document.getElementById("vg-silk") as HTMLCanvasElement,
