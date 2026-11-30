@@ -30,6 +30,14 @@ export interface ShelfEntry {
 
 /** The key MA's SearchResults uses for each media type. */
 const RESULT_KEY: Record<ShelfKind, string> = { radio: "radio", podcast: "podcasts", audiobook: "audiobooks" };
+/** MA's own library list for each kind. */
+const LIBRARY_CMD: Record<ShelfKind, string> = {
+  radio: "music/radios/library_items", podcast: "music/podcasts/library_items", audiobook: "music/audiobooks/library_items",
+};
+const LIBRARY_MAX = 500;
+
+/** Lower case, accents off, so "nrk super" finds "NRK Super" and "mp3" finds "NRK mP3". */
+const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
 /** Why this profile cannot have shelves, or null when it can. */
 export function shelvesRefused(profile: Profile, defaultProfileId: string): string | null {
@@ -44,27 +52,41 @@ const entryOf = (it: MaItem): ShelfEntry | null => {
   return { uri: it.uri, title: it.name, cover: id ? { sm: coverPath(id, 160, 2), lg: coverPath(id, 256, 2) } : null };
 };
 
-/** MA's stations or podcasts for a search, the shelf's own kind only, at most 20. */
+/**
+ * MA's stations or podcasts for a search, the shelf's own kind only: the parent's own library
+ * first, then MA's providers (at most 20 from those).
+ *
+ * The library is read as a list and matched here, word by word, because MA's search does not
+ * return a station added by URL (the Builtin provider) — found live with NRK Super, 2026-11-30.
+ * Each half fails on its own: MA's search away still leaves the library, and the other way round.
+ */
 export async function searchForShelf(client: Client | null, kind: ShelfKind, query: string, log = (m: string) => console.warn(`[shelves] ${m}`)): Promise<ShelfEntry[]> {
   const q = query.trim();
   if (!client || !q) return [];
+  const words = fold(q).split(/\s+/).filter(Boolean);
+  const seen = new Set<string>();
+  const out: ShelfEntry[] = [];
+  const take = (it: MaItem) => {
+    const e = entryOf(it);
+    if (!e || seen.has(e.uri) || !e.uri.includes(`://${kind}/`)) return;
+    seen.add(e.uri);
+    out.push(e);
+  };
+  try {
+    const mine = await client.command<MaItem[] | null>(LIBRARY_CMD[kind], { limit: LIBRARY_MAX });
+    for (const it of mine ?? []) if (it?.name && words.every((w) => fold(it.name!).includes(w))) take(it);
+  } catch (e) {
+    log(`library ${kind}: ${(e as Error).message}`);
+  }
   try {
     const found = await client.command<Record<string, MaItem[] | undefined>>("music/search", {
       search_query: q, media_types: [kind], limit: 20, library_only: false,
     });
-    const seen = new Set<string>();
-    const out: ShelfEntry[] = [];
-    for (const it of found?.[RESULT_KEY[kind]] ?? []) {
-      const e = entryOf(it);
-      if (!e || seen.has(e.uri) || !e.uri.includes(`://${kind}/`)) continue;
-      seen.add(e.uri);
-      out.push(e);
-    }
-    return out;
+    for (const it of found?.[RESULT_KEY[kind]] ?? []) take(it);
   } catch (e) {
     log(`search ${kind} "${q}": ${(e as Error).message}`);
-    return [];
   }
+  return out;
 }
 
 /** What is on each shelf now, named by MA, in the parent's order. A uri MA cannot name stays, nameless. */
