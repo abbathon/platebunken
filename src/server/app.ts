@@ -312,7 +312,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /*
        * Reload, restart Chromium or reboot, from /admin (kioskCommands.ts). The laptop pulls:
        * its freeze watch asks here once a minute. Only for a kiosk that has reported, so a
-       * typo queues nothing; unauthenticated on the LAN like the report itself.
+       * typo queues nothing. Queuing takes NOTE_PIN; the pull is open, and hands out only what
+       * a parent queued.
        */
       if (route === "/api/device/command" && method === "GET") {
         const kiosk = new URL(req.url ?? "/", "http://x").searchParams.get("kiosk");
@@ -321,6 +322,14 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       }
       if (route === "/api/review/kiosk-command" && method === "POST") {
         const p = await body(req);
+        // Taking a command back is always allowed. Queuing one reboots or reloads a child's
+        // screen, so it takes NOTE_PIN like a note does: the LAN may hold guest devices.
+        if (typeof p.cancel !== "string") {
+          const pin = notePin.check(req.headers["x-platebunken-pin"]);
+          if (pin === "unset") return json(res, 503, { ok: false, error: "NOTE_PIN is not set on the server" });
+          if (pin === "locked") return json(res, 429, { ok: false, error: "too many wrong PINs; try again in 15 minutes" });
+          if (pin !== "ok") return json(res, 401, { ok: false, error: "wrong PIN", pin: true });
+        }
         if (!isKioskName(p.kiosk) || !machinesNow().some((m) => m.kiosk === p.kiosk)) {
           return json(res, 400, { ok: false, error: "unknown kiosk" });
         }
