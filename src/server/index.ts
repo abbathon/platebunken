@@ -22,6 +22,7 @@ import { CURATE_HOUR, runCuration } from "./curation.ts";
 import { BACKUP_HOUR, existingBackups, backupDir, runBackup } from "./backup.ts";
 import { enabledSources } from "../curate/worker.ts";
 import { sweepTracks } from "./tracks.ts";
+import { validPin } from "./pinGuard.ts";
 import { config, listenbrainzTokens } from "./config.ts";
 import { createApp } from "./app.ts";
 import { canPlay, closeMa, ma, restoreTarget, routeListensWith, target } from "./speaker.ts";
@@ -68,6 +69,7 @@ function announce(): void {
   console.log(`  store    ${config.databasePath}`);
   console.log(`  page     ${config.publicDir}`);
   // Never the address, the token or the entity: the entity id names the household's place.
+  console.log(`  notes    ${validPin(config.notePin) ? "writing takes NOTE_PIN" : "cannot be written (NOTE_PIN is not set, or not 6-12 digits)"}`);
   console.log(`  speech   ${config.haSpeech ? "notes read aloud by Home Assistant's Piper" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_TTS_VOICE)"}`);
   console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_WEATHER_ENTITY)"}`);
   console.log(`  crate    ${c.inCrate} albums, ${c.waitingToRelease} waiting to release, ${c.pending} in the review queue`);

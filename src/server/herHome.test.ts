@@ -29,6 +29,7 @@ writeFileSync(join(pub, "her.html"), "<!doctype html><title>veggen</title>");
 test.after(() => rmSync(pub, { recursive: true, force: true }));
 process.env.PUBLIC_DIR = pub;
 delete process.env.MA_HOST;
+process.env.NOTE_PIN = "246810";
 delete process.env.MA_TOKEN;
 
 const { openStore } = await import("../store/db.ts");
@@ -106,8 +107,9 @@ async function serve(t: { after: (fn: () => void) => void }, items: Record<strin
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const call = async (path: string, opts: { body?: unknown; profile?: string; cookie?: string } = {}) => {
+  const call = async (path: string, opts: { body?: unknown; profile?: string; cookie?: string; pin?: string } = {}) => {
     const headers: Record<string, string> = {};
+    if (opts.pin !== undefined) headers["x-platebunken-pin"] = opts.pin;
     if (opts.body !== undefined) headers["content-type"] = "application/json";
     if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
     if (opts.cookie) headers.cookie = opts.cookie;
@@ -388,21 +390,21 @@ const speechOk = (said: string[] = []) => ({ configured: true, audioUrl: async (
 
 test("a note set in /admin is on her wall, new until heard; his crate never gets one", async (t) => {
   const { call } = await serve(t, {}, { speech: speechOk() });
-  const set = await call(`/api/review/note?profile=${SIS}`, { body: { text: "Husk gymtøy!", from: "pappa" } });
+  const set = await call(`/api/review/note?profile=${SIS}`, { body: { text: "Husk gymtøy!", from: "pappa" } , pin: "246810" });
   assert.equal(set.status, 200);
   const n = (await call("/api/note", { profile: SIS })).json;
   assert.deepEqual({ text: n.text, from: n.from, heard: n.heard }, { text: "Husk gymtøy!", from: "pappa", heard: false });
   assert.equal((await call("/api/note/heard", { profile: SIS, body: { id: n.id } })).json.ok, true);
   assert.equal((await call("/api/note", { profile: SIS })).json.heard, true);
   assert.equal((await call("/api/note")).json, null, "the default profile has no wall to show it on");
-  assert.equal((await call(`/api/review/note?profile=${KID}`, { body: { text: "Hei", from: null } })).status, 409);
+  assert.equal((await call(`/api/review/note?profile=${KID}`, { body: { text: "Hei", from: null } , pin: "246810" })).status, 409);
 });
 
 test("a note too long is refused, and an empty one clears it", async (t) => {
   const { call } = await serve(t, {}, { speech: speechOk() });
-  assert.equal((await call(`/api/review/note?profile=${SIS}`, { body: { text: "x".repeat(201) } })).status, 400);
-  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Hei" } });
-  await call(`/api/review/note?profile=${SIS}`, { body: { text: "" } });
+  assert.equal((await call(`/api/review/note?profile=${SIS}`, { body: { text: "x".repeat(201) } , pin: "246810" })).status, 400);
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Hei" } , pin: "246810" });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "" } , pin: "246810" });
   assert.equal((await call("/api/note", { profile: SIS })).json, null);
 });
 
@@ -410,7 +412,7 @@ test("Les opp: Piper's audio, played on her own speaker at her step (never below
   const said: string[] = [];
   const { db, ma, call } = await serve(t, {}, { speech: speechOk(said) });
   setProfileSettings(db, SIS, { playerId: "her-speaker" });
-  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Middag kl. 17 🍝", from: "mamma" } });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Middag kl. 17 🍝", from: "mamma" } , pin: "246810" });
   const n = (await call("/api/note", { profile: SIS })).json;
   const out = await call("/api/note/speak", { profile: SIS, body: { id: n.id, step: 0, steps: 7 } });
   assert.equal(out.json.ok, true);
@@ -427,7 +429,7 @@ test("Les opp: Piper's audio, played on her own speaker at her step (never below
 test("speech failing: nothing is played, she gets a quiet no, and the parent sees ikke lest opp", async (t) => {
   const { db, ma, call } = await serve(t, {}, { speech: { configured: true, audioUrl: async () => null } });
   setProfileSettings(db, SIS, { playerId: "her-speaker" });
-  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Hei" } });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "Hei" } , pin: "246810" });
   const n = (await call("/api/note", { profile: SIS })).json;
   const out = await call("/api/note/speak", { profile: SIS, body: { id: n.id, step: 4, steps: 7 } });
   assert.equal(out.status, 200);
@@ -439,11 +441,29 @@ test("speech failing: nothing is played, she gets a quiet no, and the parent see
 test("an old note's id speaks nothing, and without a speaker nothing is tried", async (t) => {
   const said: string[] = [];
   const { db, call } = await serve(t, {}, { speech: speechOk(said) });
-  await call(`/api/review/note?profile=${SIS}`, { body: { text: "En" } });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "En" } , pin: "246810" });
   const old = (await call("/api/note", { profile: SIS })).json.id;
   assert.equal((await call("/api/note/speak", { profile: SIS, body: { id: old, step: 4, steps: 7 } })).json.ok, false, "no speaker yet");
   setProfileSettings(db, SIS, { playerId: "her-speaker" });
-  await call(`/api/review/note?profile=${SIS}`, { body: { text: "To" } });
+  await call(`/api/review/note?profile=${SIS}`, { body: { text: "To" } , pin: "246810" });
   assert.equal((await call("/api/note/speak", { profile: SIS, body: { id: old, step: 4, steps: 7 } })).json.ok, false);
   assert.deepEqual(said, []);
+});
+
+test("writing a note takes the parent's NOTE_PIN; reading it back does not", async (t) => {
+  const { call } = await serve(t, {}, { speech: speechOk() });
+  const url = `/api/review/note?profile=${SIS}`;
+  assert.equal((await call(url, { body: { text: "Hei" } })).status, 401, "no PIN");
+  assert.equal((await call(url, { body: { text: "Hei" }, pin: "000000" })).status, 401, "a wrong PIN");
+  assert.equal((await call("/api/note", { profile: SIS })).json, null, "nothing was set");
+  assert.equal((await call(url, { body: { text: "Hei" }, pin: "246810" })).status, 200);
+  assert.equal((await call(url)).json.note.text, "Hei");
+});
+
+test("five wrong PINs lock note writing, even with the right one", async (t) => {
+  const { call } = await serve(t, {}, { speech: speechOk() });
+  const url = `/api/review/note?profile=${SIS}`;
+  for (let i = 0; i < 5; i++) await call(url, { body: { text: "x" }, pin: "111111" });
+  const r = await call(url, { body: { text: "Hei" }, pin: "246810" });
+  assert.equal(r.status, 429);
 });
