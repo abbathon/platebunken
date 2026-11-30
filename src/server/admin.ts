@@ -549,7 +549,7 @@ const ADMIN_HTML = `<!doctype html>
       <button class="tab" role="tab" id="tab-stats" data-tab="stats">Tall</button>
       <button class="tab" role="tab" id="tab-today" data-tab="today" hidden>I dag</button>
       <button class="tab" role="tab" id="tab-week" data-tab="week" hidden>Uka</button>
-      <button class="tab" role="tab" id="tab-setup" data-tab="setup" hidden>Innstillinger</button>
+      <button class="tab" role="tab" id="tab-setup" data-tab="setup" hidden>Oppsett</button>
     </nav>
     <button class="health" id="health" type="button" aria-expanded="false" aria-controls="health-panel" aria-label="Laptopen: henter status"><i></i><span id="health-word">Laptop</span></button>
   </div>
@@ -616,7 +616,7 @@ const ADMIN_HTML = `<!doctype html>
 
 <section id="view-crate" role="tabpanel" aria-labelledby="tab-crate" hidden>
   <div class="seg" id="crate-view" role="group" aria-label="Visning">
-    <button type="button" data-view="grid">Som skjermen hans</button>
+    <button type="button" data-view="grid" id="crate-view-grid">Som skjermen hans</button>
     <button type="button" data-view="list">Liste</button>
   </div>
   <div id="crate-grid-wrap" hidden>
@@ -624,7 +624,7 @@ const ADMIN_HTML = `<!doctype html>
     <p class="slot-key"><span><i></i>aldri spilt</span><span>Stiplet: tatt ut, plassen holdes av</span><span>Trykk på en plate for å ta den ut eller sette den tilbake.</span></p>
   </div>
   <div id="crate-list-wrap">
-  <p class="lede">Platene på skjermen hans. «Ta ut» fjerner en plate fra bunken — den forsvinner fra skjermen hans innen et halvt minutt, eller neste gang han trykker. Plassen holdes av, så «Sett tilbake» legger den på nøyaktig samme sted igjen.</p>
+  <p class="lede" id="crate-lede"></p>
   <div class="filters">
     <input class="field" id="crate-filter" type="search" placeholder="Filtrer bunken" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" aria-label="Filtrer bunken på artist eller plate">
     <div class="chiprow" role="group" aria-label="Sorter">
@@ -884,7 +884,7 @@ const ADMIN_HTML = `<!doctype html>
    * feeds it) or an open-gate child's wall (her day, her week, her settings). The switcher in
    * the header picks it, it is remembered on this phone, and each kiosk remembers its own tab.
    */
-  var HIS_TABS = ["queue", "search", "crate", "stats"], HER_TABS = ["today", "week", "setup"];
+  var HIS_TABS = ["queue", "search", "crate", "stats"], HER_TABS = ["today", "week", "crate", "stats", "setup"];
   var TAB_KEY = "platebunken.admin.tab";
   var SCOPE_KEY = "pb.admin.scope";
   var current = null;
@@ -892,11 +892,19 @@ const ADMIN_HTML = `<!doctype html>
   var scope = null, defaultId = null;
   function herScope() { return !!scope && scope !== defaultId; }
   function scopeTabs() { return herScope() ? HER_TABS : HIS_TABS; }
-  var TITLE = { search: "søk", crate: "bunken", stats: "tall", today: "i dag", week: "uka", setup: "innstillinger" };
+  var TITLE = { search: "søk", crate: "bunken", stats: "tall", today: "i dag", week: "uka", setup: "oppsett" };
+  /** han/hun, hans/hennes: the copy follows the kiosk. Only the default profile is "him". */
+  function hn() { return herScope() ? "hun" : "han"; }
+  function hns() { return herScope() ? "hennes" : "hans"; }
+  /** ?profile= for the routes that serve either child; nothing for his, as always. */
+  function forScope(path) { return herScope() ? path + (path.indexOf("?") < 0 ? "?" : "&") + "profile=" + encodeURIComponent(scope) : path; }
 
   function show(tab, byHand) {
     var mine = scopeTabs();
     if (mine.indexOf(tab) < 0) tab = mine[0];
+    // The kiosk's own order: her day first, then the shared Bunken and Tall, then setup.
+    var nav = $("tab-queue").parentNode;
+    mine.forEach(function (t) { nav.appendChild($("tab-" + t)); });
     if (current) scrollAt[(scope || "") + current] = window.scrollY;
     current = tab;
     TABS.forEach(function (t) {
@@ -1806,7 +1814,9 @@ const ADMIN_HTML = `<!doctype html>
   function busyCount() { return Object.keys(crateBusy).length; }
 
   function loadCrate() {
-    getJSON("/api/review/crate").then(function (out) {
+    var asked = scope;
+    getJSON(forScope("/api/review/crate")).then(function (out) {
+      if (asked !== scope) return;
       var list = out.albums || [];
       var sig = list.map(function (a) { return a.uri + "|" + (a.withdrawnAt ? 1 : 0) + "|" + a.plays; }).join(",");
       if (crateAlbums && sig === crateSig) return;
@@ -1853,7 +1863,14 @@ const ADMIN_HTML = `<!doctype html>
   var CRATE_VIEW_KEY = "platebunken.admin.crateView";
   var crateView = getS(CRATE_VIEW_KEY) || "grid";
   var crateGridEl = $("crate-grid");
+  function paintCrateCopy() {
+    $("crate-view-grid").textContent = "Som skjermen " + hns();
+    $("crate-lede").textContent = herScope()
+      ? "Platene hun har satt på veggen sin. «Ta ut» tar en plate ned — den forsvinner fra skjermen hennes innen et halvt minutt. Plassen holdes av, så «Sett tilbake» legger den på samme sted igjen."
+      : "Platene på skjermen hans. «Ta ut» fjerner en plate fra bunken — den forsvinner fra skjermen hans innen et halvt minutt, eller neste gang han trykker. Plassen holdes av, så «Sett tilbake» legger den på nøyaktig samme sted igjen.";
+  }
   function paintCrateView() {
+    paintCrateCopy();
     Array.prototype.forEach.call($("crate-view").children, function (b) {
       b.setAttribute("aria-pressed", b.getAttribute("data-view") === crateView ? "true" : "false");
     });
@@ -1887,7 +1904,9 @@ const ADMIN_HTML = `<!doctype html>
       });
       crateGridEl.appendChild(tile);
     });
-    if (!slots.length) crateGridEl.appendChild(el("p", "empty", "Bunken er tom. Godkjente plater kommer hit én om morgenen."));
+    if (!slots.length) crateGridEl.appendChild(el("p", "empty", herScope()
+      ? "Ingen plater på veggen ennå. Hun setter dem opp selv, fra søk på veggen."
+      : "Bunken er tom. Godkjente plater kommer hit én om morgenen."));
   }
 
   function renderCrate() {
@@ -1919,10 +1938,12 @@ const ADMIN_HTML = `<!doctype html>
       var p = el("p", "empty");
       if (!live.length) {
         p.appendChild(el("b", null, "Bunken er tom"));
-        p.appendChild(document.createTextNode("Ingen plater er sluppet ennå. Godkjente plater kommer hit én om morgenen."));
+        p.appendChild(document.createTextNode(herScope()
+          ? "Ingen plater på veggen ennå. Hun setter dem opp selv, fra søk på veggen."
+          : "Ingen plater er sluppet ennå. Godkjente plater kommer hit én om morgenen."));
       } else if (crateSort === "never" && !crateWords.length) {
         p.appendChild(el("b", null, "Alt er spilt"));
-        p.appendChild(document.createTextNode("Han har spilt hver eneste plate i bunken minst én gang."));
+        p.appendChild(document.createTextNode((herScope() ? "Hun" : "Han") + " har spilt hver eneste plate minst én gang."));
       } else {
         p.appendChild(el("b", null, "Ingen treff"));
         p.appendChild(document.createTextNode("Ingen plater i bunken passer «" + crateFilter.value.trim() + "»."));
@@ -1949,7 +1970,7 @@ const ADMIN_HTML = `<!doctype html>
       row.classList.add("gone");
       setTimeout(function () { if (row.classList.contains("gone")) row.classList.add("out"); }, 190);
     }
-    post("/api/review/crate", { uri: a.uri, inCrate: inCrate }).then(function () {
+    post(forScope("/api/review/crate"), { uri: a.uri, inCrate: inCrate }).then(function () {
       delete crateBusy[a.uri];
       a.withdrawnAt = inCrate ? null : new Date().toISOString();
       crateDirty = false;
@@ -1957,7 +1978,7 @@ const ADMIN_HTML = `<!doctype html>
       if (inCrate) {
         toast("Satt tilbake: " + pair(a.artist, a.title) + ", på samme plass som før.", { ms: 3500 });
       } else {
-        toast("Tatt ut: " + pair(a.artist, a.title) + ". Borte fra skjermen hans innen et halvt minutt.", {
+        toast("Tatt ut: " + pair(a.artist, a.title) + ". Borte fra skjermen " + hns() + " innen et halvt minutt.", {
           action: "Angre", ms: 6000, onAction: function () { setInCrate(a, true, null); }
         });
       }
@@ -2014,7 +2035,9 @@ const ADMIN_HTML = `<!doctype html>
     var days = statsDays, seq = ++statsSeq;
     // Draw what we had at once, then replace it: switching windows should not blink to "Laster".
     if (statsCache[days]) renderStats(statsCache[days]);
-    getJSON("/api/stats?days=" + days).then(function (s) {
+    var asked = scope;
+    getJSON(forScope("/api/stats?days=" + days)).then(function (s) {
+      if (asked !== scope) return;
       statsCache[days] = s;
       if (seq === statsSeq) renderStats(s);
     }).catch(function (e) {
@@ -2262,7 +2285,7 @@ const ADMIN_HTML = `<!doctype html>
       var e = el("p", "empty");
       e.appendChild(el("b", null, "Ingen avspillinger ennå"));
       e.appendChild(document.createTextNode(
-        "Tallene dukker opp her når han har begynt å velge plater selv. Bare det han trykker på teller — ikke det som spiller videre av seg selv."));
+        "Tallene dukker opp her når " + hn() + " har begynt å velge plater selv. Bare det " + hn() + " trykker på teller — ikke det som spiller videre av seg selv."));
       statsBody.appendChild(e);
       return;
     }
@@ -2280,7 +2303,7 @@ const ADMIN_HTML = `<!doctype html>
     tiles.appendChild(tile(s.crate.played, "plater i bunken er spilt", {
       small: " av " + s.crate.size, meter: s.crate.size ? s.crate.played / s.crate.size : 0
     }));
-    tiles.appendChild(tile(s.crate.likes, "spor han har likt"));
+    tiles.appendChild(tile(s.crate.likes, "spor " + hn() + " har likt"));
     tiles.appendChild(tile(L && L.listens ? Math.round(L.completed / L.listens * 100) + " %" : "—",
       "av sporene hørt ferdig, " + w));
     statsBody.appendChild(tiles);
@@ -2434,6 +2457,7 @@ const ADMIN_HTML = `<!doctype html>
       var ids = [defaultId].concat(openProfiles.map(function (p) { return p.id; }));
       scope = ids.indexOf(saved) >= 0 ? saved : defaultId;
       paintScope();
+      paintCrateCopy();
       show(getS(TAB_KEY + (herScope() ? "." + scope : "")) || want, false);
     }).catch(function () { /* one kiosk, as before; the rest of the page is unaffected */ });
   }
@@ -2453,6 +2477,10 @@ const ADMIN_HTML = `<!doctype html>
         if (id === scope) return;
         scope = id;
         try { localStorage.setItem(SCOPE_KEY, id); } catch (e) { /* storage blocked */ }
+        // Bunken and Tall belong to the kiosk: what was loaded for the other one is not this one's.
+        crateAlbums = null; crateSig = ""; statsCache = {};
+        crateCountEl.textContent = "";
+        paintCrateCopy();
         paintScope();
         show(getS(TAB_KEY + (herScope() ? "." + scope : "")) || scopeTabs()[0], false);
       });
