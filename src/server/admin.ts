@@ -2470,6 +2470,13 @@ const ADMIN_HTML = `<!doctype html>
   });
   paintDots(false);
 
+  // On a desk the code can be typed: the digit keys (top row or number pad), Backspace to undo.
+  document.addEventListener("keydown", function (ev) {
+    if (gate.hidden || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    if (/^[0-9]$/.test(ev.key)) { ev.preventDefault(); press(ev.key); return; }
+    if (ev.key === "Backspace" && entry.length) { ev.preventDefault(); entry = entry.slice(0, -1); paintDots(false); }
+  });
+
   if (remembered()) unlock();
 
   // The phone is usually reopened rather than refreshed.
