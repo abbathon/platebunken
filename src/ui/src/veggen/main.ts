@@ -20,6 +20,7 @@
 // on silk drawn from the music itself (sound.ts). Any key brings her wall straight back.
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
+import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
 
@@ -143,18 +144,10 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
     <header class="vg-top">
       <h1 class="vg-title" id="vg-title">Veggen min</h1>
       <div class="vg-top__end">
-        <div class="vg-clock" aria-hidden="true">
-          <svg class="vg-clock__face" viewBox="0 0 100 100">
-            <circle class="vg-clock__rim" cx="50" cy="50" r="47"/>
-            ${Array.from({ length: 60 }, (_, i) => `<line class="vg-clock__tick${i % 5 ? "" : " is-hour"}" x1="50" y1="${i % 5 ? 7 : 6}" x2="50" y2="${i % 5 ? 9.5 : 13}" transform="rotate(${i * 6} 50 50)"/>`).join("")}
-            ${[[12, 50, 25], [3, 77, 50], [6, 50, 76], [9, 23, 50]].map(([n, x, y]) => `<text class="vg-clock__num" x="${x}" y="${y}">${n}</text>`).join("")}
-            <line class="vg-clock__h" data-hand="h" x1="50" y1="54" x2="50" y2="28"/>
-            <line class="vg-clock__m" data-hand="m" x1="50" y1="56" x2="50" y2="15"/>
-            <line class="vg-clock__s" data-hand="s" x1="50" y1="60" x2="50" y2="12"/>
-            <circle class="vg-clock__pin" cx="50" cy="50" r="3.2"/>
-          </svg>
+        <button class="vg-clock" type="button" data-nav data-key="clock" data-open-clock aria-label="Klokka">
+          <span class="vg-clock__host" data-clock-face></span>
           <span class="vg-clock__txt"><b><span data-clock-time></span><span class="vg-clock__sec" data-clock-sec></span></b><small data-clock-date></small></span>
-        </div>
+        </button>
         <button class="vg-tema-btn" type="button" data-nav data-key="tema" data-open-tema aria-label="Velg tema">
           <span class="vg-tema-btn__dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Tema</span><kbd>T</kbd>
         </button>
@@ -593,7 +586,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock]");
   if (!t) return;
   if (t.dataset.seasonYes !== undefined) return acceptSeason();
   if (t.dataset.seasonNo !== undefined) return dismissSeason();
@@ -601,6 +594,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.closeSheet !== undefined) return closeSheet();
   if (t.dataset.detail) { e.stopPropagation(); return openSheet({ kind: "detail", uri: t.dataset.detail }); }
   if (t.dataset.openNow !== undefined) return openSheet({ kind: "now" });
+  if (t.dataset.openClock !== undefined) return openSheet({ kind: "clock" });
   if (t.dataset.prev !== undefined) return previous();
   if (t.dataset.track) {
     const a = sheet?.kind === "detail" ? byUri.get(sheet.uri) : null;
@@ -655,6 +649,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openSheet({ kind: "now" }); return; }
+  if (e.key === "k" || e.key === "K") { e.preventDefault(); openSheet({ kind: "clock" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
     e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
   }
@@ -683,6 +678,7 @@ const TEMA_KEY = "veggen.tema";
 let tema: TemaId = "puss";
 let temaOpen = false;
 let temaBefore: TemaId = "puss";
+let klokkeBefore: KlokkeId = "klassisk";
 
 function applyTema(id: TemaId): void {
   document.documentElement.dataset.tema = id;
@@ -693,6 +689,7 @@ function openTema(): void {
   if (temaOpen || state.open) return;
   temaOpen = true;
   temaBefore = tema;
+  klokkeBefore = klokke;
   state.returnTo = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
   home.inert = true;
   dock.inert = true;
@@ -704,9 +701,25 @@ function openTema(): void {
         <h3 class="vg-tema__sub">Årstider</h3>
         <div class="vg-tema__row">${TEMA.filter((t) => "season" in t).map(swatch).join("")}</div>
       </div>
+      <h3 class="vg-tema__sub" id="vg-klokke-h">Klokke</h3>
+      <div class="vg-tema__row" role="radiogroup" aria-labelledby="vg-klokke-h">${KLOKKE.map((k) => `
+        <button class="vg-swatch vg-swatch--klokke" type="button" role="radio" data-pick-klokke="${k.id}" aria-checked="${k.id === klokke}"${k.id === klokke ? " data-on" : ""}>
+          <span class="vg-swatch__clock" aria-hidden="true">${clockSvg(k.id)}</span>
+          <span class="vg-swatch__name">${esc(k.name)}</span>
+        </button>`).join("")}
+      </div>
       <footer class="vg-tema__foot"><span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> prøv</span><span><kbd>Enter</kbd> velg</span><span><kbd>Esc</kbd> angre</span></footer>
     </div>`;
   temaHost.querySelector<HTMLElement>(`[data-pick-tema="${tema}"]`)?.focus();
+}
+
+/** Trying a face is choosing it until Esc: the dot follows what is on the wall. */
+function markKlokke(): void {
+  for (const b of Array.from(temaHost.querySelectorAll<HTMLElement>("[data-pick-klokke]"))) {
+    const on = b.dataset.pickKlokke === klokke;
+    b.toggleAttribute("data-on", on);
+    b.setAttribute("aria-checked", String(on));
+  }
 }
 
 function swatch(t: (typeof TEMA)[number]): string {
@@ -723,10 +736,12 @@ function closeTema(keep: boolean): void {
   if (!temaOpen) return;
   temaOpen = false;
   if (keep) {
+    try { localStorage.setItem(KLOKKE_KEY, klokke); } catch { /* the parent's default next time */ }
     tema = (document.documentElement.dataset.tema as TemaId) ?? tema;
     try { localStorage.setItem(TEMA_KEY, tema); } catch { /* the parent's default next time */ }
   } else {
     applyTema(temaBefore);
+    applyKlokke(klokkeBefore);
   }
   temaHost.innerHTML = "";
   home.inert = false;
@@ -737,7 +752,7 @@ function closeTema(keep: boolean): void {
 }
 
 function temaKey(e: KeyboardEvent): void {
-  const all = Array.from(temaHost.querySelectorAll<HTMLElement>("[data-pick-tema]"));
+  const all = Array.from(temaHost.querySelectorAll<HTMLElement>("[data-pick-tema],[data-pick-klokke]"));
   const i = all.indexOf(document.activeElement as HTMLElement);
   if (e.key === "Escape" || e.key === "t" || e.key === "T") { e.preventDefault(); closeTema(false); return; }
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); closeTema(true); return; }
@@ -758,12 +773,16 @@ function temaKey(e: KeyboardEvent): void {
 temaHost.addEventListener("focusin", (e) => {
   const id = (e.target as HTMLElement).closest<HTMLElement>("[data-pick-tema]")?.dataset.pickTema as TemaId | undefined;
   if (id) applyTema(id);
+  const k = (e.target as HTMLElement).closest<HTMLElement>("[data-pick-klokke]")?.dataset.pickKlokke as KlokkeId | undefined;
+  if (k) { applyKlokke(k); markKlokke(); }
 });
 temaHost.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   if (t.closest("[data-close-tema]")) return closeTema(false);
   const sw = t.closest<HTMLElement>("[data-pick-tema]");
   if (sw) { applyTema(sw.dataset.pickTema as TemaId); closeTema(true); }
+  const kw = t.closest<HTMLElement>("[data-pick-klokke]");
+  if (kw) { applyKlokke(kw.dataset.pickKlokke as KlokkeId); closeTema(true); }
 });
 
 // ── rest ─────────────────────────────────────────────────────────────
@@ -829,6 +848,49 @@ for (const ev of ["pointermove", "pointerdown", "wheel"] as const) {
 }
 
 // ── the clock ────────────────────────────────────────────────────────
+const ROMAN = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
+
+/**
+ * A face, drawn on a 100-unit dial. The hands carry data-hand and are turned by paintClock, so
+ * every face on the page (the top bar, the picker's swatches, the big clock) keeps time at once.
+ */
+function clockSvg(face: KlokkeId, cls = ""): string {
+  const pos = (i: number, r: number) => {
+    const a = (i / 12) * Math.PI * 2;
+    return [50 + Math.sin(a) * r, 50 - Math.cos(a) * r].map((v) => v.toFixed(2));
+  };
+  const ticks = (every: number, from: number, to: number, hourFrom: number) => Array.from({ length: 60 }, (_, i) =>
+    i % every ? "" : `<line class="vg-clock__tick${i % 5 ? "" : " is-hour"}" x1="50" y1="${i % 5 ? from : hourFrom}" x2="50" y2="${to}" transform="rotate(${i * 6} 50 50)"/>`).join("");
+  const nums = (list: (string | number)[], r: number, size: string) => list.map((n, i) => {
+    const [x, y] = pos(i, r);
+    return n === "" ? "" : `<text class="vg-clock__num vg-clock__num--${size}" x="${x}" y="${y}">${n}</text>`;
+  }).join("");
+  let marks = "";
+  switch (face) {
+    case "klassisk": marks = ticks(1, 7, 9.5, 6).replace(/y2="9.5"( transform="rotate\((0|30|60|90|120|150|180|210|240|270|300|330) )/g, 'y2="13"$1') + nums([12, "", "", 3, "", "", 6, "", "", 9, "", ""], 31, "m"); break;
+    case "tall": marks = ticks(5, 6, 10, 6) + nums([12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 33, "m"); break;
+    // Minutes round the rim, outside a thin ring; the hours inside it, where the short hand reaches.
+    case "laer": marks = ticks(1, 11.5, 13.5, 11) + nums(["00", "05", 10, 15, 20, 25, 30, 35, 40, 45, 50, 55], 42, "s") + nums([12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 27, "l"); break;
+    case "romersk": marks = ticks(5, 6, 9, 6) + nums(ROMAN, 34, "r"); break;
+    case "enkel": marks = Array.from({ length: 12 }, (_, i) => `<line class="vg-clock__bar" x1="50" y1="${i % 3 ? 7 : 5}" x2="50" y2="${i % 3 ? 13 : 17}" transform="rotate(${i * 30} 50 50)"/>`).join(""); break;
+  }
+  return `<svg class="vg-clock__face vg-clock__face--${face}${cls ? ` ${cls}` : ""}" viewBox="0 0 100 100" aria-hidden="true">
+    <circle class="vg-clock__rim" cx="50" cy="50" r="47"/>${face === "laer" ? `<circle class="vg-clock__ring" cx="50" cy="50" r="37.8"/>` : ""}
+    ${marks}
+    <line class="vg-clock__h" data-hand="h" x1="50" y1="54" x2="50" y2="${face === "laer" ? 31 : 28}"/>
+    <line class="vg-clock__m" data-hand="m" x1="50" y1="56" x2="50" y2="${face === "laer" ? 13 : 15}"/>
+    ${face === "enkel" ? "" : `<line class="vg-clock__s" data-hand="s" x1="50" y1="60" x2="50" y2="12"/>`}
+    <circle class="vg-clock__pin" cx="50" cy="50" r="3.2"/>
+  </svg>`;
+}
+
+const KLOKKE_KEY = "veggen.klokke";
+let klokke: KlokkeId = "klassisk";
+function applyKlokke(id: KlokkeId): void {
+  klokke = id;
+  for (const host of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-face]"))) host.innerHTML = clockSvg(id, host.dataset.clockFace);
+  paintClock();
+}
 /** A wall clock she is learning to read, and the digital time and date beside it to check. */
 function paintClock(): void {
   const d = new Date();
@@ -839,10 +901,11 @@ function paintClock(): void {
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-time]"))) el.textContent = digital(d);
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-sec]"))) el.textContent = `:${String(d.getSeconds()).padStart(2, "0")}`;
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-date]"))) el.textContent = dateLine(d);
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-words]"))) el.textContent = timeInWords(d);
 }
 
 // ── sheets: an album's own page, and what is playing now ─────────────
-type Sheet = { kind: "detail"; uri: string } | { kind: "now" };
+type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" };
 let sheet: Sheet | null = null;
 
 function openSheet(s: Sheet): void {
@@ -891,7 +954,15 @@ function renderSheet(): void {
   if (!sheet) return;
   const np = shown();
   let body = "";
-  if (sheet.kind === "now") {
+  if (sheet.kind === "clock") {
+    body = `<div class="vg-sheet__clock" data-clock-face="vg-clock__face--big"></div>
+      <div class="vg-sheet__main vg-sheet__main--clock">
+        <p class="vg-sheet__kind" data-clock-date></p>
+        <h2 class="vg-sheet__h vg-sheet__h--clock"><span data-clock-time></span><span class="vg-clock__sec" data-clock-sec></span></h2>
+        <p class="vg-sheet__words" data-clock-words></p>
+        <p class="vg-sheet__hint">Den korte viseren viser timene. Den lange viser minuttene.</p>
+      </div>`;
+  } else if (sheet.kind === "now") {
     if (np.state === "idle") { closeSheet(); return; }
     const it = np.uri ? byUri.get(np.uri) : undefined;
     const album = it?.kind === "album" ? it.album : null;
@@ -941,18 +1012,19 @@ function renderSheet(): void {
   }
   keepFocus(sheetHost, () => {
     sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
-      <section class="vg-sheet vg-sheet--${sheet!.kind}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : "Om"}">
-        <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk">${I.close}<kbd>Esc</kbd></button>
+      <section class="vg-sheet vg-sheet--${sheet!.kind}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : "Om"}">
+        <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
         ${body}
       </section>`;
   });
   paintVolume();
   markTracks();
+  if (sheet.kind === "clock") applyKlokke(klokke);
   tick();
 }
 
 function sheetKey(e: KeyboardEvent): void {
-  if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now")) {
+  if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "k" || e.key === "K") && sheet?.kind === "clock")) {
     e.preventDefault(); closeSheet(); return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1052,7 +1124,8 @@ function applyLight(): void {
 // ── boot ─────────────────────────────────────────────────────────────
 applyLight();
 setInterval(applyLight, 60_000);
-paintClock();
+try { klokke = klokkeFor(localStorage.getItem(KLOKKE_KEY), location.search); } catch { klokke = klokkeFor(null, location.search); }
+applyKlokke(klokke);
 setInterval(paintClock, 1000);
 setTimeout(offerSeason, 4000);
 
