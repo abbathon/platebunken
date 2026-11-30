@@ -640,6 +640,44 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, await lyrics.forTrack(client, media));
       }
 
+      /*
+       * What plays on a kiosk's speaker now, for the parent, and the three things worth doing
+       * about it from a phone: pause, carry on, or turn it down. Volume goes through the same
+       * `levelFor` as the child's own button, so the ceiling (VOLUME_CEILING) holds here too.
+       */
+      if (route === "/api/review/now" && method === "GET") {
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        const coverFor = (uri: string) => getAlbum(db, uri)?.coverProxyId ?? null;
+        let volume: number | null = null;
+        if (client && out) { try { volume = (await speaker.playerNow(out))?.volume ?? null; } catch { volume = null; } }
+        return json(res, 200, {
+          now: client ? nowFrom(client.queue(out), Date.now() / 1000, coverFor) : IDLE,
+          speaker: out ? (load(db, profileId).playerName ?? out) : null,
+          reachable: client !== null,
+          volume, ceiling: config.volume.ceiling,
+        });
+      }
+      if (route === "/api/review/now" && method === "POST") {
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        if (!out || !client) return json(res, 200, { ok: false, error: out ? "Music Assistant is not reachable" : "no speaker chosen for this kiosk" });
+        const p = await body(req);
+        try {
+          if (p.action === "pause") await client.command("players/cmd/pause", { player_id: out });
+          else if (p.action === "resume") await client.command("players/cmd/play", { player_id: out });
+          else if (p.action === "volume") {
+            const level = speaker.levelFor(p.step, p.steps);
+            if (level === null) return json(res, 400, { ok: false, error: "step and steps required" });
+            await client.command("players/cmd/volume_set", { player_id: out, volume_level: level });
+            return json(res, 200, { ok: true, level });
+          } else return json(res, 400, { ok: false, error: "action must be pause, resume or volume" });
+          return json(res, 200, { ok: true });
+        } catch (e) {
+          return json(res, 200, { ok: false, error: (e as Error).message });
+        }
+      }
+
       /* ── the parent's note on her wall, read aloud (store/note.ts, speech.ts) ── */
       if (route === "/api/review/note" && method === "GET") {
         return json(res, 200, { note: currentNote(db, profileId), speech: speech.configured });
