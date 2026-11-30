@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.1] — 2026-11-30
+
+Her wall grows up: it moves, takes her own and the season's colours, keeps time, knows her school
+day from the ukeplan, and has games from the curriculum she is taught. See
+`docs/plans/2026-11-29-studio-and-sibling.md` §5.10, §6–§8. His crate is unchanged (its bundle is
+byte-identical).
+
 ### Added
 - Veggen moves: the theme's light drifts over the wall, the sun crosses the room in four minutes
   and every hung sleeve's shadow turns with it. After a quiet minute the wall drifts slowly, or,
@@ -51,8 +58,6 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 ### Changed
 - Veggen's volume is a control rather than a gauge: quieter / louder at the ends, and the bar
   can be pressed or dragged to any step (← → when it has focus; + and − still work everywhere).
-
-### Changed
 - The crate's Docker volume is external, so `docker compose down -v` can never delete it.
 
 ## [0.9.0] — 2026-11-29
