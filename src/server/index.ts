@@ -68,7 +68,7 @@ function announce(): void {
   console.log(`  store    ${config.databasePath}`);
   console.log(`  page     ${config.publicDir}`);
   // Never the address, the token or the entity: the entity id names the household's place.
-  console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, HA_TOKEN, HA_WEATHER_ENTITY)"}`);
+  console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_WEATHER_ENTITY)"}`);
   console.log(`  crate    ${c.inCrate} albums, ${c.waitingToRelease} waiting to release, ${c.pending} in the review queue`);
   if (c.inCrate === 0) {
     console.warn(`  ! the crate is EMPTY. Nothing has been approved and released yet — run \`pb seed --write\`.`);

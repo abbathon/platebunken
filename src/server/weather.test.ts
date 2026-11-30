@@ -74,9 +74,9 @@ test("an entity HA cannot read is no weather at all, not a made-up one", () => {
 /* ── the config ─────────────────────────────────────────────────────── */
 
 test("weather is off unless the address, the token and a weather entity are all set", () => {
-  const ok = { HA_URL: "http://ha.example.lan:8123/", HA_TOKEN: "t", HA_WEATHER_ENTITY: "weather.home" };
+  const ok = { HA_URL: "http://ha.example.lan:8123/", PLATEBUNKEN_HA_TOKEN: "t", HA_WEATHER_ENTITY: "weather.home" };
   assert.deepEqual(haWeatherConfig(ok), { url: "http://ha.example.lan:8123", token: "t", entity: "weather.home" });
-  assert.equal(haWeatherConfig({ ...ok, HA_TOKEN: "" }), null);
+  assert.equal(haWeatherConfig({ ...ok, PLATEBUNKEN_HA_TOKEN: "" }), null);
   assert.equal(haWeatherConfig({ ...ok, HA_URL: "" }), null);
   assert.equal(haWeatherConfig({ ...ok, HA_WEATHER_ENTITY: "" }), null);
   assert.equal(haWeatherConfig({ ...ok, HA_WEATHER_ENTITY: "sensor.outside" }), null, "only a weather entity");

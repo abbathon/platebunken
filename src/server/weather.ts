@@ -10,7 +10,7 @@
  *
  * The `forecast` attribute left the state in HA 2024.3; the service is the only way to it now.
  *
- * The address, the token and the entity id live in `.env` only (HA_URL, HA_TOKEN,
+ * The address, the token and the entity id live in `.env` only (HA_URL, PLATEBUNKEN_HA_TOKEN,
  * HA_WEATHER_ENTITY), never in the repo: an entity id names the household's place.
  *
  * Nothing here throws. HA away, a refused token or a strange answer is "no weather" (the wall
@@ -107,7 +107,7 @@ export interface HaWeatherConfig { url: string; token: string; entity: string }
 /** From the environment, or null: weather is off unless all three are set and sane. */
 export function haWeatherConfig(env: Readonly<Record<string, string | undefined>>): HaWeatherConfig | null {
   const url = (env.HA_URL ?? "").trim().replace(/\/+$/, "");
-  const token = (env.HA_TOKEN ?? "").trim();
+  const token = (env.PLATEBUNKEN_HA_TOKEN ?? "").trim();
   const entity = (env.HA_WEATHER_ENTITY ?? "").trim();
   if (!/^https?:\/\/[^/\s]+$/.test(url) || !token || !/^weather\.[a-z0-9_]+$/.test(entity)) return null;
   return { url, token, entity };
