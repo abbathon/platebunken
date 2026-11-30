@@ -34,7 +34,8 @@ test("Angre takes back a waiting command, never one the kiosk already has", () =
   assert.equal(cancelCommand("kiosk-1", b.id), false);
 });
 
-test("only the three commands and plain kiosk names", () => {
+test("only the known commands (reload, restart, reboot, wake) and plain kiosk names", () => {
+  assert.ok(isKioskCommand("wake"));
   assert.ok(isKioskCommand("reboot"));
   assert.ok(!isKioskCommand("rm -rf /"));
   assert.ok(!isKioskCommand("shutdown"));
