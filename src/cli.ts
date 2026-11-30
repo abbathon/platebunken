@@ -46,6 +46,10 @@ import { shelfCommand } from "./store/shelves.ts";
 import { seedCrate, type SeedSource } from "./store/seed.ts";
 import { curate } from "./curate/worker.ts";
 import { config, maConfigured } from "./server/config.ts";
+import { readFileSync } from "node:fs";
+import { pdfText } from "./ukeplan/pdftext.ts";
+import { parseUkeplan } from "./ukeplan/parse.ts";
+import { saveUkeplan } from "./store/ukeplan.ts";
 import { load as loadSettings } from "./server/settings.ts";
 
 const USAGE = `platebunken maintenance
@@ -61,6 +65,10 @@ const USAGE = `platebunken maintenance
   pb profile <id> --shelf <radio|podcast|audiobook> [list | add <uri> | remove <uri>]
                              the stations, podcasts and books on her wall, as Music
                              Assistant uris (radiobrowser://radio/…, library://podcast/…)
+  pb ukeplan <file.pdf> [--profile <id> --write]
+                             read the school's ukeplan and show what was found; with
+                             --write, keep it for that profile's wall (or upload it at
+                             /admin → Uke, which does the same)
 
 Without --write, curate and seed do every lookup and change nothing.
 The store is ${config.databasePath} (DATABASE_PATH).
@@ -310,6 +318,37 @@ function cmdShelf(id: string | undefined, rest: string[]): void {
   console.log(out.message);
 }
 
+/** The school plan (src/ukeplan/): what a PDF reads as, and with --write, kept for her wall. */
+async function cmdUkeplan(): Promise<void> {
+  const file = argv[1];
+  if (!file || file.startsWith("--")) die(`pb ukeplan needs a PDF.\n\n${USAGE}`);
+  const plan = parseUkeplan(pdfText(readFileSync(file!)));
+  if (!plan) die(`Found no timetable in ${file}.`);
+  const p = plan!;
+  console.log(`Uke ${p.weeks.join(" og ")}`);
+  for (const d of p.days) {
+    console.log(`\n${d.date} (skoleslutt ${d.ends ?? "?"})`);
+    for (const l of d.lessons) console.log(`  ${l.start}–${l.end}  ${l.pause ? `(${l.title})` : l.title}`);
+  }
+  if (p.homework.length) console.log("\nLekser");
+  for (const h of p.homework) console.log(`  ${h.weekly ? `uke ${h.week}` : `til ${h.due}`}: ${h.text}${h.optional ? ` (valgfritt: ${h.optional})` : ""}`);
+  const events = p.messages.filter((m) => m.event);
+  if (events.length) console.log("\nHendelser");
+  for (const m of events) console.log(`  ${m.event!.date}${m.event!.time ? ` ${m.event!.time}` : ""}  ${m.event!.title}`);
+  if (p.topics.length) console.log("\nTemaer");
+  for (const t of p.topics) console.log(`  ${t.subject}: ${t.text}`);
+
+  const id = argv[argv.indexOf("--profile") + 1];
+  if (!write) { console.log("\nNothing was stored (add --profile <id> --write to keep it)."); return; }
+  if (!argv.includes("--profile") || !id) die("--write needs --profile <id>.");
+  const db = openStore(config.databasePath);
+  const profile = getProfile(db, id);
+  if (!profile || profile.gate !== "open-with-review") { db.close(); die(`${id} is not a profile with a wall.`); }
+  const kept = saveUkeplan(db, id, p);
+  db.close();
+  console.log(`\nKept for ${id}: weeks ${kept.weeks.join(", ")}.`);
+}
+
 switch (verb) {
   case "profiles":
     cmdProfiles();
@@ -325,6 +364,9 @@ switch (verb) {
     break;
   case "backup":
     cmdBackup();
+    break;
+  case "ukeplan":
+    await cmdUkeplan();
     break;
   case "--help":
   case "-h":
