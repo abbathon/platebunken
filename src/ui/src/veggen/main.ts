@@ -21,6 +21,7 @@
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
+import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
 import { favouriteSongs, historyDays, isHearted, lyricAt, shouldAutoRead, weatherWords } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
@@ -41,6 +42,8 @@ const I = {
   close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>`,
   heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13A4.9 4.9 0 0 1 12 6.6 4.9 4.9 0 0 1 19.4 13z"/></svg>`,
   history: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.4 5H7a6 6 0 1 0 1.2-2.3L10 8.5H4v-6l2.8 2.8A8 8 0 0 1 12 4Zm-1 4h2v4.6l3.2 1.9-1 1.7L11 13.7z"/></svg>`,
+  bell: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1.5 1.5 0 0 1 1.5 1.5v.6A6 6 0 0 1 18 11v4.2l1.7 2.3a.8.8 0 0 1-.6 1.3H4.9a.8.8 0 0 1-.6-1.3L6 15.2V11a6 6 0 0 1 4.5-5.9v-.6A1.5 1.5 0 0 1 12 3Zm-2.2 17h4.4a2.2 2.2 0 0 1-4.4 0Z"/></svg>`,
+  sun: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17a5 5 0 0 1 10 0zM11 6h2v3h-2zM4.2 9.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 10.3l2.1-2.1 1.4 1.4-2.1 2.1zM2 17h3v2H2zM19 17h3v2h-3zM6 19h12v2H6z"/></svg>`,
   eq: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-eq"><rect x="4" y="8" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="14" rx="1"/><rect x="17" y="10" width="3" height="8" rx="1"/></svg>`,
 };
 
@@ -152,6 +155,9 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
         <span class="vg-today__dot" aria-hidden="true"></span><span data-today-line></span><kbd>D</kbd>
       </button>
       <div class="vg-top__end">
+        <button class="vg-alarm" type="button" data-nav data-key="alarm" data-open-clock hidden aria-label="Vekkerklokka">
+          ${I.bell}<span data-alarm-when></span>
+        </button>
         <button class="vg-clock" type="button" data-nav data-key="clock" data-open-clock aria-label="Klokka">
           <span class="vg-clock__host" data-clock-face></span>
           <span class="vg-clock__txt"><b><span data-clock-time></span><span class="vg-clock__sec" data-clock-sec></span></b><small data-clock-date></small></span>
@@ -175,6 +181,8 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <div id="vg-tema-host"></div>
   <div id="vg-sheet-host"></div>
   <div id="vg-spill-host"></div>
+  <div class="vg-dawn" id="vg-dawn" aria-hidden="true" hidden><i class="vg-dawn__veil"></i><i class="vg-dawn__glow"></i></div>
+  <div id="vg-wake-host"></div>
 </div>`;
 const vg = () => document.getElementById("vg")!;
 const home = document.getElementById("vg-home")!;
@@ -645,8 +653,11 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn]");
   if (!t) return;
+  if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
+  if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
+  if (t.dataset.wakeSrc !== undefined) return chooseWake({ source: t.dataset.wakeSrc || null });
   if (t.dataset.seasonYes !== undefined) return acceptSeason();
   if (t.dataset.seasonNo !== undefined) return dismissSeason();
   if (t.dataset.volBy) return setStep(Number(t.dataset.volBy));
@@ -702,6 +713,7 @@ const VOL_DOWN = new Set(["-", "_", "AudioVolumeDown"]);
 document.addEventListener("keydown", (e) => {
   const was = rest;
   wake();
+  if (alarmKey(e)) return;
   if (spillOpen()) return spillKey(e);
   if (state.open) return paletteKey(e);
   if (temaOpen) return temaKey(e);
@@ -892,7 +904,7 @@ const restPin = new URLSearchParams(location.search).get("hvile");
 
 function checkRest(): void {
   if (restPin === "drift" || restPin === "lytt") return setRest(restPin);
-  setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", state.open || temaOpen || !!sheet || spillOpen()));
+  setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", state.open || temaOpen || !!sheet || spillOpen() || sceneOn()));
 }
 
 let lyttShape = "";
@@ -1042,7 +1054,8 @@ function renderSheet(): void {
         <h2 class="vg-sheet__h vg-sheet__h--clock"><span data-clock-time></span><span class="vg-clock__sec" data-clock-sec></span></h2>
         <p class="vg-sheet__words" data-clock-words></p>
         <p class="vg-sheet__hint">Den korte viseren viser timene. Den lange viser minuttene.</p>
-      </div>`;
+      </div>
+      ${wakeBlock()}`;
   } else if (sheet.kind === "now") {
     if (np.state === "idle") { closeSheet(); return; }
     const it = np.uri ? byUri.get(np.uri) : undefined;
@@ -1569,9 +1582,194 @@ function paintWeather(): void {
   document.getElementById("vg")?.prepend(layer);
 }
 
+// ── the alarm (plan §6, server/alarmRunner.ts) ───────────────────────
+// The parent sets the time; she chooses what wakes her, in the clock sheet (K). Ten minutes
+// before, the screen wakes and the wall rises from dusk to day (the dawn); at the time, her
+// station fades up under the morning scene, where Space snoozes and Enter stops. Something
+// already playing gets only a "God morgen!" over it.
+const ALARM_POLL_MS = 5_000;
+const LIGHT_LEAD_MS = 10 * 60_000;
+const wakeHost = document.getElementById("vg-wake-host")!;
+const dawnEl = document.getElementById("vg-dawn")!;
+let alarm: api.Alarm | null = null;
+/** The date (toDateString) whose morning the alarm lit; applyLight keeps it day. */
+let litMorning: string | null = null;
+let chimeShown: number | null = null;
+let dawnFor: number | null = null;
+let dawnAnims: Animation[] = [];
+let scenePhase: api.AlarmPhase | null = null;
+
+const sceneOn = () => alarm?.phase === "ringer" || alarm?.phase === "slumrer";
+const hm = (ms: number) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+
+async function refreshAlarm(): Promise<void> {
+  const a = await api.alarm();
+  if (!a) return;
+  const shape = (x: api.Alarm | null) => (x ? JSON.stringify([x.enabled, x.time, x.days, x.choice]) : "");
+  const changed = shape(a) !== shape(alarm);
+  alarm = a;
+  paintAlarmChip();
+  paintDawn();
+  renderScene();
+  if (a.chimedAt && a.chimedAt !== chimeShown && Date.now() - a.chimedAt < 3 * 60_000) {
+    chimeShown = a.chimedAt;
+    toastLine("God morgen!");
+  }
+  if (changed && sheet?.kind === "clock") renderSheet();
+}
+
+function paintAlarmChip(): void {
+  const chip = document.querySelector<HTMLElement>(".vg-alarm")!;
+  const on = !!alarm?.enabled && alarm.nextRing !== null;
+  chip.hidden = !on;
+  if (on) chip.querySelector("[data-alarm-when]")!.textContent = alarmWhen(alarm!.nextRing!, new Date());
+}
+
+/** The dawn: a dusk veil lifting off the day wall, and a warm light rising from below it. */
+function paintDawn(): void {
+  const full = alarm?.lightFullAt ?? null;
+  if (full !== null) { litMorning = new Date(full).toDateString(); applyLight(); }
+  if (alarm?.phase === "lyser" && full !== null) {
+    if (dawnFor === full) return;
+    dawnFor = full;
+    wake();
+    dawnEl.hidden = false;
+    const at = Math.max(0, Date.now() - (full - LIGHT_LEAD_MS));
+    const opts: KeyframeAnimationOptions = { duration: LIGHT_LEAD_MS, fill: "forwards", easing: "cubic-bezier(.45, 0, .55, 1)" };
+    dawnAnims = [
+      dawnEl.querySelector(".vg-dawn__veil")!.animate([{ opacity: 1 }, { opacity: 0 }], opts),
+      dawnEl.querySelector(".vg-dawn__glow")!.animate([{ opacity: 0, transform: "translateY(55%)" }, { opacity: 1, offset: .55, transform: "translateY(20%)" }, { opacity: 0, transform: "translateY(-10%)" }], opts),
+    ];
+    for (const an of dawnAnims) an.currentTime = at;
+    return;
+  }
+  if (dawnFor !== null && alarm?.phase !== "lyser") endDawn();
+}
+
+/** Any key in the dawn, or the dawn over: the wall, in day light, at once. */
+function endDawn(): void {
+  for (const an of dawnAnims) an.finish();
+  dawnAnims = [];
+  dawnEl.hidden = true;
+  dawnFor = alarm?.lightFullAt ?? dawnFor;
+}
+
+function renderScene(): void {
+  const phase = sceneOn() ? alarm!.phase : null;
+  if (phase === scenePhase) { if (phase) paintSceneLine(); return; }
+  const was = scenePhase;
+  scenePhase = phase;
+  if (!phase) {
+    const el = wakeHost.firstElementChild as HTMLElement | null;
+    if (el) { el.classList.add("is-leaving"); setTimeout(() => { if (!scenePhase) wakeHost.innerHTML = ""; }, 700); }
+    if (!sheet && !state.open && !temaOpen && !spillOpen()) { home.inert = false; dock.inert = false; focus(firstOnWall()); }
+    return;
+  }
+  if (dawnFor !== null && dawnAnims.length) endDawn();
+  wake();
+  home.inert = true;
+  dock.inert = true;
+  const ringing = phase === "ringer";
+  wakeHost.innerHTML = `<div class="vg-wake${was ? " is-quiet-in" : ""}" data-phase="${phase}" role="dialog" aria-modal="true" aria-label="Vekkerklokka">
+    <div class="vg-wake__sky" aria-hidden="true"><i class="vg-wake__sun"></i></div>
+    <div class="vg-wake__body">
+      <p class="vg-wake__hi">God morgen!</p>
+      <p class="vg-wake__time" data-clock-time></p>
+      <p class="vg-wake__line" data-wake-line></p>
+      <div class="vg-wake__btns">
+        ${ringing ? `<button class="vg-wake__btn" type="button" data-alarm-btn="snooze"><span>Slumre</span><small>9 minutter til</small><kbd>Mellomrom</kbd></button>` : ""}
+        <button class="vg-wake__btn vg-wake__btn--stop" type="button" data-alarm-btn="stop" data-wake-first><span>${ringing ? "Stopp" : "Jeg er våken"}</span><small>${ringing ? "for i dag" : "slå av slumringen"}</small><kbd>Enter</kbd></button>
+      </div>
+    </div>
+  </div>`;
+  paintClock();
+  paintSceneLine();
+  wakeHost.querySelector<HTMLElement>("[data-wake-first]")?.focus();
+}
+
+/** Under the time: what plays, or when a snooze is over. */
+function paintSceneLine(): void {
+  const el = wakeHost.querySelector<HTMLElement>("[data-wake-line]");
+  if (!el || !alarm) return;
+  const np = shown();
+  el.innerHTML = alarm.phase === "slumrer" && alarm.nextRing
+    ? `Ringer igjen ${esc(hm(alarm.nextRing))}`
+    : np.state !== "idle" && np.title ? `${I.eq}<span>${esc(np.title)}</span>` : "";
+}
+
+async function pressAlarm(button: "snooze" | "stop"): Promise<void> {
+  if (!sceneOn() && !(button === "stop" && alarm?.phase === "lyser")) return;
+  if (alarm) alarm = { ...alarm, phase: button === "snooze" ? "slumrer" : "venter", nextRing: button === "snooze" ? Date.now() + 9 * 60_000 : alarm.nextRing };
+  if (button === "stop") endDawn();
+  renderScene();
+  await api.alarmPress(button);
+  await refreshAlarm();
+}
+
+/** The alarm's keys come before everything else on the wall. true: the key was the alarm's. */
+function alarmKey(e: KeyboardEvent): boolean {
+  if (sceneOn()) {
+    if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return true; }
+    if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return true; }
+    e.preventDefault();
+    if (e.key === " " && alarm!.phase === "ringer") void pressAlarm("snooze");
+    else if (e.key === "Enter") void pressAlarm("stop");
+    return true;
+  }
+  if (alarm?.phase === "lyser" && dawnAnims.length) {
+    e.preventDefault();
+    if (e.key === "Enter") void pressAlarm("stop"); else endDawn();
+    return true;
+  }
+  return false;
+}
+
+/** Her choice, saved at once; the sheet redraws under her focus. */
+function chooseWake(patch: { wake?: api.AlarmWake; source?: string | null }): void {
+  if (!alarm) return;
+  alarm = { ...alarm, choice: { ...alarm.choice, ...patch } };
+  if (sheet?.kind === "clock") renderSheet();
+  void api.alarmChoice(patch);
+}
+
+/** The clock sheet's Vekkerklokka: the parent's time, her three ways to wake, and what to wake to. */
+function wakeBlock(): string {
+  if (!alarm) return "";
+  if (!alarm.enabled) return `<section class="vg-wakeset vg-wakeset--off">${I.bell}<p>Vekkerklokka er av.</p></section>`;
+  const c = alarm.choice;
+  const opt = (w: api.AlarmWake, label: string, icon: string) =>
+    `<button class="vg-wakeset__opt" type="button" role="radio" aria-checked="${c.wake === w}" data-nav data-key="w:${w}" data-wake="${w}">
+      <span class="vg-wakeset__ico">${icon}</span><span>${label}</span></button>`;
+  const src = (uri: string, title: string, pic: string, round = false) =>
+    `<button class="vg-wakeset__src${round ? " is-round" : ""}" type="button" role="radio" aria-checked="${(c.source ?? "") === uri}" data-nav data-key="ws:${esc(uri)}" data-wake-src="${esc(uri)}">
+      <span class="vg-wakeset__art">${pic}</span><span class="vg-wakeset__name">${esc(title)}</span></button>`;
+  const sources = [
+    src("", "God morgen", `<span class="vg-wakeset__hello">${I.bell}</span>`, true),
+    ...state.shelves.radio.map((it) => src(it.uri, it.title, art(it.cover, it.title, "round"), true)),
+    ...wallAlbums().map((a) => src(a.uri, a.title, art(a.cover, a.title, "small"))),
+  ].join("");
+  return `<section class="vg-wakeset" aria-labelledby="vg-wakeset-h">
+    <h3 class="vg-wakeset__h" id="vg-wakeset-h">${I.bell}<span>Vekkerklokka</span><b>${esc(alarm.time)}</b><small>${esc(ALARM_DAYS_WORDS[alarm.days] ?? alarm.days)}</small></h3>
+    <div class="vg-wakeset__row">
+      <p class="vg-wakeset__q" id="vg-wake-q">Hva vekker deg?</p>
+      <div class="vg-wakeset__opts" role="radiogroup" aria-labelledby="vg-wake-q">
+        ${opt("lyd", "Lyd", I.loud)}${opt("lys", "Lys", I.sun)}${opt("begge", "Begge", `${I.sun}${I.loud}`)}
+      </div>
+    </div>
+    ${c.wake === "lys" ? `<p class="vg-wakeset__note">Veggen lyser opp sakte, ti minutter før.</p>` : `<div class="vg-wakeset__row vg-wakeset__row--src">
+      <p class="vg-wakeset__q" id="vg-wake-src">Våkne til</p>
+      <div class="vg-wakeset__srcs" role="radiogroup" aria-labelledby="vg-wake-src">${sources}</div>
+    </div>`}
+  </section>`;
+}
+
 // ── light ────────────────────────────────────────────────────────────
 function applyLight(): void {
-  document.documentElement.dataset.lys = lightFor(location.search, new Date());
+  const d = new Date();
+  const pinned = new URLSearchParams(location.search).has("lys");
+  // A morning the alarm lit stays day, even before 07:00 when the clock alone would say dusk.
+  const lit = !pinned && litMorning === d.toDateString() && d.getHours() < 12;
+  document.documentElement.dataset.lys = lit ? "dag" : lightFor(location.search, d);
 }
 
 // ── boot ─────────────────────────────────────────────────────────────
@@ -1638,6 +1836,8 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
   void refreshPlan();
   void refreshNote();
+  void refreshAlarm();
+  setInterval(() => void refreshAlarm(), ALARM_POLL_MS);
   setInterval(() => { if (!document.hidden) void refreshNote(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshPlan(); }, 15 * 60_000);
   setInterval(() => { if (!document.hidden) { paintToday(); if (sheet?.kind === "day" && sheet.view === "dag") renderSheet(); } }, 30_000);

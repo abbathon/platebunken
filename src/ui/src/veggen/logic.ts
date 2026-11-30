@@ -401,3 +401,16 @@ export function shouldAutoRead(note: Note | null, lastReadId: string | null, now
   const h = now.getHours();
   return h >= EVENING_UNTIL && h < EVENING_FROM;
 }
+
+/* ── the alarm (server/alarmRunner.ts) ─────────────────────────────── */
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+/** The alarm chip's words: "06:45" when it rings within a day, "lør 08:00" further off. */
+export function alarmWhen(ringAt: number, now: Date): string {
+  const d = new Date(ringAt);
+  const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return ringAt - now.getTime() < 24 * 3600_000 ? hm : `${dayName(d).slice(0, 3).toLowerCase()} ${hm}`;
+}
+
+export const ALARM_DAYS_WORDS: Readonly<Record<string, string>> = { hverdager: "hverdager", alle: "alle dager", helg: "i helgene" };
