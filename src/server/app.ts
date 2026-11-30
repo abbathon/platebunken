@@ -89,7 +89,7 @@ function surfaceOf(route: string): Surface | null {
  */
 export interface AppDeps {
   ma?: () => Promise<Pick<MassClient, "command" | "queue">>;
-  /** Her weather (weather.ts). The server reads HA_URL, HA_TOKEN and HA_WEATHER_ENTITY. */
+  /** Her weather (weather.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY. */
   weather?: { get(): Promise<Weather | null> };
 }
 

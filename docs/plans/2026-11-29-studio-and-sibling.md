@@ -614,7 +614,7 @@ previous/next and the track list, and five seasonal themes, offered once as each
 ### 7b. Built and decided, 2026-11-30 (branch `feature/veggen-today`)
 
 - **Built:** the weather in "Hva skjer i dag?" from HA's met.no entity (server/weather.ts; `HA_URL`,
-  `HA_TOKEN`, `HA_WEATHER_ENTITY` in `.env` only); hearts on the playing song, "Mine sanger" and
+  `PLATEBUNKEN_HA_TOKEN`, `HA_WEATHER_ENTITY` in `.env` only); hearts on the playing song, "Mine sanger" and
   "Hva spilte jeg?" (H), from the existing manual favourite and the listen log; lyrics in the
   now-playing view (T), from MA's `metadata/get_track_lyrics` (LRCLIB).
 - **Notes read aloud, decided with the owner (grilled 2026-11-30), not built:**

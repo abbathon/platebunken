@@ -119,8 +119,8 @@ export function listenbrainzTokens(
 }
 
 export const config = {
-  /** Home Assistant, for her weather (weather.ts). null unless HA_URL, HA_TOKEN and HA_WEATHER_ENTITY are set. */
-  haWeather: haWeatherConfig({ HA_URL: str("HA_URL"), HA_TOKEN: str("HA_TOKEN"), HA_WEATHER_ENTITY: str("HA_WEATHER_ENTITY") }),
+  /** Home Assistant, for her weather (weather.ts). null unless HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY are set. */
+  haWeather: haWeatherConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN"), HA_WEATHER_ENTITY: str("HA_WEATHER_ENTITY") }),
   port: int("PORT", 8080),
   /** 0.0.0.0 in a container: the port is published by the runtime, not chosen here. */
   host: str("HOST", "0.0.0.0"),
