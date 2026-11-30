@@ -702,6 +702,27 @@ kbd {
   list-style: none; margin: 26px 0 0; padding: 6px 0 0; border-top: 1px solid var(--pal-line);
   overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ink) 25%, transparent) transparent;
 }
+
+/* the words to the song (server/lyrics.ts): the line being sung is lit, the rest wait */
+.vg-lyrtoggle {
+  justify-self: start; margin-top: 18px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+  font: 600 15px/1 Lexend, sans-serif; background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink);
+}
+.vg-lyrtoggle[aria-pressed="true"] { background: var(--ink); color: var(--pal); }
+.vg-lyrtoggle:focus { box-shadow: 0 0 0 3px var(--ring); }
+.vg-lyr {
+  position: relative; list-style: none; margin: 14px 0 0; padding: 18px 0 160px; border-top: 1px solid var(--pal-line);
+  max-height: max(200px, calc(100vh - 560px)); overflow-y: auto; display: grid; align-content: start; gap: 10px; scrollbar-width: none;
+  mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent);
+  font: 600 clamp(20px, 1.7vw, 26px)/1.35 Lexend, sans-serif; text-wrap: balance;
+}
+.vg-lyr:not(.is-synced) { padding-bottom: 24px; font-weight: 500; font-size: clamp(18px, 1.4vw, 22px); }
+.vg-lyr.is-synced li { color: color-mix(in oklab, var(--ink) 45%, transparent); transition: color .3s, transform .3s cubic-bezier(.16, 1, .3, 1); transform-origin: left center; }
+.vg-lyr.is-synced li.is-past { color: color-mix(in oklab, var(--ink) 30%, transparent); }
+.vg-lyr.is-synced li.is-now { color: var(--ink); transform: scale(1.04); }
+.vg-lyr__gap { height: 10px; }
+.vg-lyr__none { margin: 22px 0 0; font-size: 17px; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) { .vg-lyr.is-synced li { transition: none; } .vg-lyr.is-synced li.is-now { transform: none; } }
 .vg-track { width: 100%; display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-radius: 10px; transition: background .15s; }
 .vg-track__n { width: 2ch; flex: none; text-align: right; font: 500 15px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .vg-track__t { flex: 1; min-width: 0; font: 500 17px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

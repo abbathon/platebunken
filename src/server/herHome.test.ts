@@ -356,3 +356,26 @@ test("her history: what she heard, with covers; his crate gets nothing", async (
   assert.equal("coverProxyId" in her.items[0], false);
   assert.deepEqual((await call("/api/history")).json, { items: [] });
 });
+
+/* ── lyrics (lyrics.ts) ─────────────────────────────────────────────── */
+
+test("lyrics: what plays on her speaker, from the queue's track; nothing when idle or for his crate", async (t) => {
+  const { db, ma, call } = await serve(t);
+  assert.equal((await call("/api/lyrics", { profile: SIS })).json, null, "no speaker: none");
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = {
+    queue_id: "her-speaker", display_name: "", active: true, available: true, items: 1, state: "playing",
+    current_index: 0, index_in_buffer: 0, elapsed_time: 3, elapsed_time_last_updated: 0,
+    current_item: { queue_item_id: "q", name: "x", media_item: {
+      item_id: "t", uri: "qobuz://track/1", name: "Song", track_number: 1, duration: 200,
+      metadata: { lrc_lyrics: "[00:01.00]Første\n[00:04.00]Andre" },
+      album: { item_id: "1", name: "Record", uri: "qobuz://album/1" }, artists: [{ item_id: "a", name: "Singer" }],
+    } },
+    next_item: null, flow_mode: false, shuffle_enabled: false, repeat_mode: "off",
+  } as never;
+  assert.deepEqual((await call("/api/lyrics", { profile: SIS })).json, {
+    uri: "qobuz://track/1", synced: true, lines: [{ t: 1, text: "Første" }, { t: 4, text: "Andre" }],
+  });
+  assert.equal((await call("/api/lyrics")).json, null, "the default profile's page never asks");
+  assert.ok(!ma.calls.includes("metadata/get_track_lyrics"), "stored lyrics cost MA nothing");
+});

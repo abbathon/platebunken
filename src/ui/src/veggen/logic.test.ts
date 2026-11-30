@@ -297,3 +297,17 @@ test("her history in days: I dag, I går, then the weekday and date", () => {
   assert.deepEqual(days[0].items.map((i) => i.time), ["17:05", "09:05"]);
   assert.deepEqual(historyDays([], now), []);
 });
+
+/* ── lyrics: which line is being sung ─────────────────────────────────── */
+import { lyricAt } from "./logic.ts";
+
+test("the line being sung is the last one whose time has come; before the first, none", () => {
+  const lines = [{ t: 5, text: "a" }, { t: 9.5, text: "b" }, { t: 20, text: "c" }];
+  assert.equal(lyricAt(lines, 0), -1);
+  assert.equal(lyricAt(lines, 5), 0);
+  assert.equal(lyricAt(lines, 9.4), 0);
+  assert.equal(lyricAt(lines, 9.5), 1);
+  assert.equal(lyricAt(lines, 300), 2);
+  assert.equal(lyricAt([{ t: null, text: "plain" }], 50), -1, "plain lyrics have no now");
+  assert.equal(lyricAt([], 3), -1);
+});

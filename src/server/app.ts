@@ -28,6 +28,7 @@ import { bestStars, practiceSummary, recordRound } from "../store/practice.ts";
 import { staticServer } from "./static.ts";
 import { cover, wireCrate } from "./crate.ts";
 import { listenHistory } from "../store/history.ts";
+import { createLyrics } from "./lyrics.ts";
 import { wireStats } from "./stats.ts";
 import { appendPlay, crateAlphabetical, getAlbum, recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
@@ -75,7 +76,7 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
 function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route.startsWith("/api/spill")
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/lyrics" || route.startsWith("/api/spill")
     || route.startsWith("/api/speaker/")) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -100,6 +101,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const maOrNull = async () => { try { return (await maFor()) ?? null; } catch { return null; } };
   const shelfCache = createShelfCache();
   const weather = deps.weather ?? createWeather(config.haWeather);
+  const lyrics = createLyrics();
 
   /**
    * The default profile is PROFILE_ID, as it has been since schema v1. `index.ts` makes sure
@@ -588,6 +590,19 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (!client) return json(res, 200, IDLE);
         const coverFor = (uri: string) => getAlbum(db, uri)?.coverProxyId ?? null;
         return json(res, 200, nowFrom(client.queue(out), Date.now() / 1000, coverFor));
+      }
+
+      /**
+       * The words to what plays on her speaker now (lyrics.ts). Only her home asks. null when
+       * nothing plays, MA is away, or LRCLIB has nothing for the song: the page then says so.
+       */
+      if (route === "/api/lyrics" && method === "GET") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, null);
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        const media = client?.queue(out)?.current_item?.media_item ?? null;
+        if (!client || !media?.uri) return json(res, 200, null);
+        return json(res, 200, await lyrics.forTrack(client, media));
       }
 
       /* ── settings ─────────────────────────────────────────────────────── */

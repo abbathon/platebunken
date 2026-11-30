@@ -376,3 +376,14 @@ export function historyDays(items: readonly HistoryItem[], now: Date): { label: 
   }
   return out.map(({ label, items }) => ({ label, items }));
 }
+
+/** Which synced lyric line is being sung at `elapsed` seconds: -1 before the first, or for plain lyrics. */
+export function lyricAt(lines: readonly { t: number | null; text?: string }[], elapsed: number): number {
+  let at = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].t;
+    if (t === null || t > elapsed) break;
+    at = i;
+  }
+  return at;
+}
