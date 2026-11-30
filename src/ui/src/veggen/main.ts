@@ -21,6 +21,7 @@
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
+import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
 
@@ -143,6 +144,9 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <div class="vg-home" id="vg-home">
     <header class="vg-top">
       <h1 class="vg-title" id="vg-title">Veggen min</h1>
+      <button class="vg-today" type="button" data-nav data-key="today" data-open-day hidden>
+        <span class="vg-today__dot" aria-hidden="true"></span><span data-today-line></span><kbd>D</kbd>
+      </button>
       <div class="vg-top__end">
         <button class="vg-clock" type="button" data-nav data-key="clock" data-open-clock aria-label="Klokka">
           <span class="vg-clock__host" data-clock-face></span>
@@ -610,7 +614,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view]");
   if (!t) return;
   if (t.dataset.seasonYes !== undefined) return acceptSeason();
   if (t.dataset.seasonNo !== undefined) return dismissSeason();
@@ -620,6 +624,8 @@ app.addEventListener("click", (e) => {
   if (t.dataset.openNow !== undefined) return openSheet({ kind: "now" });
   if (t.dataset.openClock !== undefined) return openSheet({ kind: "clock" });
   if (t.dataset.door) { void openDoor(); return; }
+  if (t.dataset.openDay !== undefined) return openSheet({ kind: "day", view: "dag" });
+  if (t.dataset.dayView) { sheet = { kind: "day", view: t.dataset.dayView as "dag" | "uke" }; renderSheet(); return; }
   if (t.dataset.prev !== undefined) return previous();
   if (t.dataset.track) {
     const a = sheet?.kind === "detail" ? byUri.get(sheet.uri) : null;
@@ -675,6 +681,8 @@ document.addEventListener("keydown", (e) => {
   }
   if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openSheet({ kind: "now" }); return; }
   if (e.key === "k" || e.key === "K") { e.preventDefault(); openSheet({ kind: "clock" }); return; }
+  if (plan && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
+  if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
     e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
   }
@@ -930,7 +938,7 @@ function paintClock(): void {
 }
 
 // ── sheets: an album's own page, and what is playing now ─────────────
-type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" };
+type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" };
 let sheet: Sheet | null = null;
 
 function openSheet(s: Sheet): void {
@@ -979,7 +987,9 @@ function renderSheet(): void {
   if (!sheet) return;
   const np = shown();
   let body = "";
-  if (sheet.kind === "clock") {
+  if (sheet.kind === "day") {
+    body = sheet.view === "uke" ? weekBody() : dayBody();
+  } else if (sheet.kind === "clock") {
     body = `<div class="vg-sheet__clock" data-clock-face="vg-clock__face--big"></div>
       <div class="vg-sheet__main vg-sheet__main--clock">
         <p class="vg-sheet__kind" data-clock-date></p>
@@ -1037,7 +1047,7 @@ function renderSheet(): void {
   }
   keepFocus(sheetHost, () => {
     sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
-      <section class="vg-sheet vg-sheet--${sheet!.kind}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : "Om"}">
+      <section class="vg-sheet vg-sheet--${sheet!.kind}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : "Om"}">
         <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
         ${body}
       </section>`;
@@ -1049,6 +1059,12 @@ function renderSheet(): void {
 }
 
 function sheetKey(e: KeyboardEvent): void {
+  if (sheet?.kind === "day" && (e.key === "u" || e.key === "U" || e.key === "d" || e.key === "D")) {
+    e.preventDefault();
+    const want = e.key.toLowerCase() === "u" ? "uke" : "dag";
+    if (sheet.view === want) closeSheet(); else { sheet = { kind: "day", view: want }; renderSheet(); sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus(); }
+    return;
+  }
   if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "k" || e.key === "K") && sheet?.kind === "clock")) {
     e.preventDefault(); closeSheet(); return;
   }
@@ -1073,6 +1089,95 @@ function sheetKey(e: KeyboardEvent): void {
     return;
   }
   focus(nearest(d, scope, cur) ?? cur);
+}
+
+// ── her day and week, from the school's plan (plan §7) ───────────────
+let plan: api.Ukeplan | null = null;
+
+const dmy = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
+const longDate = (iso: string) => dateLine(dmy(iso));
+
+/** The chip in the top bar: one line, "Nå: Norsk · så Tema", "I morgen: Turdag". */
+function paintToday(): void {
+  const chip = document.querySelector<HTMLElement>("[data-open-day]");
+  if (!chip) return;
+  const line = dayHeadline(plan, new Date());
+  chip.hidden = !line;
+  const out = chip.querySelector<HTMLElement>("[data-today-line]")!;
+  if (line && out.textContent !== line) out.textContent = line;
+}
+
+function dayTabs(view: "dag" | "uke"): string {
+  return `<div class="vg-daytabs" role="tablist">
+    <button type="button" role="tab" data-nav data-key="s:tab-dag" data-day-view="dag" aria-selected="${view === "dag"}"${view === "dag" ? " data-sheet-first" : ""}>Hva skjer i dag? <kbd>D</kbd></button>
+    <button type="button" role="tab" data-nav data-key="s:tab-uke" data-day-view="uke" aria-selected="${view === "uke"}"${view === "uke" ? " data-sheet-first" : ""}>Uka <kbd>U</kbd></button>
+  </div>`;
+}
+
+function lessonRows(day: api.PlanDay, live: boolean): string {
+  const hm = digital(new Date());
+  const { now, next } = live ? lessonNow(day, hm) : { now: null, next: null };
+  return `<ol class="vg-plan">${day.lessons.map((l, i) => `<li class="vg-plan__row${l.pause ? " is-pause" : ""}${i === now ? " is-now" : ""}${i === next && now === null ? " is-next" : ""}${live && l.end <= hm ? " is-done" : ""}">
+      <span class="vg-plan__t">${esc(l.start)}</span><span class="vg-plan__what">${esc(l.title)}</span>${i === now ? `<em>nå</em>` : ""}</li>`).join("")}
+    ${day.ends ? `<li class="vg-plan__row is-end"><span class="vg-plan__t">${esc(day.ends)}</span><span class="vg-plan__what">Skolen slutter</span></li>` : ""}</ol>`;
+}
+
+function dayBody(): string {
+  const now = new Date();
+  const f = focusDay(plan, now);
+  const day = f && plan!.days.find((d) => d.date === f.date);
+  const hw = f && plan ? homeworkFor(plan, f.date) : [];
+  const soon = upcoming(plan, now, 30).slice(0, 4);
+  const topics = plan?.topics ?? [];
+  return `<div class="vg-day">
+    ${dayTabs("dag")}
+    <div class="vg-day__cols">
+      <section class="vg-day__main">
+        <p class="vg-sheet__kind">${f ? `${esc(f.label)} · ${esc(longDate(f.date))}` : esc(dateLine(now))}</p>
+        ${day ? lessonRows(day, f!.label === "I dag") : `<p class="vg-day__none">Ingen skole i planen nå.</p>`}
+      </section>
+      <aside class="vg-day__side">
+        ${hw.length ? `<h3 class="vg-day__h">Lekse${f!.label === "I dag" ? " til i dag" : f!.label === "I morgen" ? " til i morgen" : ` til ${esc(f!.label.toLocaleLowerCase("nb"))}`}</h3>
+          <ul class="vg-day__list">${hw.map((h) => `<li><b>${esc(h.weekly ? "Ukelekse" : "Lekse")}</b> ${esc(h.text)}${h.optional ? `<small>Valgfritt: ${esc(h.optional)}</small>` : ""}</li>`).join("")}</ul>` : ""}
+        ${soon.length ? `<h3 class="vg-day__h">Snart</h3>
+          <ul class="vg-day__list vg-day__soon">${soon.map((e) => `<li><b>${esc(e.title)}</b><span>${esc(countdown(e.date, now))}${e.time ? ` kl. ${esc(e.time)}` : ""}</span><small>${esc(longDate(e.date))}</small></li>`).join("")}</ul>` : ""}
+        ${topics.length ? `<h3 class="vg-day__h">Vi lærer om</h3>
+          <ul class="vg-day__list vg-day__topics">${topics.map((t) => `<li><b>${esc(t.subject)}</b> ${esc(t.text)}</li>`).join("")}</ul>` : ""}
+      </aside>
+    </div>
+  </div>`;
+}
+
+function weekBody(): string {
+  const now = new Date();
+  const f = focusDay(plan, now);
+  const anchor = f ? dmy(f.date) : now;
+  const days = weekOf(anchor).slice(0, 5);
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const col = (d: Date) => {
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const day = plan?.days.find((x) => x.date === iso);
+    const ev = plan?.events.filter((e) => e.date === iso) ?? [];
+    const hw = plan ? plan.homework.filter((h) => h.due === iso) : [];
+    return `<div class="vg-week__day${iso === today ? " is-today" : ""}${iso < today ? " is-past" : ""}">
+      <h3 class="vg-week__h">${esc(dayName(d))} <span>${d.getDate()}.</span></h3>
+      ${ev.map((e) => `<p class="vg-week__ev">${esc(e.title)}${e.time ? ` <span>kl. ${esc(e.time)}</span>` : ""}</p>`).join("")}
+      ${day ? `<ul class="vg-week__list">${day.lessons.filter((l) => !l.pause).map((l) => `<li><span>${esc(l.start)}</span>${esc(l.title)}</li>`).join("")}</ul>
+        ${day.ends ? `<p class="vg-week__end">Ferdig ${esc(day.ends)}</p>` : ""}` : `<p class="vg-week__none">Ingen plan</p>`}
+      ${hw.length ? `<p class="vg-week__hw">Lekse</p>` : ""}
+    </div>`;
+  };
+  return `<div class="vg-day">
+    ${dayTabs("uke")}
+    <p class="vg-sheet__kind">Uke ${isoWeek(anchor)}</p>
+    <div class="vg-week">${days.map(col).join("")}</div>
+  </div>`;
+}
+
+async function refreshPlan(): Promise<void> {
+  plan = await api.ukeplan();
+  paintToday();
+  if (sheet?.kind === "day") renderSheet();
 }
 
 // ── seasons: offered, never imposed ──────────────────────────────────
@@ -1201,6 +1306,9 @@ void (async () => {
   setInterval(() => { if (!document.hidden) tick(); }, 1000);
   setInterval(() => { if (!document.hidden) void refreshWall(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
+  void refreshPlan();
+  setInterval(() => { if (!document.hidden) void refreshPlan(); }, 15 * 60_000);
+  setInterval(() => { if (!document.hidden) { paintToday(); if (sheet?.kind === "day" && sheet.view === "dag") renderSheet(); } }, 30_000);
 
   // Review hooks for the parent and for screenshots: ?q= opens search with a query.
   const q = new URLSearchParams(location.search).get("q");

@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { ListenItem, NowPlaying, ShelfKind } from "./api.ts";
+import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan } from "./api.ts";
 
 /**
  * The wall dims from 19:00 to 07:00.
@@ -250,4 +250,69 @@ export function timeInWords(d: Date): string {
   const h = d.getHours(), m = d.getMinutes(), r = m % 5;
   if (r === 0) return `Klokka er ${fiveInWords(h, m)}`;
   return r <= 2 ? `Klokka er litt over ${fiveInWords(h, m - r)}` : `Klokka er snart ${fiveInWords(h, m - r + 5)}`;
+}
+
+// ── her day and week, from the school's plan (plan §7) ───────────────
+
+const isoOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const dateOf = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
+const hmOf = (d: Date) => digital(d);
+const plusMinutes = (hm: string, n: number) => { const [h, m] = hm.split(":").map(Number); const t = h * 60 + m + n; return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`; };
+
+/**
+ * The school day worth showing: today, until an hour after the bell; after that the next day
+ * the plan has, called "I morgen" when it is tomorrow and by its weekday when it is not.
+ */
+export function focusDay(plan: Ukeplan | null, now: Date): { date: string; label: string } | null {
+  if (!plan) return null;
+  const today = isoOf(now), hm = hmOf(now);
+  const d = plan.days.find((x) => x.date === today);
+  if (d && hm <= plusMinutes(d.ends ?? d.lessons.at(-1)?.end ?? "15:00", 60)) return { date: today, label: "I dag" };
+  const next = plan.days.find((x) => x.date > today);
+  if (!next) return null;
+  const tomorrow = isoOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  return { date: next.date, label: next.date === tomorrow ? "I morgen" : dayName(dateOf(next.date)) };
+}
+
+/** The lesson on now (a break counts), and the next real one after it. */
+export function lessonNow(day: PlanDay, hm: string): { now: number | null; next: number | null } {
+  const now = day.lessons.findIndex((l) => l.start <= hm && hm < l.end);
+  const next = day.lessons.findIndex((l) => l.start > hm && !l.pause);
+  return { now: now < 0 ? null : now, next: next < 0 ? null : next };
+}
+
+/** Homework due on `date`, and the week's own homework for the week that day is in. */
+export function homeworkFor(plan: Ukeplan, date: string): PlanHomework[] {
+  const week = plan.days.find((d) => d.date === date)?.week;
+  return plan.homework.filter((h) => h.due === date || (h.weekly && h.week === week));
+}
+
+/** What is coming within `days`: the plan's events, and julaften, soonest first. */
+export function upcoming(plan: Ukeplan | null, now: Date, days = 21): PlanEvent[] {
+  const today = isoOf(now), last = isoOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
+  const jul = `${now.getFullYear()}-12-24`;
+  const all: PlanEvent[] = [...(plan?.events ?? []), { date: jul, time: null, title: "Julaften" }];
+  return all.filter((e) => e.date >= today && e.date <= last).sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? "").localeCompare(b.time ?? ""));
+}
+
+/** "i dag", "i morgen", "om 15 dager". */
+export function countdown(date: string, now: Date): string {
+  const n = Math.round((dateOf(date).getTime() - dateOf(isoOf(now)).getTime()) / 86_400_000);
+  return n <= 0 ? "i dag" : n === 1 ? "i morgen" : `om ${n} dager`;
+}
+
+/** The one line on the wall that says what matters now. null when there is no plan. */
+export function dayHeadline(plan: Ukeplan | null, now: Date): string | null {
+  const f = focusDay(plan, now);
+  if (!plan || !f) return null;
+  const day = plan.days.find((d) => d.date === f.date)!;
+  const event = plan.events.find((e) => e.date === f.date);
+  if (f.label === "I dag") {
+    const { now: i, next } = lessonNow(day, hmOf(now));
+    if (i !== null) return `Nå: ${day.lessons[i].title}${next !== null ? ` · så ${day.lessons[next].title}` : ""}`;
+    if (next !== null) return `I dag: ${event ? event.title : `${day.lessons[next].title} først`}`;
+    return "Skolen er ferdig for i dag";
+  }
+  const first = day.lessons.find((l) => !l.pause);
+  return `${f.label}: ${event ? event.title : first ? `${first.title} først` : "skole"}`;
 }
