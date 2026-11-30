@@ -124,17 +124,56 @@ export function parseMachineReport(body: unknown): MachineReport | null {
   return report.battery || report.system ? report : null;
 }
 
-let latest: { report: MachineReport; at: number } | null = null;
+/**
+ * Which kiosk sent a report, and whose screen it shows. Both come from the kiosk's own Ansible
+ * config (`inventory_hostname` and the `profile=` in its kiosk_url). A report from a kiosk that
+ * predates them has no id and is filed as "" (shown as "ukjent kiosk") until it is updated.
+ */
+export interface KioskId { id: string; profile: string | null }
 
-export function recordMachine(report: MachineReport, now = Date.now()): void {
-  latest = { report, at: now };
+export function parseKiosk(body: unknown): KioskId {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const id = typeof b.kiosk === "string" && /^[a-z0-9][a-z0-9-]{0,31}$/.test(b.kiosk) ? b.kiosk : "";
+  const profile = typeof b.profile === "string" && /^[a-z0-9_-]{1,40}$/.test(b.profile) ? b.profile : null;
+  return { id, profile };
 }
 
-export function machineNow(now = Date.now()): MachineNow | null {
-  if (!latest) return null;
-  return {
-    ...latest.report,
-    at: new Date(latest.at).toISOString(),
-    ageMin: Math.max(0, Math.floor((now - latest.at) / 60_000)),
-  };
+export interface KioskNow extends MachineNow { kiosk: string; profile: string | null }
+
+/** One report per kiosk: two laptops posting to one slot overwrote each other (2026-11-30). */
+const latest = new Map<string, { report: MachineReport; at: number; profile: string | null }>();
+
+export function recordMachine(report: MachineReport, now = Date.now(), kiosk: KioskId = { id: "", profile: null }): void {
+  latest.set(kiosk.id, { report, at: now, profile: kiosk.profile });
+  // Once a kiosk names itself, its own older nameless reports are the same machine: drop them.
+  if (kiosk.id) latest.delete("");
+}
+
+/** For tests: forget every report. */
+export function forgetMachines(): void { latest.clear(); }
+
+const asNow = (id: string, e: { report: MachineReport; at: number; profile: string | null }, now: number): KioskNow => ({
+  ...e.report,
+  kiosk: id,
+  profile: e.profile,
+  at: new Date(e.at).toISOString(),
+  ageMin: Math.max(0, Math.floor((now - e.at) / 60_000)),
+});
+
+/** Every kiosk's latest report, named ones first in name order. */
+export function machinesNow(now = Date.now()): KioskNow[] {
+  return [...latest.entries()]
+    .sort(([a], [b]) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)))
+    .map(([id, e]) => asNow(id, e, now));
+}
+
+/**
+ * One kiosk's report: the one showing `profileId` when there is one, else the newest. The
+ * kiosk's own Device tab asks with its profile, so each laptop sees itself.
+ */
+export function machineNow(now = Date.now(), profileId?: string | null): MachineNow | null {
+  const all = machinesNow(now);
+  if (!all.length) return null;
+  const mine = profileId !== undefined ? all.find((m) => (m.profile ?? null) === (profileId ?? null)) : undefined;
+  return mine ?? all.reduce((a, b) => (Date.parse(b.at) > Date.parse(a.at) ? b : a));
 }

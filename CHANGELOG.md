@@ -9,10 +9,25 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ### Added
 - Her listening shelves in /admin → Uke ("Hyllene hennes"): search Music Assistant for a radio
-  station or a podcast, add it to her shelf, take it off again. Until now only
-  `pb profile <id> --shelf` inside the container could. Same rule as the CLI: open-with-review
-  profiles only. A station MA no longer knows stays listed, by its uri, so it can be removed.
-  Books wait for an audiobook provider in MA.
+  station or a podcast, add it, take it off again (with Angre). Until now only
+  `pb profile <id> --shelf` inside the container could. Open-with-review profiles only.
+- The next record out ("Kommer i morgen tidlig"): its cover, the place it will take, and when.
+- Bunken "Som skjermen hans": his crate as a cover grid in position order; a taken-out place is a
+  dashed tile that keeps its number.
+- "Godkjenn alle forespurte" on the Forespurt filter, with one Angre for the lot.
+- A status pill for both kiosks in the header. Each kiosk now names itself in its report, and the
+  server keeps one report per kiosk (they used to overwrite each other).
+- The gate takes the keyboard (digits, Backspace) and has a ⌫ key.
+
+### Changed
+- Uke is built around her day: her name, then I dag (today's note large, with read-aloud and
+  heard status; the school plan in one line), then Uka, then Innstillinger (voice, shelves).
+- Every decision can be undone: Angre on ✓ (taken back while it waits), "Ikke slipp" on a waiting
+  record, a second tap naming the places before "Slipp alle", "Blokker…" asks plata or artisten
+  and offers Angre, "Ta ned meldingen" offers Angre.
+- Errors are in Norwegian with a next step; the raw text is a small detail line.
+- Faint text passes WCAG AA; arrow keys move between tabs; each tab sets the page title;
+  "Statistikk" is "Tall".
 
 ## [0.9.5] — 2026-11-30
 

@@ -136,6 +136,13 @@ const ADMIN_HTML = `<!doctype html>
   .health-panel { margin: 0 -16px; padding: 12px 16px 14px; border-bottom: 1px solid var(--line); background: #191512; }
   .health-panel .since { margin: 0; font-size: 13.5px; color: var(--dim); }
   .health-panel .since p { margin: 3px 0; }
+  .kiosk + .kiosk { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .kiosk-h { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 14px; }
+  .kiosk-h b { font-weight: 650; }
+  .kiosk-h span { color: var(--dim); font-size: 12.5px; margin-left: auto; }
+  .kiosk-h i { width: 9px; height: 9px; border-radius: 999px; background: var(--yes); flex: none; }
+  .kiosk-h i[data-level="warn"] { background: var(--warn); }
+  .kiosk-h i[data-level="bad"] { background: var(--hot); }
 
   /* ── shared atoms ────────────────────────────────────────────── */
   .art { width: 56px; height: 56px; flex: none; border-radius: 7px; object-fit: cover;
@@ -2146,53 +2153,81 @@ const ADMIN_HTML = `<!doctype html>
   function loadHealth() {
     getJSON("/api/device/report").then(paintHealth).catch(function () { paintHealth(null, true); });
   }
-  function paintHealth(r, failed) {
+  /** One kiosk's lines and how worried to be: ok, warn (look when you can) or bad (look now). */
+  function kioskHealth(m) {
     var lines = [], level = "ok";
-    function line(text, how) { lines.push({ text: text, bad: how === "bad" || how === "warn" }); if (how === "bad") level = "bad"; else if (how === "warn" && level === "ok") level = "warn"; }
+    function line(text, how) { lines.push({ text: text, bad: !!how }); if (how === "bad") level = "bad"; else if (how === "warn" && level === "ok") level = "warn"; }
     function when(iso) {
       return new Date(iso).toLocaleString("nb-NO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     }
-    var m = r && r.machine;
-    if (failed) line("Fikk ikke hentet status fra serveren.", "warn");
-    else if (!m) line("Laptopen har ikke meldt fra ennå.", "warn");
-    else {
-      if (m.ageMin > 60) line("Laptopen har ikke meldt fra på " + Math.round(m.ageMin / 60) + " t.", "bad");
-      var b = m.battery;
-      if (b) {
-        var how = b.status === "Charging" ? "lader" : b.status === "Discharging" ? "går på batteri" : "hviler på laderen";
-        var parts = ["Batteri " + b.level + " %", how];
-        if (b.health !== null) parts.push("helse " + b.health + " %");
-        if (b.limitEnd !== null) parts.push("lader til " + b.limitEnd + " %");
-        var low = b.status === "Discharging" && b.level < 30;
-        line(parts.join(" · "), low ? "bad" : (b.health !== null && b.health < 50) ? "warn" : null);
-      }
-      var sy = m.system;
-      if (sy) {
-        var u = [sy.lastUpgrade ? "Oppdatert " + when(sy.lastUpgrade) : "Oppdateringer: aldri registrert"];
-        if (sy.pending === 0) u.push("ingen venter");
-        else if (sy.pending !== null) u.push(sy.pending + " venter" + (sy.pendingSecurity ? " (" + sy.pendingSecurity + " sikkerhet)" : ""));
-        if (sy.rebootNeeded) u.push("trenger omstart for ny kjerne");
-        var old = !sy.lastUpgrade || Date.parse(sy.lastUpgrade) < Date.now() - 7 * 864e5;
-        line(u.join(" · "), sy.rebootNeeded || ((sy.pendingSecurity || 0) > 0 && old) ? "warn" : null);
-        if (sy.recoveries7d !== null) {
-          line(sy.recoveries7d === 0 ? "Ingen frys siste 7 dager"
-            : "Frøs " + sy.recoveries7d + " gang" + (sy.recoveries7d === 1 ? "" : "er") + " siste 7 dager, startet seg selv på nytt"
-              + (sy.lastRecovery ? " · sist " + when(sy.lastRecovery) : ""), sy.recoveries7d > 0 ? "warn" : null);
-        }
+    if (m.ageMin > 60) line("Har ikke meldt fra på " + Math.round(m.ageMin / 60) + " t.", "bad");
+    var b = m.battery;
+    if (b) {
+      var how = b.status === "Charging" ? "lader" : b.status === "Discharging" ? "går på batteri" : "hviler på laderen";
+      var parts = ["Batteri " + b.level + " %", how];
+      if (b.health !== null) parts.push("helse " + b.health + " %");
+      if (b.limitEnd !== null) parts.push("lader til " + b.limitEnd + " %");
+      var low = b.status === "Discharging" && b.level < 30;
+      line(parts.join(" · "), low ? "bad" : (b.health !== null && b.health < 50) ? "warn" : null);
+    }
+    var sy = m.system;
+    if (sy) {
+      var u = [sy.lastUpgrade ? "Oppdatert " + when(sy.lastUpgrade) : "Oppdateringer: aldri registrert"];
+      if (sy.pending === 0) u.push("ingen venter");
+      else if (sy.pending !== null) u.push(sy.pending + " venter" + (sy.pendingSecurity ? " (" + sy.pendingSecurity + " sikkerhet)" : ""));
+      if (sy.rebootNeeded) u.push("trenger omstart for ny kjerne");
+      var old = !sy.lastUpgrade || Date.parse(sy.lastUpgrade) < Date.now() - 7 * 864e5;
+      line(u.join(" · "), sy.rebootNeeded || ((sy.pendingSecurity || 0) > 0 && old) ? "warn" : null);
+      if (sy.recoveries7d !== null) {
+        line(sy.recoveries7d === 0 ? "Ingen frys siste 7 dager"
+          : "Frøs " + sy.recoveries7d + " gang" + (sy.recoveries7d === 1 ? "" : "er") + " siste 7 dager, startet seg selv på nytt"
+            + (sy.lastRecovery ? " · sist " + when(sy.lastRecovery) : ""), sy.recoveries7d > 0 ? "warn" : null);
       }
     }
+    return { lines: lines, level: level };
+  }
+
+  /** Whose screen a kiosk is: "kiosk-2 · Navnets vegg", "kiosk-1 · bunken hans". */
+  function kioskName(m) {
+    if (!m.kiosk) return "Ukjent kiosk (meldt fra før den fikk navn)";
+    if (!m.profileLabel) return m.kiosk;
+    return m.kiosk + " · " + (m.default ? "bunken hans" : m.profileLabel + "s vegg");
+  }
+
+  var RANK = { ok: 0, warn: 1, bad: 2 };
+  function paintHealth(r, failed) {
+    var list = (r && r.machines) || (r && r.machine ? [Object.assign({ kiosk: "" }, r.machine)] : []);
+    var level = failed || !list.length ? "warn" : "ok", worst = [];
+    healthPanel.textContent = "";
+    if (failed) healthPanel.appendChild(el("p", "since", "Fikk ikke hentet status fra serveren."));
+    else if (!list.length) healthPanel.appendChild(el("p", "since", "Ingen kiosk har meldt fra ennå."));
+    list.forEach(function (m) {
+      var h = kioskHealth(m);
+      if (RANK[h.level] > RANK[level]) level = h.level;
+      if (h.level !== "ok") worst.push(m.kiosk || "ukjent");
+      var box = el("div", "kiosk");
+      var head = el("div", "kiosk-h");
+      var dot = el("i"); dot.setAttribute("data-level", h.level);
+      head.appendChild(dot);
+      head.appendChild(el("b", null, kioskName(m)));
+      head.appendChild(el("span", null, m.ageMin < 2 ? "nå nettopp" : "for " + (m.ageMin < 90 ? m.ageMin + " min" : Math.round(m.ageMin / 60) + " t") + " siden"));
+      box.appendChild(head);
+      var lines = el("div", "since");
+      h.lines.forEach(function (l) {
+        var p = el("p", null, l.text);
+        if (l.bad) p.style.color = "#f0c4bc";
+        lines.appendChild(p);
+      });
+      box.appendChild(lines);
+      healthPanel.appendChild(box);
+    });
     healthBtn.setAttribute("data-level", level);
-    var word = level === "ok" ? "Laptop ok" : level === "warn" ? "Laptop: se her" : "Laptop: feil";
+    var n = list.length;
+    var word = failed ? "Kiosker: ukjent" : !n ? "Ingen kiosk"
+      : level === "ok" ? (n === 2 ? "Begge kiosker ok" : n === 1 ? "Kiosken ok" : "Alle " + n + " ok")
+      : worst.length === 1 ? worst[0] + ": se her" : worst.length + " kiosker: se her";
     $("health-word").textContent = word;
     healthBtn.setAttribute("aria-label", word + ". Vis detaljer.");
-    healthPanel.textContent = "";
-    var box = el("div", "since");
-    lines.forEach(function (l) {
-      var p = el("p", null, l.text);
-      if (l.bad) p.style.color = "#f0c4bc";
-      box.appendChild(p);
-    });
-    healthPanel.appendChild(box);
   }
   healthBtn.addEventListener("click", function () {
     var open = healthPanel.hidden;

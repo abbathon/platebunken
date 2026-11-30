@@ -46,7 +46,7 @@ import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
 import { adminHtml } from "./admin.ts";
 import { cacheOne } from "./tracks.ts";
 import * as speaker from "./speaker.ts";
-import { machineNow, parseMachineReport, recordMachine } from "./machine.ts";
+import { machineNow, machinesNow, parseKiosk, parseMachineReport, recordMachine } from "./machine.ts";
 import { assignments, ownerOf, takenMessage } from "./assignments.ts";
 import type { MassClient } from "../ma/client.ts";
 import { HOME_FILE, homeFor } from "./home.ts";
@@ -173,7 +173,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
    * `remoteAddress` is the one number actually worth comparing — and it stays right wherever
    * this process is moved to next.
    */
-  function device(req: IncomingMessage) {
+  function device(req: IncomingMessage, profileId: string) {
     const serverAddresses = Object.values(networkInterfaces()).flat()
       .filter((n): n is NonNullable<typeof n> => !!n && n.family === "IPv4" && !n.internal)
       .map((n) => n.address);
@@ -192,7 +192,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       matches: expected && client ? client === expected : null,
       maHost: config.ma.host,
       /** The kiosk laptop as it last reported itself (machine.ts). null until it has. */
-      machine: machineNow(),
+      machine: machineNow(Date.now(), profileId === config.profile.id ? null : profileId),
     };
   }
 
@@ -312,14 +312,21 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        * the next real one, and every field is validated to a number, a date or a version.
        */
       if (route === "/api/device/report" && method === "POST") {
-        const report = parseMachineReport(await body(req));
+        const payload = await body(req);
+        const report = parseMachineReport(payload);
         if (!report) return json(res, 400, { ok: false, error: "battery or system required" });
-        recordMachine(report);
+        recordMachine(report, Date.now(), parseKiosk(payload));
         return json(res, 200, { ok: true });
       }
 
       if (route === "/api/device/report" && method === "GET") {
-        return json(res, 200, { machine: machineNow() });
+        // Every kiosk, each with the name of the child whose screen it is (default: his crate).
+        const labels = new Map(listProfiles(db).map((p) => [p.id, p.label] as const));
+        const machines = machinesNow().map((m) => {
+          const pid = m.profile ?? (m.kiosk ? config.profile.id : null);
+          return { ...m, profileLabel: pid ? labels.get(pid) ?? pid : null, default: pid === config.profile.id };
+        });
+        return json(res, 200, { machine: machineNow(), machines });
       }
 
       /**
@@ -814,7 +821,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       }
 
       if (route === "/api/speaker/device" && method === "GET") {
-        return json(res, 200, device(req));
+        return json(res, 200, device(req, profileId));
       }
 
       if (route === "/api/speaker/players" && method === "GET") {
