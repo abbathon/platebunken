@@ -21,6 +21,7 @@
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
+import { favouriteSongs, historyDays, isHearted, lyricAt, shouldAutoRead, weatherWords } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -38,6 +39,8 @@ const I = {
   quiet: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z"/></svg>`,
   loud: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h3.2L11 5.6v12.8l-4.8-3.9H3zM14.2 8.4a5 5 0 0 1 0 7.2l-1.4-1.4a3 3 0 0 0 0-4.4zM17 5.6a9 9 0 0 1 0 12.8l-1.4-1.4a7 7 0 0 0 0-10z"/></svg>`,
   close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>`,
+  heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13A4.9 4.9 0 0 1 12 6.6 4.9 4.9 0 0 1 19.4 13z"/></svg>`,
+  history: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.4 5H7a6 6 0 1 0 1.2-2.3L10 8.5H4v-6l2.8 2.8A8 8 0 0 1 12 4Zm-1 4h2v4.6l3.2 1.9-1 1.7L11 13.7z"/></svg>`,
   eq: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-eq"><rect x="4" y="8" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="14" rx="1"/><rect x="17" y="10" width="3" height="8" rx="1"/></svg>`,
 };
 
@@ -264,6 +267,26 @@ function doorTile(): string {
     </button>` : ""}</div></section>`;
 }
 
+/**
+ * "Mine sanger": the songs she hearted, each one a button that plays exactly that song, and the
+ * way into "Hva spilte jeg?". With no hearts yet, one line says how to make one.
+ */
+function songsTile(): string {
+  const songs = favouriteSongs(wallAlbums());
+  return `<section class="vg-sec vg-sec--songs" aria-labelledby="vg-h-songs">
+    <h2 class="vg-h" id="vg-h-songs">Mine sanger</h2>
+    <div class="vg-songs">
+      ${songs.map(({ album, track }) => `<button class="vg-song" type="button" data-nav data-key="song:${esc(album.uri)}#${track.n}" data-song="${esc(album.uri)}#${track.n}">
+        <span class="vg-song__art">${art(album.cover, album.title, "small")}</span>
+        <span class="vg-song__txt"><b>${esc(track.title)}</b><small>${esc(album.artist)}</small></span>
+        <span class="vg-song__heart" aria-hidden="true">${I.heart}</span></button>`).join("")}
+      ${songs.length ? "" : `<p class="vg-songs__hint">Hører du en sang du liker? Trykk <kbd>J</kbd> eller hjertet, så havner den her.</p>`}
+      <button class="vg-song vg-song--history" type="button" data-nav data-key="door:history" data-open-history>
+        <span class="vg-song__art vg-song__art--icon" aria-hidden="true">${I.history}</span>
+        <span class="vg-song__txt"><b>Hva spilte jeg?</b><small><kbd>H</kbd></small></span></button>
+    </div></section>`;
+}
+
 /** Leaving the wall for the site: the record pauses first, so the two never sing over each other. */
 async function openDoor(): Promise<void> {
   if (shown().state === "playing") await api.playPause();
@@ -275,7 +298,7 @@ function renderLower(): void {
   const { radio, podcast, audiobook } = state.shelves;
   const listening = listeningOrder(podcast, audiobook);
   keepFocus(lower, () => {
-    lower.innerHTML = doorTile() +
+    lower.innerHTML = doorTile() + songsTile() +
       (radio.length ? `<section class="vg-sec vg-sec--radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
       (listening.length ? `<section class="vg-sec vg-sec--listen" aria-labelledby="vg-h-listen">
@@ -622,7 +645,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak]");
   if (!t) return;
   if (t.dataset.seasonYes !== undefined) return acceptSeason();
   if (t.dataset.seasonNo !== undefined) return dismissSeason();
@@ -635,9 +658,15 @@ app.addEventListener("click", (e) => {
   if (t.dataset.door) { void openDoor(); return; }
   if (t.dataset.openDay !== undefined) return openSheet({ kind: "day", view: "dag" });
   if (t.dataset.dayView) { sheet = { kind: "day", view: t.dataset.dayView as "dag" | "uke" }; renderSheet(); return; }
+  if (t.dataset.heart !== undefined) return toggleHeart();
+  if (t.dataset.lyricsToggle !== undefined) return toggleLyrics();
+  if (t.dataset.noteSpeak !== undefined) { void speakNote(); return; }
+  if (t.dataset.openHistory !== undefined) { void openHistory(); return; }
+  if (t.dataset.song) return playSong(t.dataset.song);
+  if (t.dataset.hist) return playHistory(Number(t.dataset.hist));
   if (t.dataset.prev !== undefined) return previous();
   if (t.dataset.track) {
-    const a = sheet?.kind === "detail" ? byUri.get(sheet.uri) : null;
+    const a = sheet?.kind === "detail" ? byUri.get(sheet.uri) : sheet?.kind === "now" && shown().uri ? byUri.get(shown().uri!) : null;
     const tr = a?.kind === "album" ? a.album.tracks?.find((x) => String(x.n) === t.dataset.track) : undefined;
     if (a?.kind === "album" && tr) play(a.album.uri, tr);
     return;
@@ -692,7 +721,9 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openSheet({ kind: "now" }); return; }
   if (e.key === "k" || e.key === "K") { e.preventDefault(); openSheet({ kind: "clock" }); return; }
   if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
-  if (plan && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
+  if (e.key === "h" || e.key === "H") { e.preventDefault(); void openHistory(); return; }
+  if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
+  if ((plan || wx || note) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
   if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
     e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
@@ -853,6 +884,7 @@ function settleHome(): void {
 function wake(): void {
   lastInputAt = Date.now();
   setRest("awake");
+  autoReadNote();
 }
 
 /** `?hvile=drift` or `?hvile=lytt` holds the wall at rest, for screenshots and for the parent to look. */
@@ -949,7 +981,7 @@ function paintClock(): void {
 }
 
 // ── sheets: an album's own page, and what is playing now ─────────────
-type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" };
+type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" } | { kind: "history" };
 let sheet: Sheet | null = null;
 
 function openSheet(s: Sheet): void {
@@ -982,7 +1014,7 @@ const npBlock = (np: NowPlaying) => np.duration
 function trackList(a: WallAlbum): string {
   if (!a.tracks?.length) return "";
   return `<ol class="vg-tracks">${a.tracks.map((t) => `<li><button class="vg-track" type="button" data-nav data-key="t:${t.n}" data-track="${t.n}">
-      <span class="vg-track__n">${t.n}</span><span class="vg-track__t">${esc(t.title)}</span><span class="vg-track__now" aria-hidden="true">${I.eq}</span></button></li>`).join("")}</ol>`;
+      <span class="vg-track__n">${t.n}</span><span class="vg-track__t">${esc(t.title)}</span>${t.favouriteManual ? `<span class="vg-track__heart" aria-label="Mine sanger">${I.heart}</span>` : ""}<span class="vg-track__now" aria-hidden="true">${I.eq}</span></button></li>`).join("")}</ol>`;
 }
 
 /** The playing track, marked in an open album page, without redrawing it under her focus. */
@@ -1000,6 +1032,9 @@ function renderSheet(): void {
   let body = "";
   if (sheet.kind === "day") {
     body = sheet.view === "uke" ? weekBody() : dayBody();
+    if (sheet.view === "dag") noteHeard();
+  } else if (sheet.kind === "history") {
+    body = historyBody();
   } else if (sheet.kind === "clock") {
     body = `<div class="vg-sheet__clock" data-clock-face="vg-clock__face--big"></div>
       <div class="vg-sheet__main vg-sheet__main--clock">
@@ -1015,7 +1050,7 @@ function renderSheet(): void {
     body = `<div class="vg-sheet__art">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
       <div class="vg-sheet__main">
         <p class="vg-sheet__kind">Spilles nå${album ? ` · ${esc(album.title)}` : ""}</p>
-        <h2 class="vg-sheet__h">${esc(np.title)}</h2>
+        <div class="vg-sheet__titlerow"><h2 class="vg-sheet__h">${esc(np.title)}</h2>${heartButton(np)}</div>
         <p class="vg-sheet__sub">${esc(np.sub)}</p>
         ${npBlock(np)}
         <div class="vg-sheet__ctl">
@@ -1025,7 +1060,8 @@ function renderSheet(): void {
           ${np.duration ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:next" data-next aria-label="Neste">${I.next}</button>` : ""}
           ${volumeControl("s:vol")}
         </div>
-        ${album ? trackList(album) : ""}
+        ${np.duration ? `<button class="vg-lyrtoggle" type="button" data-nav data-key="s:lyrics" data-lyrics-toggle aria-pressed="${lyricsOn}">${lyricsOn ? "Vis sporene" : "Sangtekst"} <kbd>T</kbd></button>` : ""}
+        ${lyricsOn && np.duration ? lyricsBlock(np) : album ? trackList(album) : ""}
       </div>`;
   } else {
     const it = byUri.get(sheet.uri)!;
@@ -1058,8 +1094,8 @@ function renderSheet(): void {
   }
   keepFocus(sheetHost, () => {
     sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
-      <section class="vg-sheet vg-sheet--${sheet!.kind}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : "Om"}">
-        <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
+      <section class="vg-sheet vg-sheet--${sheet!.kind}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : "Om"}">
+        <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" || (sheet!.kind === "history" && !historyItems.length) ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
         ${body}
       </section>`;
   });
@@ -1076,14 +1112,23 @@ function sheetKey(e: KeyboardEvent): void {
     if (sheet.view === want) closeSheet(); else { sheet = { kind: "day", view: want }; renderSheet(); sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus(); }
     return;
   }
-  if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "k" || e.key === "K") && sheet?.kind === "clock")) {
+  if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "k" || e.key === "K") && sheet?.kind === "clock") || ((e.key === "h" || e.key === "H") && sheet?.kind === "history")) {
     e.preventDefault(); closeSheet(); return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === " ") { e.preventDefault(); togglePause(); return; }
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
+  if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
+  if ((e.key === "t" || e.key === "T") && sheet?.kind === "now") { e.preventDefault(); toggleLyrics(); return; }
   const cur = document.activeElement as HTMLElement | null;
+  if (cur?.dataset.hist && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    e.preventDefault();
+    const all = Array.from(sheetHost.querySelectorAll<HTMLElement>("[data-hist]"));
+    const i = all.indexOf(cur);
+    focus(e.key === "ArrowDown" ? all[i + 1] ?? cur : all[i - 1] ?? sheetHost.querySelector<HTMLElement>("[data-close-sheet].vg-sheet__x"));
+    return;
+  }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && cur?.dataset.vol !== undefined) {
     e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
   }
@@ -1102,8 +1147,135 @@ function sheetKey(e: KeyboardEvent): void {
   focus(nearest(d, scope, cur) ?? cur);
 }
 
+// ── her songs and her history (plan §7a) ─────────────────────────────
+
+/** The heart beside the playing song's name: only for a song on her wall, which the server accepts. */
+function heartButton(np: NowPlaying): string {
+  const on = isHearted(wallAlbums(), np.uri, np.track);
+  if (on === null) return "";
+  return `<button class="vg-heart" type="button" data-nav data-key="s:heart" data-heart aria-pressed="${on}"
+    aria-label="${on ? "Fjern fra Mine sanger" : "Legg til i Mine sanger"}">${I.heart}<kbd>J</kbd></button>`;
+}
+
+/**
+ * Her heart on the playing song, from the now sheet, the wall (J) or the button. Shown at once
+ * and put back if the server says no: the page never shows her an error, only the old heart.
+ */
+function toggleHeart(): void {
+  const np = shown();
+  if (np.state === "idle" || isHearted(wallAlbums(), np.uri, np.track) === null) return;
+  const t = wallAlbums().find((a) => a.uri === np.uri)!.tracks!.find((x) => x.n === np.track)!;
+  const on = !t.favouriteManual;
+  t.favouriteManual = on;
+  redrawSongs();
+  toastLine(on ? `${t.title} er i Mine sanger` : `${t.title} er tatt ut av Mine sanger`);
+  void api.favourite(np.uri!, t.n, on).then((ok) => { if (!ok) { t.favouriteManual = !on; redrawSongs(); } });
+}
+
+function redrawSongs(): void {
+  renderLower();
+  if (sheet && sheet.kind !== "day" && sheet.kind !== "clock") renderSheet();
+}
+
+function playSong(key: string): void {
+  const i = key.lastIndexOf("#");
+  const album = wallAlbums().find((a) => a.uri === key.slice(0, i));
+  const track = album?.tracks?.find((t) => String(t.n) === key.slice(i + 1));
+  if (album && track) play(album.uri, track);
+}
+
+let historyItems: api.HistoryItem[] = [];
+
+async function openHistory(): Promise<void> {
+  historyItems = await api.history();
+  openSheet({ kind: "history" });
+}
+
+function historyBody(): string {
+  const days = historyDays(historyItems, new Date());
+  let i = 0;
+  const row = (h: (typeof days)[number]["items"][number]) => {
+    const n = i++;
+    return `<li><button class="vg-hist" type="button" data-nav data-key="h:${n}" data-hist="${n}"${n === 0 ? " data-sheet-first" : ""}>
+      <span class="vg-hist__art">${art(h.cover, h.albumTitle, "small")}</span>
+      <span class="vg-hist__txt"><b>${esc(h.title)}</b><small>${esc(h.artist)}${h.n !== null ? ` · ${esc(h.albumTitle)}` : ""}</small></span>
+      <span class="vg-hist__t">${esc(h.time)}</span></button></li>`;
+  };
+  return `<div class="vg-day vg-history">
+    <p class="vg-sheet__kind">Hva spilte jeg?</p>
+    ${days.length ? days.map((d) => `<h3 class="vg-day__h">${esc(d.label)}</h3><ol class="vg-hist__list">${d.items.map(row).join("")}</ol>`).join("")
+      : `<p class="vg-day__none">Her kommer sangene du har hørt på.</p>`}
+  </div>`;
+}
+
+/**
+ * A song from her history, again. A record that is no longer on her wall is still playable:
+ * the server's gate decides, exactly as for a search result.
+ */
+function playHistory(i: number): void {
+  const h = historyItems[i];
+  if (!h) return;
+  if (!byUri.has(h.album)) byUri.set(h.album, { kind: "album", album: { uri: h.album, artist: h.artist, title: h.albumTitle, year: null, cover: h.cover } });
+  play(h.album, h.n !== null ? { n: h.n, title: h.title, uri: h.uri } : undefined);
+}
+
+// ── the words to the song (server/lyrics.ts) ──────────────────────────
+const LYRICS_KEY = "veggen.sangtekst";
+let lyricsOn = (() => { try { return localStorage.getItem(LYRICS_KEY) === "1"; } catch { return false; } })();
+let lyr: { key: string; data: api.Lyrics | null; loading: boolean } | null = null;
+let lyrAt = -2;
+const songKey = (np: NowPlaying) => `${np.uri}#${np.track}#${np.title}`;
+
+function toggleLyrics(): void {
+  if (sheet?.kind !== "now") return;
+  lyricsOn = !lyricsOn;
+  try { localStorage.setItem(LYRICS_KEY, lyricsOn ? "1" : "0"); } catch { /* a convenience only */ }
+  renderSheet();
+}
+
+/** The words for the playing song, asked once per song; the sheet redraws when they come. */
+function lyricsBlock(np: NowPlaying): string {
+  const key = songKey(np);
+  if (lyr?.key !== key) {
+    lyr = { key, data: null, loading: true };
+    lyrAt = -2;
+    void api.lyrics().then((data) => {
+      if (lyr?.key !== key) return;
+      lyr = { key, data, loading: false };
+      if (sheet?.kind === "now") renderSheet();
+    });
+  }
+  if (lyr.loading) return `<p class="vg-lyr__none">Henter sangteksten …</p>`;
+  if (!lyr.data) return `<p class="vg-lyr__none">Denne sangen har ingen sangtekst her.</p>`;
+  lyrAt = -2;
+  return `<ol class="vg-lyr${lyr.data.synced ? " is-synced" : ""}" data-lyrics aria-label="Sangtekst">${lyr.data.lines
+    .map((l, i) => (l.text ? `<li data-l="${i}">${esc(l.text)}</li>` : `<li class="vg-lyr__gap" aria-hidden="true"></li>`)).join("")}</ol>`;
+}
+
+/** The line being sung, lit and kept in the middle of the view. Four times a second, only while shown. */
+function paintLyrics(): void {
+  const list = sheetHost.querySelector<HTMLElement>("[data-lyrics].is-synced");
+  if (!list || !lyr?.data) return;
+  const np = shown();
+  const e = elapsedNow(np, state.hope && Date.now() < state.hope.until ? Date.now() : state.polledAt, Date.now());
+  const at = lyricAt(lyr.data.lines, e);
+  if (at === lyrAt) return;
+  lyrAt = at;
+  for (const li of Array.from(list.querySelectorAll<HTMLElement>("[data-l]"))) {
+    const i = Number(li.dataset.l);
+    li.classList.toggle("is-now", i === at);
+    li.classList.toggle("is-past", i < at);
+  }
+  const now = list.querySelector<HTMLElement>(".is-now");
+  // The list scrolls itself, never the sheet: scrollIntoView would move the title off screen too.
+  if (now) list.scrollTo({ top: now.offsetTop - list.clientHeight / 2 + now.offsetHeight / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+setInterval(() => { if (!document.hidden) paintLyrics(); }, 250);
+
 // ── her day and week, from the school's plan (plan §7) ───────────────
 let plan: api.Ukeplan | null = null;
+/** Her weather (server/weather.ts), refreshed with the plan. null: the sheet leaves it out. */
+let wx: api.Weather | null = null;
 
 const dmy = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
 const longDate = (iso: string) => dateLine(dmy(iso));
@@ -1112,7 +1284,11 @@ const longDate = (iso: string) => dateLine(dmy(iso));
 function paintToday(): void {
   const chip = document.querySelector<HTMLElement>("[data-open-day]");
   if (!chip) return;
-  const line = dayHeadline(plan, new Date());
+  // No school line (a weekend, no plan uploaded): the chip still says the weather.
+  const words = wx ? weatherWords(wx) : null;
+  const line = (note && !note.heard ? (note.from ? `Melding fra ${note.from}` : "Ny melding") : null)
+    ?? dayHeadline(plan, new Date()) ?? (words ? `${words.now} ${words.word}`.trim() : null);
+  chip.toggleAttribute("data-note", !!note && !note.heard);
   chip.hidden = !line;
   const out = chip.querySelector<HTMLElement>("[data-today-line]")!;
   if (line && out.textContent !== line) out.textContent = line;
@@ -1148,6 +1324,8 @@ function dayBody(): string {
         ${day ? lessonRows(day, f!.label === "I dag") : `<p class="vg-day__none">Ingen skole i planen nå.</p>`}
       </section>
       <aside class="vg-day__side">
+        ${noteBlock()}
+        ${weatherBlock()}
         ${hw.length ? `<h3 class="vg-day__h">Lekse${f!.label === "I dag" ? " til i dag" : f!.label === "I morgen" ? " til i morgen" : ` til ${esc(f!.label.toLocaleLowerCase("nb"))}`}</h3>
           <ul class="vg-day__list">${hw.map((h) => `<li><b>${esc(h.weekly ? "Ukelekse" : "Lekse")}</b> ${esc(h.text)}${h.optional ? `<small>Valgfritt: ${esc(h.optional)}</small>` : ""}</li>`).join("")}</ul>` : ""}
         ${soon.length ? `<h3 class="vg-day__h">Snart</h3>
@@ -1185,8 +1363,88 @@ function weekBody(): string {
   </div>`;
 }
 
+/**
+ * The weather's pictures: a few strokes in the ink colour, so they sit in every theme. The
+ * words beside them carry the meaning; the picture is for a glance from across the room.
+ */
+const CLOUD_HI = `<path d="M15 28h19a8 8 0 0 0 .7-16A11 11 0 0 0 14 14.5 7 7 0 0 0 15 28z"/>`;
+const WX_ICON: Readonly<Record<api.WeatherKind, string>> = {
+  sol: `<circle cx="24" cy="24" r="8"/><path d="M24 6v5M24 37v5M6 24h5M37 24h5M11.3 11.3l3.5 3.5M33.2 33.2l3.5 3.5M11.3 36.7l3.5-3.5M33.2 14.8l3.5-3.5"/>`,
+  natt: `<path d="M30 8a16 16 0 1 0 10 26A13 13 0 0 1 30 8z"/>`,
+  delvis: `<circle cx="17" cy="16" r="6"/><path d="M17 4v3M5 16h3M8.5 7.5l2 2M25.5 7.5l-2 2"/><path d="M19 40h17a7 7 0 0 0 .6-14A10 10 0 0 0 18 27.5 6.3 6.3 0 0 0 19 40z"/>`,
+  sky: `<path d="M15 36h19a8 8 0 0 0 .7-16A11 11 0 0 0 14 22.5 7 7 0 0 0 15 36z"/>`,
+  tåke: `<path d="M8 16h32M12 24h26M8 32h32M14 40h20"/>`,
+  regn: `${CLOUD_HI}<path d="M17 33l-2 6M25 33l-2 6M33 33l-2 6"/>`,
+  sludd: `${CLOUD_HI}<path d="M17 33l-2 6M33 33l-2 6"/><path class="dot" d="M25 36v.01M21 43v.01M29 43v.01"/>`,
+  snø: `${CLOUD_HI}<path class="dot" d="M17 35v.01M25 38v.01M33 35v.01M21 43v.01M29 43v.01"/>`,
+  torden: `${CLOUD_HI}<path d="M26 30l-5 8h6l-4 8"/>`,
+  vind: `<path d="M6 20h24a5 5 0 1 0-5-5M6 28h32a5 5 0 1 1-5 5M6 36h16"/>`,
+};
+const wxIcon = (k: api.WeatherKind, cls = "") =>
+  `<svg class="vg-wx__icon${cls}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${WX_ICON[k]}</svg>`;
+
+function weatherBlock(): string {
+  if (!wx) return "";
+  const w = weatherWords(wx);
+  const laterAt = wx.later ? w.lines.findIndex((l) => l.startsWith(`${wx!.later!.word} senere`)) : -1;
+  return `<h3 class="vg-day__h">Været</h3>
+    <section class="vg-wx" aria-label="Været">
+      ${wxIcon(wx.kind)}
+      <p class="vg-wx__now">${w.now ? `<b>${esc(w.now)}</b>` : ""}<span>${esc(w.word)}</span></p>
+      ${w.lines.length ? `<ul class="vg-wx__lines">${w.lines.map((l, i) => `<li>${i === laterAt ? wxIcon(wx!.later!.kind, " vg-wx__icon--sm") : ""}${esc(l)}</li>`).join("")}</ul>` : ""}
+    </section>`;
+}
+
+// ── the parent's note, read aloud (plan §7b) ─────────────────────────
+let note: api.Note | null = null;
+const NOTE_READ_KEY = "veggen.melding.lest";
+let speaking = false;
+
+function noteBlock(): string {
+  if (!note) return "";
+  return `<h3 class="vg-day__h">${note.from ? `Fra ${esc(note.from)}` : "Melding"}</h3>
+    <section class="vg-note${note.heard ? "" : " is-new"}" aria-label="Melding">
+      <p class="vg-note__text">${esc(note.text)}</p>
+      <button class="vg-note__speak" type="button" data-nav data-key="s:note" data-note-speak>${I.loud}<span>Les opp</span></button>
+    </section>`;
+}
+
+/** Heard: the "new" mark goes, here and for the parent. Opening the sheet counts. */
+function noteHeard(): void {
+  if (!note || note.heard) return;
+  note.heard = true;
+  void api.noteHeard(note.id);
+  paintToday();
+}
+
+async function speakNote(): Promise<void> {
+  if (!note || speaking) return;
+  speaking = true;
+  toastLine(note.from ? `Melding fra ${note.from}` : "Melding");
+  const ok = await api.noteSpeak(note.id, state.step);
+  speaking = false;
+  if (ok) noteHeard();
+}
+
+/** Once per note on this kiosk, at the first wake after it came (logic.ts, shouldAutoRead). */
+function autoReadNote(): void {
+  let last: string | null = null;
+  try { last = localStorage.getItem(NOTE_READ_KEY); } catch { /* a convenience only */ }
+  if (!shouldAutoRead(note, last, new Date(), spillOpen())) return;
+  try { localStorage.setItem(NOTE_READ_KEY, note!.id); } catch { /* read it anyway */ }
+  void speakNote();
+}
+
+async function refreshNote(): Promise<void> {
+  const n = await api.note();
+  if (JSON.stringify(n) === JSON.stringify(note)) return;
+  note = n;
+  paintToday();
+  if (sheet?.kind === "day" && sheet.view === "dag") renderSheet();
+}
+
 async function refreshPlan(): Promise<void> {
-  plan = await api.ukeplan();
+  [plan, wx] = await Promise.all([api.ukeplan(), api.weather()]);
   paintToday();
   if (sheet?.kind === "day") renderSheet();
 }
@@ -1372,6 +1630,8 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshWall(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
   void refreshPlan();
+  void refreshNote();
+  setInterval(() => { if (!document.hidden) void refreshNote(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshPlan(); }, 15 * 60_000);
   setInterval(() => { if (!document.hidden) { paintToday(); if (sheet?.kind === "day" && sheet.view === "dag") renderSheet(); } }, 30_000);
 

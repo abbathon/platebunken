@@ -9,7 +9,11 @@
 
 export interface Cover { sm: string; lg: string }
 
-export interface WallTrack { n: number; title: string; uri: string | null }
+export interface WallTrack {
+  n: number; title: string; uri: string | null;
+  /** Her heart on this song (the crate's manual favourite, store/crate.ts). */
+  favouriteManual?: boolean;
+}
 
 export interface WallAlbum {
   uri: string;
@@ -68,6 +72,37 @@ export async function spillRound(r: { game: string; subject: string; level: numb
     const res = await fetch("/api/spill/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r) });
     return res.ok ? ((await res.json()).stars ?? null) : null;
   } catch { return null; }
+}
+
+/** Her weather from Home Assistant's met.no entity (server/weather.ts); null when there is none. */
+export type WeatherKind = "sol" | "natt" | "delvis" | "sky" | "tåke" | "regn" | "sludd" | "snø" | "torden" | "vind";
+export interface Weather {
+  kind: WeatherKind; word: string; temp: number | null; high: number | null; low: number | null;
+  precip: number | null; wind: number | null; later: { kind: WeatherKind; word: string } | null;
+}
+export const weather = () => get<Weather | null>("/api/weather", null);
+
+/** "Hva spilte jeg?" (store/history.ts): her listening, newest first. */
+export interface HistoryItem {
+  album: string; artist: string; albumTitle: string; cover: Cover | null;
+  n: number | null; title: string; uri: string | null; at: string;
+}
+export const history = async () => (await get<{ items: HistoryItem[] }>("/api/history", { items: [] })).items;
+
+/** The words to what plays now (server/lyrics.ts); t is seconds into the song, null for plain lyrics. */
+export interface Lyrics { uri: string; synced: boolean; lines: { t: number | null; text: string }[] }
+export const lyrics = () => get<Lyrics | null>("/api/lyrics", null);
+
+/** The parent's note for today (server store/note.ts); null when there is none. */
+export interface Note { id: string; text: string; from: string | null; heard: boolean }
+export const note = () => get<Note | null>("/api/note", null);
+export const noteHeard = (id: string) => post("/api/note/heard", { id });
+/** Les opp: the server has HA's Piper say it on her player. true when it was sent to the speaker. */
+export async function noteSpeak(id: string, step: number): Promise<boolean> {
+  try {
+    const r = await fetch("/api/note/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, step, steps: VOLUME_STEPS }) });
+    return r.ok && !!(await r.json()).ok;
+  } catch { return false; }
 }
 
 export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
@@ -130,5 +165,7 @@ export const playPause = () => post("/api/speaker/playpause");
 export const next = () => post("/api/speaker/next");
 export const volume = (step: number) => post("/api/speaker/volume", { step, steps: VOLUME_STEPS });
 export const pin = (uri: string) => post("/api/pin", { uri });
+/** Her heart on a song from her wall. The server refuses a record that is not on it. */
+export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
 /** An album she played, for the parent's weekly digest. Not sent for radio, podcasts or books. */
 export const played = (uri: string) => post("/api/played", { uri, track: 1 });

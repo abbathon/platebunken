@@ -82,11 +82,40 @@ DEBUG_FLAGS='--remote-debugging-address=127.0.0.1 --remote-debugging-port={{ kio
 DEBUG_FLAGS=''
 {% endif %}
 
+# One loop per user, and the newest wins. On 2026-11-30 the XFCE session restarted on kiosk-2,
+# and the old session's loop and its Chromium survived, reparented to init, beside the new
+# session's loop. A newer loop is the one in the session on screen, so it replaces the older.
+PIDFILE="${XDG_RUNTIME_DIR:-/tmp}/platebunken-kiosk.pid"
+old=$(cat "$PIDFILE" 2>/dev/null)
+if [ -n "$old" ] && [ "$old" != "$$" ] && grep -q platebunken-kiosk "/proc/$old/cmdline" 2>/dev/null; then
+  echo "kiosk: replacing an older loop ($old)"
+  kill "$old" 2>/dev/null
+fi
+echo $$ > "$PIDFILE"
+
+# Never launch into a Chromium that is already running. `chromium --app=URL` against a running
+# instance hands the URL over as ONE MORE WINDOW and exits at once, so this loop came straight
+# back round and did it again: ~350 windows in half an hour, then the OOM killer (kiosk-2,
+# 2026-11-30). At the top of a round our own Chromium has exited, so any Chromium still running
+# for this user is a leftover: stop it, and start clean.
+stop_leftover_chromium() {
+  pgrep -u "$(id -u)" -x chromium >/dev/null || return 0
+  echo "kiosk: a Chromium is already running; stopping it before starting ours"
+  pkill -TERM -u "$(id -u)" -x chromium
+  i=0
+  while pgrep -u "$(id -u)" -x chromium >/dev/null && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done
+  pkill -KILL -u "$(id -u)" -x chromium 2>/dev/null
+  sleep 1
+}
+
 # Restart always, with no rate limit. systemd gives up after ~5 rapid restarts by default,
 # which is the failure mode that looks like "the screen just went black and stayed black".
+# But a Chromium that returns within seconds did not run the page: back off rather than spin.
 while true; do
   wait_for_server
+  stop_leftover_chromium
   mark_clean_exit
+  started=$(date +%s)
   chromium \
     --kiosk \
     --app="{{ kiosk_url }}" \
@@ -103,5 +132,10 @@ while true; do
 {% endif %}
     $SECURE_ORIGIN_FLAG \
     $DEBUG_FLAGS
-  sleep 2
+  if [ $(( $(date +%s) - started )) -lt 5 ]; then
+    echo "kiosk: chromium returned at once; waiting 10 s"
+    sleep 10
+  else
+    sleep 2
+  fi
 done

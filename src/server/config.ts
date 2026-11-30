@@ -11,6 +11,9 @@
  * Dockerfile `ENV` or a COPY of .env** — a layer is public the moment the image is, and
  * `docker history` reads it back. ARCHITECTURE.md §3.1.
  */
+import { haWeatherConfig } from "./weather.ts";
+import { haSpeechConfig } from "./speech.ts";
+
 const str = (k: string, fallback = ""): string => (process.env[k] ?? "").trim() || fallback;
 
 /**
@@ -117,6 +120,10 @@ export function listenbrainzTokens(
 }
 
 export const config = {
+  /** Home Assistant, for her weather (weather.ts). null unless HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY are set. */
+  haWeather: haWeatherConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN"), HA_WEATHER_ENTITY: str("HA_WEATHER_ENTITY") }),
+  /** Home Assistant's Piper, for reading her notes aloud (speech.ts). null unless HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE are set. */
+  haSpeech: haSpeechConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN"), HA_TTS_VOICE: str("HA_TTS_VOICE"), HA_TTS_SPEAKER: str("HA_TTS_SPEAKER") }),
   port: int("PORT", 8080),
   /** 0.0.0.0 in a container: the port is published by the runtime, not chosen here. */
   host: str("HOST", "0.0.0.0"),

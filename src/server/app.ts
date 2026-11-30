@@ -26,7 +26,11 @@ import { parseUkeplan } from "../ukeplan/parse.ts";
 import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
 import { bestStars, practiceSummary, recordRound } from "../store/practice.ts";
 import { staticServer } from "./static.ts";
-import { wireCrate } from "./crate.ts";
+import { cover, wireCrate } from "./crate.ts";
+import { listenHistory } from "../store/history.ts";
+import { createLyrics } from "./lyrics.ts";
+import { announce, createSpeech, noteLevel } from "./speech.ts";
+import { currentNote, markHeard, recordSpoken, setNote, speechText } from "../store/note.ts";
 import { wireStats } from "./stats.ts";
 import { appendPlay, crateAlphabetical, getAlbum, recordPlay, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
@@ -49,6 +53,7 @@ import { admit, openSearch } from "./openSearch.ts";
 import { createShelfCache, EMPTY_SHELVES, shelfUris } from "./listenShelves.ts";
 import { shelves as chosenShelves } from "../store/shelves.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
+import { createWeather, type Weather } from "./weather.ts";
 
 /**
  * A failure reaching Music Assistant is a 502 and a log line, never an exception that takes
@@ -73,7 +78,7 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
 function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route.startsWith("/api/spill")
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/lyrics" || route.startsWith("/api/note") || route.startsWith("/api/spill")
     || route.startsWith("/api/speaker/")) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -86,6 +91,10 @@ function surfaceOf(route: string): Surface | null {
  */
 export interface AppDeps {
   ma?: () => Promise<Pick<MassClient, "command" | "queue">>;
+  /** Her weather (weather.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY. */
+  weather?: { get(): Promise<Weather | null> };
+  /** Her notes read aloud (speech.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE. */
+  speech?: { configured: boolean; audioUrl(text: string): Promise<string | null> };
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -95,6 +104,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   /** MA, or null when it is not configured or will not answer. Never throws. */
   const maOrNull = async () => { try { return (await maFor()) ?? null; } catch { return null; } };
   const shelfCache = createShelfCache();
+  const weather = deps.weather ?? createWeather(config.haWeather);
+  const lyrics = createLyrics();
+  const speech = deps.speech ?? createSpeech(config.haSpeech);
 
   /**
    * The default profile is PROFILE_ID, as it has been since schema v1. `index.ts` makes sure
@@ -234,7 +246,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /** Whose wall this is, and what it may show. For her page, later; his page never asks. */
       if (route === "/api/profile" && method === "GET") {
-        // Her wall is titled with her name ("Adas vegg"), so her answer carries the label. The
+        // Her wall is titled with her name ("Karis vegg"), so her answer carries the label. The
         // label comes from the environment or the parent's page, never from the repo. His
         // answer is left exactly as it was: the crate never shows a name.
         const base = { id: profile.id, gate: profile.gate, text: profile.text, search: profile.search, explicitFilter: profile.explicitFilter };
@@ -500,6 +512,22 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, storedUkeplan(db, profile.id));
       }
 
+      /**
+       * Her weather, for "Hva skjer i dag?". Only her home asks; his crate gets null without
+       * Home Assistant being asked anything. null too when HA is not configured or is away.
+       */
+      if (route === "/api/weather" && method === "GET") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, null);
+        return json(res, 200, await weather.get());
+      }
+
+      /** "Hva spilte jeg?" (store/history.ts): her own listening, newest first. Only her home asks. */
+      if (route === "/api/history" && method === "GET") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, { items: [] });
+        const items = listenHistory(db, profileId, 40).map(({ coverProxyId, ...h }) => ({ ...h, cover: cover(coverProxyId) }));
+        return json(res, 200, { items });
+      }
+
       if (route === "/api/review/request" && method === "POST") {
         if (!maConfigured()) {
           return json(res, 503, { ok: false, error: "MA_HOST or MA_TOKEN is not configured" });
@@ -567,6 +595,59 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (!client) return json(res, 200, IDLE);
         const coverFor = (uri: string) => getAlbum(db, uri)?.coverProxyId ?? null;
         return json(res, 200, nowFrom(client.queue(out), Date.now() / 1000, coverFor));
+      }
+
+      /**
+       * The words to what plays on her speaker now (lyrics.ts). Only her home asks. null when
+       * nothing plays, MA is away, or LRCLIB has nothing for the song: the page then says so.
+       */
+      if (route === "/api/lyrics" && method === "GET") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, null);
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        const media = client?.queue(out)?.current_item?.media_item ?? null;
+        if (!client || !media?.uri) return json(res, 200, null);
+        return json(res, 200, await lyrics.forTrack(client, media));
+      }
+
+      /* ── the parent's note on her wall, read aloud (store/note.ts, speech.ts) ── */
+      if (route === "/api/review/note" && method === "GET") {
+        return json(res, 200, { note: currentNote(db, profileId), speech: speech.configured });
+      }
+      if (route === "/api/review/note" && method === "POST") {
+        if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "this profile has no wall for notes" });
+        const p = await body(req);
+        try {
+          const note = setNote(db, profileId, { text: String(p.text ?? ""), from: p.from == null ? null : String(p.from) });
+          return json(res, 200, { ok: true, note });
+        } catch (e) {
+          return json(res, 400, { ok: false, error: (e as Error).message });
+        }
+      }
+      if (route === "/api/note" && method === "GET") {
+        const n = homeFor(profile) === "veggen" ? currentNote(db, profileId) : null;
+        return json(res, 200, n ? { id: n.id, text: n.text, from: n.from, heard: n.heardAt !== null } : null);
+      }
+      if (route === "/api/note/heard" && method === "POST") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, { ok: false });
+        return json(res, 200, { ok: markHeard(db, profileId, String((await body(req)).id ?? "")) });
+      }
+      /**
+       * Les opp: Piper's audio through HA, played by MA as an announcement on her own speaker.
+       * Always a 200: the page shows her nothing either way, and the parent reads `spoken`.
+       */
+      if (route === "/api/note/speak" && method === "POST") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, { ok: false });
+        const p = await body(req);
+        const n = currentNote(db, profileId);
+        if (!n || n.id !== String(p.id ?? "")) return json(res, 200, { ok: false });
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        if (!client) return json(res, 200, { ok: false });
+        const url = await speech.audioUrl(speechText(n));
+        const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, config.volume.ceiling));
+        recordSpoken(db, profileId, n.id, ok);
+        return json(res, 200, { ok });
       }
 
       /* ── settings ─────────────────────────────────────────────────────── */

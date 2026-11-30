@@ -611,6 +611,30 @@ previous/next and the track list, and five seasonal themes, offered once as each
 - **To test on the device:** the Feide sign-in from kiosk-2. Her school may hand off to another
   identity provider beyond feide.no; if so, add that host to her `kiosk_extra_urls`.
 
+### 7b. Built and decided, 2026-11-30 (branch `feature/veggen-today`)
+
+- **Built:** the weather in "Hva skjer i dag?" from HA's met.no entity (server/weather.ts; `HA_URL`,
+  `PLATEBUNKEN_HA_TOKEN`, `HA_WEATHER_ENTITY` in `.env` only); hearts on the playing song, "Mine sanger" and
+  "Hva spilte jeg?" (H), from the existing manual favourite and the listen log; lyrics in the
+  now-playing view (T), from MA's `metadata/get_track_lyrics` (LRCLIB).
+- **Notes read aloud, decided with the owner (grilled 2026-11-30), not built:**
+  - The parent writes the note in /admin, per profile. One note at a time; a new one replaces it;
+    cleared at midnight. Optional "Fra" (remembered per phone): the wall shows "Fra pappa", the
+    voice says "Melding fra pappa." first. About 200 characters, spoken exactly as written,
+    emoji shown but not spoken. An HA/MQTT source comes later, with the alarm clock (§6).
+  - Shown in "Hva skjer i dag?" and the top-bar chip, marked new until heard or opened. Read
+    once by itself the first time she wakes the wall after it arrives (07–19, never during a
+    game or Kor Arti'), and again whenever she presses "Les opp".
+  - Voice: Piper `no_NO-talesyntese-medium` (local, CC0), through HA's existing `tts.piper`
+    (an external Wyoming server): the server asks `POST /api/tts_get_url` for the audio and hands
+    the URL to MA's `players/cmd/play_announcement` on her player, with MA's chime. Volume: her
+    current step, never below 2 of 7. The same engine will give the listening games their
+    Norwegian and English voices.
+  - Same HA token as the weather; `HA_TTS_VOICE` in `.env`. The owner sets HA's internal URL so
+    the audio links are fetchable by MA, and checks that the voice is on the Wyoming server.
+  - Speech failing is silent on the wall; /admin says "ikke lest opp".
+  - Kiosk-2 is in the lab, not yet in her room: audio tests there need no special timing.
+
 ## 8. Øv og lek: games from the curriculum (built 2026-11-30)
 
 Asked: "minigames based on the 2nd to 7th grade læreplan … educational being the main theme".
