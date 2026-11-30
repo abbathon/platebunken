@@ -26,8 +26,9 @@ be deployed.
   watch (root's cron, once a minute) also starts asking `GET /api/device/command?kiosk=<name>`
   for a command from /admin: only reload, restart-chromium or reboot exist, and it fails quietly
   if the server is older. The page is not restarted by the run.
-- **After deploy, check:** `/admin` → Uke shows her name and "Hyllene hennes" under
-  Innstillinger; a search for "NRK" on Radio lists NRK stations. After the Ansible run, the pill
+- **After deploy, check:** `/admin` has a kiosk switcher at the top; on her kiosk, Oppsett shows
+  "Hyllene hennes", and a search for "NRK" on Radio lists NRK stations. On his kiosk, Kø opens
+  with "Spiller nå" (or a quiet line when nothing plays). After the Ansible run, the pill
   in the header reads "Begge kiosker ok" (or names the one to look at) within 15 minutes.
   Then, from the panel, "Last siden på nytt" on each kiosk: within a minute the panel says the
   kiosk took it, and the kiosk's freeze-watch log has a `COMMAND: reload` line.
