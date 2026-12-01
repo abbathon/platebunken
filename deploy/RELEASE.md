@@ -6,8 +6,9 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased (next: the alarm in Home Assistant)
+## v0.9.12
 
+- **Tag:** `v0.9.12`. CI builds `ghcr.io/abbathon/platebunken:0.9.12` from it; set `PLATEBUNKEN_TAG=0.9.12`. Deploy only after that build is green.
 - **Compose changes:** none. **Schema migration:** no. **`.env` keys:** new, all four needed
   for the bridge: `MQTT_HOST`, `MQTT_USER`, `MQTT_PASSWORD`, and `MQTT_PORT` (default 1883).
   `MQTT_DISCOVERY_PREFIX` is optional (default `homeassistant`). The login is the dedicated
