@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.12] — 2026-12-01
+
 ### Added
 - The alarm clock in Home Assistant, over MQTT discovery: one device per kiosk profile with the
   alarm on/off, its time, days and ring length, Slumre and Stopp buttons, its state, the next
