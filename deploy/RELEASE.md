@@ -6,6 +6,14 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased (next: audiobooks in /admin)
+
+- **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.
+- **What changes:** /admin's shelf editor gets a Lydbøker tab (the server already took
+  `kind: audiobook`). Audiobookshelf itself is a separate service on the Docker host, set up from
+  docs/AUDIOBOOKS.md; it is not part of this image.
+- **Rollback:** the previous tag.
+
 ## v0.9.12
 
 - **Tag:** `v0.9.12`. CI builds `ghcr.io/abbathon/platebunken:0.9.12` from it; set `PLATEBUNKEN_TAG=0.9.12`. Deploy only after that build is green.
