@@ -14,6 +14,8 @@
  */
 import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
 import { createSpeech } from "./speech.ts";
+import { startHaBridge } from "./haBridge.ts";
+import { VERSION } from "./metrics.ts";
 import { createServer } from "node:http";
 import { lookup } from "node:dns/promises";
 import { openStore } from "../store/db.ts";
@@ -58,6 +60,8 @@ routeListensWith({
 /** The alarm clock (plan §6): one loop for every profile, ticking every few seconds. */
 const alarm = createAlarmRunner(db, createSpeech(config.haSpeech));
 const server = createServer(createApp(db, { alarm }));
+/** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
+const ha = config.mqtt.host ? startHaBridge(db, alarm, config.mqtt, VERSION) : null;
 
 /**
  * What is true at boot, said once, where an operator will see it.
@@ -76,6 +80,7 @@ function announce(): void {
   console.log(`  notes    ${validPin(config.notePin) ? "writing takes NOTE_PIN" : "cannot be written (NOTE_PIN is not set, or not 6-12 digits)"}`);
   console.log(`  speech   ${config.haSpeech ? "notes read aloud by Home Assistant's Piper" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_TTS_VOICE)"}`);
   console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_WEATHER_ENTITY)"}`);
+  console.log(`  ha       ${config.mqtt.host ? `the alarm over MQTT${config.mqtt.username ? "" : " (no MQTT_USER: the broker will likely refuse)"}` : "off (MQTT_HOST)"}`);
   console.log(`  crate    ${c.inCrate} albums, ${c.waitingToRelease} waiting to release, ${c.pending} in the review queue`);
   if (c.inCrate === 0) {
     console.warn(`  ! the crate is EMPTY. Nothing has been approved and released yet — run \`pb seed --write\`.`);
@@ -316,7 +321,7 @@ server.listen(config.port, config.host, () => {
   void backfillPlayerName();
   wake();
   setInterval(wake, CHECK_INTERVAL_MS).unref();
-  setInterval(() => void alarm.tick(), ALARM_TICK_MS).unref();
+  setInterval(() => void alarm.tick().then(() => ha?.sync()), ALARM_TICK_MS).unref();
 });
 
 /**
@@ -333,6 +338,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
     if (closing) process.exit(1);   // a second Ctrl-C means now
     closing = true;
     console.log(`\n${sig} — closing`);
+    ha?.close();
     server.close(() => {
       closeMa();
       db.close();
