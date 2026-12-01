@@ -768,11 +768,12 @@ const ADMIN_HTML = `<!doctype html>
       <div class="seg" id="shelf-kind" role="group" aria-label="Hylle">
         <button type="button" data-kind="radio" aria-pressed="true">Radio</button>
         <button type="button" data-kind="podcast" aria-pressed="false">Podkast</button>
+        <button type="button" data-kind="audiobook" aria-pressed="false">Lydbøker</button>
       </div>
       <div class="field-label" id="shelf-on">På hylla</div>
       <div id="shelf-list"></div>
       <div class="note-row">
-        <input id="shelf-q" type="search" maxlength="100" placeholder="Søk, f.eks. NRK" aria-label="Søk etter en kanal eller podkast">
+        <input id="shelf-q" type="search" maxlength="100" placeholder="Søk, f.eks. NRK" aria-label="Søk etter en kanal, podkast eller lydbok">
         <button class="btn" type="submit">Søk</button>
       </div>
       <div class="field-label" id="shelf-hits-h" hidden>Treff</div>
@@ -3070,12 +3071,13 @@ const ADMIN_HTML = `<!doctype html>
   voiceAll.addEventListener("change", function () { if (voiceLast) paintVoice(voiceLast); });
 
   /*
-   * Her listening shelves (server shelfAdmin.ts): what is on the radio and podcast shelves,
-   * Music Assistant's search for that kind, and add / remove. Books wait for an MA provider.
+   * Her listening shelves (server shelfAdmin.ts): what is on the radio, podcast and audiobook
+   * shelves, Music Assistant's search for that kind, and add / remove. Books need MA's
+   * Audiobookshelf provider (docs/AUDIOBOOKS.md); until then that search finds nothing.
    */
   var shelfBox = $("shelf-box"), shelfList = $("shelf-list"), shelfResults = $("shelf-results"), shelfStatus = $("shelf-status");
   var shelfKind = "radio", shelfNow = null, shelfBusy = false;
-  var SHELF_WORD = { radio: "radiokanal", podcast: "podkast" };
+  var SHELF_WORD = { radio: "radiokanal", podcast: "podkast", audiobook: "lydbok" };
   function shelfPath(path) { return path + (path.indexOf("?") < 0 ? "?" : "&") + "profile=" + encodeURIComponent(weekProfile); }
   function listenRow(e, label, onClick) {
     var row = el("div", "mini week-row");
@@ -3112,7 +3114,7 @@ const ADMIN_HTML = `<!doctype html>
     if (!list.length) shelfList.appendChild(el("p", "week-help", "Ingen " + SHELF_WORD[shelfKind] + " på hylla ennå. Søk og legg til under."));
     list.forEach(function (e) { shelfList.appendChild(listenRow(e, "Fjern", function () { changeShelf("remove", e.uri, e.title); })); });
     Array.prototype.forEach.call($("shelf-kind").children, function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-kind") === shelfKind ? "true" : "false"); });
-    $("shelf-q").placeholder = shelfKind === "radio" ? "Søk, f.eks. NRK" : "Søk, f.eks. Supernytt";
+    $("shelf-q").placeholder = shelfKind === "radio" ? "Søk, f.eks. NRK" : shelfKind === "podcast" ? "Søk, f.eks. Supernytt" : "Søk på tittel eller forfatter";
   }
   function loadShelves() {
     if (!weekProfile) return Promise.resolve();
