@@ -6,12 +6,18 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased (next: audiobooks in /admin)
+## v0.9.13
 
+- **Tag:** `v0.9.13`. CI builds `ghcr.io/abbathon/platebunken:0.9.13` from it; set `PLATEBUNKEN_TAG=0.9.13`. Deploy only after that build is green.
+- **Routine:** yes.
 - **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.
 - **What changes:** /admin's shelf editor gets a Lydbøker tab (the server already took
-  `kind: audiobook`). Audiobookshelf itself is a separate service on the Docker host, set up from
-  docs/AUDIOBOOKS.md; it is not part of this image.
+  `kind: audiobook`). Audiobookshelf itself is a separate service (infra runs it), set up from docs/AUDIOBOOKS.md;
+  it is not part of this image.
+- **Not part of this release, for the next `.env` change:** Music Assistant 2.10 dropped the
+  universal players, so `PLAYER_ID_PRIMARY` should name the kiosk's own squeezelite player. Both
+  profiles' speakers were already re-chosen in Platebunken (stored in the DB, 2026-12-01), so
+  nothing breaks meanwhile.
 - **Rollback:** the previous tag.
 
 ## v0.9.12
