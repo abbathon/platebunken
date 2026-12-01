@@ -22,7 +22,7 @@ From the ABS Docker docs:
 ```yaml
 services:
   audiobookshelf:
-    image: ghcr.io/advplyr/audiobookshelf:2.x.y   # pin a release ≥ 2.26.0, see below
+    image: ghcr.io/advplyr/audiobookshelf:2.38.0   # newest stable on 2026-12-01; ≥ 2.26.0
     ports:
       - 13378:80            # change only the left side
     volumes:
@@ -114,13 +114,15 @@ Then, per the MA docs:
 - Known: books made of many files show as "PCM" in MA. Harmless.
 - Playlists can only be edited from MA if ABS has exactly one book and one podcast library.
 
-## 5. What Platebunken still needs
+## 5. On her wall
 
-Nothing here is built yet. Once books show up in MA, the remaining work is ours: how a book
-appears on her wall (a shelf of covers, as for records), resuming instead of restarting, and
-whether the alarm may wake her to one. Not confirmed from the MA docs: how chapters and the
-resume position are exposed to a player — to be checked against a real book in MA before
-designing the wall.
+Platebunken already has an audiobook shelf (`src/server/listenShelves.ts`): once a book is in
+MA, add it in /admin → her kiosk → Oppsett → Hyllene hennes → Lydbøker (or
+`pb profile <id> --shelf audiobook add <uri>`). Her wall shows it with its cover, author and how
+far she has listened (MA's resume position), under "Lydbøker".
+
+To check with the first real book: that MA resumes it where she left off on her speaker, and
+how chapters behave (the MA docs say nothing about chapters reaching a player).
 
 ---
 
