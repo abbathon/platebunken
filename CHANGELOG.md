@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.13] — 2026-12-01
+
 ### Added
 - /admin → her kiosk → Oppsett → Hyllene hennes has a Lydbøker tab: search Music Assistant's
   audiobooks and put them on her shelf, as for radio and podcasts. Needs MA's Audiobookshelf
