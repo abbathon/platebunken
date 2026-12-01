@@ -124,6 +124,14 @@ export const config = {
   haWeather: haWeatherConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN"), HA_WEATHER_ENTITY: str("HA_WEATHER_ENTITY") }),
   /** Home Assistant's Piper, for reading her notes aloud (speech.ts). null unless HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE are set. */
   haSpeech: haSpeechConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN"), HA_TTS_VOICE: str("HA_TTS_VOICE"), HA_TTS_SPEAKER: str("HA_TTS_SPEAKER") }),
+  /** The Home Assistant bridge over MQTT (haBridge.ts). Off unless MQTT_HOST is set. */
+  mqtt: {
+    host: str("MQTT_HOST"),
+    port: int("MQTT_PORT", 1883),
+    username: str("MQTT_USER"),
+    password: str("MQTT_PASSWORD"),
+    prefix: str("MQTT_DISCOVERY_PREFIX", "homeassistant"),
+  },
   port: int("PORT", 8080),
   /** 0.0.0.0 in a container: the port is published by the runtime, not chosen here. */
   host: str("HOST", "0.0.0.0"),
