@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.14] — 2026-12-02
+
 ### Fixed
 - His wall played nothing new after Music Assistant 2.10: every tap names the track to start
   from, and MA 2.10 matches that track only by its exact id, which now carries the provider
