@@ -14,9 +14,13 @@ export const VERSION = (() => {
   }
 })();
 
-export interface MetricsInput { review: { waiting: number; flagged: number } }
+export interface MetricsInput {
+  review: { waiting: number; flagged: number };
+  /** The last silent check of Music Assistant (maContract.ts); absent until it has run. */
+  contract?: { ok: boolean; problems: string[] } | null;
+}
 
-export function metricsText({ review }: MetricsInput): string {
+export function metricsText({ review, contract }: MetricsInput): string {
   const lines = [
     "# HELP platebunken_up 1 when the server answers and its store opens.",
     "# TYPE platebunken_up gauge",
@@ -31,5 +35,15 @@ export function metricsText({ review }: MetricsInput): string {
     "# TYPE platebunken_review_flagged gauge",
     `platebunken_review_flagged ${review.flagged}`,
   ];
+  if (contract) {
+    lines.push(
+      "# HELP platebunken_ma_contract_ok 1 when Music Assistant still has each profile's speaker and starts sampled records at their stored track.",
+      "# TYPE platebunken_ma_contract_ok gauge",
+      `platebunken_ma_contract_ok ${contract.ok ? 1 : 0}`,
+      "# HELP platebunken_ma_contract_problems Problems the last Music Assistant check found (the server log says which).",
+      "# TYPE platebunken_ma_contract_problems gauge",
+      `platebunken_ma_contract_problems ${contract.problems.length}`,
+    );
+  }
   return lines.join("\n") + "\n";
 }

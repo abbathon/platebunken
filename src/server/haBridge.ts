@@ -72,6 +72,34 @@ export function discoveryPayload(profile: { id: string; label: string }, version
   };
 }
 
+const HEALTH_ID = "platebunken_server";
+const HEALTH_TOPIC = "platebunken/server/health";
+
+/**
+ * The server itself as an HA device with one problem sensor: ON when the silent check of
+ * Music Assistant (maContract.ts) fails, with the reasons as attributes. It exists so that an
+ * MA upgrade that breaks the walls says so in HA, before a child finds out (2026-12-02).
+ */
+export function healthDiscoveryPayload(version: string): Record<string, unknown> {
+  const key = `${HEALTH_ID}_ma`;
+  return {
+    dev: { ids: [HEALTH_ID], name: "Platebunken", mf: "Platebunken", mdl: "Server", sw: version },
+    o: { name: "Platebunken", sw: version },
+    availability_topic: STATUS_TOPIC,
+    cmps: {
+      [key]: {
+        p: "binary_sensor", name: "Musikk-sjekk", unique_id: key, device_class: "problem",
+        state_topic: HEALTH_TOPIC, value_template: "{{ value_json.problem }}",
+        json_attributes_topic: HEALTH_TOPIC, entity_category: "diagnostic",
+      },
+    },
+  };
+}
+
+export function healthState(r: { ok: boolean; problems: string[]; maVersion: string | null }): string {
+  return JSON.stringify({ problem: r.ok ? "OFF" : "ON", problems: r.problems, ma_version: r.maVersion });
+}
+
 /** The retained state message for one profile. */
 export function statePayload(parent: AlarmParent, view: AlarmView): string {
   return JSON.stringify({
@@ -122,16 +150,21 @@ export interface MqttConfig { host: string; port: number; username: string; pass
 export interface HaBridge {
   /** Publish whatever changed; the server calls it after every alarm tick. */
   sync(): void;
+  /** The latest Music Assistant check, for the server's problem sensor. */
+  health(r: { ok: boolean; problems: string[]; maVersion: string | null }): void;
   close(): void;
 }
 
 export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttConfig, version: string): HaBridge {
   const sent = new Map<string, string>();
+  let lastHealth: string | null = null;
   const log = (l: string) => console.log(`[ha] ${l}`);
   const profiles = () => listProfiles(db);
 
   function announce(): void {
     for (const p of profiles()) mqtt.publish(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version)), true);
+    mqtt.publish(`${cfg.prefix}/device/${HEALTH_ID}/config`, JSON.stringify(healthDiscoveryPayload(version)), true);
+    if (lastHealth) mqtt.publish(HEALTH_TOPIC, lastHealth, true);
     sent.clear(); // the state goes again too, so HA has it right after a restart
     sync();
   }
@@ -175,5 +208,12 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     sync();
   });
 
-  return { sync, close: () => mqtt.close() };
+  return {
+    sync,
+    health(r) {
+      lastHealth = healthState(r);
+      mqtt.publish(HEALTH_TOPIC, lastHealth, true);
+    },
+    close: () => mqtt.close(),
+  };
 }
