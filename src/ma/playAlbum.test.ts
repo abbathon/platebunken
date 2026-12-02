@@ -1,0 +1,68 @@
+/**
+ * Starting a record at a track (MassClient.playAlbum), against a fake Music Assistant that
+ * behaves as 2.10 does: `start_item` must equal a track's item_id or its uri exactly, and the
+ * album's tracks carry the provider INSTANCE in their uri (`qobuz--abc://track/1`), not the
+ * domain the crate stored (`qobuz://track/1`). No match is "There is nothing to play here",
+ * and the queue is left as it was: the bug where a tap resumed an old audiobook (2026-12-02).
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MassClient } from "./client.ts";
+
+interface Call { cmd: string; args: Record<string, unknown> }
+
+class FakeMa extends MassClient {
+  calls: Call[] = [];
+  /** Track ids on the album, as MA 2.10 knows them (instance uri `qobuz--abc://track/<id>`). */
+  trackIds: string[];
+  refuseAll: boolean;
+  constructor(trackIds: string[], refuseAll = false) {
+    super({ baseUrl: "http://ma.invalid:8095", token: "t" });
+    this.trackIds = trackIds;
+    this.refuseAll = refuseAll;
+  }
+  override async command<T = unknown>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+    this.calls.push({ cmd, args });
+    if (cmd === "player_queues/play_media" && args.start_item !== undefined) {
+      const s = String(args.start_item);
+      const hit = !this.refuseAll && this.trackIds.some((id) => s === id || s === `qobuz--abc://track/${id}`);
+      if (!hit) throw new Error("There is nothing to play here.");
+    }
+    return undefined as T;
+  }
+}
+
+const plays = (ma: FakeMa) => ma.calls.filter((c) => c.cmd === "player_queues/play_media");
+
+test("a track stored as qobuz://track/<id> starts the album at that track", async () => {
+  const ma = new FakeMa(["101", "102", "103"]);
+  await ma.playAlbum("p1", "qobuz://album/a1", "qobuz://track/103", 2);
+  const last = plays(ma).at(-1)!;
+  assert.equal(last.args.media, "qobuz://album/a1");
+  assert.equal(last.args.start_item, "103");
+  assert.equal(ma.calls.some((c) => c.cmd === "player_queues/play_index"), false);
+});
+
+test("a library track starts the album at that track too", async () => {
+  const ma = new FakeMa(["603", "632"]);
+  await ma.playAlbum("p1", "library://album/175", "library://track/632", 1);
+  assert.equal(plays(ma).at(-1)!.args.start_item, "632");
+});
+
+test("when MA still refuses the start track, the album plays from the top and jumps to it", async () => {
+  const ma = new FakeMa(["101", "102", "103"], true);
+  await ma.playAlbum("p1", "qobuz://album/a1", "qobuz://track/103", 2);
+  const last = plays(ma).at(-1)!;
+  assert.equal(last.args.media, "qobuz://album/a1");
+  assert.equal(last.args.option, "replace");
+  assert.equal("start_item" in last.args, false);
+  const jump = ma.calls.find((c) => c.cmd === "player_queues/play_index");
+  assert.deepEqual(jump?.args, { queue_id: "p1", index: 2 });
+});
+
+test("no start track: the album from the top, one command", async () => {
+  const ma = new FakeMa(["101"]);
+  await ma.playAlbum("p1", "qobuz://album/a1");
+  assert.equal(plays(ma).length, 1);
+  assert.equal("start_item" in plays(ma)[0].args, false);
+});
