@@ -242,12 +242,12 @@ export async function play(req: PlayRequest, player: string = target()): Promise
   // Armed on the queue of the player this play goes to, so his press never marks her track
   // as chosen, nor hers his. A player no profile owns arms nothing.
   router.expectDeliberate(player);
-  await c.playAlbum(player, req.uri, req.startUri);
+  const index = Number(req.startIndex);
+  await c.playAlbum(player, req.uri, req.startUri, Number.isFinite(index) ? index : undefined);
 
   // Only reached for an album whose tracks carry no uri — an unseeded or partially tagged
   // record. `start_item` above is one command; this is a play followed by a jump, and the
   // brief burst of the wrong track is exactly why it is the fallback and not the path.
-  const index = Number(req.startIndex);
   if (!req.startUri && Number.isFinite(index) && index > 0) {
     await c.playIndex(player, index).catch(() => {});
   }
