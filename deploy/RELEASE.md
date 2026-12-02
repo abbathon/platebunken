@@ -6,6 +6,13 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.14
+
+- **Tag:** `v0.9.14`. CI builds `ghcr.io/abbathon/platebunken:0.9.14` from it; set `PLATEBUNKEN_TAG=0.9.14`. Deploy only after that build is green.
+- **Routine:** yes. **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.
+- **What changes:** a tap on his wall starts the record again on MA 2.10 (CHANGELOG, Fixed).
+- **Rollback:** the previous tag (which has the bug).
+
 ## v0.9.13
 
 - **Tag:** `v0.9.13`. CI builds `ghcr.io/abbathon/platebunken:0.9.13` from it; set `PLATEBUNKEN_TAG=0.9.13`. Deploy only after that build is green.

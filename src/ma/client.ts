@@ -51,6 +51,12 @@ export interface MassClientOptions {
   commandTimeoutMs?: number;
 }
 
+/** The item id at the end of an MA uri: `qobuz://track/77785727` → `77785727`. */
+export function itemIdOf(uri: string): string {
+  const i = uri.lastIndexOf("/");
+  return i >= 0 ? uri.slice(i + 1) : uri;
+}
+
 export class MassClient {
   #ws: WebSocket | null = null;
   #seq = 0;
@@ -246,27 +252,44 @@ export class MassClient {
    * speaker from the Sonos app, which makes it a passive member that refuses to play.
    * Ungroup first, then play, then retry once. Silent to the child either way.
    *
-   * `startItem` is a TRACK uri to begin the album from — `play_media`'s own documented
-   * parameter on this server, so starting at track 7 is one command and the queue still
-   * holds the whole record. Without it the album starts at track 1, and the caller must
-   * fall back to `playIndex()`, which costs a second round trip and a moment of track 1.
+   * `startItem` is the TRACK to begin the album from — `play_media`'s own `start_item`, so
+   * starting at track 7 is one command and the queue still holds the whole record. It is sent
+   * as the track's bare item id: MA 2.10 matches `start_item` against a track's item_id or uri
+   * EXACTLY, and its uris now name the provider instance (`qobuz--abc://track/7`), never the
+   * domain the crate stored (`qobuz://track/7`). The id is the same in both. A miss is "There
+   * is nothing to play here" and the queue is left untouched — so a tap resumed whatever was
+   * loaded before (2026-12-02). Should MA refuse the start track anyway, the album plays from
+   * the top and jumps to `startIndex` (0-based): a moment of track 1 beats an old queue.
    */
-  async playAlbum(playerId: string, albumUri: string, startItem?: string): Promise<void> {
+  async playAlbum(playerId: string, albumUri: string, startItem?: string, startIndex?: number): Promise<void> {
     const player = this.#players.get(playerId);
     if (player?.synced_to || player?.active_group) {
       await this.command("players/cmd/ungroup", { player_id: playerId }).catch(() => {});
     }
-    const play = () =>
+    const startId = startItem ? itemIdOf(startItem) : null;
+    const play = (from: string | null) =>
       this.command("player_queues/play_media", {
         queue_id: playerId, media: albumUri, option: "replace",
-        ...(startItem ? { start_item: startItem } : {}),
+        ...(from ? { start_item: from } : {}),
       });
+    const attempt = async (from: string | null) => {
+      try {
+        await play(from);
+      } catch (e) {
+        // "player_synced_cannot_play" and friends: ungroup, then one more attempt.
+        await this.command("players/cmd/ungroup", { player_id: playerId }).catch(() => {});
+        await play(from);
+      }
+    };
+    if (!startId) return attempt(null);
     try {
-      await play();
+      await attempt(startId);
     } catch (e) {
-      // "player_synced_cannot_play" and friends: ungroup, then one more attempt.
-      await this.command("players/cmd/ungroup", { player_id: playerId }).catch(() => {});
-      await play();
+      console.warn(`[ma] start at ${startItem} refused (${(e as Error).message}); from the top instead`);
+      await attempt(null);
+      if (startIndex !== undefined && Number.isFinite(startIndex) && startIndex > 0) {
+        await this.playIndex(playerId, startIndex).catch(() => {});
+      }
     }
   }
 
