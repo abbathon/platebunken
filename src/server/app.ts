@@ -56,6 +56,7 @@ import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenS
 import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
 import { metricsText } from "./metrics.ts";
+import type { ContractReport } from "./maContract.ts";
 import { ADMIN_COOKIE, createAdminSessions, newSecret } from "./adminSession.ts";
 import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
 import { alarmChoice, alarmParent, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
@@ -112,6 +113,8 @@ export interface AppDeps {
   };
   /** The alarm loop (alarmRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
   alarm?: AlarmRunner;
+  /** The last Music Assistant check (maContract.ts), for /metrics. */
+  contract?: () => ContractReport | null;
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -292,7 +295,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /* Prometheus text for the infra repo's monitoring (metrics.ts). Counts only. */
       if (route === "/metrics" && method === "GET") {
-        const text = metricsText({ review: reviewCounts(db) });
+        const text = metricsText({ review: reviewCounts(db), contract: deps.contract?.() ?? null });
         res.writeHead(200, { "content-type": "text/plain; version=0.0.4; charset=utf-8", "cache-control": "no-store" });
         res.end(text);
         return;
