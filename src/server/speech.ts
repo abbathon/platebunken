@@ -187,9 +187,11 @@ export function noteLevel(step: unknown, steps: unknown, ceiling: number): numbe
 export async function announce(
   ma: Pick<MassClient, "command">, playerId: string, url: string, level: number,
   log: (m: string) => void = (m) => console.error(`[speech] ${m}`),
+  /** MA's chime before it. On for a message or a greeting; off for a title she asked to hear. */
+  chime = true,
 ): Promise<boolean> {
   try {
-    await ma.command("players/cmd/play_announcement", { player_id: playerId, url, pre_announce: true, volume_level: level });
+    await ma.command("players/cmd/play_announcement", { player_id: playerId, url, pre_announce: chime, volume_level: level });
     return true;
   } catch (e) {
     log(`announcement: ${(e as Error).message}`);

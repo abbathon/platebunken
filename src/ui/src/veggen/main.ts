@@ -824,6 +824,34 @@ const sleepButton = () => {
   return `<button class="vg-act vg-act--moon" type="button" data-nav data-key="s:sleep" data-sleep-toggle aria-pressed="${sleepV.on}">${I.moon}<span>${esc(sleepV.on ? w.on : w.button)}</span><kbd>M</kbd></button>`;
 };
 
+// ── Les opp: O reads what she stands on (server/herRoutes.ts) ────────
+/** A voice and a speaker are set up; until the server says so, nothing offers to read. */
+let canRead = false;
+
+/**
+ * O: the title she stands on, said in her room. The page only says which thing; the server
+ * holds the words. In a sheet with nothing more exact in focus, it is the sheet's own record.
+ */
+function readAloud(): void {
+  if (!canRead) return;
+  const el = document.activeElement as HTMLElement | null;
+  const d = el?.dataset ?? {};
+  const np = shown();
+  let what: { uri: string; track?: number } | null = null;
+  if (d.songPlay) what = { uri: d.songPlay };
+  else if (d.artist) what = { uri: d.artist };
+  else if (d.song) { const i = d.song.lastIndexOf("#"); what = { uri: d.song.slice(0, i), track: Number(d.song.slice(i + 1)) }; }
+  else if (d.hist) { const h = historyItems[Number(d.hist)]; if (h) what = h.n !== null ? { uri: h.album, track: h.n } : { uri: h.album }; }
+  else if (d.track && sheet) { const uri = sheet.kind === "detail" ? sheet.uri : np.uri; if (uri) what = { uri, track: Number(d.track) }; }
+  else if (d.play) what = { uri: d.play };
+  else if (sheet?.kind === "detail") what = { uri: sheet.uri };
+  else if (sheet?.kind === "now" && np.uri) what = np.track !== null ? { uri: np.uri, track: np.track } : { uri: np.uri };
+  if (what) void api.say(what, state.step);
+}
+
+const readButton = () => canRead
+  ? `<button class="vg-act" type="button" data-nav data-key="s:read" data-read>${I.loud}<span>Les opp</span><kbd>O</kbd></button>` : "";
+
 // ── spatial navigation ───────────────────────────────────────────────
 type Dir = "left" | "right" | "up" | "down";
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
@@ -1080,7 +1108,7 @@ function renderResults(): void {
   // The keys that mean something for the rows that are up: a suggestion is searched for, a result is played or pinned.
   const foot = document.getElementById("vg-pal-foot");
   if (foot) foot.innerHTML = `<span><kbd>↑</kbd><kbd>↓</kbd> velg</span>` + (q
-    ? `<span><kbd>Enter</kbd> spill</span><span><kbd>→</kbd> fest på veggen</span>`
+    ? `<span><kbd>Enter</kbd> spill</span><span><kbd>→</kbd> fest på veggen</span>${canRead ? `<span><kbd>O</kbd> les opp</span>` : ""}`
     : res.querySelector("[data-suggest]") ? `<span><kbd>Enter</kbd> søk etter det</span>` : "")
     + `<span><kbd>Esc</kbd> ${state.artistView ? "tilbake til søket" : "lukk"}</span>`;
 }
@@ -1102,6 +1130,8 @@ function paletteKey(e: KeyboardEvent): void {
   if (e.key === "ArrowUp") { e.preventDefault(); if (i <= 0) input?.focus(); else focus(rows[i - 1]); return; }
   if (e.key === "ArrowRight") { e.preventDefault(); focus(row?.querySelector<HTMLElement>("button.vg-pin")); return; }
   if (e.key === "ArrowLeft") { e.preventDefault(); focus(row?.querySelector<HTMLElement>(".vg-row__main")); return; }
+  // O on a row reads it aloud: the one letter that does not go to the field from there.
+  if (canRead && row && (e.key === "o" || e.key === "O") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); readAloud(); return; }
   // Typing anywhere in the palette types into the field.
   if (input && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) input.focus();
   if (input && e.key === "Backspace") input.focus();
@@ -1109,7 +1139,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
@@ -1150,6 +1180,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.openSearch !== undefined) return openPalette();
   if (t.dataset.toggle !== undefined) return togglePause();
   if (t.dataset.next !== undefined) return next();
+  if (t.dataset.read !== undefined) return readAloud();
   if (t.dataset.songPlay) return playSearchTrack(t.dataset.songPlay);
   if (t.dataset.artist) return openArtist(t.dataset.artist);
   if (t.dataset.pin) {
@@ -1228,6 +1259,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "z" || e.key === "Z") { e.preventDefault(); hangUp(); return; }
   if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
+  if (e.key === "o" || e.key === "O") { e.preventDefault(); readAloud(); return; }
   if ((plan || wx || note) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
   if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
@@ -1670,7 +1702,7 @@ function renderSheet(): void {
           <p class="vg-sheet__kind">Album${a.year ? ` · ${a.year}` : ""}${n ? ` · ${n} spor` : ""}</p>
           <h2 class="vg-sheet__h">${esc(a.title)}</h2>
           <p class="vg-sheet__sub">${esc(a.artist)}</p>
-          <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(a.uri)}" data-sheet-first>${I.play}<span>${verb}</span></button></div>
+          <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(a.uri)}" data-sheet-first>${I.play}<span>${verb}</span></button>${readButton()}</div>
           ${albumActions(a)}
           ${trackList(a)}
         </div>`;
@@ -1684,7 +1716,7 @@ function renderSheet(): void {
           <p class="vg-sheet__sub">${esc(x.kind === "podcast" && x.episode ? `${x.episode} · ${x.sub}` : x.sub || lineFor(x))}</p>
           ${p !== null ? `<div class="vg-sheet__prog"><span class="vg-sheet__bar"><i style="transform:scaleX(${p.toFixed(4)})"></i></span>
             <span class="vg-sheet__times"><span>${clock(x.position)}</span><span>${duration(x.duration! - x.position)} igjen</span></span></div>` : ""}
-          <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(x.uri)}" data-sheet-first>${I.play}<span>${verb}</span></button></div>
+          <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(x.uri)}" data-sheet-first>${I.play}<span>${verb}</span></button>${readButton()}</div>
         </div>`;
     }
   }
@@ -1732,6 +1764,7 @@ function sheetKey(e: KeyboardEvent): void {
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
   if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
+  if (e.key === "o" || e.key === "O") { e.preventDefault(); readAloud(); return; }
   if (e.key === "Backspace" && sheet?.kind === "detail" && onWall(sheet.uri)) { e.preventDefault(); takeRecordDown(sheet.uri); return; }
   // Y, not T: T is the theme on the wall, and one key must not mean two things.
   if ((e.key === "y" || e.key === "Y") && sheet?.kind === "now") { e.preventDefault(); toggleLyrics(); return; }
@@ -2202,6 +2235,7 @@ function openGames(): void {
       return s;
     },
     close: closeGames,
+    say: canRead ? (q) => void api.say(q, state.step) : undefined,
     nearest: (d, scope, from) => nearest(d, scope, from, "[data-sp-nav]"),
   });
   void refreshStars();
@@ -2564,6 +2598,7 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshHistory(); }, 60_000);
   void refreshOwn();
   setInterval(() => { if (!document.hidden && sheet?.kind !== "shelf") void refreshOwn(); }, 60_000);
+  void api.canSay().then((ok) => { canRead = ok; });
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
   void refreshPlan();
   void refreshStars();

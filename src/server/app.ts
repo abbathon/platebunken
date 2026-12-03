@@ -64,7 +64,7 @@ import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
 import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
-import { handleHer, isHerRoute } from "./herRoutes.ts";
+import { READ_GAP_MS, createReadLimiter, handleHer, isHerRoute } from "./herRoutes.ts";
 import { SEEK_STEP_SEC, seekStory } from "./storySeek.ts";
 import { createSleepRunner, maSleepRoom, type SleepRunner } from "./sleepRunner.ts";
 
@@ -137,6 +137,8 @@ export interface AppDeps {
    * alarm loop, so the alarm and the play button cannot disagree; tests may leave it out.
    */
   gate?: PlayGate;
+  /** Les opp's rate limit in ms (herRoutes.ts READ_GAP_MS); the tests shorten it. */
+  sayGapMs?: number;
   /** Her sleep timer's loop (sleepRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
   sleep?: SleepRunner;
   /** The last Music Assistant check (maContract.ts), for /metrics. */
@@ -156,6 +158,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const speech = deps.speech ?? createSpeech(config.haSpeech);
   const alarm = deps.alarm ?? createAlarmRunner(db, speech, gate);
   const sleep = deps.sleep ?? createSleepRunner(db, maSleepRoom(maOrNull));
+  const mayRead = createReadLimiter(deps.sayGapMs ?? READ_GAP_MS);
   const notePin = createPinGuard(config.notePin);
   /*
    * The parent's login (adminSession.ts). The signing secret lives in the store, created on
@@ -316,7 +319,10 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       const takenBy = (id: string) => ownerOf(assignments(db, config.profile.id, speaker.target()), id, profileId);
 
       /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
-      if (await handleHer({ db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep })) return;
+      if (await handleHer({
+        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep,
+        speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
+      })) return;
 
       /* ── health ──────────────────────────────────────────────────────
        * Asks the app, not the port. A container whose socket is open but whose store will not

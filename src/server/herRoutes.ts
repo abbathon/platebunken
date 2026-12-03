@@ -15,14 +15,17 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import { blockList } from "../store/blocks.ts";
-import { crateAlphabetical, getAlbum, withdraw } from "../store/crate.ts";
+import { crateAlphabetical, getAlbum, tracks, withdraw } from "../store/crate.ts";
 import { getProfile, profileSettings, setProfileSettings, type Profile } from "../store/profiles.ts";
 import { localDay } from "../store/stats.ts";
 import { MAX_WALL_SHELVES, createWallShelf, placeOnShelf, removeWallShelf, renameWallShelf, shelfName, wallShelves } from "../store/wallShelves.ts";
 import { config } from "./config.ts";
 import { policyFor } from "./gate.ts";
 import { requestAlbum } from "./manualAdd.ts";
-import { artistAlbums } from "./openSearch.ts";
+import { artistAlbums, shownTitle } from "./openSearch.ts";
+import { questionPrompt } from "./gameQuestion.ts";
+import type { ListenShelves } from "./listenShelves.ts";
+import { announce, noteLevel, type SpeechVoice } from "./speech.ts";
 import { homeFor } from "./home.ts";
 import { body, json } from "./http.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
@@ -50,12 +53,55 @@ export interface HerCtx {
   ma: () => Promise<(Pick<MassClient, "command" | "queue"> & Partial<Pick<MassClient, "player">>) | null>;
   /** The sleep timer's loop (sleepRunner.ts). */
   sleep: SleepRunner;
+  /** Piper through HA (speech.ts), her voice, and her shelves as MA last described them. */
+  speech: { configured: boolean; audioUrl(text: string, voice?: SpeechVoice | null): Promise<string | null> };
+  voice: SpeechVoice | null;
+  shelves: () => ListenShelves | null;
+  /** Les opp's rate limit: true when this profile may be read to now (and marks that it was). */
+  mayRead: () => boolean;
+}
+
+/** A limiter for Les opp, one per app: at most one reading per `gapMs` per profile. */
+export function createReadLimiter(gapMs: number, now: () => number = Date.now): (profileId: string) => boolean {
+  const last = new Map<string, number>();
+  return (pid) => {
+    const t = now(), was = last.get(pid);
+    if (was !== undefined && t - was < gapMs) return false;
+    last.set(pid, t);
+    return true;
+  };
+}
+
+/** How long before O reads again. A title takes a couple of seconds to say. */
+export const READ_GAP_MS = 3000;
+
+/**
+ * What Les opp may say for a request: only words this server holds. A record or a song she may
+ * play (her explicit filter and the block list are asked again), something on her listening
+ * shelves, something her search showed her, or a game question made again from its seed.
+ * The request's own strings are never spoken; they only choose among these.
+ */
+function wordsFor(c: HerCtx, p: Record<string, unknown>): string | null {
+  const { db, profile } = c;
+  if (p.game !== undefined) return questionPrompt(p.game, p.level, p.seed, p.i);
+  const uri = typeof p.uri === "string" ? p.uri : "";
+  if (!uri) return null;
+  const album = getAlbum(db, uri);
+  if (album) {
+    if (!policyFor(profile.gate, profile.explicitFilter).mayPlay(album, blockList(db))) return null;
+    if (p.track !== undefined) return tracks(db, uri).find((t) => t.n === p.track)?.title ?? null;
+    return [album.title, album.artist].filter(Boolean).join(". ");
+  }
+  const s = c.shelves();
+  const item = s ? [...s.radio, ...s.podcast, ...s.audiobook].find((x) => x.uri === uri) : undefined;
+  if (item) return [item.title, item.episode].filter(Boolean).join(". ");
+  return p.track === undefined ? shownTitle(profile.id, uri) : null;
 }
 
 const MINE = new Set([
   "POST /api/unpin", "GET /api/speaker/sleep", "POST /api/speaker/sleep", "POST /api/send-to-brother",
   "GET /api/wall-shelves", "POST /api/wall-shelves", "POST /api/wall-shelves/rename", "POST /api/wall-shelves/remove",
-  "POST /api/wall-shelves/place", "GET /api/search/artist",
+  "POST /api/wall-shelves/place", "GET /api/search/artist", "POST /api/speaker/say", "GET /api/speaker/say",
 ]);
 
 /** true when the request was one of these routes and has been answered. */
@@ -110,6 +156,31 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     if (!out.ok) { json(res, 200, { ok: false, reason: "has" }); return true; }
     setProfileSettings(db, profile.id, { [SENT_KEY]: { day: today, uris: [...sent, uri] } });
     json(res, 200, { ok: true });
+    return true;
+  }
+
+  /**
+   * "Les opp" (O): the title she stands on, or the game question that is up, said in her room
+   * by Piper through HA and played by MA as an announcement, the path her notes take. The
+   * words come from `wordsFor` and never from the request. An announcement is laid over what
+   * plays: MA turns the music down for it and back up, and nothing here pauses anything. No
+   * chime first, and at most one reading every few seconds, so a held key cannot fill the room.
+   * Always a 200: the page shows her nothing either way.
+   */
+  if (route === "/api/speaker/say" && method === "GET") {
+    // Whether there is a voice and a speaker at all: the page then draws no button that does nothing.
+    json(res, 200, { ok: c.speech.configured && !!c.player() });
+    return true;
+  }
+  if (route === "/api/speaker/say") {
+    const p = await body(req);
+    const words = wordsFor(c, p);
+    const out = c.player();
+    const client = words && out ? await c.ma() : null;
+    if (!words || !client || !c.mayRead()) { json(res, 200, { ok: false }); return true; }
+    const url = await c.speech.audioUrl(words, c.voice);
+    const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, c.ceiling()), undefined, false);
+    json(res, 200, { ok });
     return true;
   }
 

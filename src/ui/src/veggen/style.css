@@ -1084,6 +1084,10 @@ kbd {
 .sp-level:focus { transform: translateY(-3px); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
 
 .sp-head--play { gap: 14px; }
+/* Les opp, under the question: the server reads it in her room (O, or ↑ from the answer field). */
+.sp-say { justify-self: center; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 999px; font: 600 16px/1 Lexend, sans-serif; color: var(--ink); background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.sp-say svg { width: 20px; height: 20px; fill: currentColor; }
+.sp-say:focus { box-shadow: 0 0 0 3px var(--ring); }
 .sp-progress { display: flex; gap: 8px; }
 .sp-progress i { width: 30px; height: 8px; border-radius: 4px; background: color-mix(in oklab, var(--ink) 14%, transparent); }
 .sp-progress i.done { background: var(--ink-2); }

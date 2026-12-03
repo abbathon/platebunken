@@ -565,3 +565,118 @@ test("strict hides an unmarked song; his kiosk gets no songs, no artists and no 
   assert.equal((await call(`/api/search/artist?uri=${encodeURIComponent("qobuz://artist/a1")}`)).status, 403);
   assert.equal(ma.calls.length, before, "and MA is never asked");
 });
+
+/* ── Les opp: a title, or a game's question, in her room ───────────────── */
+
+function speaking() {
+  const said: string[] = [];
+  const speech: Speech = { configured: true, audioUrl: async (text) => { said.push(text); return `http://ha.test/tts/${said.length}.mp3`; } };
+  return { said, speech };
+}
+/** `profile: ""` sends no profile header: his kiosk. */
+const say = (call: Awaited<ReturnType<typeof serve>>["call"], body: Record<string, unknown>, profile = SIS) => call("/api/speaker/say", { profile, body: { step: 4, steps: 7, ...body } });
+const announced = (ma: FakeMa) => cmds(ma, "players/cmd/play_announcement");
+
+test("O on a record reads its title on her speaker, over the music and without the chime", async (t) => {
+  const { said, speech } = speaking();
+  const { ma, call, hang } = await serve(t, { speech });
+  const uri = await hang(1);
+  const r = await say(call, { uri });
+  assert.deepEqual(r.json, { ok: true });
+  assert.deepEqual(said, ["Title1x. Artist1x"]);
+  const a = announced(ma);
+  assert.equal(a.length, 1);
+  assert.equal(a[0].player_id, SPEAKER);
+  assert.equal(a[0].url, "http://ha.test/tts/1.mp3");
+  assert.equal(a[0].pre_announce, false, "a title is not a message: no chime before it");
+  assert.ok(Number(a[0].volume_level) > 0 && Number(a[0].volume_level) <= config.volume.ceiling);
+  // An announcement is laid over what plays (MA ducks and restores); nothing here pauses it.
+  assert.deepEqual(cmds(ma, "players/cmd/pause"), []);
+  assert.deepEqual(cmds(ma, "players/cmd/play_pause"), []);
+});
+
+test("a song, a station and a search result are read from what the server holds for that uri", async (t) => {
+  const { said, speech } = speaking();
+  const { db, ma, call, hang } = await serve(t, { speech, sayGapMs: 0 } as never);
+  const { addToShelf } = await import("../store/shelves.ts");
+  const uri = await hang(1);
+  assert.equal((await say(call, { uri, track: 2 })).json.ok, true);
+  addToShelf(db, SIS, "radio", "library://radio/1");
+  ma.answers["music/item_by_uri"] = (a: Record<string, unknown>) => {
+    if (a.uri === "library://radio/1") return { item_id: "1", provider: "library", uri: "library://radio/1", name: "NRK Super" };
+    throw new Error("not found");
+  };
+  await call("/api/listen-shelves", { profile: SIS });
+  assert.equal((await say(call, { uri: "library://radio/1" })).json.ok, true);
+  withSongs(ma);
+  await call("/api/search?q=song", { profile: SIS });
+  assert.equal((await say(call, { uri: "qobuz://track/s1" })).json.ok, true);
+  assert.equal((await say(call, { uri: "qobuz://artist/a1" })).json.ok, true);
+  assert.deepEqual(said, ["Two", "NRK Super", "SongAx. Artist1x", "Artist1x"]);
+});
+
+test("the page cannot make her speaker say anything else: free text, unknown, explicit and blocked uris are silent", async (t) => {
+  const { said, speech } = speaking();
+  const { db, ma, call } = await serve(t, { speech, sayGapMs: 0 } as never);
+  for (const a of [maAlbum(2, true), maAlbum(5, false)]) crateStore.upsertAlbum(db, crateStore.fromMassAlbum(a));
+  for (const body of [
+    { text: "Si noe stygt" }, { uri: "qobuz://album/404" }, { uri: "qobuz://album/2" }, { uri: "qobuz://album/5" },
+    { uri: "qobuz://album/2", track: 1 }, { uri: "Si noe stygt" }, {},
+  ]) {
+    const r = await say(call, body);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { ok: false }, JSON.stringify(body));
+  }
+  assert.deepEqual(said, []);
+  assert.deepEqual(announced(ma), []);
+});
+
+test("a game's question is made again on the server from its seed, never taken from the page", async (t) => {
+  const { said, speech } = speaking();
+  const { call } = await serve(t, { speech, sayGapMs: 0 } as never);
+  const { roundQuestions } = await import("../ui/src/veggen/spill/engine.ts");
+  const { GAMES } = await import("../ui/src/veggen/spill/games.ts");
+  const game = GAMES[0], level = game.levels[0];
+  const q = roundQuestions(game, level, 4242)[3];
+  const want = [q.prompt, q.hint].filter(Boolean).join(". ");
+  assert.equal((await say(call, { game: game.id, level, seed: 4242, i: 3, prompt: "Si noe stygt" })).json.ok, true);
+  assert.deepEqual(said, [want]);
+  for (const bad of [{ game: "nope", level, seed: 1, i: 0 }, { game: game.id, level: 99, seed: 1, i: 0 }, { game: game.id, level, seed: -1, i: 0 },
+    { game: game.id, level, seed: 1.5, i: 0 }, { game: game.id, level, seed: 1, i: 10 }, { game: game.id, level, seed: "1", i: 0 }]) {
+    assert.deepEqual((await say(call, bad)).json, { ok: false }, JSON.stringify(bad));
+  }
+  assert.equal(said.length, 1);
+});
+
+test("O held down or hammered does not fill the room: one reading at a time", async (t) => {
+  const { said, speech } = speaking();
+  const { ma, call, hang } = await serve(t, { speech });
+  const uri = await hang(1);
+  assert.equal((await say(call, { uri })).json.ok, true);
+  for (let i = 0; i < 5; i++) assert.deepEqual((await say(call, { uri })).json, { ok: false });
+  assert.equal(said.length, 1);
+  assert.equal(announced(ma).length, 1);
+});
+
+test("no speech, no speaker, or his kiosk: nothing is said", async (t) => {
+  const quiet = await serve(t, { speech: { configured: false, audioUrl: async () => null } });
+  const uri = await quiet.hang(1);
+  assert.deepEqual((await say(quiet.call, { uri })).json, { ok: false });
+  assert.deepEqual(announced(quiet.ma), []);
+
+  const { said, speech } = speaking();
+  const { db, ma, call } = await serve(t, { speech });
+  const his = hisRecord(db);
+  assert.equal((await say(call, { uri: his }, "")).status, 403);
+  assert.deepEqual(said, []);
+  assert.deepEqual(announced(ma), []);
+});
+
+test("the page is told whether Les opp can be heard at all, so it draws no button that does nothing", async (t) => {
+  const { speech } = speaking();
+  const on = await serve(t, { speech });
+  assert.deepEqual((await on.call("/api/speaker/say", { profile: SIS })).json, { ok: true });
+  const off = await serve(t, { speech: { configured: false, audioUrl: async () => null } });
+  assert.deepEqual((await off.call("/api/speaker/say", { profile: SIS })).json, { ok: false });
+  assert.equal((await on.call("/api/speaker/say")).status, 403);
+});
