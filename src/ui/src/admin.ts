@@ -62,6 +62,10 @@ export interface Settings {
   studioDuckPercent: 25 | 50 | 75;
   /** The studio games the parent switched on (plan §9b), set from the phone's /admin. */
   studioGames?: string[];
+  /** The studio's microphone, by part of its name; empty takes the plugged-in one. From /admin. */
+  studioMic?: string;
+  /** Each knob's encoding (studio/midi.ts `KnobMode`), knob 1 first. From /admin. */
+  studioKnobs?: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

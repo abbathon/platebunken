@@ -423,6 +423,13 @@ const ADMIN_HTML = `<!doctype html>
   .note .seg { margin-top: 0; background: var(--raise); }
   .kset-fact { color: var(--dim); font-size: 13.5px; line-height: 1.5; margin: 0; }
   .kset-fact b { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .knobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; margin: 6px 0 10px; }
+  .knobs label { font-size: 12.5px; color: var(--dim); font-weight: 400; }
+  /* A grid child is as wide as its widest line unless told otherwise; the log scrolls instead. */
+  #kset-studio { min-width: 0; }
+  .mon-log { font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); background: var(--raise);
+    border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0 0; max-height: 320px;
+    overflow: auto; white-space: pre; font-variant-numeric: tabular-nums; box-sizing: border-box; max-width: 100%; }
   .week-row { flex-wrap: wrap; }
   .week-row .meta { flex: 1 1 140px; }
   .week-btns { display: flex; gap: 6px; flex: none; }
@@ -729,6 +736,21 @@ const ADMIN_HTML = `<!doctype html>
           <label for="kset-light" style="margin-top: 8px">Lys i rommet (Home Assistant, valgfritt)</label>
           <input id="kset-light" type="text" placeholder="light.…" autocomplete="off" spellcheck="false">
           <p class="hint" id="kset-light-hint"></p>
+        </div>
+        <div id="kset-gear" hidden>
+          <div class="field-label" style="margin-top: 12px">Utstyret i studioet</div>
+          <label for="kset-mic">Mikrofon</label>
+          <select id="kset-mic"></select>
+          <p class="hint" id="kset-mic-hint"></p>
+          <div class="field-label" style="margin-top: 10px">Knottene på pad-kontrolleren</div>
+          <p class="hint">Hvordan hver knott melder en vridning. «Absolutt» er standard og riktig for de fleste. Er du usikker: åpne MIDI-monitoren og vri knotten sakte hver vei. Verdier som 1 og 127 er «1 opp, 127 ned», 65 og 63 er «65 opp, 63 ned», 1 og 65 er «1 opp, 65 ned». Jevnt stigende tall er absolutt.</p>
+          <div class="knobs" id="kset-knobs"></div>
+          <button class="btn" type="button" id="kset-mon-toggle">Vis MIDI-monitor</button>
+          <div id="kset-mon" hidden>
+            <p class="kset-fact" id="kset-mon-facts"></p>
+            <p class="hint">De siste meldingene fra pads og keyboard, nyeste øverst: klokkeslett, kabel, tre byte (heksadesimalt) og hva de betyr. Slå på en pad, vri en knott eller trykk en tast på kontrolleren. Ingenting lagres.</p>
+            <pre class="mon-log" id="kset-mon-log" aria-live="off"></pre>
+          </div>
         </div>
         <div id="kset-made" hidden>
           <p class="kset-fact" id="kset-made-fact"></p>
@@ -2459,6 +2481,7 @@ const ADMIN_HTML = `<!doctype html>
     }
     paintMade(s.studioAvailable && s.studioEnabled);
     paintGames(s);
+    paintGear(s);
     var v = $("kset-volume");
     v.textContent = "";
     v.appendChild(document.createTextNode("Volum: starter på "));
@@ -2511,6 +2534,116 @@ const ADMIN_HTML = `<!doctype html>
     var v = $("kset-light").value.trim();
     if (v && !/^light\.[a-z0-9_]{1,64}$/.test(v)) { kset.status.textContent = "Det må være en lys-entitet: den begynner med light."; return; }
     putKset({ studioLight: v || null }, v ? "Lyset er valgt." : "Ingen lys.", false);
+  });
+
+  /*
+   * The studio's hardware: which microphone, how each knob encodes a turn, and a monitor of
+   * the raw MIDI the kiosk receives (studioMonitor.ts). The kiosk page reports what is plugged
+   * in every few seconds; it sends raw messages only while this monitor is open, and asking is
+   * what keeps it open. Everything from the kiosk is written with textContent, never as markup.
+   */
+  var KNOB_MODES = [["absolute", "Absolutt (0–127)"], ["twos", "1 opp, 127 ned"], ["offset", "65 opp, 63 ned"], ["sign", "1 opp, 65 ned"]];
+  var gearSeen = null, gearAsked = false, monTimer = null, monSince = 0;
+  function gearFetch() {
+    return getJSON("/api/studio/admin/monitor").then(function (m) {
+      if (!m || m.ok === false) return;
+      gearSeen = m.kiosk || null;
+      if (ksetNow) paintGear(ksetNow);
+      if (monTimer) paintMon(m);
+    }, function () {});
+  }
+  function paintGear(s) {
+    var box = $("kset-gear");
+    box.hidden = !(s.studioAvailable && s.studioEnabled);
+    if (box.hidden) { stopMon(); return; }
+    if (!gearAsked) { gearAsked = true; gearFetch(); }
+    var sel = $("kset-mic");
+    if (document.activeElement !== sel) {
+      sel.textContent = "";
+      var auto = el("option", null, "Automatisk: den som er koblet til, aldri den innebygde");
+      auto.value = ""; sel.appendChild(auto);
+      var names = ((gearSeen && gearSeen.mics) || []).slice();
+      if (s.studioMic && names.indexOf(s.studioMic) < 0) names.unshift(s.studioMic);
+      names.forEach(function (n) { var o = el("option", null, n); o.value = n; sel.appendChild(o); });
+      sel.value = s.studioMic || "";
+    }
+    $("kset-mic-hint").textContent = !gearSeen
+      ? "Kiosken har ikke meldt fra ennå. Listen fylles når studioet er på og siden på kiosken er lastet."
+      : gearSeen.mic ? "Kiosken bruker nå: " + gearSeen.mic + ". Mikrofonspill vises bare mens den er koblet til."
+      : "Kiosken finner ikke denne mikrofonen nå, så mikrofonspill vises ikke.";
+    var knobs = $("kset-knobs");
+    if (!knobs.contains(document.activeElement)) {
+      knobs.textContent = "";
+      var modes = s.studioKnobs || [];
+      for (var i = 0; i < 8; i++) {
+        var lab = el("label", null, "Knott " + (i + 1)), pick = document.createElement("select");
+        pick.setAttribute("data-knob", String(i));
+        KNOB_MODES.forEach(function (m) { var o = el("option", null, m[1]); o.value = m[0]; pick.appendChild(o); });
+        pick.value = modes[i] || "absolute";
+        lab.appendChild(pick);
+        knobs.appendChild(lab);
+      }
+    }
+  }
+  $("kset-mic").addEventListener("change", function () {
+    var v = $("kset-mic").value;
+    putKset({ studioMic: v }, v ? "Mikrofonen er valgt." : "Mikrofonen velges automatisk.", true);
+  });
+  $("kset-knobs").addEventListener("change", function () {
+    var picked = Array.prototype.map.call($("kset-knobs").querySelectorAll("select"), function (x) { return x.value; });
+    putKset({ studioKnobs: picked }, "Lagret.", true);
+  });
+  function two(n) { return n < 10 ? "0" + n : String(n); }
+  function hex(n) { var h = Number(n).toString(16).toUpperCase(); return h.length < 2 ? "0" + h : h; }
+  function midiSays(b) {
+    var kind = b[0] & 0xF0, ch = "kanal " + ((b[0] & 0x0F) + 1);
+    if (kind === 0x90) return "note på   " + ch + "  note " + b[1] + "  styrke " + b[2];
+    if (kind === 0x80) return "note av   " + ch + "  note " + b[1];
+    if (kind === 0xB0) return "kontroll  " + ch + "  CC " + b[1] + "  verdi " + b[2];
+    if (kind === 0xC0) return "program   " + ch + "  nr " + b[1];
+    if (kind === 0xE0) return "bøy       " + ch + "  verdi " + (b[2] * 128 + b[1]);
+    if (kind === 0xA0) return "trykk     " + ch + "  note " + b[1] + "  verdi " + b[2];
+    if (kind === 0xD0) return "trykk     " + ch + "  verdi " + b[1];
+    return "";
+  }
+  function paintMon(m) {
+    var k = m.kiosk, f = $("kset-mon-facts");
+    if (!k) { f.textContent = "Kiosken har ikke meldt fra. Er studioet på, og er siden på kiosken lastet på nytt etter det?"; }
+    else {
+      var age = Math.max(0, Math.round((m.now - k.at) / 1000));
+      var cables = (k.devices || []).map(function (d) {
+        return d.id + " " + d.name + (d.port ? " / " + d.port : "") + " (" + (d.role === "pads" ? "pads" : "keyboard") + ")";
+      });
+      var ms = function (x) { return typeof x === "number" ? (x * 1000).toFixed(1) + " ms" : "ukjent"; };
+      f.textContent = (cables.length ? "MIDI-kabler: " + cables.join("; ") + ". " : "Ingen MIDI-enheter funnet. ")
+        + (k.audio ? "Lydforsinkelse slik nettleseren oppgir den: " + ms(k.audio.baseLatency) + " + " + ms(k.audio.outputLatency) + " ut, " + (k.audio.sampleRate || "?") + " Hz. " : "")
+        + "Kiosken meldte sist for " + age + " s siden.";
+    }
+    var lines = (m.messages || []).slice().reverse().map(function (x) {
+      var d = new Date(x.at);
+      var t = two(d.getHours()) + ":" + two(d.getMinutes()) + ":" + two(d.getSeconds()) + "." + String(1000 + d.getMilliseconds()).slice(1);
+      return t + "  " + (x.port || "?") + "  " + x.bytes.map(hex).join(" ") + "  " + midiSays(x.bytes);
+    });
+    $("kset-mon-log").textContent = lines.length ? lines.join("\\n") : "Ingen meldinger ennå.";
+  }
+  function stopMon() {
+    if (monTimer) clearInterval(monTimer);
+    monTimer = null;
+    $("kset-mon").hidden = true;
+    $("kset-mon-toggle").textContent = "Vis MIDI-monitor";
+  }
+  $("kset-mon-toggle").addEventListener("click", function () {
+    if (monTimer) { stopMon(); return; }
+    monSince = Date.now();
+    $("kset-mon").hidden = false;
+    $("kset-mon-toggle").textContent = "Skjul MIDI-monitor";
+    $("kset-mon-log").textContent = "Venter på kiosken …";
+    monTimer = setInterval(function () {
+      // A phone left open does not keep the kiosk sending for ever.
+      if (Date.now() - monSince > 10 * 60000) { stopMon(); return; }
+      if (!document.hidden) gearFetch();
+    }, 1000);
+    gearFetch();
   });
 
   // What the studio keeps (plan §9): his chop of a record and his own tracks. Shown as a fact,

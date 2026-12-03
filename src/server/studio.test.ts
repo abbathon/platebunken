@@ -12,7 +12,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { IDLE_TIMEOUT_MS, createRecordGuard, duckedLevel, type GuardDeps, type Pending } from "./studio.ts";
+import { GAME_HOLD_MS, IDLE_TIMEOUT_MS, createGameHold, createRecordGuard, duckedLevel, type GuardDeps, type Pending } from "./studio.ts";
 import type { StudioRecordMode } from "./settings.ts";
 
 function clock() {
@@ -224,4 +224,19 @@ test("a report while the last command is still on its way does not duck twice", 
   await r.guard.idle();
   assert.equal(r.calls.filter((c) => c === "volume 20").length, 2, "down, up, down — in order");
   assert.deepEqual(r.calls, ["volume 20", "volume 40", "volume 20"]);
+});
+
+test("a game that needs the record quiet pauses it whatever the parent's mode, for as long as it says so", () => {
+  // "Plata venter", and any game that listens through the microphone: Chromium's echo
+  // cancellation does not hear the record, so to the microphone a playing record is singing.
+  const hold = createGameHold();
+  assert.equal(hold.mode("mix", 0), "mix");
+  hold.claim(1000);
+  for (const m of ["mix", "duck", "pause"] as const) assert.equal(hold.mode(m, 1000), "pause");
+  assert.equal(hold.mode("mix", 1000 + GAME_HOLD_MS - 1), "pause");
+  assert.equal(hold.mode("duck", 1000 + GAME_HOLD_MS), "duck", "a page that stopped saying so no longer holds it");
+  hold.claim(50_000);
+  hold.release();
+  assert.equal(hold.mode("mix", 50_001), "mix");
+  assert.ok(GAME_HOLD_MS > IDLE_TIMEOUT_MS, "the hold outlasts the guard's own timeout, so the release finds the right mode");
 });

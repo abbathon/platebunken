@@ -1671,7 +1671,7 @@ function render() {
   document.body.dataset.view = state.view.name;
   syncVisualiser(state.settings.visualiser ?? "off", state.view.name === "album" || state.view.name === "crate");
   // Off unless the parent turned it on; strictly true, so an older server's missing key is off.
-  syncStudio(state.settings.studioEnabled === true);
+  syncStudio(state.settings.studioEnabled === true, { mic: state.settings.studioMic ?? "", knobs: state.settings.studioKnobs ?? [] });
   // The parent turned the studio off while it was up: back to the crate, not to a dead machine.
   if (state.view.name === "studio" && state.settings.studioEnabled !== true) state.view = { name: "crate" };
   // A game is the studio's: leaving the studio ends it. The parent's choice may have changed too.

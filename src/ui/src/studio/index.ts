@@ -14,7 +14,9 @@
 import { StudioEngine } from "./engine.ts";
 import { studioConnection, type StudioConnection } from "./connection.ts";
 import { ActivityReporter } from "./activity.ts";
-import type { StudioEvent } from "./midi.ts";
+import { PAD_MAP, roleOf, withKnobModes, type MidiDevice, type StudioEvent } from "./midi.ts";
+import { micHold, openMic, pickMic, type InputDevice } from "./mic.ts";
+import { createMonitorClient, type MonitorClient, type MonitorFacts } from "./monitor.ts";
 import { setExtraSource } from "../visualiser.ts";
 import { loadSamples } from "./samples.ts";
 import { createMaker, type Maker } from "./maker.ts";
@@ -69,15 +71,27 @@ let lastActive = false;
 /** "Plata venter" is running: every report says so, and the server pauses the record for it. */
 let waitGame = false;
 
-/** Fire and forget, like every speaker call: the child never waits on the server. */
-function report(playing: boolean): void {
+const sendActivity = (body: { playing: boolean; game?: string }): void => {
   void fetch("/api/studio/activity", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(waitGame ? { playing, game: "venter" } : { playing }),
+    body: JSON.stringify(body),
     // So the last "idle" still goes out when the page is being torn down.
     keepalive: true,
   }).catch(() => {});
+};
+
+/**
+ * A game is listening through the microphone: the record waits until it ends (mic.ts). The
+ * browser's echo cancellation does not hear the record, so it must not be in the room.
+ */
+const listening = micHold({ send: sendActivity });
+
+/** Fire and forget, like every speaker call: the child never waits on the server. */
+function report(playing: boolean): void {
+  // While a game listens he counts as playing whatever his hands do: an "idle" between two
+  // pad hits must not start the record under the microphone.
+  sendActivity(listening.on ? { playing: true, game: "mic" } : waitGame ? { playing, game: "venter" } : { playing });
   if (playing !== lastActive) {
     lastActive = playing;
     for (const fn of activityListeners) fn(playing);
@@ -130,33 +144,26 @@ const post = (url: string, payload: unknown) => void fetch(url, {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
 }).catch(() => {});
 
-/** The microphone's loudness, frame by frame, on the engine's own context. Never played out. */
-async function listen(onLevel: (rms: number) => void): Promise<(() => void) | null> {
-  const e = engine;
-  if (!e || !navigator.mediaDevices?.getUserMedia) return null;
-  let stream: MediaStream;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
-  } catch { return null; }
-  const src = e.ctx.createMediaStreamSource(stream);
-  const an = e.ctx.createAnalyser();
-  an.fftSize = 1024;
-  src.connect(an);   // to the analyser only: his voice is measured, not played back
-  const buf = new Float32Array(an.fftSize);
-  let raf = 0;
-  const tick = () => {
-    an.getFloatTimeDomainData(buf);
-    let sum = 0;
-    for (const x of buf) sum += x * x;
-    onLevel(Math.sqrt(sum / buf.length));
-    raf = requestAnimationFrame(tick);
-  };
-  raf = requestAnimationFrame(tick);
-  return () => {
-    cancelAnimationFrame(raf);
-    src.disconnect();
-    for (const t of stream.getTracks()) t.stop();
-  };
+/** The studio's microphone while it is plugged in (mic.ts `pickMic`), and every input's name. */
+let micDevice: InputDevice | null = null;
+let micLabels: string[] = [];
+
+/**
+ * The microphone's loudness, frame by frame, on the engine's own context. Never played out.
+ * The stop comes back at once (mic.ts `openMic`): a game stopped before the microphone has
+ * opened lets go of it the moment it does. The record waits for as long as this listens.
+ */
+function listen(onLevel: (rms: number) => void): () => void {
+  const mic = micDevice, media = navigator.mediaDevices;
+  if (!engine || !mic || !media?.getUserMedia) return () => {};
+  listening.start();
+  const stop = openMic({
+    getUserMedia: (c) => media.getUserMedia(c),
+    context: () => engine?.ctx ?? null,
+    requestFrame: (fn) => requestAnimationFrame(fn),
+    cancelFrame: (id) => cancelAnimationFrame(id),
+  }, mic.deviceId, onLevel);
+  return () => { stop(); listening.stop(); };
 }
 
 function hostFor(ui: GameUi): GameHost | null {
@@ -224,11 +231,57 @@ function setDevices(d: Partial<Devices>): void {
   gamesChanged();
 }
 
+/** What the parent configured for the studio's hardware (settings `studioMic`, `studioKnobs`). */
+export interface StudioConfig {
+  /** Part of the microphone's name; empty takes the plugged-in one, never the laptop's own. */
+  mic: string;
+  /** Each knob's encoding, knob 1 first (midi.ts `KnobMode`); anything else is absolute. */
+  knobs: readonly unknown[];
+}
+let config: StudioConfig = { mic: "", knobs: [] };
+
+/**
+ * A microphone game is offered only while THE studio's microphone is plugged in — not while
+ * any input exists: the laptop has one of its own, switched off at the mixer, that would only
+ * ever hear silence.
+ */
 const checkMic = () => {
   void navigator.mediaDevices?.enumerateDevices?.().then((list) => {
-    setDevices({ mic: list.some((d) => d.kind === "audioinput") });
+    if (!engine) return;
+    micLabels = list.filter((d) => d.kind === "audioinput" && d.label).map((d) => d.label);
+    micDevice = pickMic(list, config.mic);
+    setDevices({ mic: micDevice !== null });
+    monitor?.soon();
   }).catch(() => {});
 };
+
+// ── the parent's monitor (monitor.ts, /admin → Oppsett → Studio) ─────
+
+let monitor: MonitorClient | null = null;
+let cables: MidiDevice[] = [];
+
+const monitorFacts = (): MonitorFacts => {
+  const c = engine?.ctx;
+  return {
+    devices: cables.map((d) => ({ id: d.id, name: d.name, port: d.port ?? "", role: roleOf(d.name) })),
+    mics: micLabels,
+    mic: micDevice?.label ?? null,
+    audio: c ? { baseLatency: c.baseLatency ?? null, outputLatency: c.outputLatency ?? null, sampleRate: c.sampleRate } : null,
+  };
+};
+
+/**
+ * What the browser believes its own latency is, once, a moment after the studio starts
+ * (`outputLatency` is 0 until audio has run). Research note 15 §1: log it, but trust the
+ * acoustic measurement. /admin's monitor shows the same numbers live.
+ */
+function logLatency(e: StudioEngine): void {
+  setTimeout(() => {
+    if (engine !== e) return;
+    const ms = (s: number | undefined) => (typeof s === "number" ? `${(s * 1000).toFixed(1)} ms` : "unknown");
+    console.info(`[studio] audio latency as the browser reports it: base ${ms(e.ctx.baseLatency)}, output ${ms(e.ctx.outputLatency)}, at ${e.ctx.sampleRate} Hz`);
+  }, 3000);
+}
 
 // ── Premiere (research/14 #9): his loop, left playing, gets announced, now and then ──
 
@@ -262,9 +315,14 @@ export function studioInput(ev: StudioEvent): void {
 /** Off the kiosk a context made before a tap starts suspended; any tap wakes it. */
 const wake = () => engine?.wake();
 
-export function syncStudio(on: boolean): void {
+/**
+ * `hardware` is read when the studio is turned on. Settings reach a kiosk page when it loads,
+ * so a change in /admin takes effect at the reload /admin offers.
+ */
+export function syncStudio(on: boolean, hardware?: StudioConfig): void {
   if (on === (engine !== null)) return;
   if (on) {
+    config = hardware ?? { mic: "", knobs: [] };
     try {
       engine = new StudioEngine();
     } catch (e) {
@@ -287,7 +345,22 @@ export function syncStudio(on: boolean): void {
       for (const fn of makerFns) fn(m);
     }).catch((err) => console.warn(`[studio] no maker: ${(err as Error).message}`));
     reporter = new ActivityReporter({ send: report, held: () => e.held });
-    conn = studioConnection({ onEvent: handle, onDevices: (d) => setDevices(d) });
+    monitor = createMonitorClient({
+      post: async (body) => {
+        const r = await fetch("/api/studio/monitor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        return r.ok ? (await r.json()) as { monitor?: boolean } : null;
+      },
+      facts: monitorFacts,
+    });
+    conn = studioConnection({
+      onEvent: handle,
+      onDevices: (d) => setDevices(d),
+      onDeviceList: (list) => { cables = list; monitor?.soon(); },
+      onRaw: (m, from) => monitor?.raw(m, from),
+      map: withKnobModes(PAD_MAP, config.knobs),
+    });
+    monitor.start();
+    logLatency(e);
     checkMic();
     navigator.mediaDevices?.addEventListener?.("devicechange", checkMic);
     watchPremiere();
@@ -303,6 +376,12 @@ export function syncStudio(on: boolean): void {
     navigator.mediaDevices?.removeEventListener?.("devicechange", checkMic);
     if (premiereTimer) { clearInterval(premiereTimer); premiereTimer = null; }
     conn?.stop();
+    monitor?.stop();
+    monitor = null;
+    cables = [];
+    micDevice = null;
+    micLabels = [];
+    devices = { pads: false, keys: false, mic: false };
     maker?.stop();
     maker = null;
     for (const fn of makerFns) fn(null);

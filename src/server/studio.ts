@@ -76,6 +76,33 @@ export interface RecordGuard {
   idle(): Promise<void>;
 }
 
+/**
+ * How long a game's claim on the record lasts after the page last made it. The page repeats it
+ * (with every activity report in "Plata venter", every 2 s while a game listens through the
+ * microphone), so this only matters when the page dies mid-game: then the claim runs out and
+ * the parent's own mode is back. Longer than IDLE_TIMEOUT_MS, so that when the guard's timeout
+ * puts the record back, it has not been overtaken by the mode changing under it.
+ */
+export const GAME_HOLD_MS = 15_000;
+
+/**
+ * A game that needs the record quiet, whatever the parent's mode says:
+ *   - "Plata venter" is about the record stopping and starting;
+ *   - a game that listens through the microphone (Gjøk) cannot have the record in the room.
+ *     Chromium's echo cancellation only knows what the page itself plays; the record comes from
+ *     squeezelite, outside the browser, so to the microphone it is someone singing
+ *     (research note 15 §3).
+ * While a claim holds, the guard's mode is `pause`.
+ */
+export function createGameHold() {
+  let until = 0;
+  return {
+    claim(now: number): void { until = now + GAME_HOLD_MS; },
+    release(): void { until = 0; },
+    mode: (parents: StudioRecordMode, now: number): StudioRecordMode => (now < until ? "pause" : parents),
+  };
+}
+
 /** The ducked volume: `percent` lower, rounded, never below zero. */
 export const duckedLevel = (volume: number, percent: number): number =>
   Math.max(0, Math.round(volume * (1 - percent / 100)));
