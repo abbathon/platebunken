@@ -5,6 +5,14 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Fixed
+- A kiosk that ends up on the login screen logs itself back in. On 2026-12-03 a short press of
+  the power button logged the desktop out, Chromium went with it, and the laptop sat on the
+  login screen for 25 minutes (LightDM logs in by itself only at boot; the alert called it a
+  frozen page). Now the freeze watch sees the login screen with no desktop and restarts LightDM
+  after 2 minutes (`kiosk_relogin_after`), which logs straight back in. And the power button
+  needs holding down: a short press does nothing, a long press is a clean power-off.
+
 ## [0.9.14] — 2026-12-02
 
 ### Fixed

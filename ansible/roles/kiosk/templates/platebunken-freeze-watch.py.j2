@@ -14,6 +14,9 @@
 #   0. first, asks the server whether the parent queued a command from /admin (reload the page,
 #      restart Chromium, reboot) and runs it. The laptop pulls; the server cannot reach in, and
 #      only those three exist (src/server/kioskCommands.ts);
+#   4. if the kiosk user's desktop is gone and the login screen is up (a logout: on 2026-12-03 a
+#      short press of the power button did it, and LightDM logs in by itself only at boot),
+#      restarts LightDM after {{ kiosk_relogin_after }} rounds, which logs straight back in;
 #   3. between 03:00 and 05:00, restarts Chromium if apt has replaced its binary since it
 #      started (unattended-upgrades runs at 03:30). Chromium on Linux misbehaves after an
 #      in-place upgrade: new renderers no longer match the running browser.
@@ -40,6 +43,8 @@ PAGES_MAX = 20
 STATE = "/var/lib/platebunken-freeze-watch"
 CHROMIUM_BIN = "/usr/lib/chromium/chromium"
 UPGRADE_RESTART_HOURS = range(3, 5)
+KIOSK_USER = "{{ kiosk_user }}"
+RELOGIN_AFTER = {{ kiosk_relogin_after }}
 PROBE = ("JSON.stringify({up: Math.round(performance.now() / 1000),"
          " heapMB: Math.round(performance.memory.usedJSHeapSize / 1e6),"
          " nodes: document.getElementsByTagName('*').length})")
@@ -444,6 +449,40 @@ def run_command(cmd):
                 log(f"COMMAND: wake: {' '.join(args)} failed ({type(e).__name__})")
 
 
+def logged_out():
+    """True when the login screen is up and the kiosk user has no desktop: a logout, not a freeze."""
+    import pwd
+    try:
+        uid = pwd.getpwnam(KIOSK_USER).pw_uid
+    except KeyError:
+        return False
+    greeter = desktop = False
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            comm = open(f"/proc/{pid}/comm").read().strip()
+            owner = os.stat(f"/proc/{pid}").st_uid
+        except OSError:
+            continue
+        if comm.startswith("lightdm-") and "greeter" in comm:
+            greeter = True
+        elif owner == uid and comm == "xfce4-session":
+            desktop = True
+    return greeter and not desktop
+
+
+def logouts(value=None):
+    path = f"{STATE}/logged_out"
+    if value is not None:
+        open(path, "w").write(str(value))
+        return value
+    try:
+        return int(open(path).read() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
 def main():
     if len(sys.argv) > 1:
         print(evaluate(sys.argv[1], timeout=15))
@@ -461,6 +500,19 @@ def main():
         run_command(cmd)
         strikes(0)
         return
+
+    # Logged out is not frozen: there is no page to probe, and restarting Chromium cannot help.
+    if logged_out():
+        n = logouts() + 1
+        logouts(n)
+        log(f"LOGGED OUT: the login screen is up, no desktop for {KIOSK_USER} ({n}/{RELOGIN_AFTER})")
+        write_metrics(False, freezes())
+        if n >= RELOGIN_AFTER:
+            logouts(0)
+            run(["systemctl", "restart", "lightdm"])
+            log("RELOGGED: restarted LightDM, which logs the kiosk user straight back in")
+        return
+    logouts(0)
 
     frame = "-"
     try:

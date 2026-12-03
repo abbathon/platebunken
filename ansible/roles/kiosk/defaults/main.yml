@@ -20,6 +20,8 @@ kiosk_remote_debugging_port: 9222
 kiosk_freeze_watch_log: /var/log/platebunken-freeze-watch.log
 kiosk_freeze_evidence_dir: /var/log/platebunken-freeze
 kiosk_freeze_recover_after: 3
+# Rounds (minutes) on the login screen with no desktop before LightDM is restarted to log back in.
+kiosk_relogin_after: 2
 
 # Disable Ctrl+Alt+F1..F12 (VT switching).
 #
