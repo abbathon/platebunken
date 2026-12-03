@@ -66,6 +66,21 @@ export interface Game {
 
 export const ROUND = 10;
 
+/**
+ * A round's questions, made from its seed: ten, none the same as one before it (a small game
+ * can make fewer). The same seed gives the same round, which is how the server reads a
+ * question aloud without being sent its words (server/gameQuestion.ts).
+ */
+export function roundQuestions(game: Game, level: number, seed: number): Question[] {
+  const r = rng(seed);
+  const qs: Question[] = [];
+  for (let k = 0; qs.length < ROUND && k < ROUND * 6; k++) {
+    const q = game.make(level, r);
+    if (!qs.some((p) => p.prompt === q.prompt && JSON.stringify(p) === JSON.stringify(q))) qs.push(q);
+  }
+  return qs;
+}
+
 /** Three stars for all right, two from 80 %, one from 60 %; of what was asked. */
 export function starsFor(right: number, asked: number): number {
   const ratio = asked > 0 ? right / asked : 0;

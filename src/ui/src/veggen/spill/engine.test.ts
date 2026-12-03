@@ -48,3 +48,17 @@ test("stars and the round's line count what was asked, not what a round usually 
   assert.equal(roundLine(7, 10, 130), "7 av 10 riktige · 2 min");
   assert.equal(roundLine(6, 6, 20), "6 av 6 riktige · 1 min", "a game with only six different questions says six");
 });
+
+/* ── a round can be made again from its seed (Les opp reads the question from the server) ── */
+import { roundQuestions, ROUND } from "./engine.ts";
+import { GAMES } from "./games.ts";
+
+test("a round is the same ten questions every time it is made from the same seed", () => {
+  for (const g of GAMES) {
+    const level = g.levels[0];
+    const a = roundQuestions(g, level, 123456), b = roundQuestions(g, level, 123456);
+    assert.deepEqual(a, b, g.id);
+    assert.ok(a.length >= 1 && a.length <= ROUND);
+    assert.notDeepEqual(roundQuestions(g, level, 654321).map((q) => JSON.stringify(q)), a.map((q) => JSON.stringify(q)), `${g.id}: another seed, another round`);
+  }
+});

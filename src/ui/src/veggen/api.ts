@@ -250,6 +250,15 @@ export const shelfRename = (id: number, name: string) => shelfPost("/rename", { 
 export const shelfRemove = (id: number) => shelfPost("/remove", { id });
 export const shelfPlace = (uri: string, shelf: number | null) => shelfPost("/place", { uri, shelf });
 
+/** Whether Les opp can be heard at all (a voice and a speaker are set up). */
+export const canSay = async () => (await get<{ ok?: boolean } | null>("/api/speaker/say", null))?.ok === true;
+/**
+ * Les opp: the server says what it holds for this uri (and track), or makes the game question
+ * again from its seed. No words are sent from here.
+ */
+export const say = (what: { uri: string; track?: number } | { game: string; level: number; seed: number; i: number }, step: number) =>
+  post("/api/speaker/say", { ...what, step, steps: VOLUME_STEPS });
+
 /** Her heart on a song from her wall. The server refuses a record that is not on it. */
 export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
 /** An album she played, for the parent's weekly digest. Not sent for radio, podcasts or books. */
