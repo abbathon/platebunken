@@ -162,3 +162,26 @@ test("a custom map reaches the router", () => {
   r.devices([{ index: 0, id: "JP1", name: "JP-1" }]);
   assert.deepEqual(r.message({ device: 0, status: 0x99, data1: 49, data2: 127 }), [{ kind: "pad", bank: 0, index: 1, velocity: 1 }]);
 });
+
+test("the JP-1 may report its maker's name, KUWEE", () => {
+  assert.equal(roleOf("KUWEE JP-Mini"), "pads");
+  assert.equal(roleOf("KUWEE"), "pads");
+});
+
+test("a hit echoed on a second port of the same pads is played once", () => {
+  const r = new MidiRouter();
+  r.devices([{ index: 0, id: "JP1", name: "JP-1" }, { index: 1, id: "JP1-1", name: "JP-1 (1)" }]);
+  const hit = (device: number, at: number) => r.message({ device, status: 0x99, data1: 36, data2: 100 }, at);
+  assert.equal(hit(0, 1000).length, 1);
+  assert.equal(hit(1, 1009).length, 0, "the same hit, 9 ms later on port 1");
+  assert.equal(hit(1, 1200).length, 1, "a real second hit, played from either port");
+  assert.equal(hit(0, 1201).length, 0);
+});
+
+test("the same pad hit fast on one port is two hits, and other pads are never echoes", () => {
+  const r = new MidiRouter();
+  r.devices([{ index: 0, id: "JP1", name: "JP-1" }, { index: 1, id: "JP1-1", name: "JP-1 (1)" }]);
+  assert.equal(r.message({ device: 0, status: 0x99, data1: 36, data2: 100 }, 0).length, 1);
+  assert.equal(r.message({ device: 0, status: 0x99, data1: 36, data2: 100 }, 10).length, 1);
+  assert.equal(r.message({ device: 1, status: 0x99, data1: 37, data2: 100 }, 12).length, 1);
+});

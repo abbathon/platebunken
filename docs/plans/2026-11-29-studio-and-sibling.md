@@ -665,3 +665,24 @@ which want a different kind of game than a quiz.
 Also from 2026-11-30: kiosk.sh changes need the kiosk loop restarted to take effect (a
 restarted Chromium came back with the old --app URL). The role should restart the session
 loop when the script changes; until then a reboot carries it.
+
+## 9. The studio makes music (decided 2026-12-03, branch `feature/studio-create`)
+
+The parent wants him to *create* music, not only play along, including sampling his records.
+Decided:
+
+- **Real sounds.** The synthesised banks are replaced by bundled CC0/MIT samples (sources and
+  attribution in `docs/research/`). The engine's `PadKit` / `KeyInstrument` seam stays.
+- **Chop.** One button on the studio screen cuts the last few bars of the record that is playing
+  into 16 slices, cut where the beats hit, and puts them on **bank 2** (fun sounds come back when
+  there is no chop). No choosing. The audio is taken on the kiosk from squeezelite's own output
+  buffer (the visualiser's source), so nothing is downloaded from Qobuz.
+- **Kept on the server**, per profile: the newest chop replaces the old one, it never leaves the
+  server or goes into git, and the parent can clear it in /admin.
+- **Looper:** what he plays is recorded and loops at the record's tempo, in layers. One button
+  clears it.
+- **Step sequencer:** a 16-step grid on screen he taps to make a beat that keeps playing.
+- **His own tracks:** what he plays (over the record or alone) is saved as his own record in his
+  crate, without the approval gate (§1 "Recording").
+- JP-1 facts and what to measure on arrival: `docs/research/12-jp1-midi.md`. FOSS to build on:
+  `docs/research/13-foss-studio.md`.
