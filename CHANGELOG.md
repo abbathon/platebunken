@@ -59,6 +59,37 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   before.)
 - A failed alarm greeting can no longer take the server down (it was not awaited, so a Music
   Assistant that was away became an unhandled rejection).
+- Her wall (Veggen), from a review of what a seven-year-old with a keyboard can do to it:
+  - A record's page keeps its track list. Searching for a record already on her wall replaced
+    the wall's copy with the search result, which has no tracks, and a fresh pin's page stayed
+    empty after its tracks had arrived. The wall's copy now wins, and the open page redraws.
+  - One failed request no longer blanks things. Her radio and story rows used to vanish for five
+    minutes, and the dock said "Stille" (closing the now sheet, and leaving Space dead) after a
+    single dropped poll. The last answer stands; only 30 s without any answer turns the dock idle.
+  - The parent's note is never read to an empty or sleeping room. The wall waking by itself (the
+    alarm's dawn and morning scene, a page reload) counted as her; now only a key, a press, the
+    wheel or a pointer that really moved does, and never while the alarm rings.
+  - A held key acts once: holding Space no longer floods play/pause, holding J no longer flips
+    her heart back and forth, and the Enter still held from a wrong answer no longer skips
+    "Riktig svar er …". Arrows, volume and typing still repeat.
+  - A record she pinned stays on the wall while it waits for its tracks (it used to come down
+    after two minutes and return after the half-hourly sweep). Let go after two hours.
+  - Øv og lek shows her stars the first time it opens (they are fetched at boot, and the hub
+    redraws when they come), and a round that asked fewer than ten says so ("6 av 6 riktige").
+  - Ctrl with +, − or the wheel no longer zooms the wall (Chromium remembers zoom per site, so
+    one stray combination would leave her wall the wrong size). Ctrl+0, which only puts it back,
+    still works.
+  - The season card's "Ja takk" and "Nei" can be reached with the arrow keys.
+  - A toast stays as long as it takes her to read it: six seconds at least, a second more per
+    word past four, fifteen at most (it was four seconds for everything).
+  - Text she has to read is larger: 18 px for names, sentences and lists and at least 16 px for
+    the line under them, for buttons and for chips (much was 13–15 px), 14 px for the small
+    capital labels. A song, a story
+    or a wake-up source may take two lines rather than end in three dots, and on a 1366-wide
+    screen the radio buttons are no longer squeezed off the edge by the rows beside them.
+  - Opening a sheet or the search no longer runs two full-screen filters (a blur behind the
+    scrim, a desaturation of the wall) over a wall that is always moving. The scrim is a slightly
+    deeper plain veil instead, which looks close and costs an old laptop almost nothing.
 
 ## [0.9.16] — 2026-12-03
 

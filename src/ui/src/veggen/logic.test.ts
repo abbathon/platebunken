@@ -320,13 +320,13 @@ test("the line being sung is the last one whose time has come; before the first,
 /* ── the parent's note: when it reads itself ─────────────────────────── */
 import { shouldAutoRead } from "./logic.ts";
 
-test("a new note reads itself once, the first time she wakes the wall, 07 to 19, never in a game", () => {
+test("a new note reads itself once, the first time she touches the wall, 07 to 19, never in a game or under the alarm", () => {
   const n = { id: "a", text: "Hei", from: null, heard: false };
   const day = new Date(2026, 10, 30, 15, 0);
   assert.equal(shouldAutoRead(n, null, day, false), true);
   assert.equal(shouldAutoRead(n, "a", day, false), false, "already read on this kiosk");
   assert.equal(shouldAutoRead({ ...n, heard: true }, null, day, false), false, "she opened it already");
-  assert.equal(shouldAutoRead(n, null, day, true), false, "not in the middle of a game");
+  assert.equal(shouldAutoRead(n, null, day, true), false, "not in the middle of a game, nor while the alarm rings");
   assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 6, 59), false), false);
   assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 7, 0), false), true);
   assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 19, 0), false), false, "dusk on the wall: no voice");
@@ -340,4 +340,90 @@ test("the alarm chip: just the time for the next 24 hours, the day's short name 
   const now = new Date(2026, 11, 7, 20, 0); // Monday evening
   assert.equal(alarmWhen(new Date(2026, 11, 8, 6, 45).getTime(), now), "06:45");
   assert.equal(alarmWhen(new Date(2026, 11, 12, 8, 0).getTime(), now), "lør 08:00");
+});
+
+/* ── a record's page keeps its track list ─────────────────────────────── */
+import { albumOnWall, wallShape } from "./logic.ts";
+
+test("a search result for a record on her wall is the wall's record, track list and all", () => {
+  const wall = [rec(1, [2])];
+  const hit: WallAlbum = { uri: "q://album/1", artist: "A1", title: "R1", year: 2020, cover: null };
+  assert.equal(albumOnWall(wall, hit), wall[0], "the wall's own object, which carries the tracks");
+  const other: WallAlbum = { uri: "q://album/9", artist: "A9", title: "R9", year: null, cover: null };
+  assert.equal(albumOnWall(wall, other), other, "not on her wall: the search result is all there is");
+  const bare = { ...rec(2, []), tracks: undefined };
+  const full = { ...rec(2, []) };
+  assert.equal(albumOnWall([bare], full), full, "a pin still waiting for its number line does not hide tracks we have");
+});
+
+test("the wall's shape changes when a track list arrives or a heart moves, and not otherwise", () => {
+  const bare = { ...rec(1, []), tracks: undefined };
+  assert.notEqual(wallShape([bare]), wallShape([rec(1, [])]), "the number line arrived");
+  assert.notEqual(wallShape([rec(1, [])]), wallShape([rec(1, [2])]), "a heart");
+  assert.equal(wallShape([rec(1, [2]), rec(2, [])]), wallShape([rec(1, [2]), rec(2, [])]));
+  assert.notEqual(wallShape([rec(1, []), rec(2, [])]), wallShape([rec(2, []), rec(1, [])]), "the order");
+});
+
+/* ── a pin waits on the wall until the store has it ───────────────────── */
+import { stillPending, PENDING_MS } from "./logic.ts";
+
+test("a pin with no number line yet stays on her wall past two minutes, until the sweep hangs it", () => {
+  const t0 = 1_000_000;
+  const pending = [{ album: rec(7, []), at: t0 }];
+  assert.equal(stillPending(pending, [rec(1, [])], t0 + 121_000).length, 1, "two minutes on: still hers");
+  assert.equal(stillPending(pending, [rec(1, [])], t0 + 45 * 60_000).length, 1, "after the first half-hourly sweep too");
+  assert.equal(stillPending(pending, [rec(1, []), rec(7, [])], t0 + 5000).length, 0, "the store has it: no longer pending");
+  assert.equal(stillPending(pending, [], t0 + PENDING_MS + 1).length, 0, "several sweeps later it is not coming");
+  assert.ok(PENDING_MS >= 2 * 30 * 60_000, "longer than two sweeps");
+});
+
+/* ── one failed poll does not silence the dock ────────────────────────── */
+import { nowAfterPoll, NOW_HOLD_MS } from "./logic.ts";
+import { IDLE, type NowPlaying } from "./api.ts";
+
+test("a failed poll keeps what was playing; only a long silence from the server turns the dock idle", () => {
+  const on: NowPlaying = { ...IDLE, state: "playing", uri: "q://album/1", title: "S", track: 1 };
+  const next: NowPlaying = { ...on, track: 2 };
+  assert.equal(nowAfterPoll(on, next, 0, 1000), next, "an answer is the answer");
+  assert.equal(nowAfterPoll(on, IDLE, 0, 1000), IDLE, "the server saying idle is believed at once");
+  assert.equal(nowAfterPoll(on, null, 0, 2500), on, "one failed fetch: nothing changes");
+  assert.equal(nowAfterPoll(on, null, 0, NOW_HOLD_MS - 1), on);
+  assert.equal(nowAfterPoll(on, null, 0, NOW_HOLD_MS + 1).state, "idle", "gone for a long while: stop pretending");
+  assert.ok(NOW_HOLD_MS >= 20_000, "a server restart fits inside it");
+});
+
+/* ── held keys ────────────────────────────────────────────────────────── */
+import { repeatAllowed, zoomCombo } from "./logic.ts";
+
+test("a held key repeats only where holding means something: arrows, volume, and typing", () => {
+  for (const k of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "-", "AudioVolumeUp", "AudioVolumeDown"]) {
+    assert.equal(repeatAllowed(k, false), true, k);
+  }
+  for (const k of [" ", "Enter", "j", "J", "l", "n", "Escape", "1"]) assert.equal(repeatAllowed(k, false), false, JSON.stringify(k));
+  assert.equal(repeatAllowed("a", true), true, "holding a letter in a text field types it");
+  assert.equal(repeatAllowed("Backspace", true), true);
+  assert.equal(repeatAllowed(" ", true), true);
+  assert.equal(repeatAllowed("Enter", true), false, "a held Enter never answers twice");
+  assert.equal(repeatAllowed("Escape", true), false);
+});
+
+test("Ctrl with plus or minus would zoom the page; Ctrl+0 only puts it back and is let through", () => {
+  const k = (key: string, over: Partial<{ ctrlKey: boolean; metaKey: boolean }> = { ctrlKey: true }) => ({ key, ctrlKey: false, metaKey: false, ...over });
+  for (const key of ["+", "-", "=", "_"]) assert.equal(zoomCombo(k(key)), true, key);
+  assert.equal(zoomCombo(k("+", { metaKey: true })), true);
+  assert.equal(zoomCombo(k("0")), false, "back to 100 % is where the wall should be");
+  assert.equal(zoomCombo(k("+", {})), false, "plain + is her volume");
+  assert.equal(zoomCombo(k("r")), false);
+});
+
+/* ── a toast stays long enough to be read ─────────────────────────────── */
+import { toastMs } from "./logic.ts";
+
+test("a toast stays six seconds at least, and longer the more words she has to read", () => {
+  assert.equal(toastMs("God morgen!"), 6000);
+  assert.equal(toastMs(""), 6000);
+  const games = toastMs("Spillene sover nå. De våkner klokka 7.");
+  assert.ok(games > 6000 && games <= 10_000, String(games));
+  assert.ok(toastMs("En veldig lang sangtittel som ikke får plass er tatt ut av Mine sanger") > games);
+  assert.ok(toastMs(Array(80).fill("ord").join(" ")) <= 15_000, "but never sits there for minutes");
 });

@@ -10,7 +10,7 @@
  * Keys: arrows move · Enter chooses or answers · 1–4 pick a choice · Backspace undoes in an
  * order question · Esc goes back. The trackpad works for all of it.
  */
-import { check, rng, ROUND, type Game, type Question } from "./engine.ts";
+import { check, rng, ROUND, roundLine, starsFor, type Game, type Question } from "./engine.ts";
 import { GAMES, SUBJECT_NAME } from "./games.ts";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -20,7 +20,7 @@ type Screen =
   | { at: "hub" }
   | { at: "levels"; game: Game }
   | { at: "play"; game: Game; level: number; qs: Question[]; i: number; right: number; started: number; picked: string[]; answered: null | { ok: boolean } }
-  | { at: "done"; game: Game; level: number; right: number; seconds: number; stars: number };
+  | { at: "done"; game: Game; level: number; right: number; asked: number; seconds: number; stars: number };
 
 export interface SpillHost {
   root: HTMLElement;
@@ -49,6 +49,18 @@ export function openSpill(h: SpillHost): void {
 
 export function closeSpill(): void {
   host = null;
+}
+
+/**
+ * Her stars came from the server, or changed, while a screen that shows them is up: draw them,
+ * and leave her on the card she was on. Never in a round, where a redraw would empty her answer.
+ */
+export function spillStarsChanged(): void {
+  if (!host || (screen.at !== "hub" && screen.at !== "levels")) return;
+  const on = (document.activeElement as HTMLElement | null)?.dataset;
+  const where = on?.spGame ? `[data-sp-game="${CSS.escape(on.spGame)}"]` : on?.spLevel ? `[data-sp-level="${CSS.escape(on.spLevel)}"]` : null;
+  draw();
+  if (where) host.root.querySelector<HTMLElement>(where)?.focus();
 }
 
 function seed(): number { return (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0; }
@@ -85,9 +97,7 @@ function next(): void {
   }
   const s = screen;
   const seconds = Math.round((Date.now() - s.started) / 1000);
-  const ratio = s.right / s.qs.length;
-  const stars = ratio >= 1 ? 3 : ratio >= 0.8 ? 2 : ratio >= 0.6 ? 1 : 0;
-  screen = { at: "done", game: s.game, level: s.level, right: s.right, seconds, stars };
+  screen = { at: "done", game: s.game, level: s.level, right: s.right, asked: s.qs.length, seconds, stars: starsFor(s.right, s.qs.length) };
   draw();
   void host?.report({ game: s.game.id, subject: s.game.subject, level: s.level, right: s.right, asked: s.qs.length, seconds });
 }
@@ -136,7 +146,7 @@ function draw(): void {
     const s = screen;
     const words = s.stars === 3 ? "Alle riktige!" : s.stars === 2 ? "Så bra!" : s.stars === 1 ? "Godt øvd!" : "Du øvde. Prøv igjen når du vil.";
     html = `<div class="sp-done">${starRow(s.stars)}<h2 class="sp-h">${esc(words)}</h2>
-      <p class="sp-sub">${s.right} av ${ROUND} riktige · ${Math.max(1, Math.round(s.seconds / 60))} min</p>
+      <p class="sp-sub">${esc(roundLine(s.right, s.asked, s.seconds))}</p>
       <div class="sp-done__btns">
         <button class="sp-go" type="button" data-sp-nav data-sp-again data-sp-first>Spill igjen</button>
         <button class="sp-go sp-go--quiet" type="button" data-sp-nav data-sp-levels>Bytt trinn</button>
@@ -206,7 +216,8 @@ export function spillKey(e: KeyboardEvent): void {
   if (e.key === "Escape") { e.preventDefault(); back(); return; }
   if (screen.at === "play") {
     const q = screen.qs[screen.i];
-    if (screen.answered && !screen.answered.ok && e.key === "Enter") { e.preventDefault(); next(); return; }
+    // The right answer stays until she presses Enter anew: the Enter still held from answering is not that.
+    if (screen.answered && !screen.answered.ok && e.key === "Enter") { e.preventDefault(); if (!e.repeat) next(); return; }
     if (act?.id === "sp-input") return; // typing; Enter submits the form
     if (!screen.answered && /^[1-9]$/.test(e.key)) {
       const k = Number(e.key) - 1;
