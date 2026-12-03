@@ -3,6 +3,7 @@
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
 import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
+import { IDLE } from "./api.ts";
 
 /**
  * The wall dims from 19:00 to 07:00.
@@ -394,12 +395,88 @@ export function lyricAt(lines: readonly { t: number | null; text?: string }[], e
 
 /**
  * Whether the parent's note should read itself now (plan §7b): once per note on this kiosk, the
- * first time she wakes the wall after it came, in daylight on the wall (07–19), never in a game.
+ * first time she touches the wall after it came, in daylight on the wall (07–19), never while
+ * she is busy with something that has the room: a game, or the alarm ringing.
+ *
+ * The caller asks only on input from her. The wall also wakes by itself (the alarm's dawn and
+ * its morning scene), and a note must never be read to a sleeping child because the clock
+ * passed seven.
  */
-export function shouldAutoRead(note: Note | null, lastReadId: string | null, now: Date, inGame: boolean): boolean {
-  if (!note || note.heard || note.id === lastReadId || inGame) return false;
+export function shouldAutoRead(note: Note | null, lastReadId: string | null, now: Date, busy: boolean): boolean {
+  if (!note || note.heard || note.id === lastReadId || busy) return false;
   const h = now.getHours();
   return h >= EVENING_UNTIL && h < EVENING_FROM;
+}
+
+/* ── what the wall keeps when the server is slow or away ───────────── */
+
+/**
+ * The record to show for a search result: her wall's own copy when it is there, because only
+ * that one carries the track list (a search result has none), and its page must not lose it.
+ */
+export function albumOnWall<T extends WallAlbum>(wall: readonly WallAlbum[], album: T): WallAlbum | T {
+  const mine = wall.find((a) => a.uri === album.uri);
+  return mine?.tracks?.length ? mine : album;
+}
+
+/** What the wall draws from: each record, how many tracks it has, and which carry her heart. */
+export function wallShape(wall: readonly WallAlbum[]): string {
+  return wall.map((a) => `${a.uri}#${a.tracks?.length ?? "-"}#${(a.tracks ?? []).filter((t) => t.favouriteManual).map((t) => t.n).join(",")}`).join("|");
+}
+
+/**
+ * A pin she just made stays on her wall until the store has it. The store hangs a record only
+ * once its number line is fetched, and when the first fetch fails that is the half-hourly
+ * sweep's job: the sleeve must not come down in between. After several sweeps it is not coming
+ * (a parent blocked it, or the record is gone), and it is quietly let go.
+ */
+export const PENDING_MS = 2 * 3600_000;
+export function stillPending<P extends { album: WallAlbum; at: number }>(pending: readonly P[], wall: readonly WallAlbum[], now: number): P[] {
+  return pending.filter((p) => !wall.some((a) => a.uri === p.album.uri) && now - p.at < PENDING_MS);
+}
+
+/**
+ * What is playing after a poll. An answer is believed at once. No answer (a dropped request, the
+ * server restarting) keeps the last one, so the dock, the now sheet and Space carry on; only
+ * when the server has been silent for NOW_HOLD_MS does the wall stop saying something plays.
+ */
+export const NOW_HOLD_MS = 30_000;
+export function nowAfterPoll(last: NowPlaying, got: NowPlaying | null, lastAnswerAt: number, now: number): NowPlaying {
+  if (got) return got;
+  return now - lastAnswerAt < NOW_HOLD_MS ? last : IDLE;
+}
+
+/* ── keys ──────────────────────────────────────────────────────────── */
+
+const HOLDABLE = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-", "_", "AudioVolumeUp", "AudioVolumeDown"]);
+
+/**
+ * Whether a key that is being held down may act again. Walking the wall and turning the volume
+ * are things one holds a key for, and so is typing. Everything else acts once per press: a held
+ * Space must not flood play/pause, a held J must not flip her heart, and a held Enter must not
+ * answer the next question or skip the screen that shows the right answer.
+ */
+export function repeatAllowed(key: string, typing: boolean): boolean {
+  if (typing) return key !== "Enter" && key !== "Escape";
+  return HOLDABLE.has(key);
+}
+
+/**
+ * Ctrl (or ⌘) with plus or minus zooms the page in Chromium, and the kiosk remembers the zoom
+ * for the site: one stray combination and her wall is the wrong size until a parent finds out
+ * why. Ctrl+0 is not stopped, since it only ever puts the size back.
+ */
+export function zoomCombo(e: { key: string; ctrlKey: boolean; metaKey: boolean }): boolean {
+  return (e.ctrlKey || e.metaKey) && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_");
+}
+
+/**
+ * How long a toast stays. She is learning to read: about a word a second, after two seconds to
+ * find the line, never under six seconds and never over fifteen.
+ */
+export function toastMs(text: string): number {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(6000, Math.min(15_000, 2000 + words * 1000));
 }
 
 /* ── the alarm (server/alarmRunner.ts) ─────────────────────────────── */
