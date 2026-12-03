@@ -45,6 +45,18 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   only, so such a kiosk was filed under the default profile (the other child) in /admin, the
   alarm's screen wake and the Device tab. Both now use the profile id's own pattern, and a test
   holds them together. (Kiosk: applied with the Ansible role, not the image.)
+- Kiosk: DevTools are not reachable from a kiosk with a keyboard. While the debug port is on,
+  Chromium's policy has to allow DevTools, which was accepted for kiosk-1 (no keyboard); on
+  kiosk-2, F12 opened them. New per-host `kiosk_keyboard: true` sets
+  `DeveloperToolsAvailability` to 2 and starts Chromium without the debug port: Chromium's
+  policy list says the one policy governs both the keys and the port, so the port cannot be
+  kept. On that kiosk a frozen page is no longer noticed or restarted by itself, /admin's
+  reload restarts Chromium, and Shift+Esc / Home come home by restarting Chromium (a few
+  seconds). The freeze watch now runs with or without the port, so the parent's commands, the
+  alarm's screen wake and the relogin keep working there. `host_vars/second-kiosk.example.yml`
+  shows it, with `korarti=1` and `kiosk_extra_urls` as kiosk-2 uses them. (Kiosk: applied
+  with the Ansible role, not the image; kiosk-1's policy and launcher render byte for byte as
+  before.)
 - A failed alarm greeting can no longer take the server down (it was not awaited, so a Music
   Assistant that was away became an unhandled rejection).
 
