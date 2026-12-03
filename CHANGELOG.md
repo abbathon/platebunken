@@ -5,6 +5,17 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.16] — 2026-12-03
+
+### Added
+- A silent check of Music Assistant, at boot (after a minute) and every 30 minutes: does each
+  profile's speaker still exist, and do sampled records (each provider in each crate) still
+  start at their stored track? Problems go to the log (`[ma-check] PROBLEM …`), to `/metrics`
+  (`platebunken_ma_contract_ok`, `…_problems`) and to Home Assistant as a new "Platebunken"
+  device with a "Musikk-sjekk" problem sensor. `pb ma-check` runs it on demand (exit 1 on a
+  problem), for right after an MA or HA upgrade. Both MA 2.10 failures (2026-12-01/02) would
+  have shown here before a child pressed a record.
+
 ## [0.9.15] — 2026-12-03
 
 ### Fixed

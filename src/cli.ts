@@ -51,6 +51,7 @@ import { pdfText } from "./ukeplan/pdftext.ts";
 import { parseUkeplan } from "./ukeplan/parse.ts";
 import { saveUkeplan } from "./store/ukeplan.ts";
 import { load as loadSettings } from "./server/settings.ts";
+import { checkMaContract, contractInput } from "./server/maContract.ts";
 
 const USAGE = `platebunken maintenance
 
@@ -65,6 +66,9 @@ const USAGE = `platebunken maintenance
   pb profile <id> --shelf <radio|podcast|audiobook> [list | add <uri> | remove <uri>]
                              the stations, podcasts and books on her wall, as Music
                              Assistant uris (radiobrowser://radio/…, library://podcast/…)
+  pb ma-check                ask Music Assistant, without a sound, whether a tap still works:
+                             each profile's speaker exists, sampled records start at their
+                             track. Run it after any MA or HA upgrade; exit 1 on a problem
   pb ukeplan <file.pdf> [--profile <id> --write]
                              read the school's ukeplan and show what was found; with
                              --write, keep it for that profile's wall (or upload it at
@@ -349,6 +353,19 @@ async function cmdUkeplan(): Promise<void> {
   console.log(`\nKept for ${id}: weeks ${kept.weeks.join(", ")}.`);
 }
 
+/** The server's own Music Assistant check (maContract.ts), on demand. */
+async function cmdMaCheck(): Promise<void> {
+  const db = openStore(config.databasePath);
+  const client = await connect();
+  const r = await checkMaContract(client, contractInput(db));
+  db.close();
+  client.close();
+  console.log(`MA ${r.maVersion ?? "?"}: ${r.checked.players} speakers, ${r.checked.albums} records checked`);
+  for (const p of r.problems) console.log(`  PROBLEM ${p}`);
+  console.log(r.ok ? "ok" : `${r.problems.length} problem(s)`);
+  process.exit(r.ok ? 0 : 1);
+}
+
 switch (verb) {
   case "profiles":
     cmdProfiles();
@@ -364,6 +381,9 @@ switch (verb) {
     break;
   case "backup":
     cmdBackup();
+    break;
+  case "ma-check":
+    await cmdMaCheck();
     break;
   case "ukeplan":
     await cmdUkeplan();

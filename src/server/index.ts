@@ -15,6 +15,7 @@
 import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
 import { createSpeech } from "./speech.ts";
 import { startHaBridge } from "./haBridge.ts";
+import { checkMaContract, contractInput, type ContractReport } from "./maContract.ts";
 import { VERSION } from "./metrics.ts";
 import { createServer } from "node:http";
 import { lookup } from "node:dns/promises";
@@ -59,7 +60,11 @@ routeListensWith({
 
 /** The alarm clock (plan §6): one loop for every profile, ticking every few seconds. */
 const alarm = createAlarmRunner(db, createSpeech(config.haSpeech));
-const server = createServer(createApp(db, { alarm }));
+/** The last silent check of Music Assistant (maContract.ts), for /metrics and HA. */
+let contract: ContractReport | null = null;
+const CONTRACT_EVERY_MS = 30 * 60_000;
+const CONTRACT_FIRST_MS = 60_000; // MA is often still connecting right after boot
+const server = createServer(createApp(db, { alarm, contract: () => contract }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 const ha = config.mqtt.host ? startHaBridge(db, alarm, config.mqtt, VERSION) : null;
 
@@ -315,6 +320,27 @@ function wake(): void {
   backup();
 }
 
+/**
+ * Ask Music Assistant, without a sound, whether a tap would still work (maContract.ts): each
+ * profile's speaker exists, and sampled records start at their stored track. Problems go to
+ * the log every time (so they cannot scroll away unnoticed), to /metrics, and to HA's
+ * "Musikk-sjekk" sensor. Written after MA 2.10 broke both walls silently (2026-12-02).
+ */
+async function checkContract(): Promise<void> {
+  if (!config.ma.host || !config.ma.token) return;
+  let r: ContractReport;
+  try {
+    r = await checkMaContract(await ma(), contractInput(db));
+  } catch (e) {
+    r = { at: Date.now(), maVersion: null, ok: false, problems: [`MA unreachable: ${(e as Error).message}`], checked: { players: 0, albums: 0 } };
+  }
+  const was = contract;
+  contract = r;
+  if (!r.ok) for (const p of r.problems) console.warn(`[ma-check] PROBLEM ${p}`);
+  else if (!was?.ok) console.log(`[ma-check] ok: MA ${r.maVersion}, ${r.checked.players} speakers, ${r.checked.albums} records`);
+  ha?.health(r);
+}
+
 server.listen(config.port, config.host, () => {
   announce();
   void checkMaReachable();
@@ -322,6 +348,8 @@ server.listen(config.port, config.host, () => {
   wake();
   setInterval(wake, CHECK_INTERVAL_MS).unref();
   setInterval(() => void alarm.tick().then(() => ha?.sync()), ALARM_TICK_MS).unref();
+  setTimeout(() => void checkContract(), CONTRACT_FIRST_MS).unref();
+  setInterval(() => void checkContract(), CONTRACT_EVERY_MS).unref();
 });
 
 /**
