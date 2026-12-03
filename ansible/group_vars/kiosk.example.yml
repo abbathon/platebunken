@@ -31,6 +31,13 @@ squeezelite_player_name: platebunken-kiosk
 # See README.md, "Audio — ALSA or PipeWire", for trying it and for rolling back.
 audio_stack: alsa
 
+# The studio's MIDI feed (README.md, "The studio's MIDI feed"). Set it HERE or in host_vars, not
+# only as a role default: with it on, the audio role also keeps WirePlumber off the MIDI devices.
+# kiosk_studio: true
+# Chromium's audio buffer for the studio, in frames. Leave it out until the latency has been
+# measured on this laptop; 256 is the only value worth trying.
+# kiosk_audio_buffer_size: 256
+
 # ── the page the kiosk opens ─────────────────────────────────────────
 # platebunken-server on the Docker host (ARCHITECTURE.md §3.1), NOT this laptop: the laptop
 # holds no state. A dev machine running `npm run dev` also works while building.

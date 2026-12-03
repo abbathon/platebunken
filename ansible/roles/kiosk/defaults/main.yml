@@ -61,6 +61,13 @@ kiosk_studio: false
 kiosk_studio_port: 8787
 kiosk_studio_rescan_seconds: 2
 
+# Chromium's --audio-buffer-size, in frames, for the studio's pads (research note 15, §1). 0 leaves
+# Chromium's own choice (512 on PulseAudio/pipewire-pulse, about 32 ms of output latency asked
+# for). 256 would ask for about 16 ms, and is the lowest worth trying (pipewire-pulse's own floor).
+# Opt-in per host: whether the X270 plays 256 without crackles has not been measured, and the
+# flag changes the buffer for everything the page plays, so it stays off until it has been.
+kiosk_audio_buffer_size: 0
+
 # Other sites this kiosk may open, beyond its own page (plan §7). Empty on every kiosk unless its
 # host_vars say otherwise: a site here is one the child can reach, so each is the parent's call.
 # Each entry is a Chromium URLAllowlist pattern, e.g. "https://www.korarti.no/". While the list

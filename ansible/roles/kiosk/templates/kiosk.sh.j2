@@ -130,6 +130,9 @@ while true; do
 {% if kiosk_device_scale_factor %}
     --force-device-scale-factor={{ kiosk_device_scale_factor }} \
 {% endif %}
+{% if kiosk_audio_buffer_size | default(0) | int > 0 %}
+    --audio-buffer-size={{ kiosk_audio_buffer_size | int }} \
+{% endif %}
     $SECURE_ORIGIN_FLAG \
     $DEBUG_FLAGS
   if [ $(( $(date +%s) - started )) -lt 5 ]; then
