@@ -53,10 +53,14 @@ export function createTransport(ma: () => Promise<TransportMa>, lane: ReturnType
     pause: (player: string) => send(player, async (c) => { await held(c.pause(player)); }),
     resume: (player: string) => send(player, async (c) => { await held(c.play(player)); }),
     previous: (player: string) => send(player, async (c) => { await held(c.previous(player)); }),
-    /** `ended`: that was the last track, and the speaker was stopped instead. */
-    next: (player: string) => send(player, async (c) => {
+    /**
+     * `ended`: that was the last track, and the speaker was stopped instead. Only for a caller
+     * that asks for it (`stopAtEnd`, his page): her wall's forward on a station or an episode,
+     * a queue of one, stays the nothing it was.
+     */
+    next: (player: string, opts: { stopAtEnd?: boolean } = {}) => send(player, async (c) => {
       // Asked when the command is sent, not when it was tapped: the lane may have waited.
-      if (atQueueEnd(c.queue(player))) {
+      if (opts.stopAtEnd && atQueueEnd(c.queue(player))) {
         await held(c.stop(player));
         return { ended: true };
       }

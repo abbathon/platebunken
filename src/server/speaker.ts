@@ -338,7 +338,7 @@ export const resumePlayer = async (id: string) => { await (await ma()).playPause
  * Forward, and whether that was the end of the record (transport.ts): on the last track MA's
  * own `next` does nothing, so the speaker is stopped instead.
  */
-export const next = (player: string = target()) => transport.next(player);
+export const next = (player: string = target(), opts: { stopAtEnd?: boolean } = {}) => transport.next(player, opts);
 
 /** His Pause and his Play: two commands, never the toggle (transport.ts). */
 export const pause = (player: string = target()) => transport.pause(player);
