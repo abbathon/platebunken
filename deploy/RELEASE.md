@@ -6,6 +6,18 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.16
+
+- **Tag:** `v0.9.16`. CI builds `ghcr.io/abbathon/platebunken:0.9.16` from it; set `PLATEBUNKEN_TAG=0.9.16`. Deploy only after that build is green.
+- **Routine:** yes. **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.
+- **What changes:** a silent MA check every 30 minutes (CHANGELOG). Expect in the log, about a
+  minute after boot: `[ma-check] ok: MA <version>, 2 speakers, <n> records`. A new HA device,
+  "Platebunken", appears with one diagnostic sensor, "Musikk-sjekk" (problem: off).
+- **After any Music Assistant or Home Assistant upgrade** (from now on, not only this release):
+  `docker compose exec -T platebunken pb ma-check`. Exit 0 and `ok` means a tap works; any
+  `PROBLEM` line says what to fix (usually: choose the speaker again in /admin).
+- **Rollback:** the previous tag (0.9.15).
+
 ## v0.9.15
 
 - **Tag:** `v0.9.15`. CI builds `ghcr.io/abbathon/platebunken:0.9.15` from it; set `PLATEBUNKEN_TAG=0.9.15`. Deploy only after that build is green.
