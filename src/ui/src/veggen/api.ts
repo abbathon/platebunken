@@ -65,8 +65,8 @@ export interface Ukeplan {
 }
 export const ukeplan = () => get<Ukeplan | null>("/api/ukeplan", null);
 
-/** Her best stars per "game:level", and a finished round reported (store/practice.ts). */
-export const spill = async () => (await get<{ stars: Record<string, number> }>("/api/spill", { stars: {} })).stars;
+/** Her best stars per "game:level", and a finished round reported (store/practice.ts). null = unreachable. */
+export const spill = async () => (await get<{ stars?: Record<string, number> } | null>("/api/spill", null))?.stars ?? null;
 export async function spillRound(r: { game: string; subject: string; level: number; right: number; asked: number; seconds: number }): Promise<Record<string, number> | null> {
   try {
     const res = await fetch("/api/spill/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r) });
@@ -158,8 +158,8 @@ export async function wall(): Promise<WallAlbum[] | null> {
   return c ? (c.slots ?? []).map((s) => s.album) : null;
 }
 
-export const shelves = () =>
-  get<Shelves>("/api/listen-shelves", { radio: [], podcast: [], audiobook: [] });
+/** Her stations and stories. null = unreachable, which is not the same as none: the caller keeps what it had. */
+export const shelves = () => get<Shelves | null>("/api/listen-shelves", null);
 
 export async function search(q: string, signal?: AbortSignal): Promise<SearchAlbum[]> {
   try {
@@ -171,7 +171,8 @@ export async function search(q: string, signal?: AbortSignal): Promise<SearchAlb
 }
 
 export const IDLE: NowPlaying = { state: "idle", uri: null, title: "", sub: "", track: null, elapsed: 0, duration: null, cover: null };
-export const nowPlaying = () => get<NowPlaying>("/api/speaker/now", IDLE);
+/** What plays. null = no answer, which is not "idle": the caller keeps the last one (logic.ts, nowAfterPoll). */
+export const nowPlaying = () => get<NowPlaying | null>("/api/speaker/now", null);
 
 export const speakerConfig = () =>
   get<{ configured: boolean; ceiling: number; start: number } | null>("/api/speaker/config", null);
