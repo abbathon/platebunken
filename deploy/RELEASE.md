@@ -6,7 +6,9 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased
+## v0.9.18
+
+Tagged 2026-12-03.
 
 - **Routine: yes**, by the rule (no compose, `.env` or schema change), with one thing to know:
   the server sends two Music Assistant commands it did not send before (below). Both are
