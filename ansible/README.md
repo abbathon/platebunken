@@ -125,6 +125,12 @@ moment). Without that, WirePlumber's MIDI bridge can hold the pads' input and th
 nothing. To check on the kiosk: `wpctl status` shows no `Midi-Bridge`, and the helper's log says
 it reads every cable rather than "something else holds the rest".
 
+`kiosk_audio_buffer_size` (default 0, Chromium's own choice) passes Chromium
+`--audio-buffer-size`. 256 should about halve the delay from pad to sound, but nobody has
+measured whether the X270 plays it without crackles: set it per host, and keep it only if
+the stress test in research note 15 (real-time voice and latency, §1 test 6) is clean for half
+an hour.
+
 The parser, the cables and the send queue are tested against the template itself:
 
 ```
