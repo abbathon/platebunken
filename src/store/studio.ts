@@ -1,0 +1,175 @@
+/**
+ * What the studio keeps for a child (plan §9): his chop and his own tracks.
+ *
+ * A **chop** is the last seconds of a record cut into sixteen pad sounds. Only the newest is on
+ * his bank 2; a new one replaces it. An older chop survives only while a track of his still
+ * plays it, because a track is a list of hits, and a hit on bank 2 means "this chop's slice".
+ *
+ * A **track** is what he played, as timed events. It holds no audio, so the record he played
+ * along to is never in it, and it is a few kilobytes.
+ *
+ * The parent can clear both (`clearStudio`, from /admin).
+ */
+import type { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
+
+export interface Slice { start: number; end: number }
+
+export interface ChopMeta { id: string; madeAt: string; rate: number; slices: Slice[] }
+
+/** One thing he did, `t` seconds into the track. Same shape the page records. */
+export type TrackEvent =
+  | { t: number; k: "pad"; b: 0 | 1 | 2; i: number; v: number }
+  | { t: number; k: "key"; n: number; v: number; on: boolean };
+
+export interface TrackMeta { id: string; madeAt: string; chopId: string | null; bpm: number; lengthS: number }
+export interface Track extends TrackMeta { events: TrackEvent[] }
+
+/** 30 s of mono s16 at 48 kHz is ~2.9 MB; the page sends ~8 s. Anything bigger is refused. */
+export const CHOP_MAX_BYTES = 4 * 1024 * 1024;
+/** A track is at most this long. Long enough for a song; short enough that he finishes one. */
+export const TRACK_MAX_S = 180;
+export const TRACK_MAX_EVENTS = 6000;
+/** His newest tracks are kept; the oldest go beyond this, so the shelf never becomes a wall. */
+export const TRACKS_KEPT = 30;
+
+const now = () => new Date().toISOString();
+
+const finite = (x: unknown, lo: number, hi: number): x is number =>
+  typeof x === "number" && Number.isFinite(x) && x >= lo && x <= hi;
+
+/** Sixteen ordered cuts within `samples`, or null. */
+export function validSlices(x: unknown, samples: number): Slice[] | null {
+  if (!Array.isArray(x) || x.length !== 16) return null;
+  const out: Slice[] = [];
+  for (const s of x) {
+    const { start, end } = (s ?? {}) as Record<string, unknown>;
+    if (!Number.isInteger(start) || !Number.isInteger(end)) return null;
+    if ((start as number) < 0 || (end as number) > samples || (start as number) >= (end as number)) return null;
+    out.push({ start: start as number, end: end as number });
+  }
+  return out;
+}
+
+/** The events of a track as sent by the page, checked one by one, or null. */
+export function validEvents(x: unknown, lengthS: number): TrackEvent[] | null {
+  if (!Array.isArray(x) || x.length > TRACK_MAX_EVENTS) return null;
+  const out: TrackEvent[] = [];
+  for (const e of x) {
+    const r = (e ?? {}) as Record<string, unknown>;
+    if (!finite(r.t, 0, lengthS) || !finite(r.v, 0, 1)) return null;
+    if (r.k === "pad" && (r.b === 0 || r.b === 1 || r.b === 2) && Number.isInteger(r.i) && finite(r.i, 0, 15)) {
+      out.push({ t: r.t, k: "pad", b: r.b, i: r.i, v: r.v });
+    } else if (r.k === "key" && Number.isInteger(r.n) && finite(r.n, 0, 127) && typeof r.on === "boolean") {
+      out.push({ t: r.t, k: "key", n: r.n, v: r.v, on: r.on });
+    } else return null;
+  }
+  return out;
+}
+
+/** Chops no longer on bank 2 and played by no track. */
+function prune(db: DatabaseSync, profileId: string): void {
+  db.prepare(`
+    DELETE FROM studio_chop WHERE profile_id = ?
+      AND id <> COALESCE((SELECT id FROM studio_chop WHERE profile_id = ? ORDER BY made_at DESC, rowid DESC LIMIT 1), '')
+      AND id NOT IN (SELECT chop_id FROM studio_track WHERE chop_id IS NOT NULL)
+  `).run(profileId, profileId);
+}
+
+export function saveChop(db: DatabaseSync, profileId: string, rate: number, slices: Slice[], pcm: Uint8Array): ChopMeta {
+  const meta: ChopMeta = { id: randomUUID(), madeAt: now(), rate, slices };
+  db.exec("BEGIN");
+  try {
+    db.prepare("INSERT INTO studio_chop (id, profile_id, made_at, rate, slices, pcm) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(meta.id, profileId, meta.madeAt, rate, JSON.stringify(slices), pcm);
+    prune(db, profileId);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return meta;
+}
+
+type ChopRow = { id: string; made_at: string; rate: number; slices: string };
+const chopMeta = (r: ChopRow): ChopMeta => ({ id: r.id, madeAt: r.made_at, rate: r.rate, slices: JSON.parse(r.slices) });
+
+/** The chop on his bank 2, or null. */
+export function currentChop(db: DatabaseSync, profileId: string): ChopMeta | null {
+  const r = db.prepare("SELECT id, made_at, rate, slices FROM studio_chop WHERE profile_id = ? ORDER BY made_at DESC, rowid DESC LIMIT 1")
+    .get(profileId) as ChopRow | undefined;
+  return r ? chopMeta(r) : null;
+}
+
+export function chopById(db: DatabaseSync, profileId: string, id: string): ChopMeta | null {
+  const r = db.prepare("SELECT id, made_at, rate, slices FROM studio_chop WHERE profile_id = ? AND id = ?")
+    .get(profileId, id) as ChopRow | undefined;
+  return r ? chopMeta(r) : null;
+}
+
+export function chopAudio(db: DatabaseSync, profileId: string, id: string): Uint8Array | null {
+  const r = db.prepare("SELECT pcm FROM studio_chop WHERE profile_id = ? AND id = ?").get(profileId, id) as { pcm: Uint8Array } | undefined;
+  return r?.pcm ?? null;
+}
+
+export function saveTrack(db: DatabaseSync, profileId: string,
+  t: { chopId: string | null; bpm: number; lengthS: number; events: TrackEvent[] }): TrackMeta {
+  const chopId = t.chopId && chopById(db, profileId, t.chopId) ? t.chopId : null;
+  const meta: TrackMeta = { id: randomUUID(), madeAt: now(), chopId, bpm: t.bpm, lengthS: t.lengthS };
+  db.exec("BEGIN");
+  try {
+    db.prepare("INSERT INTO studio_track (id, profile_id, made_at, chop_id, bpm, length_s, events) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(meta.id, profileId, meta.madeAt, chopId, t.bpm, t.lengthS, JSON.stringify(t.events));
+    db.prepare(`
+      DELETE FROM studio_track WHERE profile_id = ? AND id NOT IN
+        (SELECT id FROM studio_track WHERE profile_id = ? ORDER BY made_at DESC, rowid DESC LIMIT ?)
+    `).run(profileId, profileId, TRACKS_KEPT);
+    prune(db, profileId);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return meta;
+}
+
+type TrackRow = { id: string; made_at: string; chop_id: string | null; bpm: number; length_s: number };
+const trackMeta = (r: TrackRow): TrackMeta => ({ id: r.id, madeAt: r.made_at, chopId: r.chop_id, bpm: r.bpm, lengthS: r.length_s });
+
+/** His tracks, newest first. */
+export function tracks(db: DatabaseSync, profileId: string): TrackMeta[] {
+  return (db.prepare("SELECT id, made_at, chop_id, bpm, length_s FROM studio_track WHERE profile_id = ? ORDER BY made_at DESC, rowid DESC")
+    .all(profileId) as TrackRow[]).map(trackMeta);
+}
+
+export function track(db: DatabaseSync, profileId: string, id: string): Track | null {
+  const r = db.prepare("SELECT id, made_at, chop_id, bpm, length_s, events FROM studio_track WHERE profile_id = ? AND id = ?")
+    .get(profileId, id) as (TrackRow & { events: string }) | undefined;
+  return r ? { ...trackMeta(r), events: JSON.parse(r.events) } : null;
+}
+
+export function deleteTrack(db: DatabaseSync, profileId: string, id: string): boolean {
+  const n = db.prepare("DELETE FROM studio_track WHERE profile_id = ? AND id = ?").run(profileId, id).changes;
+  prune(db, profileId);
+  return Number(n) > 0;
+}
+
+/** Everything the studio keeps for this child. For /admin. */
+export function clearStudio(db: DatabaseSync, profileId: string): { chops: number; tracks: number } {
+  db.exec("BEGIN");
+  try {
+    const tracksGone = Number(db.prepare("DELETE FROM studio_track WHERE profile_id = ?").run(profileId).changes);
+    const chopsGone = Number(db.prepare("DELETE FROM studio_chop WHERE profile_id = ?").run(profileId).changes);
+    db.exec("COMMIT");
+    return { chops: chopsGone, tracks: tracksGone };
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+
+/** Counts, for /admin. */
+export function studioCounts(db: DatabaseSync, profileId: string): { chop: boolean; tracks: number } {
+  const t = db.prepare("SELECT COUNT(*) AS n FROM studio_track WHERE profile_id = ?").get(profileId) as { n: number };
+  return { chop: currentChop(db, profileId) !== null, tracks: Number(t.n) };
+}

@@ -17,10 +17,33 @@ import { ActivityReporter } from "./activity.ts";
 import type { StudioEvent } from "./midi.ts";
 import { setExtraSource } from "../visualiser.ts";
 import { loadSamples } from "./samples.ts";
+import { createMaker, type Maker } from "./maker.ts";
 
 let engine: StudioEngine | null = null;
 let conn: StudioConnection | null = null;
 let reporter: ActivityReporter | null = null;
+let maker: Maker | null = null;
+const makerFns = new Set<(m: Maker | null) => void>();
+const echoListeners = new Set<(e: StudioEvent) => void>();
+
+/** The chop, loop, grid and tracks (maker.ts), once loaded; null while the studio is off. */
+export const studioMaker = (): Maker | null => maker;
+
+/** Hear when the maker arrives or goes. */
+export function onStudioMaker(fn: (m: Maker | null) => void): () => void {
+  makerFns.add(fn);
+  return () => makerFns.delete(fn);
+}
+
+/**
+ * Hits the loop or a playing track sounds, for the screen to light. Not his own hits: these never
+ * bring the studio up, and never count as him playing (a loop left running must not keep the
+ * record ducked).
+ */
+export function onStudioEcho(fn: (e: StudioEvent) => void): () => void {
+  echoListeners.add(fn);
+  return () => echoListeners.delete(fn);
+}
 
 const eventListeners = new Set<(e: StudioEvent) => void>();
 const activityListeners = new Set<(active: boolean) => void>();
@@ -60,6 +83,7 @@ function report(playing: boolean): void {
 function handle(ev: StudioEvent): void {
   if (!engine) return;
   engine.play(ev);
+  maker?.played(ev);
   if (ev.kind === "pad" || (ev.kind === "key" && ev.on)) reporter?.played();
   for (const fn of eventListeners) fn(ev);
 }
@@ -90,6 +114,12 @@ export function syncStudio(on: boolean): void {
       if (s.marimba) e.setKit(2, s.marimba);
       if (s.piano) e.setKeys(s.piano);
     });
+    void createMaker(e).then((m) => {
+      if (engine !== e) { m.stop(); return; }
+      maker = m;
+      m.onEcho((ev) => { for (const fn of echoListeners) fn(ev); });
+      for (const fn of makerFns) fn(m);
+    }).catch((err) => console.warn(`[studio] no maker: ${(err as Error).message}`));
     reporter = new ActivityReporter({ send: report, held: () => e.held });
     conn = studioConnection({ onEvent: handle });
     conn.start();
@@ -101,6 +131,9 @@ export function syncStudio(on: boolean): void {
     // Stopping the connection lets go of every held key, through `handle`, so the screen's
     // held keys are released too; the engine is still there to hear it.
     conn?.stop();
+    maker?.stop();
+    maker = null;
+    for (const fn of makerFns) fn(null);
     reporter?.stop();
     void engine?.close();
     conn = null;

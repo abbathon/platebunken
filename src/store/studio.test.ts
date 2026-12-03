@@ -1,0 +1,99 @@
+/**
+ * What the studio keeps: his chop and his tracks (studio.ts, plan §9).
+ *
+ *   node --test src/store/
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { openStore } from "./db.ts";
+import { ensureProfile } from "./crate.ts";
+import {
+  TRACKS_KEPT, chopAudio, chopById, clearStudio, currentChop, deleteTrack, saveChop, saveTrack, studioCounts, track, tracks,
+  validEvents, validSlices,
+} from "./studio.ts";
+
+const HIM = "child_a", OTHER = "child_b";
+function store() {
+  const db = openStore(":memory:");
+  ensureProfile(db, HIM, "child A");
+  ensureProfile(db, OTHER, "child B");
+  return db;
+}
+const SLICES = Array.from({ length: 16 }, (_, i) => ({ start: i * 10, end: i * 10 + 10 }));
+const pcm = (n = 320) => new Uint8Array(n).fill(7);
+const later = () => new Promise((r) => setTimeout(r, 2));
+
+test("a chop is saved, and the newest is the one on bank 2", async () => {
+  const db = store();
+  const a = saveChop(db, HIM, 44100, SLICES, pcm());
+  await later();
+  const b = saveChop(db, HIM, 48000, SLICES, pcm());
+  assert.equal(currentChop(db, HIM)!.id, b.id);
+  assert.equal(currentChop(db, HIM)!.rate, 48000);
+  assert.deepEqual(currentChop(db, HIM)!.slices, SLICES);
+  assert.equal(chopById(db, HIM, a.id), null, "the old chop, played by no track, is gone");
+  assert.deepEqual([...chopAudio(db, HIM, b.id)!.slice(0, 2)], [7, 7]);
+});
+
+test("chops belong to one child", () => {
+  const db = store();
+  const a = saveChop(db, HIM, 44100, SLICES, pcm());
+  assert.equal(currentChop(db, OTHER), null);
+  assert.equal(chopAudio(db, OTHER, a.id), null);
+});
+
+test("an old chop stays while a track plays it, and goes with the track", async () => {
+  const db = store();
+  const a = saveChop(db, HIM, 44100, SLICES, pcm());
+  const t = saveTrack(db, HIM, { chopId: a.id, bpm: 100, lengthS: 5, events: [] });
+  await later();
+  saveChop(db, HIM, 44100, SLICES, pcm());
+  assert.ok(chopById(db, HIM, a.id), "kept for the track");
+  assert.ok(deleteTrack(db, HIM, t.id));
+  assert.equal(chopById(db, HIM, a.id), null);
+});
+
+test("a track keeps its events and a chop id only if the chop is his", () => {
+  const db = store();
+  const theirs = saveChop(db, OTHER, 44100, SLICES, pcm());
+  const events = [{ t: 0, k: "pad" as const, b: 0 as const, i: 3, v: 0.8 }, { t: 0.5, k: "key" as const, n: 60, v: 1, on: true }];
+  const m = saveTrack(db, HIM, { chopId: theirs.id, bpm: 96, lengthS: 4, events });
+  assert.equal(m.chopId, null);
+  assert.deepEqual(track(db, HIM, m.id)!.events, events);
+  assert.equal(track(db, OTHER, m.id), null);
+});
+
+test("only the newest tracks are kept", async () => {
+  const db = store();
+  for (let i = 0; i < TRACKS_KEPT + 3; i++) saveTrack(db, HIM, { chopId: null, bpm: 100, lengthS: i + 1, events: [] });
+  const list = tracks(db, HIM);
+  assert.equal(list.length, TRACKS_KEPT);
+  assert.equal(list[0].lengthS, TRACKS_KEPT + 3, "newest first");
+});
+
+test("the parent clears everything for one child", () => {
+  const db = store();
+  const a = saveChop(db, HIM, 44100, SLICES, pcm());
+  saveTrack(db, HIM, { chopId: a.id, bpm: 100, lengthS: 3, events: [] });
+  saveChop(db, OTHER, 44100, SLICES, pcm());
+  assert.deepEqual(studioCounts(db, HIM), { chop: true, tracks: 1 });
+  assert.deepEqual(clearStudio(db, HIM), { chops: 1, tracks: 1 });
+  assert.deepEqual(studioCounts(db, HIM), { chop: false, tracks: 0 });
+  assert.ok(currentChop(db, OTHER));
+});
+
+test("slices are checked: sixteen, ordered, inside the audio", () => {
+  assert.deepEqual(validSlices(SLICES, 160), SLICES);
+  assert.equal(validSlices(SLICES, 100), null);
+  assert.equal(validSlices(SLICES.slice(1), 160), null);
+  assert.equal(validSlices([...SLICES.slice(1), { start: 5, end: 5 }], 160), null);
+  assert.equal(validSlices("nope", 160), null);
+});
+
+test("events are checked one by one", () => {
+  assert.deepEqual(validEvents([{ t: 1, k: "pad", b: 1, i: 15, v: 1 }], 2), [{ t: 1, k: "pad", b: 1, i: 15, v: 1 }]);
+  assert.equal(validEvents([{ t: 3, k: "pad", b: 1, i: 1, v: 1 }], 2), null, "after the end");
+  assert.equal(validEvents([{ t: 1, k: "pad", b: 3, i: 1, v: 1 }], 2), null, "no bank 4");
+  assert.equal(validEvents([{ t: 1, k: "key", n: 60, v: 1 }], 2), null, "a key needs on/off");
+  assert.equal(validEvents([{ t: 1, k: "boom" }], 2), null);
+});

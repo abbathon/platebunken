@@ -13,10 +13,24 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - Ready for the JP-1 (`docs/research/12-jp1-midi.md`): its maker's name (KUWEE) is recognised,
   and a hit echoed on a second USB port is played once. The pad map is unchanged; it matches the
   sister JP-MINI's measured map. A checklist for the day it arrives is in the research note.
-- Groundwork for the chop (plan §9): with the studio on, the visualiser feed keeps the last
-  12 seconds of the record in memory (`kiosk_tape_seconds`) and hands them to the page on
-  request, and `studio/chop.ts` cuts them into sixteen pad sounds where the beats hit. Not wired
-  to the screen yet.
+- The studio makes music (plan §9), with four keys under the cover and a grid key under the
+  banks:
+  - **Chop** (scissors): the last 8 seconds of the record playing on this kiosk are cut into
+    sixteen pad sounds where the beats hit and put on bank 2; the record's tempo is read from
+    them. The audio comes from the visualiser feed, which (with the studio on) keeps the last
+    12 s in memory (`kiosk_tape_seconds`). Nothing is downloaded from the streaming service.
+  - **Loop**: one bar of sixteen steps at the record's tempo (100 bpm with no record). Every pad
+    he hits lands on its nearest step and plays each time round. Off clears it, and a loop left
+    alone for three minutes stops itself.
+  - **Grid**: the sixteen on-screen pads become the loop's steps for the sound he last hit; a tap
+    sets or clears a step, and the step sounding now is ringed.
+  - **Record** (red dot) and **his tracks** (discs): what he plays is saved as his own track (up
+    to 3 minutes, his newest 30 kept) and plays back from a shelf of discs. A track holds what he
+    played, not audio, so the record he played along to is never in it.
+  - His chop and tracks are kept per profile on the server (schema v8, tables `studio_chop` and
+    `studio_track`), and /admin → Oppsett shows them with a button to clear them.
+  - The clock is Tone.js (MIT), the page's first runtime dependency. It loads only when the studio
+    is on (its own chunk), so the record player without the studio is unchanged.
 
 ## [0.9.14] — 2026-12-02
 

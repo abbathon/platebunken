@@ -13,7 +13,9 @@ import { numeralFace, numeralVars } from "../../theme/fonts.ts";
 import { speaker, speakerConfig, speakerPlayers, deviceInfo, speakerNow, lastCommandAt,
   type PlayerOption, type DeviceInfo, type SpeakerPosition } from "./speaker";
 import { syncVisualiser } from "./visualiser";
-import { onStudioActivity, onStudioEvent, studioActive, studioInput, syncStudio } from "./studio/index.ts";
+import {
+  onStudioActivity, onStudioEcho, onStudioEvent, onStudioMaker, studioActive, studioInput, studioMaker, syncStudio,
+} from "./studio/index.ts";
 import { ScreenState, entersStudio, recordDisplay } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
 
@@ -1271,7 +1273,17 @@ function studioView(): StudioScreen {
     state: studioState,
     onPad: (bank, index) => studioInput({ kind: "pad", bank, index, velocity: 0.85 }),
     onCover: () => { if (state.now) openAlbum(state.now.album); },
+    // Making music (plan §9). Each goes to the maker if it has loaded; before that, nothing.
+    onMake: {
+      chop: () => studioMaker()?.chopRecord() ?? Promise.resolve(false),
+      loop: () => studioMaker()?.toggleLoop(),
+      grid: () => studioMaker()?.toggleGrid(),
+      record: () => studioMaker()?.toggleRecord(),
+      track: (id) => studioMaker()?.playTrack(id),
+      step: (i) => studioMaker()?.gridTap(i),
+    },
   });
+  studioScreen.maker(studioMaker()?.view() ?? null);
   // The quiet return to the crate (§4.4), started with the first studio screen and not before.
   setInterval(() => {
     if (state.view.name !== "studio") return;
@@ -1312,6 +1324,21 @@ onStudioEvent((ev) => {
 });
 // He started or stopped playing: the disc ducks, pauses or comes back out.
 onStudioActivity(() => syncStudioScreen());
+
+// The loop and his tracks: their hits light the machine, but never bring the studio up.
+onStudioEcho((ev) => {
+  const hit = studioState.apply(ev);
+  if (state.view.name !== "studio" || !studioScreen) return;
+  lastStudioAt = Date.now();   // a loop he is listening to keeps the studio up
+  if (hit) studioScreen.hit(hit);
+  else studioScreen.wake();
+});
+let unwatchMaker: (() => void) | null = null;
+onStudioMaker((m) => {
+  unwatchMaker?.();
+  unwatchMaker = m ? m.onChange(() => studioScreen?.maker(m.view())) : null;
+  studioScreen?.maker(m?.view() ?? null);
+});
 
 // ── keyboard: the primary input ───────────────────────────────────
 //

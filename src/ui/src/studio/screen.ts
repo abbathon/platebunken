@@ -25,8 +25,15 @@
  *
  * This module draws from ScreenState (screen-state.ts) and owns no sound: a pad tapped here goes
  * to `onPad`, which main.ts sends through the studio core like a hit from the JP-1.
+ *
+ * Making music (plan §9, maker.ts) adds four keys under the cover — chop the record, loop, record
+ * his own track, his tracks — and a fourth key under the banks, the grid. In the grid the
+ * sixteen pads are the loop's sixteen steps, read like a page (top-left first), for the sound he
+ * last hit; a tap sets or clears a step and the step sounding now is ringed. His tracks open as a
+ * shelf of discs over the pads; a tap plays one, a second tap stops it.
  */
 import type { Bank } from "./midi.ts";
+import type { MakerView } from "./maker.ts";
 import {
   BANK_SHAPES, KEY_COUNT, KEY_LO, MAX_BURSTS, PulseGate, ScreenState, isBlack, knobTone, padAt,
   type Hit, type RecordDisplay, type RecordMode,
@@ -38,6 +45,16 @@ export interface StudioScreenOptions {
   onPad: (bank: Bank, index: number) => void;
   /** The cover was pressed: open that record's number line. */
   onCover: () => void;
+  /** The making-music keys (maker.ts). Missing until the maker has loaded. */
+  onMake?: {
+    chop(): Promise<boolean>;
+    loop(): void;
+    grid(): void;
+    record(): void;
+    track(id: string): void;
+    /** A step tapped in the grid, 0 = top-left. */
+    step(i: number): void;
+  };
 }
 
 export interface StudioModel {
@@ -55,6 +72,8 @@ export interface StudioScreen {
   hit(h: Hit): void;
   /** Something changed in the state without a hit (a knob, a key let go): draw it. */
   wake(): void;
+  /** Draw the loop, grid, take and shelf; null hides the making-music keys. */
+  maker(v: MakerView | null): void;
 }
 
 // ── drawings ──────────────────────────────────────────────────────
@@ -108,6 +127,22 @@ const MARK = svg("0 0 64 64", `<g fill="currentColor"><rect x="3" y="50" width="
 
 const STRING_Y = (i: number) => 12 + i * 19;
 
+/** The making-music keys, drawn: scissors, a loop, the record dot, a stack of his discs, a grid. */
+const MAKE_SVG = {
+  chop: `<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"><circle cx="18" cy="46" r="9"/><circle cx="46" cy="46" r="9"/><path d="M24 39 48 8M40 39 16 8"/></g>`,
+  loop: `<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 36a20 20 0 0 1 34-17l4 4"/><path d="M52 28a20 20 0 0 1-34 17l-4-4"/><path d="M50 10v13H37M14 54V41h13"/></g>`,
+  rec: `<circle cx="32" cy="32" r="17"/>`,
+  mine: `<circle cx="24" cy="34" r="18" opacity=".45"/><circle cx="38" cy="30" r="20"/><circle class="ft" cx="38" cy="30" r="5"/>`,
+  grid: [0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3].map((c) => `<rect x="${8 + c * 13}" y="${8 + r * 13}" width="9" height="9" rx="2.5"/>`)).join(""),
+} as const;
+
+/** A track's disc colour, from its id: the same track is always the same disc. */
+const discHue = (id: string): number => {
+  let x = 0;
+  for (const ch of id) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
+  return x % 360;
+};
+
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, html = ""): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   e.className = cls;
@@ -160,7 +195,30 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     modebar.append(s);
     return s;
   });
-  rec.append(mark, sleeve, modebar);
+  const makebar = h("div", "makebar");
+  const makeBtn = (id: keyof typeof MAKE_SVG, label: string, fn: () => void) => {
+    const b = h("button", `make make--${id}`, svg("0 0 64 64", MAKE_SVG[id]));
+    b.type = "button";
+    b.setAttribute("aria-label", label);
+    onPress(b, fn);
+    return b;
+  };
+  const chopBtn = makeBtn("chop", "Klipp platen", () => {
+    if (!o.onMake) return;
+    void o.onMake.chop().then((ok) => {
+      if (ok) { S.setBank(1); paintBank(); return; }
+      // Nothing to cut (no record on this kiosk): the key shakes once. No message, no blame.
+      chopBtn.removeAttribute("data-no");
+      void chopBtn.offsetWidth;
+      chopBtn.setAttribute("data-no", "");
+    });
+  });
+  const loopBtn = makeBtn("loop", "Løkke", () => o.onMake?.loop());
+  const recBtn = makeBtn("rec", "Ta opp", () => o.onMake?.record());
+  const mineBtn = makeBtn("mine", "Mine låter", () => { shelfOpen = !shelfOpen; paintShelf(); });
+  makebar.append(chopBtn, loopBtn, recBtn, mineBtn);
+  makebar.hidden = true;
+  rec.append(mark, sleeve, modebar, makebar);
 
   // Knobs: turned on the JP-1, mirrored here. Never turned by a finger.
   const knobsM = h("section", "sm sm-knobs");
@@ -184,18 +242,33 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     banks.append(x);
     return x;
   });
-  const grid = h("div", "pads");
+  const gridBtn = h("button", "bank bank--grid", svg("0 0 64 64", MAKE_SVG.grid));
+  gridBtn.type = "button";
+  gridBtn.setAttribute("aria-label", "Rutenett");
+  gridBtn.hidden = true;
+  onPress(gridBtn, () => o.onMake?.grid());
+  banks.append(gridBtn);
+  const gridEl = h("div", "pads");
   const pads: HTMLElement[] = new Array(16);
+  const padOfStep: HTMLElement[] = new Array(16);
+  let grid = false;
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
     const i = padAt(r, c);
     const p = h("button", "pad", `<i class="pad__glyph"></i>`);
     p.type = "button";
     p.setAttribute("aria-label", `Pad ${i + 1}`);
-    onPress(p, () => o.onPad(S.bank, i));
+    const step = r * 4 + c;   // the grid reads like a page: top-left is the first step
+    onPress(p, () => (grid && o.onMake ? o.onMake.step(step) : o.onPad(S.bank, i)));
     pads[i] = p;
-    grid.append(p);
+    padOfStep[step] = p;
+    gridEl.append(p);
   }
-  padsM.append(banks, grid);
+  // His tracks: a shelf of discs laid over the pads while it is open.
+  const shelf = h("div", "shelf");
+  shelf.hidden = true;
+  let shelfOpen = false;
+  let shelfIds = "";
+  padsM.append(banks, gridEl, shelf);
 
   // Guitar and microphone: drawn, in their places, inert until their sound paths exist.
   const gtr = h("section", "sm sm-gtr");
@@ -271,6 +344,57 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   let recordId: string | null = null;
   let display: RecordDisplay = "off";
   const last = { pad: new Float32Array(16).fill(-1), key: new Float32Array(KEY_COUNT).fill(-1), knob: new Float32Array(8).fill(-1), v: new Float32Array(8).fill(-1) };
+
+  let mv: MakerView | null = null;
+
+  function paintShelf(): void {
+    const tracks = mv?.tracks ?? [];
+    shelf.hidden = !shelfOpen || !mv;
+    mineBtn.toggleAttribute("data-on", shelfOpen);
+    const ids = tracks.map((t) => t.id).join(",");
+    if (ids !== shelfIds || shelf.childElementCount === 0) {
+      shelfIds = ids;
+      if (tracks.length === 0) {
+        const e = h("span", "mine-empty", svg("0 0 100 100", `<circle class="rim" cx="50" cy="50" r="46"/><circle class="dot" cx="50" cy="50" r="14"/>`));
+        e.setAttribute("aria-hidden", "true");
+        shelf.replaceChildren(e);
+      } else shelf.replaceChildren(...tracks.map((t) => {
+        const d = h("button", "mine-disc", svg("0 0 100 100",
+          `<circle cx="50" cy="50" r="48"/><circle class="ft" cx="50" cy="50" r="15"/><circle cx="50" cy="50" r="3"/>`));
+        d.type = "button";
+        d.dataset.id = t.id;
+        d.style.setProperty("--hue", String(discHue(t.id)));
+        d.setAttribute("aria-label", "Låten min");
+        onPress(d, () => o.onMake?.track(t.id));
+        return d;
+      }));
+    }
+    for (const d of Array.from(shelf.children) as HTMLElement[]) d.toggleAttribute("data-on", d.dataset.id === mv?.playing);
+  }
+
+  function paintMaker(): void {
+    const v = mv;
+    makebar.hidden = !v;
+    gridBtn.hidden = !v;
+    grid = Boolean(v?.grid);
+    root.toggleAttribute("data-grid", grid);
+    if (!v) { paintShelf(); return; }
+    chopBtn.toggleAttribute("data-busy", v.chopping);
+    loopBtn.toggleAttribute("data-on", v.looping);
+    recBtn.toggleAttribute("data-on", v.recording);
+    gridBtn.toggleAttribute("data-on", v.grid);
+    if (grid) {
+      // The grid's sound decides the colour: its bank is the one up.
+      if (S.bank !== v.sound.bank) { S.setBank(v.sound.bank); paintBank(); }
+      for (let st = 0; st < 16; st++) {
+        padOfStep[st].toggleAttribute("data-step", v.row[st]);
+        padOfStep[st].toggleAttribute("data-now", st === v.step);
+      }
+    } else {
+      for (const p of padOfStep) { p.removeAttribute("data-step"); p.removeAttribute("data-now"); }
+    }
+    paintShelf();
+  }
 
   function paintBank(): void {
     root.dataset.bank = String(S.bank);
@@ -459,5 +583,9 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     },
     hit,
     wake: kick,
+    maker(v) {
+      mv = v;
+      paintMaker();
+    },
   };
 }

@@ -722,6 +722,10 @@ const ADMIN_HTML = `<!doctype html>
           <button type="button" data-v="50">50 %</button>
           <button type="button" data-v="75">75 %</button>
         </div>
+        <div id="kset-made" hidden>
+          <p class="kset-fact" id="kset-made-fact"></p>
+          <button class="btn" type="button" id="kset-made-clear">Slett klippet og låtene hans</button>
+        </div>
       </div>
       <p class="kset-fact" id="kset-volume"></p>
       <p class="plan-status" id="kset-status" role="status"></p>
@@ -2445,6 +2449,7 @@ const ADMIN_HTML = `<!doctype html>
       segPaint($("kset-mode"), s.studioRecordMode);
       segPaint($("kset-duck"), String(s.studioDuckPercent));
     }
+    paintMade(s.studioAvailable && s.studioEnabled);
     var v = $("kset-volume");
     v.textContent = "";
     v.appendChild(document.createTextNode("Volum: starter på "));
@@ -2453,6 +2458,34 @@ const ADMIN_HTML = `<!doctype html>
     v.appendChild(el("b", null, s.volumeCeiling));
     v.appendChild(document.createTextNode(" av 100. Det er en sikkerhetsgrense satt på serveren, og den endres ikke herfra."));
   }
+  // What the studio keeps (plan §9): his chop of a record and his own tracks. Shown as a fact,
+  // with the one way to clear it; the clear asks for a second tap, never a dialog.
+  var madeArmed = null;
+  function paintMade(on) {
+    var box = $("kset-made");
+    box.hidden = !on;
+    if (!on) return;
+    getJSON(ksetPath("/api/studio/admin")).then(function (c) {
+      var f = $("kset-made-fact");
+      f.textContent = (c.chop ? "Han har klippet en plate til pad-bank 2" : "Ingen klipp ennå") + ", og " +
+        (c.tracks === 1 ? "én egen låt" : c.tracks + " egne låter") + ". Lagret på serveren, aldri delt.";
+      $("kset-made-clear").hidden = !c.chop && !c.tracks;
+    }, function () { box.hidden = true; });
+  }
+  $("kset-made-clear").addEventListener("click", function () {
+    var b = $("kset-made-clear");
+    if (!madeArmed) {
+      b.textContent = "Trykk igjen for å slette";
+      madeArmed = setTimeout(function () { madeArmed = null; b.textContent = "Slett klippet og låtene hans"; }, 4000);
+      return;
+    }
+    clearTimeout(madeArmed); madeArmed = null;
+    b.textContent = "Slett klippet og låtene hans";
+    fetch(ksetPath("/api/studio/admin"), { method: "DELETE" }).then(function (r) {
+      kset.status.textContent = r.ok ? "Slettet. Bank 2 har dyrelydene igjen når siden lastes på nytt." : sayError("Ikke slettet. ", "HTTP " + r.status);
+      paintMade(true);
+    }, function (e) { kset.status.textContent = sayError("Ikke slettet. ", e.message); });
+  });
   function segPaint(seg, val) {
     Array.prototype.forEach.call(seg.children, function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-v") === val ? "true" : "false"); });
   }
