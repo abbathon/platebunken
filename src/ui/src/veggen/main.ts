@@ -32,6 +32,7 @@ import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, recentRecords, se
 import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
 import { UNDO_MS, hangBack, stepIn, takeDown } from "./logic.ts";
 import { ownRows, shelfOf } from "./logic.ts";
+import { chartShape, chartTiles, type ChartTile } from "./logic.ts";
 import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
@@ -96,6 +97,8 @@ const state = {
   /** Her own shelves under the wall (store/wallShelves.ts). */
   own: [] as api.OwnShelf[],
   ownMax: 4,
+  /** "Topplista · Pop" as the server last gave it (server/chart.ts). Empty: no row. */
+  chart: [] as api.ChartItem[],
   /** Where focus was before the palette opened, by key. */
   returnTo: null as string | null,
 };
@@ -361,6 +364,57 @@ function recentTile(): string {
 }
 
 /**
+ * "Topplista · Pop": the server's list (server/chart.ts), a sleeve per place with its number
+ * on it. Enter plays (a record from the top, a song's record from that song), F hangs the
+ * record on her wall, I is its page, O reads it. Just the list: nothing says what is new or
+ * which way anything moved. With no list there is no row.
+ */
+let topTiles: ChartTile[] = [];
+function chartRow(): string {
+  topTiles = chartTiles(state.chart, wallAlbums());
+  if (!topTiles.length) return "";
+  return `<section class="vg-sec vg-sec--chart" data-section="top" aria-labelledby="vg-h-top">
+    <div class="vg-chart__head"><h2 class="vg-h" id="vg-h-top">Topplista · Pop</h2>
+      <p class="vg-chart__hint"><kbd>Enter</kbd> spill<span aria-hidden="true"> · </span><kbd>F</kbd> fest på veggen</p></div>
+    <div class="vg-charts">${topTiles.map((t, i) => {
+      // Her wall's own copy when it hangs there: that one has the track list for its page.
+      byUri.set(t.album.uri, { kind: "album", album: albumOnWall(wallAlbums(), t.album) });
+      return `<button class="vg-chart" type="button" data-nav data-key="${esc(t.key)}" data-top="${i}" data-play="${esc(t.album.uri)}"
+          aria-label="Nummer ${t.place}: ${esc(t.title)} – ${esc(t.sub)}${t.pinned ? ". På veggen" : ""}"${!t.from && isPlaying(t.album.uri) ? " data-playing" : ""}>
+        <span class="vg-chart__art">${art(t.album.cover, t.album.title, "small")}<span class="vg-chart__n" aria-hidden="true">${t.place}</span>${t.pinned ? `<span class="vg-chart__on" aria-hidden="true">${I.check}</span>` : ""}</span>
+        <span class="vg-chart__name" data-detail="${esc(t.album.uri)}">${esc(t.title)}</span>
+        <span class="vg-chart__by">${esc(t.sub)}</span></button>`;
+    }).join("")}</div></section>`;
+}
+
+/** Enter on a place: the record from the top, or the song's record from that song. */
+function playTop(i: number): void {
+  const t = topTiles[i];
+  if (t) play(t.album.uri, t.from);
+}
+
+/** F on a place, or the button on its page: the record goes on her wall, as from search. */
+function pinTop(t: ChartTile | undefined): void {
+  if (!t) return;
+  if (t.pinned) { toastLine("Den henger på veggen"); return; }
+  pin(t.album);
+  renderLower();
+  toastLine("Festet på veggen");
+}
+
+/** The list changes a few times a day at most, and never under her: see recentChanged. */
+let topStale = false;
+const inTop = () => !!(document.activeElement as HTMLElement | null)?.closest(".vg-sec--chart");
+async function refreshChart(): Promise<void> {
+  const c = await api.chart();
+  if (!c) return; // unreachable: the row she has stays
+  const before = chartShape(topTiles);
+  state.chart = c;
+  if (chartShape(chartTiles(c, wallAlbums())) === before) return;
+  if (inTop()) topStale = true; else renderLower();
+}
+
+/**
  * Her own shelves: a row each, named by her, of records from her wall. The name is hers, so it
  * is escaped like everything else that was typed. The pen beside it opens the name again; an
  * empty shelf says how a record gets onto it.
@@ -467,12 +521,14 @@ function renderLower(): void {
     lower.innerHTML = ownTiles() + row(doorTile(), songsTile()) +
       row(recentTile(), radio.length ? `<section class="vg-sec vg-sec--radio" data-section="radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
+      row(chartRow()) +
       (listening.length ? `<section class="vg-sec vg-sec--listen" data-section="listen" aria-labelledby="vg-h-listen">
         <h2 class="vg-h" id="vg-h-listen">${podcast.length && audiobook.length ? "Hørespill, podkast og bøker" : podcast.length ? "Hørespill og podkast" : "Lydbøker"}</h2>
         <div class="vg-listens">${listening.map(listenTile).join("")}</div></section>` : "");
   });
   lower.hidden = false;
   recentStale = false;
+  topStale = false;
 }
 
 /**
@@ -485,7 +541,7 @@ function recentChanged(): void {
   if (recentRecords(historyItems).map((a) => a.uri).join("|") === recentShape) return;
   if (inRecent()) recentStale = true; else renderLower();
 }
-home.addEventListener("focusin", () => { if (recentStale && !inRecent()) renderLower(); });
+home.addEventListener("focusin", () => { if ((recentStale && !inRecent()) || (topStale && !inTop())) renderLower(); });
 
 // ── now playing ──────────────────────────────────────────────────────
 const shown = (): NowPlaying => (state.hope && Date.now() < state.hope.until ? state.hope.np : state.np);
@@ -673,6 +729,7 @@ function pin(r: SearchAlbum): void {
       r.pinned = false;
       state.pending = state.pending.filter((p) => p.album.uri !== r.uri);
       renderWall();
+      renderLower();
       renderResults();
       return;
     }
@@ -840,7 +897,8 @@ function readAloud(): void {
   const d = el?.dataset ?? {};
   const np = shown();
   let what: { uri: string; track?: number } | null = null;
-  if (d.songPlay) what = { uri: d.songPlay };
+  if (d.top !== undefined) what = topTiles[Number(d.top)]?.read ?? null;
+  else if (d.songPlay) what = { uri: d.songPlay };
   else if (d.artist) what = { uri: d.artist };
   else if (d.song) { const i = d.song.lastIndexOf("#"); what = { uri: d.song.slice(0, i), track: Number(d.song.slice(i + 1)) }; }
   else if (d.hist) { const h = historyItems[Number(d.hist)]; if (h) what = h.n !== null ? { uri: h.album, track: h.n } : { uri: h.album }; }
@@ -1141,7 +1199,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
@@ -1188,6 +1246,12 @@ app.addEventListener("click", (e) => {
   if (t.dataset.pin) {
     const r = [...state.results, ...(state.artistView?.albums ?? [])].find((x) => x.uri === t.dataset.pin);
     if (r) { keepSearch(state.q); pin(r); renderResults(); }
+    return;
+  }
+  if (t.dataset.top !== undefined) return playTop(Number(t.dataset.top));
+  if (t.dataset.pinTop) {
+    pinTop(topTiles.find((x) => x.album.uri === t.dataset.pinTop));
+    if (sheet?.kind === "detail") { renderSheet(); sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus(); }
     return;
   }
   if (t.dataset.play) {
@@ -1260,6 +1324,12 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "z" || e.key === "Z") { e.preventDefault(); hangUp(); return; }
+  // F on a place in Topplista hangs that record on her wall.
+  if (e.key === "f" || e.key === "F") {
+    const i = (document.activeElement as HTMLElement | null)?.dataset.top;
+    if (i !== undefined) { e.preventDefault(); pinTop(topTiles[Number(i)]); }
+    return;
+  }
   if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
   if (e.key === "o" || e.key === "O") { e.preventDefault(); readAloud(); return; }
   if ((plan || wx || note) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
@@ -1591,7 +1661,11 @@ function trackList(a: WallAlbum): string {
 
 /** What she can do with a record of her own, under its play button. Only for one on her wall. */
 function albumActions(a: WallAlbum): string {
-  if (!onWall(a.uri)) return "";
+  // A record from Topplista that is not on her wall yet: its page can hang it up.
+  if (!onWall(a.uri)) {
+    return topTiles.some((t) => t.album.uri === a.uri && !t.pinned)
+      ? `<div class="vg-acts"><button class="vg-act" type="button" data-nav data-key="s:pin" data-pin-top="${esc(a.uri)}">${I.plus}<span>Fest på veggen</span></button></div>` : "";
+  }
   const on = shelfOf(state.own, a.uri);
   const chips = state.own.map((s) => `<button class="vg-act" type="button" data-nav data-key="s:shelf:${s.id}" data-shelf-place="${s.id}" aria-pressed="${s.id === on}">${s.id === on ? I.check : I.shelf}<span>${esc(s.name)}</span></button>`).join("")
     + (state.own.length < state.ownMax ? `<button class="vg-act" type="button" data-nav data-key="s:newshelf" data-shelf-new>${I.plus}<span>Ny hylle</span></button>` : "");
@@ -2602,6 +2676,9 @@ void (async () => {
   setInterval(() => { if (!document.hidden && sheet?.kind !== "shelf") void refreshOwn(); }, 60_000);
   void api.canSay().then((ok) => { canRead = ok; });
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
+  // Often, though the list changes rarely: asking is also what lets her play it after a restart.
+  void refreshChart();
+  setInterval(() => { if (!document.hidden) void refreshChart(); }, 10 * 60_000);
   void refreshPlan();
   void refreshStars();
   void refreshNote();
