@@ -14,8 +14,10 @@ import { speaker, speakerConfig, speakerPlayers, deviceInfo, speakerNow, lastCom
   type PlayerOption, type DeviceInfo, type SpeakerPosition } from "./speaker";
 import { syncVisualiser } from "./visualiser";
 import {
-  onStudioActivity, onStudioEcho, onStudioEvent, onStudioMaker, studioActive, studioInput, studioMaker, syncStudio,
+  activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setPremiere,
+  startGame, stopGame, studioActive, studioInput, studioMaker, syncStudio, type GameUi,
 } from "./studio/index.ts";
+import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, recordDisplay } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
 
@@ -1272,6 +1274,7 @@ function studioView(): StudioScreen {
   studioScreen = createStudioScreen({
     state: studioState,
     onPad: (bank, index) => studioInput({ kind: "pad", bank, index, velocity: 0.85 }),
+    onKey: (note, on) => studioInput({ kind: "key", note, velocity: on ? 0.8 : 0, on }),
     onCover: () => { if (state.now) openAlbum(state.now.album); },
     // Making music (plan §9). Each goes to the maker if it has loaded; before that, nothing.
     onMake: {
@@ -1281,8 +1284,13 @@ function studioView(): StudioScreen {
       record: () => studioMaker()?.toggleRecord(),
       track: (id) => studioMaker()?.playTrack(id),
       step: (i) => studioMaker()?.gridTap(i),
+      game: (id) => {
+        if (activeGame() === id) stopGame();
+        else if (studioScreen) startGame(id as GameId, gameUi(studioScreen));
+      },
     },
   });
+  paintGames();
   studioScreen.maker(studioMaker()?.view() ?? null);
   // The quiet return to the crate (§4.4), started with the first studio screen and not before.
   setInterval(() => {
@@ -1333,6 +1341,20 @@ onStudioEcho((ev) => {
   if (hit) studioScreen.hit(hit);
   else studioScreen.wake();
 });
+/** What a game shows goes to the studio screen (studio/index.ts GameUi). */
+const gameUi = (s: StudioScreen): GameUi => ({
+  target: (p, b) => s.target(p, b), targetKeys: (n) => s.targetKeys(n), turn: (x) => s.turn(x),
+  stage: (el) => s.stage(el), bloom: () => s.bloom(), setBank: (b) => s.setBank(b),
+});
+
+/** The shelf's games: the parent's choice, narrowed to the hardware plugged in now. */
+function paintGames(): void {
+  const enabled = state.settings.studioGames ?? [];
+  setPremiere(enabled.includes("premiere"));
+  studioScreen?.games(availableGames(enabled).map((g) => ({ id: g.id, label: g.label, icon: g.icon })), activeGame());
+}
+onStudioGames(paintGames);
+
 let unwatchMaker: (() => void) | null = null;
 onStudioMaker((m) => {
   unwatchMaker?.();
@@ -1652,6 +1674,9 @@ function render() {
   syncStudio(state.settings.studioEnabled === true);
   // The parent turned the studio off while it was up: back to the crate, not to a dead machine.
   if (state.view.name === "studio" && state.settings.studioEnabled !== true) state.view = { name: "crate" };
+  // A game is the studio's: leaving the studio ends it. The parent's choice may have changed too.
+  if (state.view.name !== "studio" && activeGame()) stopGame();
+  paintGames();
   const oldList = app.querySelector<HTMLElement>(".tracks");
   const keep = oldList && app.querySelector(".np") ? { album: String(oldList.dataset.album), top: oldList.scrollTop } : null;
   app.replaceChildren();

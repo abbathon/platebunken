@@ -58,6 +58,19 @@ export type VisMode = (typeof VIS_MODES)[number];
 export const STUDIO_RECORD_MODES = ["mix", "duck", "pause"] as const;
 export type StudioRecordMode = (typeof STUDIO_RECORD_MODES)[number];
 
+/**
+ * The studio's games (plan §9b, research/14), each the parent's to switch on. None is on by
+ * default: off, the studio is free play and never asks him anything (plan §2d). A game that is
+ * on still shows only when its hardware is there (the page decides that).
+ */
+export const STUDIO_GAMES = [
+  "ekko", "kjempe", "lysjakt", "venter", "rutenett", "huske", "gjok", "duett", "premiere", "folg",
+] as const;
+export type StudioGame = (typeof STUDIO_GAMES)[number];
+
+/** A Home Assistant light entity id. Stored, never committed: it names a room. */
+export const isLightEntity = (x: unknown): x is string => typeof x === "string" && /^light\.[a-z0-9_]{1,64}$/.test(x);
+
 /** How far `duck` lowers the record, as a percentage of its volume. */
 export const DUCK_PERCENTS = [25, 50, 75] as const;
 export type DuckPercent = (typeof DUCK_PERCENTS)[number];
@@ -87,6 +100,10 @@ export interface StoredSettings {
   studioEnabled: boolean;
   studioRecordMode: StudioRecordMode;
   studioDuckPercent: DuckPercent;
+  /** The games the parent switched on. Empty: free play only. */
+  studioGames: StudioGame[];
+  /** The room light some games may brighten and colour (HA), or null for none. */
+  studioLight: string | null;
   sources: { listenbrainz: boolean; lastfm: boolean; deezer: boolean; charts: boolean };
   /** The MA player the crate plays to. Null means "whatever .env says". */
   playerId: string | null;
@@ -135,6 +152,8 @@ export const DEFAULTS: StoredSettings = {
   studioEnabled: false,
   studioRecordMode: "mix",
   studioDuckPercent: 50,
+  studioGames: [],
+  studioLight: null,
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   playerId: null,
   playerName: null,
@@ -176,6 +195,10 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
       ? s.studioRecordMode as StudioRecordMode : DEFAULTS.studioRecordMode,
     studioDuckPercent: (DUCK_PERCENTS as readonly number[]).includes(s.studioDuckPercent as number)
       ? s.studioDuckPercent as DuckPercent : DEFAULTS.studioDuckPercent,
+    // Only known games, each once, in the canonical order: a stray value switches nothing on.
+    studioGames: Array.isArray(s.studioGames)
+      ? STUDIO_GAMES.filter((g) => (s.studioGames as unknown[]).includes(g)) : [],
+    studioLight: isLightEntity(s.studioLight) ? s.studioLight : null,
     sources: {
       listenbrainz: bool(src.listenbrainz, true),
       lastfm: bool(src.lastfm, true),
@@ -217,6 +240,8 @@ export function wireSettings(db: DatabaseSync, profileId?: string) {
     themes: isDefaultProfile(profileId) ? CRATE_THEMES : WALL_THEMES,
     /** The studio's record guard acts on the default profile's speaker only (app.ts, studio.ts). */
     studioAvailable: isDefaultProfile(profileId),
+    /** What the studio games can reach: a room light (HA), and a voice for "Premiere". */
+    studioHa: { light: config.haLight !== null, voice: config.haSpeech !== null },
     /**
      * The child gate's four digits, so the page does not carry its own copy. Sending it is not
      * a leak: it was already compiled into the bundle, and it is a child gate — see config.ts.

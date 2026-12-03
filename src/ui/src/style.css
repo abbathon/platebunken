@@ -1087,9 +1087,9 @@ body[data-vis] .np__art .cover {
 .studio__dev {
   position: relative; height: 100%; border-radius: 30px; overflow: hidden;
   display: grid; gap: var(--line); background: var(--seam);
-  grid-template-columns: calc(var(--cs) + 62px) auto minmax(0, 1fr);
-  grid-template-rows: var(--knobs-h) 1fr 1fr var(--keys-h);
-  grid-template-areas: "rec knobs gtr" "rec pads gtr" "rec pads mic" "keys keys keys";
+  grid-template-columns: calc(var(--cs) + 62px) minmax(0, 1fr);
+  grid-template-rows: var(--knobs-h) 1fr var(--keys-h);
+  grid-template-areas: "rec knobs" "rec pads" "keys keys";
 }
 .studio .sm { position: relative; background: var(--body); min-width: 0; min-height: 0; }
 /* Between the face and the record: a shape flying in passes behind the sleeve, never over it. */
@@ -1147,21 +1147,14 @@ body[data-vis] .np__art .cover {
 .studio .disc__hole { fill: var(--bg); }
 @keyframes studio-spin { to { transform: rotate(360deg); } }
 
-/* The record mode, the parent's: shown as state, never pressed. */
-.studio .modebar { display: flex; gap: 10px; align-self: stretch; justify-content: center; pointer-events: none; }
-.studio .modebar__slot {
-  width: 58px; height: 46px; border-radius: 12px; display: grid; place-items: center;
-  color: var(--seam); background: var(--well); transition: color 200ms, background 200ms;
-}
-.studio .modebar__slot svg { width: 40px; height: 40px; fill: currentColor; }
-.studio .modebar__slot[data-on] { color: var(--on-k); background: var(--k1); }
 
 /* Making music (plan §9): chop, loop, record, his tracks. Keys he presses, so ≥ 76 px; they wrap
    two by two where the column is narrow. Lit as solid keys, like the bank that is up. Record is
    the one red on the machine, because red-for-recording is what every recorder he will meet says. */
 .studio { --rec: oklch(0.63 0.2 27); }
-/* Two by two, always: the same four places on every screen size. */
-.studio .makebar { display: grid; grid-template-columns: repeat(2, var(--target)); gap: 10px; justify-content: center; align-self: stretch; }
+/* Three by two, always: the same places on every screen size. */
+.studio .makebar { display: grid; grid-template-columns: repeat(3, var(--target)); gap: 10px; justify-content: center; align-self: stretch; }
+.studio .make[hidden] { display: none; }
 .studio .makebar[hidden] { display: none; }
 .studio .make {
   --mc: var(--k1);
@@ -1186,7 +1179,7 @@ body[data-vis] .np__art .cover {
 }
 
 /* Knobs: turned on the JP-1 and mirrored here. A value arc and a pointer, coloured by job. */
-.studio .sm-knobs { grid-area: knobs; display: flex; align-items: center; justify-content: space-between; padding: 0 26px; }
+.studio .sm-knobs { grid-area: knobs; display: flex; align-items: center; justify-content: center; gap: 48px; padding: 0 26px; }
 .studio .knob { --kc: var(--print); --l: 0; --v: 0; width: calc(var(--ps) * 0.57); aspect-ratio: 1; }
 .studio .knob[data-tone="k1"] { --kc: var(--k1); }
 .studio .knob[data-tone="k2"] { --kc: var(--k2); }
@@ -1272,41 +1265,11 @@ body[data-vis] .np__art .cover {
   background: color-mix(in oklab, var(--on-k) calc(min(1, var(--l) * 1.6) * 100%), var(--bk));
 }
 
-/* Guitar and microphone. In their places now, so nothing moves when they arrive; inert and
-   dimmed until their sound paths exist, because a control that makes no sound must not look
-   as if it should. So they have no key body yet: the amps' waves and the voices' faces are
-   printed on the module face as legends, in the places their keys will take. */
 .studio .sm[data-inert] > * { opacity: 0.4; }
 .studio .sm[data-inert] button { pointer-events: none; }
 .studio .sm[data-inert] .amp, .studio .sm[data-inert] .voice { background: none; --ft: var(--body); }
 
-.studio .sm-gtr { grid-area: gtr; display: flex; flex-direction: column; justify-content: center; gap: 26px; padding: 26px 34px; }
-.studio .strings { height: calc(var(--ps) * 1.36); }
-.studio .strings svg { width: 100%; height: 100%; overflow: visible; }
-.studio .str { fill: none; stroke: var(--print); stroke-linecap: round; vector-effect: non-scaling-stroke; }
-.studio .amps { display: flex; justify-content: space-between; gap: 12px; }
-.studio .amp {
-  display: grid; place-items: center; flex: none;
-  width: max(var(--target), calc(var(--ps) * 1.14)); aspect-ratio: 1; border: 0; padding: 0; border-radius: 50%;
-  background: var(--well); color: var(--print);
-}
-.studio .amp svg { width: 56%; height: 56%; }
 
-.studio .sm-mic { grid-area: mic; display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 0 34px; }
-.studio .grille {
-  flex: none; width: min(calc(var(--ps) * 1.7), 100%); aspect-ratio: 1; border-radius: 50%;
-  background-color: var(--well);
-  background-image: radial-gradient(circle, var(--seam) 2.4px, transparent 3px);
-  background-size: 12px 12px; background-position: center;
-}
-.studio .voices { display: grid; grid-template-columns: repeat(2, max(var(--target), calc(var(--ps) * 0.93))); gap: 12px; }
-.studio .voice {
-  --ft: var(--well);
-  display: grid; place-items: center; aspect-ratio: 1; border: 0; padding: 0; border-radius: 22px;
-  background: var(--well); color: var(--print);
-}
-.studio .voice svg { width: 74%; height: 74%; fill: currentColor; }
-.studio .voice .ft { fill: var(--ft); }
 
 /* The keyboard: display only. The Yamaha is the instrument. */
 .studio .sm-keys { grid-area: keys; padding: 22px 30px 26px var(--home-w); }
@@ -1314,7 +1277,7 @@ body[data-vis] .np__art .cover {
   content: ""; position: absolute; inset: 14px 22px 18px calc(var(--home-w) - 8px);
   border-radius: 14px; background: var(--well);
 }
-.studio .kbd { --kgap: 4px; --bw: 2.7%; position: relative; width: 100%; height: 100%; pointer-events: none; }
+.studio .kbd { --kgap: 4px; --bw: 2.7%; position: relative; width: 100%; height: 100%; touch-action: none; }
 .studio .key { --l: 0; position: absolute; top: 0; }
 .studio .key--w {
   bottom: 0; border-radius: 0 0 10px 10px;
@@ -1336,4 +1299,51 @@ body[data-vis] .np__art .cover {
   .studio .disc svg { animation: none; }
   .studio .pad, .studio .bank, .studio .sleeve__empty svg { transform: none; transition: none; }
   .studio .pad::after { display: none; }
+}
+
+/* ── the studio games (studio/games/games.ts, plan §9b) ──────────────────
+   Pictures, never words. A game's key sits at the top of his shelf; the one running is a solid
+   key, as everywhere on the machine. Lights say where (a ring on the pad or key to hit); the
+   sound says when, so the ring breathes slowly rather than flashing on the beat. */
+.studio .shelf__games { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 14px; }
+.studio .shelf[data-mode="tracks"] .shelf__games, .studio .shelf[data-mode="games"] .shelf__discs { display: none; }
+.studio .shelf__games[hidden] { display: none; }
+.studio .shelf__discs { display: contents; }
+.studio .game {
+  width: max(var(--target), calc(var(--ps) * 0.86)); aspect-ratio: 1; border: 0; padding: 14px; border-radius: 18px;
+  background: var(--well); color: var(--k3);
+}
+.studio .game svg { width: 100%; height: 100%; fill: currentColor; }
+.studio .game .ft { fill: var(--well); }
+.studio .game[data-on] { background: var(--k3); color: var(--on-k); }
+.studio .game[data-on] .ft { fill: var(--k3); }
+.studio .make--games { --mc: var(--k3); }
+.studio .make--games[data-game] { box-shadow: inset 0 0 0 4px var(--k3); }
+
+.studio[data-tbank="0"] .pad[data-target] { --tc: var(--k1); }
+.studio[data-tbank="1"] .pad[data-target] { --tc: var(--k2); }
+.studio[data-tbank="2"] .pad[data-target] { --tc: var(--k3); }
+.studio .pad[data-target] { box-shadow: 0 0 0 6px var(--tc, var(--key-w)); animation: game-ring 1.6s ease-in-out infinite alternate; }
+.studio .key[data-target] { box-shadow: inset 0 -26px 0 0 var(--k3); animation: game-ring 1.6s ease-in-out infinite alternate; }
+@keyframes game-ring { to { filter: brightness(1.25); } }
+
+/* Søskenduett: whose turn it is, as a frame round that instrument's module. */
+.studio[data-turn="pads"] .sm-pads, .studio[data-turn="keys"] .sm-keys { box-shadow: inset 0 0 0 6px var(--k2); }
+
+/* A game's picture, in the record's window. */
+.studio .game-stage { display: grid; place-items: center; width: 100%; height: 100%; --v: 0.4; }
+.studio .game-stage svg { width: 86%; height: 86%; }
+.studio .game-stage .ft { fill: var(--well); }
+.studio .game-kjempe .g-giant { fill: var(--k1); transform-origin: 34px 82px; transition: transform 220ms var(--ease), opacity 300ms; }
+.studio .game-kjempe .g-mouse { fill: var(--k2); transform-origin: 76px 84px; transition: transform 220ms var(--ease), opacity 300ms; }
+.studio .game-kjempe[data-asks="giant"] .g-mouse, .studio .game-kjempe[data-asks="mouse"] .g-giant { opacity: 0.35; }
+.studio .game-kjempe[data-size="giant"] .g-giant { transform: scale(calc(1 + var(--v) * 0.25)) translateY(-4px); }
+.studio .game-kjempe[data-size="mouse"] .g-mouse { transform: scale(1.25) rotate(-6deg); }
+.studio .game-gjok .bird { fill: var(--k3); transform-origin: 50px 84px; transform: scale(calc(0.85 + var(--v) * 0.3)); transition: transform 120ms; }
+.studio .game-gjok .beak { fill: var(--k1); transform-origin: 66px 36px; transition: transform 120ms; }
+.studio .game-gjok[data-sings] .beak { transform: rotate(-14deg); }
+.studio .game-gjok[data-hears] .bird { filter: brightness(1.2); }
+@media (prefers-reduced-motion: reduce) {
+  .studio .pad[data-target], .studio .key[data-target] { animation: none; }
+  .studio .game-stage * { transition: none; }
 }

@@ -61,6 +61,7 @@ import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
 import { alarmChoice, alarmParent, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
+import { createStudioLight, type StudioLight } from "./studioLight.ts";
 import {
   CHOP_MAX_BYTES, TRACK_MAX_S, chopAudio, chopById, clearStudio, currentChop, saveChop, saveTrack, studioCounts, track as studioTrack,
   tracks as studioTracks, validEvents, validSlices,
@@ -118,6 +119,8 @@ export interface AppDeps {
   };
   /** The alarm loop (alarmRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
   alarm?: AlarmRunner;
+  /** The studio games' room light (studioLight.ts). The server reads HA_URL and PLATEBUNKEN_HA_TOKEN. */
+  studioLight?: StudioLight;
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -131,6 +134,14 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const lyrics = createLyrics();
   const speech = deps.speech ?? createSpeech(config.haSpeech);
   const alarm = deps.alarm ?? createAlarmRunner(db, speech);
+  const studioLight = deps.studioLight ?? createStudioLight(config.haLight);
+  /**
+   * "Plata venter" (plan §9b): while that game runs, the record plays only while he plays —
+   * the guard pauses it whatever the parent's mode, for as long as the page keeps saying so.
+   */
+  let waitGameUntil = 0;
+  /** "Premiere" never twice in a row: the server remembers when it last ran. */
+  let lastPremiereAt = 0;
   const notePin = createPinGuard(config.notePin);
   /*
    * The parent's login (adminSession.ts). The signing secret lives in the store, created on
@@ -154,6 +165,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   };
   /** What a voice sounds like, for "Prøv" in /admin. */
   const VOICE_SAMPLE = "Hei! Sånn høres denne stemmen ut.";
+  /** "Premiere": what the voice says before his loop plays on. No name: the repo carries none. */
+  const PREMIERE_TEXT = "Og nå: en helt ny låt, rett fra studioet!";
 
   /**
    * The default profile is PROFILE_ID, as it has been since schema v1. `index.ts` makes sure
@@ -180,7 +193,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const recordGuard = createRecordGuard({
     settings: () => {
       const s = loadSettings(db);
-      return { enabled: s.studioEnabled, mode: s.studioRecordMode, duckPercent: s.studioDuckPercent };
+      const waiting = Date.now() < waitGameUntil;
+      return { enabled: s.studioEnabled, mode: waiting ? "pause" : s.studioRecordMode, duckPercent: s.studioDuckPercent };
     },
     target: speaker.target,
     player: speaker.playerNow,
@@ -962,8 +976,36 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        */
       if (route === "/api/studio/activity" && method === "POST") {
         const payload = await body(req);
+        if (payload.game === "venter" && loadSettings(db).studioGames.includes("venter")) waitGameUntil = Date.now() + 15_000;
+        if (payload.game === "none") waitGameUntil = 0;
         if (speaker.canPlay()) recordGuard.activity(payload.playing === true);
         return json(res, 200, { ok: true });
+      }
+
+      /*
+       * The games' room light and "Premiere" (plan §9b). Both only for a game the parent switched
+       * on, on a light the parent chose; both answer 200 whatever HA does, because the page must
+       * never wait on, or show, a light.
+       */
+      if (route === "/api/studio/light" && method === "POST") {
+        const s = loadSettings(db);
+        const p = await body(req);
+        if (!s.studioEnabled || !s.studioLight || !s.studioGames.some((g) => g === "kjempe" || g === "premiere")) return json(res, 200, { ok: false });
+        if (p.restore === true) await studioLight.restore(s.studioLight);
+        else if (typeof p.level === "number") studioLight.level(s.studioLight, p.level);
+        return json(res, 200, { ok: true });
+      }
+      if (route === "/api/studio/premiere" && method === "POST") {
+        const s = loadSettings(db);
+        if (!s.studioEnabled || !s.studioGames.includes("premiere")) return json(res, 200, { ok: false });
+        if (Date.now() - lastPremiereAt < 20 * 60_000) return json(res, 200, { ok: false, reason: "not twice in a row" });
+        lastPremiereAt = Date.now();
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        const url = client ? await speech.audioUrl(PREMIERE_TEXT, voiceOf(profileId)) : null;
+        const ok = url !== null && client !== null && await announce(client, out, url, noteLevel(null, 7, config.volume.ceiling));
+        if (s.studioLight) void studioLight.party(s.studioLight);
+        return json(res, 200, { ok });
       }
 
       /*

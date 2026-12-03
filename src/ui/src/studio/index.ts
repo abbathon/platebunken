@@ -18,6 +18,7 @@ import type { StudioEvent } from "./midi.ts";
 import { setExtraSource } from "../visualiser.ts";
 import { loadSamples } from "./samples.ts";
 import { createMaker, type Maker } from "./maker.ts";
+import { GAMES, type Devices, type Game, type GameDef, type GameHost, type GameId } from "./games/games.ts";
 
 let engine: StudioEngine | null = null;
 let conn: StudioConnection | null = null;
@@ -65,12 +66,15 @@ export const studioActive = (): boolean => reporter?.active ?? false;
 
 let lastActive = false;
 
+/** "Plata venter" is running: every report says so, and the server pauses the record for it. */
+let waitGame = false;
+
 /** Fire and forget, like every speaker call: the child never waits on the server. */
 function report(playing: boolean): void {
   void fetch("/api/studio/activity", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ playing }),
+    body: JSON.stringify(waitGame ? { playing, game: "venter" } : { playing }),
     // So the last "idle" still goes out when the page is being torn down.
     keepalive: true,
   }).catch(() => {});
@@ -82,10 +86,165 @@ function report(playing: boolean): void {
 
 function handle(ev: StudioEvent): void {
   if (!engine) return;
-  engine.play(ev);
-  maker?.played(ev);
+  // A game may take a hit for itself (Lysrutenett: the pads set steps instead of playing).
+  const taken = game?.g.capture?.(ev) ?? false;
+  if (!taken) {
+    engine.play(ev);
+    maker?.played(ev);
+  }
+  game?.g.input?.(ev);
   if (ev.kind === "pad" || (ev.kind === "key" && ev.on)) reporter?.played();
   for (const fn of eventListeners) fn(ev);
+}
+
+// ── the games (games/games.ts, plan §9b) ─────────────────────────────
+
+let devices: Devices = { pads: false, keys: false, mic: false };
+let game: { id: GameId; g: Game } | null = null;
+const gameFns = new Set<() => void>();
+const gamesChanged = () => { for (const fn of gameFns) fn(); };
+
+/** Hear when a game starts or stops, or what is plugged in changes. */
+export function onStudioGames(fn: () => void): () => void {
+  gameFns.add(fn);
+  return () => gameFns.delete(fn);
+}
+
+/** The games the parent switched on whose hardware is here now, in their fixed order. */
+export const availableGames = (enabled: readonly string[]): GameDef[] =>
+  engine ? GAMES.filter((g) => enabled.includes(g.id) && g.needs(devices)) : [];
+export const activeGame = (): GameId | null => game?.id ?? null;
+
+/** What a game shows, which only the screen can do. main.ts passes the studio screen's. */
+export type GameUi = Pick<GameHost, "target" | "targetKeys" | "turn" | "stage" | "bloom" | "setBank">;
+
+let lightAt = 0;
+const post = (url: string, payload: unknown) => void fetch(url, {
+  method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
+}).catch(() => {});
+
+/** The microphone's loudness, frame by frame, on the engine's own context. Never played out. */
+async function listen(onLevel: (rms: number) => void): Promise<(() => void) | null> {
+  const e = engine;
+  if (!e || !navigator.mediaDevices?.getUserMedia) return null;
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
+  } catch { return null; }
+  const src = e.ctx.createMediaStreamSource(stream);
+  const an = e.ctx.createAnalyser();
+  an.fftSize = 1024;
+  src.connect(an);   // to the analyser only: his voice is measured, not played back
+  const buf = new Float32Array(an.fftSize);
+  let raf = 0;
+  const tick = () => {
+    an.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const x of buf) sum += x * x;
+    onLevel(Math.sqrt(sum / buf.length));
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  return () => {
+    cancelAnimationFrame(raf);
+    src.disconnect();
+    for (const t of stream.getTracks()) t.stop();
+  };
+}
+
+function hostFor(ui: GameUi): GameHost | null {
+  const e = engine, m = maker;
+  if (!e || !m) return null;
+  const echo = (ev: StudioEvent, when?: number) => {
+    const ms = when === undefined ? 0 : Math.max(0, (when - e.ctx.currentTime) * 1000);
+    setTimeout(() => { for (const fn of echoListeners) fn(ev); }, ms);
+  };
+  return {
+    ...ui,
+    now: () => e.ctx.currentTime,
+    bpm: () => m.view().bpm,
+    pad(bank, index, velocity, when) {
+      e.pad(bank, index, velocity, when);
+      echo({ kind: "pad", bank, index, velocity }, when);
+    },
+    key(note, velocity, on, when) {
+      if (on) e.keyOn(note, velocity, when);
+      else e.keyOff(note, when);
+      echo({ kind: "key", note, velocity, on }, when);
+    },
+    addLayer: (hits) => m.addHits(hits),
+    grid: (on) => m.setGrid(on),
+    gridStep: (step) => m.gridTap(step),
+    light(level) {
+      // The server spaces the changes too; this only saves it a request per hit.
+      if (performance.now() - lightAt < 250) return;
+      lightAt = performance.now();
+      post("/api/studio/light", { level });
+    },
+    lightRestore: () => post("/api/studio/light", { restore: true }),
+    waitGame(on) {
+      waitGame = on;
+      if (!on) post("/api/studio/activity", { playing: false, game: "none" });
+    },
+    listen,
+    devices: () => devices,
+    rand: Math.random,
+  };
+}
+
+/** Start a game (stopping any other). Nothing if the studio is off or the game is not here. */
+export function startGame(id: GameId, ui: GameUi): void {
+  stopGame();
+  const def = GAMES.find((g) => g.id === id);
+  const host = hostFor(ui);
+  if (!def || !host || !def.needs(devices)) return;
+  game = { id, g: def.start(host) };
+  gamesChanged();
+}
+
+export function stopGame(): void {
+  if (!game) return;
+  const g = game.g;
+  game = null;
+  g.stop();
+  gamesChanged();
+}
+
+function setDevices(d: Partial<Devices>): void {
+  devices = { ...devices, ...d };
+  // A game whose instrument was pulled out stops; the others carry on.
+  if (game && !GAMES.find((x) => x.id === game!.id)!.needs(devices)) stopGame();
+  gamesChanged();
+}
+
+const checkMic = () => {
+  void navigator.mediaDevices?.enumerateDevices?.().then((list) => {
+    setDevices({ mic: list.some((d) => d.kind === "audioinput") });
+  }).catch(() => {});
+};
+
+// ── Premiere (research/14 #9): his loop, left playing, gets announced, now and then ──
+
+let premiereOn = false;
+let premiereTimer: ReturnType<typeof setInterval> | null = null;
+let premiered = false;
+
+/** The parent's switch for "Premiere". The server also keeps it from coming twice in a row. */
+export function setPremiere(on: boolean): void {
+  premiereOn = on;
+}
+
+function watchPremiere(): void {
+  if (premiereTimer) return;
+  premiereTimer = setInterval(() => {
+    const left = maker?.loopLeftFor() ?? -1;
+    if (left < 0) { premiered = false; return; }
+    // He built a loop and stepped back to listen: once per loop, unannounced.
+    if (premiereOn && !premiered && left > 12) {
+      premiered = true;
+      post("/api/studio/premiere", {});
+    }
+  }, 2000);
 }
 
 /** An event from the studio screen itself: a pad tapped on screen. Nothing when the studio is off. */
@@ -121,7 +280,10 @@ export function syncStudio(on: boolean): void {
       for (const fn of makerFns) fn(m);
     }).catch((err) => console.warn(`[studio] no maker: ${(err as Error).message}`));
     reporter = new ActivityReporter({ send: report, held: () => e.held });
-    conn = studioConnection({ onEvent: handle });
+    conn = studioConnection({ onEvent: handle, onDevices: (d) => setDevices(d) });
+    checkMic();
+    navigator.mediaDevices?.addEventListener?.("devicechange", checkMic);
+    watchPremiere();
     conn.start();
     setExtraSource((bands, wave) => e.readBands(bands, wave));
     addEventListener("pointerdown", wake, { capture: true, passive: true });
@@ -130,6 +292,9 @@ export function syncStudio(on: boolean): void {
     setExtraSource(null);
     // Stopping the connection lets go of every held key, through `handle`, so the screen's
     // held keys are released too; the engine is still there to hear it.
+    stopGame();
+    navigator.mediaDevices?.removeEventListener?.("devicechange", checkMic);
+    if (premiereTimer) { clearInterval(premiereTimer); premiereTimer = null; }
     conn?.stop();
     maker?.stop();
     maker = null;
