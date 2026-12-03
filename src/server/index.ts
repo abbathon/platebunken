@@ -28,7 +28,8 @@ import { BACKUP_HOUR, existingBackups, backupDir, runBackup } from "./backup.ts"
 import { enabledSources } from "../curate/worker.ts";
 import { sweepTracks } from "./tracks.ts";
 import { validPin } from "./pinGuard.ts";
-import { config, listenbrainzTokens, maConfigured } from "./config.ts";
+import { config, listenbrainzTokens, maConfigured, roomCeilings } from "./config.ts";
+import { ceilingFor } from "./ceiling.ts";
 import { createApp } from "./app.ts";
 import { createPlayGate } from "./playGate.ts";
 import { canPlay, closeMa, ma, restoreTarget, routeListensWith, target } from "./speaker.ts";
@@ -138,7 +139,7 @@ function announce(): void {
     // actually be used, and printing the env var here made the boot log disagree with the
     // settings screen — on a deployment where the env var is empty by design, it printed
     // nothing at all and looked like a missing value.
-    console.log(`  speaker  ${target()} via ${config.ma.baseUrl}, ceiling ${config.volume.ceiling}/100`);
+    console.log(`  speaker  ${target()} via ${config.ma.baseUrl}, ceiling ${ceilingFor(db)}/100`);
   } else if (!config.ma.host || !config.ma.token) {
     console.warn(`  ! no MA_HOST or MA_TOKEN: the crate will run SILENT.`);
   } else {
@@ -165,6 +166,16 @@ function announce(): void {
       console.warn(`  ! ${a.profileId} shares ${a.playerId} with ${first.profileId}; its listens there are not tracked. Pick another speaker.`);
     }
   }
+  /**
+   * A room with its own ceiling (VOLUME_CEILING__<ID>, config.ts) is said, and so is every
+   * doubt about one: a typo here is a child's room at the wrong loudness, and nothing else
+   * would show it.
+   */
+  const rooms = roomCeilings(config.volume.ceiling, config.volume.roomCeilings, listProfiles(db).map((p) => p.id));
+  for (const [id, c] of rooms.ceilings) {
+    if (c !== config.volume.ceiling) console.log(`  ceiling  ${id}: ${c}/100 in its own room (VOLUME_CEILING is ${config.volume.ceiling})`);
+  }
+  for (const w of rooms.warnings) console.warn(`  ! ${w}`);
   if (!process.env.VOLUME_CEILING) {
     console.warn(`  ! VOLUME_CEILING is not set; defaulting to ${config.volume.ceiling}. It is a hearing-safety`);
     console.warn(`    limit and must come from an SPL measurement at the pillow, not from this default.`);

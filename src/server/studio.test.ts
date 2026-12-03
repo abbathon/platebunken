@@ -54,7 +54,7 @@ function rig(opts: { mode?: StudioRecordMode; enabled?: boolean; state?: "playin
     setVolume: async (_id, level) => { if (fail) throw new Error("MA is down"); calls.push(`volume ${level}`); player.volume = level; },
     pause: async () => { if (fail) throw new Error("MA is down"); calls.push("pause"); player.state = "paused"; },
     resume: async () => { if (fail) throw new Error("MA is down"); calls.push("resume"); player.state = "playing"; },
-    ceiling: 50,
+    ceiling: () => 50,
     persist: (p) => { stored = p; },
     setTimeout: c.setTimeout,
     clearTimeout: c.clearTimeout,

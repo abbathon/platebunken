@@ -6,7 +6,8 @@
  *               freeze watch turns the display on within a minute.
  *   light       the wall's sunrise, read by the page from GET /api/alarm (lightFullAt).
  *   sound       her record or station on her player, from MA level 1 up to her level over a
- *               minute (fadeLevel), never above the ceiling. No choice made: a spoken chime.
+ *               minute (fadeLevel), never above her room's ceiling (ceiling.ts). No choice
+ *               made: a spoken chime.
  *               Her choice is asked of the play gate again as it rings (playGate.ts): what was
  *               blocked or taken off her shelf since she chose is not played, and she gets the
  *               spoken chime instead.
@@ -25,6 +26,7 @@ import { GRACE_MS, fadeLevel, initialAlarm, nextRing, step, type AlarmPhase, typ
 import { alarmConfig } from "../alarm/store.ts";
 import { getProfile, listProfiles } from "../store/profiles.ts";
 import { config, maConfigured } from "./config.ts";
+import { ceilingFor, startFor } from "./ceiling.ts";
 import { commandState, queueCommand } from "./kioskCommands.ts";
 import { machinesNow } from "./machine.ts";
 import { load } from "./settings.ts";
@@ -119,7 +121,7 @@ export function createAlarmRunner(
     try {
       const url = await speech.audioUrl(GREETING, voiceOf(pid));
       if (!url) return log(pid, "no greeting audio (speech is off or failed)");
-      await room.announce(player, url, noteLevel(null, 7, config.volume.ceiling));
+      await room.announce(player, url, noteLevel(null, 7, ceilingFor(db, pid)));
     } catch (e) {
       log(pid, `greeting: ${(e as Error).message}`);
     }
@@ -143,7 +145,7 @@ export function createAlarmRunner(
     const before = await room.playerNow(player).catch(() => null);
     const restore = before?.volume ?? null;
     // Her level is what her speaker was left at, but never so low that she would not hear it.
-    const herLevel = Math.max(restore ?? config.volume.start, noteLevel(null, 7, config.volume.ceiling));
+    const herLevel = Math.max(restore ?? startFor(db, pid), noteLevel(null, 7, ceilingFor(db, pid)));
     if (source && !(await allowed(pid, source))) {
       log(pid, `${source} is not allowed on this wall (any more); greeting instead`);
       source = null;
@@ -155,7 +157,7 @@ export function createAlarmRunner(
       sounds.set(pid, { player, since: now, herLevel, restore });
     } catch (e) {
       log(pid, `could not play ${source}: ${(e as Error).message}; greeting instead`);
-      if (restore !== null) await room.setVolume(player, restore).catch(() => {});
+      if (restore !== null) await room.setVolume(player, Math.min(restore, ceilingFor(db, pid))).catch(() => {});
       await greet(pid, player);
     }
   }
@@ -171,7 +173,8 @@ export function createAlarmRunner(
         await new Promise((r) => setTimeout(r, FADE_OUT_STEP_MS));
       }
       await room.pause(s.player);
-      if (s.restore !== null) await room.setVolume(s.player, s.restore);
+      // What her speaker was at before, but not above her ceiling if something else left it there.
+      if (s.restore !== null) await room.setVolume(s.player, Math.min(s.restore, ceilingFor(db, pid)));
     } catch (e) {
       log(pid, `fade out: ${(e as Error).message}`);
     }
@@ -230,7 +233,7 @@ export function createAlarmRunner(
     // The fade up, one step per tick while it rings.
     const s = sounds.get(pid);
     if (s && r.state.phase === "ringer") {
-      await room.setVolume(s.player, fadeLevel(now - s.since, s.herLevel, config.volume.ceiling)).catch(() => {});
+      await room.setVolume(s.player, fadeLevel(now - s.since, s.herLevel, ceilingFor(db, pid))).catch(() => {});
     }
   }
 

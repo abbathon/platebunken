@@ -5,6 +5,16 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- A volume ceiling per room: `VOLUME_CEILING__<PROFILE ID>` in `.env` (optional). One
+  `VOLUME_CEILING` served both children's rooms, and the same level is not the same loudness on
+  two speakers. A room with its own variable stops at it everywhere a level is set: the volume
+  blocks, the start of a record, the parent's volume from the phone, notes read aloud, the
+  alarm's fade and greeting, and the number the page shows. Not set: `VOLUME_CEILING`, as
+  before. A value that is not a whole number, or a variable two profile ids map to, never makes
+  a room louder than `VOLUME_CEILING`; the boot log says so. Set in `.env` and not on a settings
+  screen, like `VOLUME_CEILING`: it comes from a measurement at the pillow.
+
 ### Fixed
 - A hung Music Assistant never holds more than one of his play commands at a time. MA's log for
   2026-12-03 showed every play_media waiting 30 s on a stuck playback lock and then going ahead
