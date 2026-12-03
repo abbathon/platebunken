@@ -18,6 +18,7 @@ import type { Bank, StudioEvent } from "./midi.ts";
 import { samplePads, type PadKit } from "./synth.ts";
 import { chop, decodeTape, render, CHOP_SECONDS, type Slice } from "./chop.ts";
 import { DEFAULT_BPM, Pattern, STEPS, Take, estimateBpm, quantize, stepSeconds, type TakeEvent } from "./pattern.ts";
+import { createTrackPlayer, type LoadedTrack } from "./playback.ts";
 
 const TAPE_URL = "ws://127.0.0.1:8786";
 const TAPE_TIMEOUT_MS = 4000;
@@ -105,9 +106,13 @@ function fetchTape(): Promise<ArrayBuffer | null> {
 
 export async function createMaker(engine: StudioEngine): Promise<Maker> {
   const Tone: ToneModule = await import("tone");
+  // Tone wraps the engine's AudioContext in a Context of its own, with a ticker (a worker and
+  // timers) that runs until it is disposed. One is made each time the studio is turned on, so
+  // this one is kept, and `stop()` disposes it: the old one never ticks on behind the new.
   Tone.setContext(engine.ctx);
+  const toneCtx = Tone.getContext();
   // Less lookahead than Tone's default, so a hit added just before its step is not missed.
-  Tone.getContext().lookAhead = 0.05;
+  toneCtx.lookAhead = 0.05;
   const transport = Tone.getTransport();
   const draw = Tone.getDraw();
 
@@ -206,57 +211,38 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
   })();
 
   // ── playing a track back ───────────────────────────────────────
-  let playback: { timer: ReturnType<typeof setInterval>; id: string } | null = null;
-
-  function stopPlayback(): void {
-    if (!playback) return;
-    clearInterval(playback.timer);
-    playback = null;
-    engine.allOff();
-    v.playing = null;
-    changed();
-  }
-
-  async function playTrack(id: string): Promise<void> {
-    if (v.playing === id) { stopPlayback(); return; }
-    stopPlayback();
-    let t: { chopId: string | null; events: TakeEvent[]; lengthS: number };
-    let chopMeta: { id: string; rate: number; slices: Slice[] } | null = null;
-    try {
+  // The newest tap wins, and each playback owns its timer: playback.ts.
+  type Loaded = LoadedTrack & { kit2: PadKit | undefined };
+  const player = createTrackPlayer<Loaded>({
+    now: () => ctx.currentTime,
+    async load(id) {
       const r = await fetch(`/api/studio/tracks/${encodeURIComponent(id)}`);
-      if (!r.ok) return;
-      const got = (await r.json()) as { track: typeof t; chop: typeof chopMeta };
-      t = got.track;
-      chopMeta = got.chop;
-    } catch { return; }
-    // Bank 2 in a track means the chop that was on bank 2 when he made it.
-    let kit2: PadKit | undefined = engine.kit(1);
-    if (t.chopId && t.chopId !== chopId) {
-      kit2 = kitsById.get(t.chopId) ?? (chopMeta ? (await loadChop(chopMeta)) ?? undefined : undefined);
-      if (kit2) kitsById.set(t.chopId, kit2);
-    }
-    const start = ctx.currentTime + 0.1;
-    let i = 0;
-    // A small lookahead scheduler: events within the next 200 ms are handed to the engine with
-    // their exact times, so a long track never creates all its voices at once.
-    const tick = () => {
-      const horizon = ctx.currentTime + 0.2;
-      while (i < t.events.length && start + t.events[i].t <= horizon) {
-        const e = t.events[i++], when = start + e.t;
-        if (e.k === "pad") {
-          if (e.b === 1) engine.padWith(kit2, e.i, e.v, when);
-          else engine.pad(e.b, e.i, e.v, when);
-          setTimeout(() => echo({ kind: "pad", bank: e.b, index: e.i, velocity: e.v }), Math.max(0, (when - ctx.currentTime) * 1000));
-        } else if (e.on) engine.keyOn(e.n, e.v, when);
-        else engine.keyOff(e.n, when);
+      if (!r.ok) return null;
+      const got = (await r.json()) as {
+        track: { chopId: string | null; events: TakeEvent[]; lengthS: number };
+        chop: { id: string; rate: number; slices: Slice[] } | null;
+      };
+      const t = got.track;
+      // Bank 2 in a track means the chop that was on bank 2 when he made it.
+      let kit2: PadKit | undefined = engine.kit(1);
+      if (t.chopId && t.chopId !== chopId) {
+        kit2 = kitsById.get(t.chopId) ?? (got.chop ? (await loadChop(got.chop)) ?? undefined : undefined);
+        if (kit2) kitsById.set(t.chopId, kit2);
       }
-      if (ctx.currentTime > start + t.lengthS) stopPlayback();
-    };
-    playback = { timer: setInterval(tick, 50), id };
-    v.playing = id;
-    tick();
-    changed();
-  }
+      return { events: t.events, lengthS: t.lengthS, kit2 };
+    },
+    sound(t, e, when) {
+      if (e.k === "pad") {
+        if (e.b === 1) engine.padWith(t.kit2, e.i, e.v, when);
+        else engine.pad(e.b, e.i, e.v, when);
+        setTimeout(() => echo({ kind: "pad", bank: e.b, index: e.i, velocity: e.v }), Math.max(0, (when - ctx.currentTime) * 1000));
+      } else if (e.on) engine.keyOn(e.n, e.v, when);
+      else engine.keyOff(e.n, when);
+    },
+    allOff: () => engine.allOff(),
+    changed: () => { v.playing = player.playing; changed(); },
+  });
+  const stopPlayback = () => player.stop();
 
   // ── recording a take ───────────────────────────────────────────
   async function finishTake(): Promise<void> {
@@ -376,7 +362,7 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
       changed();
     },
 
-    playTrack(id) { void playTrack(id); },
+    playTrack(id) { void player.toggle(id); },
 
     addHits(hits) {
       if (!v.looping) { v.looping = true; startClock(); }
@@ -405,6 +391,10 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
       transport.cancel();
       pattern.clear();
       v.looping = v.grid = false;
+      // Last: disposing Tone's context stops its ticker and closes the AudioContext under it,
+      // which is the engine's. The studio is going away, and the engine closes it too (a
+      // second close is refused and ignored). A maker is never used after `stop()`.
+      try { toneCtx.dispose(); } catch { /* already gone */ }
     },
   };
   return api;
