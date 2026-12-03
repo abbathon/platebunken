@@ -87,7 +87,8 @@ export interface HistoryItem {
   album: string; artist: string; albumTitle: string; cover: Cover | null;
   n: number | null; title: string; uri: string | null; at: string;
 }
-export const history = async () => (await get<{ items: HistoryItem[] }>("/api/history", { items: [] })).items;
+/** null = unreachable, which is not "nothing played": the caller keeps what it had. */
+export const history = async () => (await get<{ items: HistoryItem[] } | null>("/api/history", null))?.items ?? null;
 
 /** The words to what plays now (server/lyrics.ts); t is seconds into the song, null for plain lyrics. */
 export interface Lyrics { uri: string; synced: boolean; lines: { t: number | null; text: string }[] }

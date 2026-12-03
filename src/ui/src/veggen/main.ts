@@ -25,7 +25,7 @@ import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
 import { favouriteSongs, historyDays, isHearted, lyricAt, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
-import { heartHint, sectionJump } from "./logic.ts";
+import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -266,13 +266,28 @@ function listenTile(it: ListenItem): string {
 const KORARTI = "https://www.korarti.no/simplesaml/module.php/saml/sp/login/default-sp?ReturnTo=%2F";
 const korArti = new URLSearchParams(location.search).get("korarti") === "1";
 
+/** The games sleep from 19:00 to 07:00 with the wall's light (logic.ts, gamesAsleep). */
+const gamesAsleepNow = () => gamesAsleep(document.documentElement.dataset.lys as Light, location.search);
+/** How the door was last drawn; applyLight redraws it when the hour turns. null: not drawn yet. */
+let doorAsleep: boolean | null = null;
+
+const STAR = `<svg viewBox="0 0 24 24"><path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>`;
+const MOON = `<svg viewBox="0 0 24 24"><path d="M19.6 14.9A8.2 8.2 0 0 1 9.1 4.4a8.2 8.2 0 1 0 10.5 10.5Z"/><path d="M16.2 3.2l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7zM20.3 8.6l.4 1 1 .4-1 .4-.4 1-.4-1-1-.4 1-.4z"/></svg>`;
+
+/**
+ * The way into the games. After 19:00 it is drawn asleep (a moon, and when it wakes), so
+ * she sees it before she presses it rather than being told afterwards.
+ */
 function doorTile(): string {
+  const asleep = (doorAsleep = gamesAsleepNow());
   return `<section class="vg-sec vg-sec--door" data-section="door" aria-labelledby="vg-h-door">
     <h2 class="vg-h" id="vg-h-door">Øv og lek</h2>
     <div class="vg-doors">
-    <button class="vg-door" type="button" data-nav data-key="door:spill" data-door="spill">
-      <span class="vg-door__mark vg-door__mark--spill" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></span>
-      <span class="vg-door__txt"><b>Spill og øv</b><small>Matte, norsk og engelsk · du velger trinn</small><small class="vg-door__home"><kbd>L</kbd></small></span>
+    <button class="vg-door${asleep ? " is-asleep" : ""}" type="button" data-nav data-key="door:spill" data-door="spill">
+      <span class="vg-door__mark vg-door__mark--spill" aria-hidden="true">${asleep ? MOON : STAR}</span>
+      <span class="vg-door__txt"><b>Spill og øv</b>${asleep
+        ? `<small>Spillene sover nå</small><small class="vg-door__home">${esc(GAMES_WAKE_LINE)}</small>`
+        : `<small>Matte, norsk og engelsk · du velger trinn</small><small class="vg-door__home"><kbd>L</kbd></small>`}</span>
     </button>
     ${korArti ? `<button class="vg-door" type="button" data-nav data-key="door:korarti" data-door="korarti">
       <span class="vg-door__mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18.5a2.5 2.5 0 1 1-2-2.45V6.2l11-2.2v11.5a2.5 2.5 0 1 1-2-2.45V8.1l-7 1.4z"/></svg></span>
@@ -698,13 +713,11 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-season-yes],[data-season-no],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
   if (t.dataset.wakeSrc !== undefined) return chooseWake({ source: t.dataset.wakeSrc || null });
-  if (t.dataset.seasonYes !== undefined) return acceptSeason();
-  if (t.dataset.seasonNo !== undefined) return dismissSeason();
   if (t.dataset.volBy) return setStep(Number(t.dataset.volBy));
   if (t.dataset.closeSheet !== undefined) return closeSheet();
   if (t.dataset.detail) { e.stopPropagation(); return openSheet({ kind: "detail", uri: t.dataset.detail }); }
@@ -717,7 +730,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.heart !== undefined) return toggleHeart();
   if (t.dataset.lyricsToggle !== undefined) return toggleLyrics();
   if (t.dataset.noteSpeak !== undefined) { void speakNote(); return; }
-  if (t.dataset.openHistory !== undefined) { void openHistory(); return; }
+  if (t.dataset.openHistory !== undefined) return openHistory();
   if (t.dataset.song) return playSong(t.dataset.song);
   if (t.dataset.hist) return playHistory(Number(t.dataset.hist));
   if (t.dataset.prev !== undefined) return previous();
@@ -789,7 +802,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openSheet({ kind: "now" }); return; }
   if (e.key === "k" || e.key === "K") { e.preventDefault(); openSheet({ kind: "clock" }); return; }
   if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
-  if (e.key === "h" || e.key === "H") { e.preventDefault(); void openHistory(); return; }
+  if (e.key === "h" || e.key === "H") { e.preventDefault(); openHistory(); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
   if ((plan || wx || note) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
   if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
@@ -832,6 +845,10 @@ function applyTema(id: TemaId): void {
 
 function openTema(): void {
   if (temaOpen || state.open) return;
+  // The season's card is up and she pressed T: the picker opens on that season, already tried
+  // on the wall. Enter keeps it, Esc puts the wall back, as for any other paint.
+  const offered = document.querySelector<HTMLElement>(".vg-season")?.dataset.tema;
+  endSeason(true);
   temaOpen = true;
   temaBefore = tema;
   klokkeBefore = klokke;
@@ -855,7 +872,7 @@ function openTema(): void {
       </div>
       <footer class="vg-tema__foot"><span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> prøv</span><span><kbd>Enter</kbd> velg</span><span><kbd>Esc</kbd> angre</span></footer>
     </div>`;
-  temaHost.querySelector<HTMLElement>(`[data-pick-tema="${tema}"]`)?.focus();
+  temaHost.querySelector<HTMLElement>(`[data-pick-tema="${offered ?? tema}"]`)?.focus();
 }
 
 /** Trying a face is choosing it until Esc: the dot follows what is on the wall. */
@@ -1282,10 +1299,30 @@ function playSong(key: string): void {
 }
 
 let historyItems: api.HistoryItem[] = [];
+/** Whether the server has answered at all: until then the sheet does not claim she played nothing. */
+let historyKnown = false;
 
-async function openHistory(): Promise<void> {
-  historyItems = await api.history();
+/** The sheet opens at once with what the wall already has, and fills when the server answers. */
+function openHistory(): void {
   openSheet({ kind: "history" });
+  void refreshHistory();
+}
+
+/** Her history, asked at boot, every minute and whenever she opens it. No answer keeps the last one. */
+async function refreshHistory(): Promise<void> {
+  const items = await api.history();
+  if (!items) return;
+  const same = historyKnown && JSON.stringify(items) === JSON.stringify(historyItems);
+  const wasEmpty = !historyItems.length;
+  historyItems = items;
+  historyKnown = true;
+  if (same) return;
+  if (sheet?.kind === "history") {
+    renderSheet();
+    // It opened empty with her on the close button: now there is a first song to stand on.
+    if (wasEmpty) sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus();
+  }
+  if (sheet?.kind === "clock") renderSheet();
 }
 
 function historyBody(): string {
@@ -1301,7 +1338,7 @@ function historyBody(): string {
   return `<div class="vg-day vg-history">
     <p class="vg-sheet__kind">Hva spilte jeg?</p>
     ${days.length ? days.map((d) => `<h3 class="vg-day__h">${esc(d.label)}</h3><ol class="vg-hist__list">${d.items.map(row).join("")}</ol>`).join("")
-      : `<p class="vg-day__none">Her kommer sangene du har hørt på.</p>`}
+      : historyKnown ? `<p class="vg-day__none">Her kommer sangene du har hørt på.</p>` : ""}
   </div>`;
 }
 
@@ -1450,19 +1487,22 @@ function weekBody(): string {
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const day = plan?.days.find((x) => x.date === iso);
     const ev = plan?.events.filter((e) => e.date === iso) ?? [];
-    const hw = plan ? plan.homework.filter((h) => h.due === iso) : [];
+    const hw = plan ? homeworkDue(plan, iso) : [];
     return `<div class="vg-week__day${iso === today ? " is-today" : ""}${iso < today ? " is-past" : ""}">
       <h3 class="vg-week__h">${esc(dayName(d))} <span>${d.getDate()}.</span></h3>
       ${ev.map((e) => `<p class="vg-week__ev">${esc(e.title)}${e.time ? ` <span>kl. ${esc(e.time)}</span>` : ""}</p>`).join("")}
       ${day ? `<ul class="vg-week__list">${day.lessons.filter((l) => !l.pause).map((l) => `<li><span>${esc(l.start)}</span>${esc(l.title)}</li>`).join("")}</ul>
         ${day.ends ? `<p class="vg-week__end">Ferdig ${esc(day.ends)}</p>` : ""}` : `<p class="vg-week__none">Ingen plan</p>`}
-      ${hw.length ? `<p class="vg-week__hw">Lekse</p>` : ""}
+      ${hw.map((h) => `<p class="vg-week__hw"><b>Lekse</b>${esc(h.text)}${h.optional ? `<small>Valgfritt: ${esc(h.optional)}</small>` : ""}</p>`).join("")}
     </div>`;
   };
+  // The week's own homework is due no one day: printed once, under the week.
+  const weekly = plan ? weeklyHomework(plan, isoWeek(anchor)) : [];
   return `<div class="vg-day">
     ${dayTabs("uke")}
     <p class="vg-sheet__kind">Uke ${isoWeek(anchor)}</p>
     <div class="vg-week">${days.map(col).join("")}</div>
+    ${weekly.map((h) => `<p class="vg-week__weekly"><b>Ukelekse</b><span>${esc(h.text)}${h.optional ? `<small>Valgfritt: ${esc(h.optional)}</small>` : ""}</span></p>`).join("")}
   </div>`;
 }
 
@@ -1559,15 +1599,16 @@ async function refreshPlan(): Promise<void> {
 let spillStars: Record<string, number> = {};
 
 /**
- * The games sleep when the wall goes to dusk: after 19:00 the door says so, kindly, and opens
- * nothing. Open at 19:00 sharp, a round she is in the middle of carries on to its end.
+ * The games sleep when the wall goes to dusk: after 19:00 the door is drawn asleep (doorTile),
+ * and pressing it or L says so, kindly, and opens nothing. Open at 19:00 sharp, a round she is
+ * in the middle of carries on to its end.
  */
 function openGames(): void {
   if (spillOpen() || state.open || temaOpen) return;
   if (sheet) closeSheet();
   state.returnTo = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
-  if (document.documentElement.dataset.lys === "kveld" && new URLSearchParams(location.search).get("lys") !== "kveld") {
-    toastLine("Spillene sover nå. De våkner klokka 7.");
+  if (gamesAsleepNow()) {
+    toastLine(`Spillene sover nå. ${GAMES_WAKE_LINE}.`);
     return;
   }
   home.inert = true;
@@ -1617,51 +1658,46 @@ function toastLine(text: string): void {
   setTimeout(() => t.remove(), toastMs(text));
 }
 
-// ── seasons: offered, never imposed ──────────────────────────────────
+// ── seasons: told, never asked ───────────────────────────────────────
 const SEASON_KEY = "veggen.season-offered";
+const SEASON_MS = 20_000;
 
 /**
- * When a season turns and she is not already wearing it, the wall offers it once: a small card
- * by the theme button, "Det er jul! Vil du ha jul på veggen?". Yes paints it and keeps it; no,
- * or ignoring it for a minute, and it is not asked again this season.
+ * When a season turns and she is not already wearing it, the wall says so once: a small card
+ * by the theme button, "Det er jul. Jul-veggen ligger under Tema T". It is a statement and it
+ * goes away by itself: no buttons, no focus taken, nothing to answer (the device never asks her
+ * a question, PRODUCT.md). The season is in the picker, marked "nå", whenever she wants it;
+ * T while the card is up opens the picker on it.
  */
 function offerSeason(): void {
   const season = seasonAt(new Date());
   const id = seasonTema(season);
   const stamp = `${new Date().getFullYear()}-${season}`;
-  let asked: string | null = null;
-  try { asked = localStorage.getItem(SEASON_KEY); } catch { return; }
-  if (asked === stamp || tema === id || new URLSearchParams(location.search).has("tema")) return;
+  let told: string | null = null;
+  try { told = localStorage.getItem(SEASON_KEY); } catch { return; }
+  if (told === stamp || tema === id || new URLSearchParams(location.search).has("tema")) return;
   const name = TEMA.find((t) => t.id === id)!.name;
-  const line = season === "jul" ? "Det er jul!" : `Nå er det ${name.toLocaleLowerCase("nb")}.`;
+  const line = season === "jul" ? "Det er jul." : `Nå er det ${name.toLocaleLowerCase("nb")}.`;
   const card = document.createElement("div");
   card.className = "vg-season";
   card.dataset.tema = id;
+  // Pressing it with the mouse opens the picker too. The keyboard never lands on it.
+  card.dataset.openTema = "";
   card.setAttribute("role", "status");
   card.innerHTML = `<span class="vg-season__wall vg-swatch__wall" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
-    <span class="vg-season__txt"><b>${esc(line)}</b><small>Vil du ha ${esc(name.toLocaleLowerCase("nb"))} på veggen?</small></span>
-    <button class="vg-season__btn" type="button" data-nav data-key="season:yes" data-season-yes>Ja takk</button>
-    <button class="vg-season__btn vg-season__btn--no" type="button" data-nav data-key="season:no" data-season-no>Nei</button>`;
+    <span class="vg-season__txt"><b>${esc(line)}</b><small>${esc(name)}-veggen ligger under Tema <kbd>T</kbd></small></span>`;
   vg().append(card);
-  try { localStorage.setItem(SEASON_KEY, stamp); } catch { /* asked again next time; harmless */ }
-  setTimeout(dismissSeason, 60_000);
+  try { localStorage.setItem(SEASON_KEY, stamp); } catch { /* told again next time; harmless */ }
+  setTimeout(() => endSeason(false), SEASON_MS);
 }
-function dismissSeason(): void {
-  const card = document.querySelector(".vg-season");
+
+/** The card fades out by itself, or goes at once when she opened the picker. */
+function endSeason(now: boolean): void {
+  const card = document.querySelector<HTMLElement>(".vg-season");
   if (!card) return;
-  // Answered from the keyboard: her place goes to the theme button beside it, not to nowhere.
-  const had = card.contains(document.activeElement);
-  card.remove();
-  if (had) focus(document.querySelector<HTMLElement>("[data-open-tema]"));
-}
-function acceptSeason(): void {
-  const id = (document.querySelector<HTMLElement>(".vg-season")?.dataset.tema ?? "") as TemaId;
-  dismissSeason();
-  if (!TEMA.some((t) => t.id === id)) return;
-  tema = id;
-  applyTema(id);
-  try { localStorage.setItem(TEMA_KEY, id); } catch { /* kept for this visit */ }
-  tint();
+  if (now) { card.remove(); return; }
+  card.classList.add("is-leaving");
+  setTimeout(() => card.remove(), 900);
 }
 
 /**
@@ -1851,10 +1887,10 @@ function wakeBlock(): string {
   const src = (uri: string, title: string, pic: string, round = false) =>
     `<button class="vg-wakeset__src${round ? " is-round" : ""}" type="button" role="radio" aria-checked="${(c.source ?? "") === uri}" data-nav data-key="ws:${esc(uri)}" data-wake-src="${esc(uri)}">
       <span class="vg-wakeset__art">${pic}</span><span class="vg-wakeset__name">${esc(title)}</span></button>`;
+  // Her stations, the records Mine sanger come from and the last six she played: not the whole wall.
   const sources = [
     src("", "God morgen", `<span class="vg-wakeset__hello">${I.bell}</span>`, true),
-    ...state.shelves.radio.map((it) => src(it.uri, it.title, art(it.cover, it.title, "round"), true)),
-    ...wallAlbums().map((a) => src(a.uri, a.title, art(a.cover, a.title, "small"))),
+    ...wakeSources(state.shelves.radio, wallAlbums(), historyItems, c.source).map((s) => src(s.uri, s.title, art(s.cover, s.title, s.round ? "round" : "small"), s.round)),
   ].join("");
   return `<section class="vg-wakeset" aria-labelledby="vg-wakeset-h">
     <h3 class="vg-wakeset__h" id="vg-wakeset-h">${I.bell}<span>Vekkerklokka</span><b>${esc(alarm.time)}</b><small>${esc(ALARM_DAYS_WORDS[alarm.days] ?? alarm.days)}</small></h3>
@@ -1878,6 +1914,8 @@ function applyLight(): void {
   // A morning the alarm lit stays day, even before 07:00 when the clock alone would say dusk.
   const lit = !pinned && litMorning === d.toDateString() && d.getHours() < 12;
   document.documentElement.dataset.lys = lit ? "dag" : lightFor(location.search, d);
+  // The hour turned: the games door goes to sleep, or wakes.
+  if (doorAsleep !== null && doorAsleep !== gamesAsleepNow()) renderLower();
 }
 
 // ── boot ─────────────────────────────────────────────────────────────
@@ -1941,6 +1979,8 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void poll(); }, 2500);
   setInterval(() => { if (!document.hidden) tick(); }, 1000);
   setInterval(() => { if (!document.hidden) void refreshWall(); }, 60_000);
+  void refreshHistory();
+  setInterval(() => { if (!document.hidden) void refreshHistory(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
   void refreshPlan();
   void refreshStars();

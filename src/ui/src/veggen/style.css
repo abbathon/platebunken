@@ -383,6 +383,9 @@ kbd {
 .vg-door__txt b { font: 700 18px/1.2 Lexend, sans-serif; }
 .vg-door__txt small { max-width: 24ch; font-size: 16px; line-height: 1.3; color: var(--ink-2); }
 .vg-door__home { margin-top: 3px; }
+/* Asleep (19:00–07:00, logic.ts gamesAsleep): a moon where the star was, and everything a step back. */
+.vg-door.is-asleep .vg-door__mark--spill { background: color-mix(in oklab, var(--ink) 14%, transparent); color: var(--ink-2); }
+.vg-door.is-asleep .vg-door__txt b { color: var(--ink-2); }
 .vg-door:hover { background: var(--chip-focus); }
 .vg-door:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
 
@@ -800,12 +803,12 @@ kbd {
 .vg-season__wall { width: 104px; height: 64px; flex: none; }
 .vg-season__wall i { top: 16px; width: 20px; height: 20px; }
 .vg-season__wall i:nth-child(1) { left: 16px; } .vg-season__wall i:nth-child(2) { left: 42px; } .vg-season__wall i:nth-child(3) { left: 68px; }
-.vg-season__txt { display: grid; gap: 4px; margin-right: 6px; }
-.vg-season__txt b { font: 700 18px/1.1 Lexend, sans-serif; }
-.vg-season__txt small { font-size: 16px; color: var(--ink-2); }
-.vg-season__btn { height: 42px; padding: 0 18px; border-radius: 999px; background: var(--ink); color: var(--pal); font: 700 17px/1 Lexend, sans-serif; }
-.vg-season__btn--no { background: none; color: var(--ink-2); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--ink) 25%, transparent); }
-.vg-season__btn:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.vg-season__txt { display: grid; gap: 5px; margin-right: 10px; }
+.vg-season__txt b { font: 700 19px/1.1 Lexend, sans-serif; }
+.vg-season__txt small { font-size: 17px; color: var(--ink-2); }
+/* A statement, not a question: it has no buttons and takes no focus, and it leaves by itself. */
+.vg-season { cursor: pointer; transition: opacity .8s ease, translate .8s cubic-bezier(.16, 1, .3, 1); }
+.vg-season.is-leaving { opacity: 0; translate: 0 -8px; }
 
 /* ── weather for the seasonal themes (main.ts, paintWeather) ──────── */
 .vg-weather { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
@@ -908,7 +911,11 @@ kbd {
 .vg-week__list li { display: grid; grid-template-columns: 3.1em 1fr; gap: 6px; }
 .vg-week__list span { color: var(--ink-2); font-variant-numeric: tabular-nums; font-weight: 400; }
 .vg-week__end, .vg-week__none { margin: 0; font-size: 16px; color: var(--ink-2); }
-.vg-week__hw { margin: 0; font: 600 16px/1 Lexend, sans-serif; color: var(--live); }
+/* Homework is printed, not just flagged: "Lekse" in the live colour, then what it is. */
+.vg-week__hw { margin: 0; display: grid; gap: 3px; font: 500 16px/1.3 Lexend, sans-serif; }
+.vg-week__hw b, .vg-week__weekly b { font-weight: 700; color: var(--live); }
+.vg-week__hw small, .vg-week__weekly small { display: block; font-size: 16px; color: var(--ink-2); }
+.vg-week__weekly { margin: 16px 0 0; display: flex; gap: 12px; align-items: baseline; font: 500 17px/1.35 Lexend, sans-serif; }
 
 
 /* ── Øv og lek: the games (spill/ui.ts) ────────────────────────────── */
