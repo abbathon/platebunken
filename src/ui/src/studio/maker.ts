@@ -60,6 +60,12 @@ export interface Maker {
   gridTap(step: number): void;
   toggleRecord(): void;
   playTrack(id: string): void;
+  /** Hits into the loop (a game's layer); a hit with no step lands on the step sounding now. */
+  addHits(hits: readonly { step?: number; bank: Bank; index: number; velocity: number }[]): void;
+  /** The grid on or off, whatever it was. */
+  setGrid(on: boolean): void;
+  /** Seconds since he last played, while a loop with something in it keeps playing; else -1. */
+  loopLeftFor(): number;
   stop(): void;
 }
 
@@ -371,6 +377,26 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
     },
 
     playTrack(id) { void playTrack(id); },
+
+    addHits(hits) {
+      if (!v.looping) { v.looping = true; startClock(); }
+      const s = stepSeconds(v.bpm);
+      for (const h of hits) {
+        const step = h.step ?? (lastStep >= 0 ? quantize(lastStep * s + (ctx.currentTime - lastStepAt), s).step : 0);
+        pattern.add(((step % STEPS) + STEPS) % STEPS, { bank: h.bank, index: h.index, velocity: h.velocity });
+      }
+      refreshRow();
+      changed();
+    },
+
+    setGrid(on) {
+      if (v.grid !== on) api.toggleGrid();
+    },
+
+    loopLeftFor() {
+      if (!v.looping || pattern.empty) return -1;
+      return ctx.currentTime - lastLive;
+    },
 
     stop() {
       stopPlayback();

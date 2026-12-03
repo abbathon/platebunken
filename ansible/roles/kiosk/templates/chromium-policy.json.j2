@@ -4,6 +4,9 @@
   "IncognitoModeAvailability": 1,
   "URLBlocklist": ["*"],
   "VideoCaptureAllowed": false,
+{% if kiosk_studio | default(false) %}
+  "AudioCaptureAllowedUrls": ["{{ kiosk_origin }}"],
+{% endif %}
   "URLAllowlist": ["{{ kiosk_url | regex_replace('\\?.*$', '') }}"{% if kiosk_visualiser %}, "ws://127.0.0.1:{{ kiosk_vis_port }}"{% endif %}{% if kiosk_studio | default(false) %}, "ws://127.0.0.1:{{ kiosk_studio_port }}"{% endif %}{% for u in kiosk_extra_urls | default([]) %}, "{{ u }}"{% endfor %}],
   "HomepageLocation": "{{ kiosk_url }}",
   "HomepageIsNewTabPage": false,

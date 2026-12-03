@@ -722,6 +722,14 @@ const ADMIN_HTML = `<!doctype html>
           <button type="button" data-v="50">50 %</button>
           <button type="button" data-v="75">75 %</button>
         </div>
+        <div id="kset-games" hidden>
+          <div class="field-label" style="margin-top: 12px">Spill i studioet</div>
+          <p class="hint">Av som standard. Et spill vises bare når utstyret det trenger er koblet til. Ingen poeng eller stjerner: når han får det til, blir musikken større.</p>
+          <div id="kset-games-list"></div>
+          <label for="kset-light" style="margin-top: 8px">Lys i rommet (Home Assistant, valgfritt)</label>
+          <input id="kset-light" type="text" placeholder="light.…" autocomplete="off" spellcheck="false">
+          <p class="hint" id="kset-light-hint"></p>
+        </div>
         <div id="kset-made" hidden>
           <p class="kset-fact" id="kset-made-fact"></p>
           <button class="btn" type="button" id="kset-made-clear">Slett klippet og låtene hans</button>
@@ -2450,6 +2458,7 @@ const ADMIN_HTML = `<!doctype html>
       segPaint($("kset-duck"), String(s.studioDuckPercent));
     }
     paintMade(s.studioAvailable && s.studioEnabled);
+    paintGames(s);
     var v = $("kset-volume");
     v.textContent = "";
     v.appendChild(document.createTextNode("Volum: starter på "));
@@ -2458,6 +2467,52 @@ const ADMIN_HTML = `<!doctype html>
     v.appendChild(el("b", null, s.volumeCeiling));
     v.appendChild(document.createTextNode(" av 100. Det er en sikkerhetsgrense satt på serveren, og den endres ikke herfra."));
   }
+  // The studio games (plan §9b): the parent's switches, one per game, all off by default.
+  var GAMES = [
+    ["ekko", "Ekko", "Maskinen spiller en liten rytme, han spiller den tilbake. Treffer han, blir rytmen en del av løkka. (Pads)"],
+    ["kjempe", "Kjempe og mus", "Hardt slag er kjempen, mykt er musa. Kan skru opp lyset i rommet. (Pads eller keyboard)"],
+    ["lysjakt", "Lysjakt", "En pad lyser, han jager lyset, og jakten blir en melodi. Bom gjør ingenting. (Pads)"],
+    ["venter", "Plata venter", "Plata spiller bare mens han spiller: han dirigerer den. (Pads eller keyboard)"],
+    ["rutenett", "Lysrutenett", "Padene blir 16 trinn i en beat han bygger selv. (Pads)"],
+    ["huske", "Huskespill", "Maskinen viser 2–4 pads, han gjentar dem. Aldri mer enn fire. (Pads)"],
+    ["gjok", "Gjøk", "Gjøken synger «gjøk-gjøk», han synger tilbake. Svarer på hvor høyt og lenge, aldri hvor lyst. (Mikrofon)"],
+    ["duett", "Søskenduett", "Pads og keyboard bytter på hvem som spiller, to takter hver. (Pads og keyboard)"],
+    ["premiere", "Premiere", "Av og til, når han har laget en løkke og lytter: stemmen presenterer låten og lyset fester. Aldri to ganger på rad. (Høyttaler, stemme)"],
+    ["folg", "Følg lysene", "En tangent lyser, han spiller den, og en sang kommer fram. Feil tangent er bare en tone. (Keyboard)"],
+  ];
+  function paintGames(s) {
+    var box = $("kset-games");
+    box.hidden = !(s.studioAvailable && s.studioEnabled);
+    if (box.hidden) return;
+    var list = $("kset-games-list"), on = s.studioGames || [];
+    list.textContent = "";
+    GAMES.forEach(function (g) {
+      var lab = el("label", "check"), cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = on.indexOf(g[0]) >= 0; cb.setAttribute("data-game", g[0]);
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(" " + g[1]));
+      list.appendChild(lab);
+      list.appendChild(el("p", "hint", g[2]));
+    });
+    var ha = s.studioHa || {};
+    var light = $("kset-light");
+    if (document.activeElement !== light) light.value = s.studioLight || "";
+    light.disabled = !ha.light;
+    $("kset-light-hint").textContent = ha.light
+      ? "Brukes av Kjempe og mus og Premiere, og settes tilbake slik det var etterpå. Tomt = ikke noe lys."
+      : "Serveren har ikke HA_URL og PLATEBUNKEN_HA_TOKEN, så lyset kan ikke styres.";
+    if (!ha.voice && on.indexOf("premiere") >= 0) $("kset-light-hint").textContent += " Premiere trenger også en stemme (HA_TTS_VOICE).";
+  }
+  $("kset-games-list").addEventListener("change", function (ev) {
+    var cb = ev.target; if (!cb.getAttribute) return;
+    var picked = Array.prototype.map.call($("kset-games-list").querySelectorAll("input:checked"), function (x) { return x.getAttribute("data-game"); });
+    putKset({ studioGames: picked }, cb.checked ? "Spillet er på." : "Spillet er av.", true);
+  });
+  $("kset-light").addEventListener("change", function () {
+    var v = $("kset-light").value.trim();
+    if (v && !/^light\.[a-z0-9_]{1,64}$/.test(v)) { kset.status.textContent = "Det må være en lys-entitet: den begynner med light."; return; }
+    putKset({ studioLight: v || null }, v ? "Lyset er valgt." : "Ingen lys.", false);
+  });
+
   // What the studio keeps (plan §9): his chop of a record and his own tracks. Shown as a fact,
   // with the one way to clear it; the clear asks for a second tap, never a dialog.
   var madeArmed = null;

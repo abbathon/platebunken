@@ -60,6 +60,8 @@ export interface Settings {
   studioRecordMode: "mix" | "duck" | "pause";
   /** How far `duck` lowers the record, in percent of its volume. */
   studioDuckPercent: 25 | 50 | 75;
+  /** The studio games the parent switched on (plan §9b), set from the phone's /admin. */
+  studioGames?: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

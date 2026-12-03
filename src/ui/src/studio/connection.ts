@@ -12,7 +12,7 @@
  *
  * The socket and the timers are injectable so connection.test.ts can drive it under node.
  */
-import { MidiRouter, decodeDeviceList, decodeFrames, type PadMap, type StudioEvent } from "./midi.ts";
+import { MidiRouter, decodeDeviceList, decodeFrames, roleOf, type PadMap, type StudioEvent } from "./midi.ts";
 
 export const HELPER_URL = "ws://127.0.0.1:8787";
 
@@ -28,6 +28,8 @@ export interface SocketLike {
 
 export interface ConnectionOptions {
   onEvent: (e: StudioEvent) => void;
+  /** What is plugged in, each time the helper's list changes, and [] when the helper goes. */
+  onDevices?: (d: { pads: boolean; keys: boolean }) => void;
   url?: string;
   map?: PadMap;
   socket?: (url: string) => SocketLike;
@@ -68,7 +70,12 @@ export function studioConnection(opts: ConnectionOptions): StudioConnection {
     ws.binaryType = "arraybuffer";
     ws.onopen = () => { retry = 0; isOpen = true; };
     ws.onmessage = (e) => {
-      if (typeof e.data === "string") emit(router.devices(decodeDeviceList(e.data)));
+      if (typeof e.data === "string") {
+        const list = decodeDeviceList(e.data);
+        emit(router.devices(list));
+        const roles = list.map((d) => roleOf(d.name, opts.map));
+        opts.onDevices?.({ pads: roles.includes("pads"), keys: roles.includes("keys") });
+      }
       else if (e.data instanceof ArrayBuffer) {
         for (const m of decodeFrames(new Uint8Array(e.data))) emit(router.message(m));
       }
@@ -77,6 +84,7 @@ export function studioConnection(opts: ConnectionOptions): StudioConnection {
       ws = null;
       isOpen = false;
       emit(router.releaseAll());
+      opts.onDevices?.({ pads: false, keys: false });
       schedule();
     };
   }
