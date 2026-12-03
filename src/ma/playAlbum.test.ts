@@ -83,3 +83,25 @@ test("a timeout is not a refusal: one play command, no ungroup retry, no fallbac
   assert.equal(ma.calls.some((c) => c.cmd === "players/cmd/ungroup"), false);
   assert.equal(ma.calls.some((c) => c.cmd === "player_queues/play_index"), false);
 });
+
+test("after an ungroup, a play that hangs still holds until MA answers (2026-12-03 review)", async () => {
+  let release!: () => void;
+  const answered = new Promise<void>((r) => { release = r; });
+  class GroupedThenStuck extends FakeMa {
+    n = 0;
+    override async command<T = unknown>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+      this.calls.push({ cmd, args });
+      if (cmd !== "player_queues/play_media") return undefined as T;
+      if (this.n++ === 0) throw new Error("player_synced_cannot_play");
+      throw new MaTimeout(`Timed out: ${cmd}`, answered);
+    }
+  }
+  const ma = new GroupedThenStuck([]);
+  let done = false;
+  const p = ma.playAlbum("p1", "qobuz://album/a1").catch((e) => { done = true; return e; });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(done, false, "the lane must stay busy while MA still holds the second play");
+  release();
+  assert.ok((await p) instanceof MaTimeout);
+  assert.equal(plays(ma).length, 2);
+});
