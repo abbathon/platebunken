@@ -16,6 +16,10 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   screen, like `VOLUME_CEILING`: it comes from a measurement at the pillow.
 
 ### Fixed
+- Kiosk: the record visualiser/tape helper and the studio's MIDI helper answer only the kiosk's
+  own page. Both also took `Origin: null`, which a file:// page, a data: URL or a sandboxed
+  iframe sends, and kiosk-2 opens outside sites (`kiosk_extra_urls`). (Kiosk: applied with the
+  Ansible role, not the image.)
 - A hung Music Assistant never holds more than one of his play commands at a time. MA's log for
   2026-12-03 showed every play_media waiting 30 s on a stuck playback lock and then going ahead
   anyway, while we gave up after 15 s; the next tap was then sent into MA on top of the last, and
