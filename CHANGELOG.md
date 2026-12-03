@@ -5,6 +5,16 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- A volume ceiling per room: `VOLUME_CEILING__<PROFILE ID>` in `.env` (optional). One
+  `VOLUME_CEILING` served both children's rooms, and the same level is not the same loudness on
+  two speakers. A room with its own variable stops at it everywhere a level is set: the volume
+  blocks, the start of a record, the parent's volume from the phone, notes read aloud, the
+  alarm's fade and greeting, and the number the page shows. Not set: `VOLUME_CEILING`, as
+  before. A value that is not a whole number, or a variable two profile ids map to, never makes
+  a room louder than `VOLUME_CEILING`; the boot log says so. Set in `.env` and not on a settings
+  screen, like `VOLUME_CEILING`: it comes from a measurement at the pillow.
+
 ### Fixed
 - A hung Music Assistant never holds more than one of his play commands at a time. MA's log for
   2026-12-03 showed every play_media waiting 30 s on a stuck playback lock and then going ahead
@@ -15,6 +25,40 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   now (`src/server/playBacklog.test.ts`).
   The cost, only while MA hangs: the play request and the alarm's fallback greeting answer up to
   60 s after the tap instead of 15 s; the alarm no longer greets over a record that starts late.
+- The block list takes the parent's login. `/api/blocks` (read, add) and `/api/blocks/remove`
+  answered anyone on the LAN, so a block could be taken off again from her kiosk's keyboard.
+  They now take the /admin login (or NOTE_PIN in `x-platebunken-pin`), like `/api/review/*`.
+- `GET /api/device/report` takes the parent's login too: it names each kiosk's child. The
+  kiosk's own report (`POST`) is unchanged and needs none.
+- Her alarm plays only what her play button would. What wakes her was stored as sent
+  (`PUT /api/alarm/choice` took any uri) and played without the gate: an explicit or blocked
+  record, or a station on no shelf, would ring. The choice is now refused (403) unless she may
+  play it, and asked again as it rings: what was blocked or taken off her shelf since gets
+  the spoken "God morgen!" instead. One check for all three (`src/server/playGate.ts`).
+- Her alarm rings on her own speaker when the default profile has none chosen. It asked
+  whether *his* speaker could play and rang silently otherwise.
+- A podcast episode plays after a server restart. The episodes she may play were known only
+  from the last time her page asked for its shelves, and a restart forgot them: every press
+  was refused until the page asked again. The shelves are now looked up before refusing.
+- A kiosk whose profile id has a capital letter reports the right profile. `pb profile` allows
+  `A–Z` in an id, but the kiosk's report script and the server's report parser took lowercase
+  only, so such a kiosk was filed under the default profile (the other child) in /admin, the
+  alarm's screen wake and the Device tab. Both now use the profile id's own pattern, and a test
+  holds them together. (Kiosk: applied with the Ansible role, not the image.)
+- Kiosk: DevTools are not reachable from a kiosk with a keyboard. While the debug port is on,
+  Chromium's policy has to allow DevTools, which was accepted for kiosk-1 (no keyboard); on
+  kiosk-2, F12 opened them. New per-host `kiosk_keyboard: true` sets
+  `DeveloperToolsAvailability` to 2 and starts Chromium without the debug port: Chromium's
+  policy list says the one policy governs both the keys and the port, so the port cannot be
+  kept. On that kiosk a frozen page is no longer noticed or restarted by itself, /admin's
+  reload restarts Chromium, and Shift+Esc / Home come home by restarting Chromium (a few
+  seconds). The freeze watch now runs with or without the port, so the parent's commands, the
+  alarm's screen wake and the relogin keep working there. `host_vars/second-kiosk.example.yml`
+  shows it, with `korarti=1` and `kiosk_extra_urls` as kiosk-2 uses them. (Kiosk: applied
+  with the Ansible role, not the image; kiosk-1's policy and launcher render byte for byte as
+  before.)
+- A failed alarm greeting can no longer take the server down (it was not awaited, so a Music
+  Assistant that was away became an unhandled rejection).
 
 ## [0.9.16] — 2026-12-03
 

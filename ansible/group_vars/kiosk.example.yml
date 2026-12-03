@@ -57,4 +57,7 @@ kiosk_screensaver_seconds: 600
 kiosk_suspend_seconds: 0
 
 # Chromium's DevTools protocol on 127.0.0.1 only, reached over an SSH tunnel. 0 turns it off.
+# While it is on, Chromium's policy has to allow DevTools, so F12 would open them: fine on a
+# kiosk with no keyboard, not on one with. A kiosk with a keyboard sets kiosk_keyboard: true in
+# its host_vars (second-kiosk.example.yml), which turns this off there whatever it says here.
 kiosk_remote_debugging_port: 9222

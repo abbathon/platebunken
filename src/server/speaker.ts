@@ -148,7 +148,8 @@ export function closeMa(): void {
 /**
  * The child's 0..steps blocks, in MA's 0..100 units, clamped to the ceiling.
  *
- * This is where VOLUME_CEILING stops being decoration. Full blocks means exactly the ceiling
+ * This is where VOLUME_CEILING stops being decoration. The ceiling is the room's own when it
+ * has one (ceiling.ts `ceilingFor`), which the routes pass in; the default is the shared one. Full blocks means exactly the ceiling
  * and nothing above it exists, which is what §4.3's "that is all there is" describes — and it
  * is a hearing-safety requirement (PRODUCT.md), not a preference.
  *
@@ -232,12 +233,20 @@ export interface PlayRequest {
  * correcting the volume afterwards means the loud moment still happened. So this is not
  * best-effort, and the `await` order below is the whole point of the function.
  */
-export async function play(req: PlayRequest, player: string = target()): Promise<number> {
-  const level = levelFor(req.step, req.steps) ?? config.volume.start;
+export async function play(req: PlayRequest, player: string = target(), ceiling = config.volume.ceiling): Promise<number> {
+  const level = startLevel(req.step, req.steps, ceiling);
   // The latest tap wins (latestWins.ts): a tap made while an earlier one is still waiting on MA
   // replaces any other waiting tap, so a slow MA never builds a backlog of records.
   await playLane(player, () => startRecord(req, player, level));
   return level;
+}
+
+/**
+ * The level a record starts at: the block the child is on, or VOLUME_START when the request
+ * names none, and in either case not above the room's ceiling.
+ */
+export function startLevel(step: unknown, steps: unknown, ceiling = config.volume.ceiling): number {
+  return levelFor(step, steps, ceiling) ?? Math.max(0, Math.min(config.volume.start, ceiling));
 }
 
 const playLane = latestWins();
@@ -263,8 +272,10 @@ async function startRecord(req: PlayRequest, player: string, level: number): Pro
   }
 }
 
-export async function setVolume(step: unknown, steps: unknown, player: string = target()): Promise<number | null> {
-  const level = levelFor(step, steps);
+export async function setVolume(
+  step: unknown, steps: unknown, player: string = target(), ceiling = config.volume.ceiling,
+): Promise<number | null> {
+  const level = levelFor(step, steps, ceiling);
   if (level === null) return null;
   await (await ma()).setVolume(player, level);
   return level;

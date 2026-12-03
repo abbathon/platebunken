@@ -72,13 +72,16 @@ SECURE_ORIGIN_FLAG=''
 # behind it. Nothing on this kiosk needs an encrypted password store; this tells Chromium to
 # keep its own unencrypted one instead of asking gnome-keyring at all.
 
-{% if kiosk_remote_debugging_port | int > 0 %}
+{% if kiosk_debug_port | int > 0 %}
 # The page freezes every few days while X and the desktop stay alive; the logs show nothing
 # from Chromium. This exposes the DevTools protocol on loopback only, so a frozen page can be
-# inspected over an SSH tunnel (ssh -L {{ kiosk_remote_debugging_port }}:127.0.0.1:{{ kiosk_remote_debugging_port }}) instead of guessed at.
+# inspected over an SSH tunnel (ssh -L {{ kiosk_debug_port }}:127.0.0.1:{{ kiosk_debug_port }}) instead of guessed at.
 # Nothing on the LAN can reach it. Set kiosk_remote_debugging_port: 0 once the freeze is found.
-DEBUG_FLAGS='--remote-debugging-address=127.0.0.1 --remote-debugging-port={{ kiosk_remote_debugging_port }}'
+DEBUG_FLAGS='--remote-debugging-address=127.0.0.1 --remote-debugging-port={{ kiosk_debug_port }}'
 {% else %}
+# No DevTools port: turned off (kiosk_remote_debugging_port: 0), or this kiosk has a keyboard a
+# child can reach (kiosk_keyboard), where the policy disallows DevTools and Chromium would
+# refuse to let the port inspect a page anyway.
 DEBUG_FLAGS=''
 {% endif %}
 

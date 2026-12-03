@@ -10,7 +10,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { intFrom, clamp, listenbrainzTokens, tokenEnvKey } from "./config.ts";
+import { intFrom, clamp, listenbrainzTokens, tokenEnvKey, ceilingEnvKey, roomCeilings } from "./config.ts";
 
 test("an unset variable falls back to its default, not to zero", () => {
   assert.equal(intFrom("", 50), 50);
@@ -84,4 +84,63 @@ test("two other profiles holding one token both lose it", () => {
   assert.equal(tokens.get("b"), "");
   assert.equal(tokens.get("c"), "");
   assert.equal(tokens.get("a"), "his");
+});
+
+/* ── a volume ceiling per room (hearing safety) ───────────────────────── */
+
+test("a room's ceiling variable is named like its token variable", () => {
+  assert.equal(ceilingEnvKey("child_b"), "VOLUME_CEILING__CHILD_B");
+  assert.equal(ceilingEnvKey("kid-2"), "VOLUME_CEILING__KID_2");
+});
+
+test("no room variable: every room has VOLUME_CEILING, exactly as before", () => {
+  const { ceilings, warnings } = roomCeilings(50, {}, ["child_a", "child_b"]);
+  assert.deepEqual([...ceilings], [["child_a", 50], ["child_b", 50]]);
+  assert.deepEqual(warnings, []);
+});
+
+test("a room's own number is that room's ceiling, and nobody else's", () => {
+  const { ceilings, warnings } = roomCeilings(50, { VOLUME_CEILING__CHILD_B: " 30 " }, ["child_a", "child_b"]);
+  assert.equal(ceilings.get("child_b"), 30);
+  assert.equal(ceilings.get("child_a"), 50, "the other room is untouched");
+  assert.deepEqual(warnings, []);
+});
+
+test("the default profile's room can have its own number too", () => {
+  // Ignoring it would leave his room at the louder shared number after a parent wrote a lower one.
+  assert.equal(roomCeilings(50, { VOLUME_CEILING__CHILD_A: "35" }, ["child_a"]).ceilings.get("child_a"), 35);
+});
+
+test("a room measured louder may be set above VOLUME_CEILING, on purpose, and it is said", () => {
+  // Two speakers at the same MA level are not the same loudness; each number is a measurement.
+  const { ceilings, warnings } = roomCeilings(50, { VOLUME_CEILING__CHILD_B: "65" }, ["child_a", "child_b"]);
+  assert.equal(ceilings.get("child_b"), 65);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0]!, /VOLUME_CEILING__CHILD_B.*65.*above.*50/);
+});
+
+test("a room's number is kept inside 0..100", () => {
+  assert.equal(roomCeilings(50, { VOLUME_CEILING__CHILD_B: "400" }, ["child_b"]).ceilings.get("child_b"), 100);
+  assert.equal(roomCeilings(50, { VOLUME_CEILING__CHILD_B: "-3" }, ["child_b"]).ceilings.get("child_b"), 0);
+  assert.equal(roomCeilings(50, { VOLUME_CEILING__CHILD_B: "0" }, ["child_b"]).ceilings.get("child_b"), 0, "0 is a number, not unset");
+});
+
+test("a malformed or empty room variable is VOLUME_CEILING, never no limit, and a typo is said", () => {
+  for (const bad of ["loud", "30%", "3O", "1,5", "NaN", "Infinity"]) {
+    const { ceilings, warnings } = roomCeilings(50, { VOLUME_CEILING__CHILD_B: bad }, ["child_b"]);
+    assert.equal(ceilings.get("child_b"), 50, bad);
+    assert.equal(warnings.length, 1, bad);
+  }
+  const empty = roomCeilings(50, { VOLUME_CEILING__CHILD_B: "  " }, ["child_b"]);
+  assert.equal(empty.ceilings.get("child_b"), 50);
+  assert.deepEqual(empty.warnings, [], "empty is unset");
+});
+
+test("one variable that two profiles map to never raises either room: the lower of it and VOLUME_CEILING", () => {
+  // kid-2 and kid_2 both read VOLUME_CEILING__KID_2, and the variable cannot say whose room it measured.
+  const up = roomCeilings(50, { VOLUME_CEILING__KID_2: "70" }, ["kid-2", "kid_2"]);
+  assert.deepEqual([...up.ceilings.values()], [50, 50]);
+  assert.equal(up.warnings.length, 1);
+  const down = roomCeilings(50, { VOLUME_CEILING__KID_2: "30" }, ["kid-2", "kid_2"]);
+  assert.deepEqual([...down.ceilings.values()], [30, 30], "lower is the safe direction, so both get it");
 });
