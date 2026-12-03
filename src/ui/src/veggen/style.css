@@ -307,6 +307,9 @@ kbd {
 .vg-cover__now svg { width: 20px; height: 20px; }
 .vg-cover[data-playing] .vg-cover__now { display: grid; }
 .vg-cover.is-fresh { animation: hang 1s cubic-bezier(.2, .8, .2, 1); }
+/* Taken down: the sleeve lifts off its nail and is gone (main.ts, takeRecordDown). */
+.vg-cover.is-leaving { animation: lift .42s cubic-bezier(.5, 0, .75, 0) forwards; pointer-events: none; }
+@keyframes lift { to { transform: translateY(-46px) rotate(5deg) scale(.94); opacity: 0; } }
 @keyframes hang { from { transform: translateY(-34px) rotate(-4deg); opacity: 0; } }
 
 .vg-ghost {
@@ -742,6 +745,16 @@ kbd {
 }
 .vg-sheet__play svg { width: 24px; height: 24px; fill: currentColor; }
 .vg-sheet__play:hover { background: color-mix(in oklab, var(--ink) 88%, var(--pal)); }
+/* What she can do with a record of her own, under its play button: quiet chips, one line. */
+.vg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.vg-act {
+  display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 999px;
+  font: 600 16px/1 Lexend, sans-serif; background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink);
+}
+.vg-act svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.vg-act:hover { background: color-mix(in oklab, var(--ink) 11%, transparent); }
+.vg-act:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.vg-act[aria-pressed="true"] { background: var(--ink); color: var(--pal); }
 .vg-tracks {
   list-style: none; margin: 26px 0 0; padding: 6px 0 0; border-top: 1px solid var(--pal-line);
   overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ink) 25%, transparent) transparent;
