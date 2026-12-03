@@ -90,7 +90,7 @@ test("v6 → v7: every row the child has stays exactly as it was, and he keeps t
   before.close();
 
   const db = openStore(path);
-  assert.equal(Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version), 7);
+  assert.equal(Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version), MIGRATIONS.length);
   for (const t of tables) assert.deepEqual(dump(db, t), snap[t], `${t} is untouched`);
 
   const p = getProfile(db, KID)!;
@@ -116,7 +116,7 @@ test("migrating twice is a no-op", () => {
   v6Store(path);
   openStore(path).close();
   const db = openStore(path);
-  assert.equal(Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version), 7);
+  assert.equal(Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version), MIGRATIONS.length);
   assert.equal(getProfile(db, KID)!.gate, "approval");
   db.close();
 });
