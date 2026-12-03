@@ -54,6 +54,7 @@ const I = {
   back10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8L7.6 5.5 12 9.2V6.5a6.5 6.5 0 1 1-6.5 6.5h-2A8.5 8.5 0 1 0 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
   fwd10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8l4.4 3.7L12 9.2V6.5a6.5 6.5 0 1 0 6.5 6.5h2A8.5 8.5 0 1 1 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
   moon: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.6 14.9A8.2 8.2 0 0 1 9.1 4.4a8.2 8.2 0 1 0 10.5 10.5Z"/></svg>`,
+  send: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3 10l11 2-11 2z"/></svg>`,
   down: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v2H5zM11 8h2v7.2l2.6-2.6 1.4 1.4-5 5-5-5 1.4-1.4 2.6 2.6z"/></svg>`,
   eq: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-eq"><rect x="4" y="8" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="14" rx="1"/><rect x="17" y="10" width="3" height="8" rx="1"/></svg>`,
 };
@@ -942,13 +943,14 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
   if (t.dataset.wakeSrc !== undefined) return chooseWake({ source: t.dataset.wakeSrc || null });
   if (t.dataset.volBy) return setStep(Number(t.dataset.volBy));
   if (t.dataset.takeDown) return takeRecordDown(t.dataset.takeDown);
+  if (t.dataset.send) { void sendToBrother(t.dataset.send); return; }
   if (t.dataset.sleepToggle !== undefined) return toggleSleep();
   if (t.dataset.seek) return stepStory(t.dataset.seek === "-10" ? -10 : 10);
   if (t.dataset.closeSheet !== undefined) return closeSheet();
@@ -1383,8 +1385,23 @@ function trackList(a: WallAlbum): string {
 function albumActions(a: WallAlbum): string {
   if (!onWall(a.uri)) return "";
   return `<div class="vg-acts">
+    <button class="vg-act" type="button" data-nav data-key="s:send" data-send="${esc(a.uri)}">${I.send}<span>Send til lillebror</span></button>
     <button class="vg-act" type="button" data-nav data-key="s:down" data-take-down="${esc(a.uri)}">${I.down}<span>Ta ned fra veggen</span><kbd>⌫</kbd></button>
   </div>`;
+}
+
+/**
+ * "Send til lillebror": the record goes to a parent, who decides whether it goes on his crate.
+ * She is told exactly that, or that the day's three are used, or that he has it. Never asked.
+ */
+const SEND_LINES = { ok: "Sendt. En voksen ser på den først", cap: "Du har sendt tre i dag", has: "Lillebror har den allerede" } as const;
+let sending = false;
+async function sendToBrother(uri: string): Promise<void> {
+  if (sending) return;
+  sending = true;
+  const out = await api.sendToBrother(uri);
+  sending = false;
+  if (out !== "no") toastLine(SEND_LINES[out]);
 }
 
 /** The playing track, marked in an open album page, without redrawing it under her focus. */

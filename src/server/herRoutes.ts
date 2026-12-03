@@ -14,14 +14,23 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
-import { withdraw } from "../store/crate.ts";
-import type { Profile } from "../store/profiles.ts";
+import { blockList } from "../store/blocks.ts";
+import { getAlbum, withdraw } from "../store/crate.ts";
+import { getProfile, profileSettings, setProfileSettings, type Profile } from "../store/profiles.ts";
+import { localDay } from "../store/stats.ts";
+import { config } from "./config.ts";
+import { policyFor } from "./gate.ts";
+import { requestAlbum } from "./manualAdd.ts";
 import { homeFor } from "./home.ts";
 import { body, json } from "./http.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
-export const isHerRoute = (route: string): boolean => route === "/api/unpin";
+export const isHerRoute = (route: string): boolean => route === "/api/unpin" || route === "/api/send-to-brother";
+
+/** How many records she may send to her brother's review queue in a day. */
+export const SENDS_PER_DAY = 3;
+const SENT_KEY = "sentToBrother";
 
 export interface HerCtx {
   db: DatabaseSync;
@@ -41,7 +50,7 @@ export interface HerCtx {
 }
 
 const MINE = new Set([
-  "POST /api/unpin", "GET /api/speaker/sleep", "POST /api/speaker/sleep",
+  "POST /api/unpin", "GET /api/speaker/sleep", "POST /api/speaker/sleep", "POST /api/send-to-brother",
 ]);
 
 /** true when the request was one of these routes and has been answered. */
@@ -60,6 +69,42 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     const uri = String((await body(req)).uri ?? "");
     if (!uri) { json(res, 400, { ok: false, error: "no album uri" }); return true; }
     json(res, 200, { ok: withdraw(db, profile.id, uri) });
+    return true;
+  }
+
+  /**
+   * "Send til lillebror": a record she thinks he would like, put in front of a parent. It is
+   * the parent's own request (manualAdd.ts `requestAlbum`, which only ever calls `suggest()`)
+   * made for the approval profile, so it lands in his review queue undecided and `approve()`
+   * is still the only door into his crate. Only a record she may play herself can be sent,
+   * and three a day: the queue is a person's ten seconds, not a mailbox.
+   *
+   * The count is kept in her settings under a key no route writes. The same record twice in a
+   * day is one. Her brother is the default profile, and only while its gate is the approval
+   * gate: with any other set-up there is nobody to send to.
+   */
+  if (route === "/api/send-to-brother") {
+    const uri = String((await body(req)).uri ?? "");
+    if (!uri) { json(res, 400, { ok: false, error: "no album uri" }); return true; }
+    const brother = getProfile(db, config.profile.id);
+    if (!brother || brother.gate !== "approval" || brother.id === profile.id) { json(res, 409, { ok: false, reason: "nobody" }); return true; }
+    const album = getAlbum(db, uri);
+    if (!policyFor(profile.gate, profile.explicitFilter).mayPlay(album, blockList(db))) {
+      json(res, 403, { ok: false, error: "not allowed on this wall" });
+      return true;
+    }
+    const today = localDay(new Date());
+    const kept = profileSettings(db, profile.id)[SENT_KEY] as { day?: unknown; uris?: unknown } | undefined;
+    const sent = kept?.day === today && Array.isArray(kept.uris) ? kept.uris.filter((u): u is string => typeof u === "string") : [];
+    if (sent.includes(uri)) { json(res, 200, { ok: true }); return true; }
+    if (sent.length >= SENDS_PER_DAY) { json(res, 429, { ok: false, reason: "cap" }); return true; }
+    // requestAlbum asks MA for the number line and carries on without it; with MA away it gets none.
+    const client = ((await c.ma()) ?? { albumTracks: async () => { throw new Error("Music Assistant is not reachable"); } }) as unknown as MassClient;
+    const out = await requestAlbum(db, client, brother.id, album!, `Sendt fra ${profile.label}`);
+    // "Already in his crate" is the one refusal left: she is told he has it, and it costs nothing.
+    if (!out.ok) { json(res, 200, { ok: false, reason: "has" }); return true; }
+    setProfileSettings(db, profile.id, { [SENT_KEY]: { day: today, uris: [...sent, uri] } });
+    json(res, 200, { ok: true });
     return true;
   }
 

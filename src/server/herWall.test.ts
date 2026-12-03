@@ -350,3 +350,58 @@ test("with nothing on there is nothing to stop; and his kiosk has no sleep timer
   assert.equal((await call("/api/speaker/sleep")).status, 403);
   assert.equal((await call("/api/speaker/sleep", { profile: SIS, body: { on: "yes" } })).status, 400);
 });
+
+/* ── Send til lillebror ─────────────────────────────────────────────────── */
+
+const send = (call: Awaited<ReturnType<typeof serve>>["call"], uri: string) => call("/api/send-to-brother", { profile: SIS, body: { uri } });
+const pendingFor = (db: ReturnType<typeof openStore>) => crateStore.reviewQueue(db).map((q) => q.album.uri);
+
+test("a record she sends lands in the parent's review queue for him, and nowhere near his crate", async (t) => {
+  const { db, call, hang } = await serve(t);
+  hisRecord(db);
+  const uri = await hang(1);
+  // What he can see and press. (`counts` is the parent's view of the store, and its pending goes up by one.)
+  const his = async () => { const c = (await call("/api/crate")).json; return JSON.stringify([c.slots, c.shelves, c.billboard]); };
+  const before = await his();
+  const r = await send(call, uri);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { ok: true });
+  assert.deepEqual(pendingFor(db), [uri], "undecided, waiting for a grown-up");
+  assert.equal(await his(), before, "his crate shows exactly what it did");
+  assert.equal((await call("/api/crate")).json.counts.pending, 1);
+  assert.equal(crateStore.waitingToRelease(db, KID).length, 0, "and nothing is approved on his behalf");
+});
+
+test("three a day, said plainly; the same record twice is one", async (t) => {
+  const { db, call } = await serve(t);
+  await call("/api/search?q=artist", { profile: SIS });
+  for (const n of [1, 3, 6]) await call("/api/pin", { profile: SIS, body: { uri: `qobuz://album/${n}` } });
+  crateStore.upsertAlbum(db, { uri: "qobuz://album/7", provider: "qobuz", itemId: "7", artist: "Artist7x", title: "Title7x", explicit: false, coverProxyId: "p" });
+  assert.equal((await send(call, "qobuz://album/1")).json.ok, true);
+  assert.equal((await send(call, "qobuz://album/1")).json.ok, true, "again: still sent, not counted twice");
+  assert.equal((await send(call, "qobuz://album/3")).json.ok, true);
+  assert.equal((await send(call, "qobuz://album/6")).json.ok, true);
+  const fourth = await send(call, "qobuz://album/7");
+  assert.equal(fourth.status, 429);
+  assert.deepEqual(fourth.json, { ok: false, reason: "cap" });
+  assert.equal(pendingFor(db).includes("qobuz://album/7"), false);
+});
+
+test("what she may not play she cannot send: explicit, blocked and unknown records are refused", async (t) => {
+  const { db, call } = await serve(t);
+  await call("/api/search?q=artist", { profile: SIS });
+  for (const a of [maAlbum(2, true), maAlbum(5, false)]) crateStore.upsertAlbum(db, crateStore.fromMassAlbum(a));
+  for (const uri of ["qobuz://album/2", "qobuz://album/5", "qobuz://album/404"]) {
+    assert.equal((await send(call, uri)).status, 403, uri);
+  }
+  assert.deepEqual(pendingFor(db), []);
+});
+
+test("a record he already has is not sent again; and his kiosk cannot send anything", async (t) => {
+  const { db, call } = await serve(t);
+  const his = hisRecord(db);
+  const r = await send(call, his);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json, { ok: false, reason: "has" });
+  assert.equal((await call("/api/send-to-brother", { body: { uri: his } })).status, 403);
+});

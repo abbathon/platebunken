@@ -205,6 +205,17 @@ export const volume = (step: number) => post("/api/speaker/volume", { step, step
 export const pin = (uri: string) => post("/api/pin", { uri });
 /** Take a record down from her wall. Pinning it again hangs it back where it was, hearts and all. */
 export const unpin = (uri: string) => post("/api/unpin", { uri });
+/**
+ * Send a record to her brother's review queue, where a parent decides. "cap": she has sent
+ * three today. "has": it is on his crate already. "no": refused or unreachable, said to nobody.
+ */
+export async function sendToBrother(uri: string): Promise<"ok" | "cap" | "has" | "no"> {
+  try {
+    const r = await fetch("/api/send-to-brother", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri }) });
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; reason?: string } | null;
+    return j?.ok ? "ok" : j?.reason === "cap" ? "cap" : j?.reason === "has" ? "has" : "no";
+  } catch { return "no"; }
+}
 /** Her heart on a song from her wall. The server refuses a record that is not on it. */
 export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
 /** An album she played, for the parent's weekly digest. Not sent for radio, podcasts or books. */
