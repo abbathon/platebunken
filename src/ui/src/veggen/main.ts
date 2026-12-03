@@ -13,7 +13,9 @@
 // Keys: arrows move to the nearest thing that way · Tab and Shift+Tab jump between the wall's
 // sections · Enter plays · Space pauses · S searches (so does /, but that is Shift+7 on her
 // keyboard and no hint shows it) · T picks a theme · Y shows the words to the song · Esc goes
-// back · + and − set the volume. The mouse works too, but nothing needs it.
+// back · + and − set the volume · M makes what plays the last record (the sleep timer) · O reads
+// the title she stands on aloud · , and . step ten seconds in a story · Backspace takes a
+// record down and Z hangs it up again. The mouse works too, but nothing needs it.
 //
 // The wall is never quite still (2026-11-29, the parent's ask): the theme's light drifts over
 // the paint, the sun crosses the room and the sleeves' shadows turn with it (style.css). After a

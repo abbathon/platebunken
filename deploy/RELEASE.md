@@ -10,8 +10,29 @@ be deployed.
 
 Not tagged; nothing here is deployed yet. For whoever cuts the next tag:
 
-- **Routine:** yes for the image, if no `.env` key is added. **Compose changes:** none.
-  **Schema migration:** no.
+- **Routine: no.** This release migrates the store. **Compose changes:** none.
+- **Schema migration: yes, store v7 → v8** (her own shelves: two new tables, `wall_shelf` and
+  `wall_shelf_album`). Additive, in one transaction, applied when the new image first opens the
+  store; no existing table or row is touched (`src/store/wallShelves.test.ts` builds a v7 file
+  and checks every table row for row).
+  - Before `up -d`: `docker compose exec platebunken pb backup /data/backup-pre-v8.sqlite`, then
+    copy the file off the host.
+  - After: the boot log should show no `Migration 8 failed`; `GET /healthz` answers `ok`.
+  - Rollback: put the previous tag back in `.env` and run `up -d`. The old image opens a v8
+    store and ignores the two new tables, so no restore is needed unless data is damaged. Her
+    shelves are then not shown, and are back with the new image.
+- **Image contents:** the runtime stage now also copies two files of the page's source,
+  `src/ui/src/veggen/spill/engine.ts` and `games.ts` (the server makes a game question again
+  from its seed to read it aloud). No new dependency. Nothing to do on the host.
+- **Music Assistant:** three commands the server did not send before, all for her kiosk only:
+  `player_queues/seek` (queue_id, position), `music/artists/artist_albums` (item_id,
+  provider_instance_id_or_domain) and `music/search` now with `media_types` album, track and
+  artist. Read from MA's source at 2.9.9 and 2.10.15, not run against the household's server:
+  after the deploy, on kiosk-2, check that `,` steps back in a podcast, that a search shows
+  Sanger and Artister, and that Enter on an artist lists albums. The MA user needs the scopes
+  it has (`library.read`, `queues.control`).
+- **Speech:** "Les opp" uses the keys her notes already use (`HA_URL`, `PLATEBUNKEN_HA_TOKEN`,
+  `HA_TTS_VOICE`); no new key. Without them the page offers no reading.
 - **`.env` keys:** one new, optional: `VOLUME_CEILING__<PROFILE ID>` (the profile id upper-cased,
   `-` written `_`), a volume ceiling for that profile's room. Not set: the room keeps
   `VOLUME_CEILING` and nothing changes. Setting it is the parent's call after measuring that

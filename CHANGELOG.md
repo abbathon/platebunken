@@ -27,6 +27,39 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   - The words to the song in the listening scene: Y there shows two big lines under the record
     and the scene stays (every other key still brings the wall back).
 
+- More she can do on her wall (Veggen), each of it for her kiosk only (her brother's answers 403):
+  - **Siste plate, a sleep timer.** M, or the moon on the now sheet: "Stopp etter denne plata".
+    The record plays to its end, the volume eases down over the last two minutes, nothing
+    comes after it, and the wall goes dark and still until she touches it. A station, a
+    podcast or a book stops after half an hour instead ("Stopp om en halv time"). While it
+    runs a small moon crosses the top edge and the wall dims a little; there is no countdown
+    and no pop-up (research 16 §3). M again takes it back. It runs on the server, so a
+    reloaded page or a restarted server changes nothing. Putting on another record turns it
+    off: that one was not the last.
+  - **Take a record down, with a way back.** "Ta ned fra veggen" on a record's page, or
+    Backspace on its sleeve. One line says "Tatt ned. Trykk Z for å henge den opp igjen" for
+    eight seconds, and Z does. Her hearts on its songs survive, and it stays in "Hva spilte
+    jeg?".
+  - **Ten seconds back and forward in a story** (podcasts, hørespill, audiobooks; not songs,
+    not radio): `,` and `.`, and two buttons in the dock and the now sheet.
+  - **Search by song and by artist.** The palette shows Sanger, Artister and Album. Enter on
+    a song plays its album from that song; Enter on an artist lists that artist's albums. A
+    song is shown only when neither it nor its album is explicit (for her filter) or blocked,
+    and a blocked artist is not offered.
+  - **Les opp.** O reads the title she stands on (a record, a song, a station, a story, a
+    search result) or the game question that is up, on her own speaker, over the music. Needs
+    the voice her notes already use (`HA_TTS_VOICE` and friends); without it nothing offers
+    to read. The words are always the server's own; at most one reading every three seconds.
+  - **Send til lillebror.** A button on a record's page puts the record in the parent's
+    review queue for her brother ("Sendt. En voksen ser på den først"). Three a day ("Du har
+    sendt tre i dag"). Nothing reaches his crate without the parent's ✓, as before; /admin
+    shows where the card came from.
+  - **Her own shelves.** Up to four rows under the wall that she names herself
+    ("Dansemusikk", "Rolig"). A record's page has a chip per shelf and "Ny hylle"; the pen
+    beside a shelf's name renames it or takes the shelf away (its records stay on the wall).
+    A name is letters, digits and a little punctuation, at most 24 characters. **Store v8**
+    (two new tables; see deploy/RELEASE.md).
+
 ### Changed
 - Her wall (Veggen):
   - The words to a song have the whole now sheet when they are shown: the line being sung
@@ -56,6 +89,9 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
     it closes and the wall rests (the listening scene with a record on, where the words carry
     on if they were up). Her day and a record's page still hold it, and so does the now sheet
     while it shows words without timing, which can be read nowhere else.
+  - Three headings that asked her something now say it: "Du våkner av" (was "Hva vekker
+    deg?"), "Fargen på veggen" (was "Hvilken farge skal veggen ha?") and, in the games,
+    "Velg trinnet du vil øve på." (was "Hvilket trinn vil du øve på?").
   - The rows under her records are laid out in twos (Øv og lek and Mine sanger; Nylig spilt
     and Radio; the stories across). With every row filled the radio was pushed off a
     1366-wide screen. A long one-word title wraps instead of being cut ("Hakkebakk").
