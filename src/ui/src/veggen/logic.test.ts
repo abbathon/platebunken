@@ -644,3 +644,30 @@ test("a step in a story moves the clock at once, inside the story; a song does n
   assert.equal(stepIn({ ...story, duration: null }, 100, -10), null, "a station");
   assert.equal(stepIn(IDLE, 0, 10), null);
 });
+
+/* ── the sleep timer: a moon, never minutes ───────────────────────────── */
+import { duskVeil, moonAt, sleepWords } from "./logic.ts";
+
+test("the moon crosses the top edge and sinks at the end; the wall dims with it and is dark when asleep", () => {
+  const off = { on: false, mode: null, progress: 0, fading: false, asleep: false } as const;
+  assert.equal(moonAt(off), null, "no timer: no moon");
+  const a = moonAt({ ...off, on: true, mode: "record", progress: 0 })!;
+  const b = moonAt({ ...off, on: true, mode: "record", progress: 0.5 })!;
+  const c = moonAt({ ...off, on: true, mode: "record", progress: 1 })!;
+  assert.ok(a.x < b.x && b.x < c.x, "left to right");
+  assert.ok(b.y < a.y && b.y < c.y, "highest in the middle");
+  assert.ok(c.sunk > 0.9 && a.sunk === 0, "and below the edge at the end");
+  assert.equal(duskVeil(off), 0);
+  assert.ok(duskVeil({ ...off, on: true, mode: "time", progress: 0.5 }) < duskVeil({ ...off, on: true, mode: "time", progress: 0.95, fading: true }));
+  assert.ok(duskVeil({ ...off, on: true, mode: "time", progress: 1, fading: true }) < 1, "never dark while music still plays");
+  assert.equal(duskVeil({ ...off, asleep: true, progress: 1 }), 1);
+});
+
+test("the moon's words say what will happen, plainly, with no numbers of minutes left and no question", () => {
+  assert.equal(sleepWords("record").button, "Stopp etter denne plata");
+  assert.equal(sleepWords("time").button, "Stopp om en halv time");
+  for (const m of ["record", "time"] as const) {
+    const w = sleepWords(m);
+    for (const line of [w.button, w.on, w.set, w.off]) { assert.ok(!line.includes("?")); assert.ok(!/\d/.test(line)); }
+  }
+});

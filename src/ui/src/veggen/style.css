@@ -790,6 +790,7 @@ kbd {
 .vg-lyrfoot .vg-sheet__prog { margin-top: 0; }
 .vg-lyrfoot .vg-sheet__ctl { margin-top: 16px; }
 .vg-lyrfoot .vg-lyrtoggle { margin: 0 0 0 10px; }
+.vg-acts .vg-lyrtoggle { margin-top: 0; height: 44px; }
 
 /* The two lines, here and in the listening scene. The sung line sits on the floor of a box two
    lines tall, so a long line wraps upward and the next line never moves. */
@@ -1154,6 +1155,26 @@ kbd {
 .vg-alarm svg { width: 22px; height: 22px; fill: currentColor; }
 .vg-alarm:hover { background: var(--chip-focus); }
 .vg-alarm:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+
+/* the sleep timer (main.ts, paintSleep): the dawn's veil the other way, a little as the moon
+   crosses the top edge, and all of it once the music has stopped. Then the wall is still. */
+.vg-dusk { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; --veil: 0; }
+.vg-dusk__veil { position: absolute; inset: 0; background: #0d1119; opacity: var(--veil); transition: opacity 6s linear; }
+.vg-dusk__moon {
+  position: absolute; left: 0; top: 10px; width: 34px; height: 34px; margin-left: -17px; border-radius: 50%;
+  background: radial-gradient(circle at 36% 34%, #fffdf2, #f2e6b8 62%, #d9c98f);
+  box-shadow: 0 0 0 1px rgb(20 34 59 / .12), 0 0 22px 6px rgb(255 244 200 / .45);
+  transform: translate(var(--x, 6vw), var(--y, 0px)); opacity: var(--o, 1);
+  transition: transform 6s linear, opacity 6s linear;
+}
+.vg-dusk__moon[hidden] { display: none; }
+.vg-dusk__moon::after { content: ""; position: absolute; left: 19px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: rgb(150 130 70 / .28); box-shadow: -9px 10px 0 -1px rgb(150 130 70 / .22); }
+.vg[data-asleep] .vg-dusk { z-index: 130; }
+.vg[data-asleep] .vg-dusk__veil { transition-duration: 4s; }
+.vg[data-asleep] .vg-silk, .vg[data-asleep] .vg-aura, .vg[data-asleep] .vg-weather { visibility: hidden; }
+.vg[data-asleep] * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .vg-dusk__veil, .vg-dusk__moon { transition: none; } }
+.vg-act--moon[aria-pressed="true"] svg { fill: #f2e6b8; }
 
 /* the dawn: the dusk lifting off a day wall, with the light coming up from the floor */
 .vg-dawn { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; }
