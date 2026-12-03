@@ -198,6 +198,30 @@ test("her speaker refuses an explicit record before it would touch a room", asyn
   assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: album(2, false).uri, step: 1, steps: 5 } })).status, 503);
 });
 
+test("his speaker refuses a record that is not in his crate, withdrawn or blocked, before it would touch a room", async (t) => {
+  const { db, call } = await serve(t);
+  const play = (uri: string) => call("/api/speaker/play", { body: { uri, step: 1, steps: 7 } });
+  // In his crate: the gate passes, and it gets as far as "no speaker" (MA is not configured here).
+  assert.equal((await play(album(1, true).uri)).status, 503);
+  assert.equal((await play(album(2, false).uri)).status, 403, "never approved for him");
+  crateStore.withdraw(db, KID, album(1, true).uri);
+  assert.equal((await play(album(1, true).uri)).status, 403, "withdrawn while his page still held it");
+  crateStore.restore(db, KID, album(1, true).uri);
+  assert.equal((await play(album(1, true).uri)).status, 503);
+  await call("/api/blocks", { body: { kind: "artist", artist: "Artist 1" } });
+  assert.equal((await play(album(1, true).uri)).status, 403, "blocked while his page still held it");
+});
+
+test("his alarm takes only a record from his crate", async (t) => {
+  const { call } = await serve(t);
+  const put = (source: string) => call("/api/alarm/choice", { method: "PUT", body: { source } });
+  assert.equal((await put(album(2, false).uri)).status, 403);
+  assert.equal((await put("library://radio/2")).status, 403);
+  const ok = await put(album(1, true).uri);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.choice.source, album(1, true).uri);
+});
+
 /* ── the block list ───────────────────────────────────────────────────── */
 
 test("a block hides the artist from both children, and an unblock puts everything back", async (t) => {
