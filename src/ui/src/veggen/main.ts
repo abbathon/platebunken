@@ -23,10 +23,11 @@ import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
 import { favouriteSongs, historyDays, isHearted, lyricAt, shouldAutoRead, weatherWords } from "./logic.ts";
+import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
-import { closeSpill, openSpill, spillClick, spillKey, spillOpen, spillSubmit } from "./spill/ui.ts";
+import { closeSpill, openSpill, spillClick, spillKey, spillOpen, spillStarsChanged, spillSubmit } from "./spill/ui.ts";
 
 // ── icons: drawn, one weight ─────────────────────────────────────────
 const I = {
@@ -62,6 +63,8 @@ const state = {
   shelves: { radio: [], podcast: [], audiobook: [] } as api.Shelves,
   np: api.IDLE as NowPlaying,
   polledAt: 0,
+  /** When the speaker last answered at all; a failed poll does not move it (nowAfterPoll). */
+  answeredAt: 0,
   /** What she just pressed, shown until the speaker agrees or a few seconds pass. */
   hope: null as { np: NowPlaying; until: number } | null,
   step: 3,
@@ -392,9 +395,14 @@ function markPlaying(): void {
 
 async function poll(): Promise<void> {
   const np = await api.nowPlaying();
-  state.np = np;
-  state.polledAt = Date.now();
-  if (state.hope && np.uri === state.hope.np.uri && np.state !== "idle") state.hope = null;
+  const now = Date.now();
+  // No answer is not "nothing plays": the last answer stands (the dock, the now sheet, Space),
+  // and its clock keeps running from when it was true.
+  state.np = nowAfterPoll(state.np, np, state.answeredAt, now);
+  if (np) {
+    state.polledAt = state.answeredAt = now;
+    if (state.hope && np.uri === state.hope.np.uri && np.state !== "idle") state.hope = null;
+  }
   renderDock();
 }
 
@@ -489,15 +497,25 @@ function pin(r: SearchAlbum): void {
 async function refreshWall(): Promise<void> {
   const w = await api.wall();
   if (!w) return; // unreachable: keep the wall she has, rather than blink it away
-  const before = new Set(wallAlbums().map((a) => a.uri));
+  const before = wallShape(wallAlbums());
   state.wall = w;
-  // A pin waits for its number line; past two minutes it is the half-hourly sweep's job.
-  state.pending = state.pending.filter((p) => !w.some((a) => a.uri === p.album.uri) && Date.now() - p.at < 120_000);
-  if (wallAlbums().some((a) => !before.has(a.uri)) || grid.childElementCount !== wallAlbums().length + 1) renderWall();
+  // A pin waits on the wall for its number line, through the half-hourly sweep if it must.
+  state.pending = stillPending(state.pending, w, Date.now());
+  const albums = wallAlbums();
+  // A record's page and the now sheet read byUri: give them the store's copy, which has the
+  // track list a search result or a fresh pin did not.
+  for (const a of albums) byUri.set(a.uri, { kind: "album", album: a });
+  if (wallShape(albums) === before && grid.childElementCount === albums.length + 1) return;
+  renderWall();
+  renderLower();
+  // The number line of the record she is looking at just arrived: draw it under her.
+  if (sheet?.kind === "detail" || sheet?.kind === "now") renderSheet();
 }
 
 async function refreshShelves(): Promise<void> {
-  state.shelves = await api.shelves();
+  const s = await api.shelves();
+  if (!s) return; // unreachable: her radio and stories stay where they are
+  state.shelves = s;
   renderLower();
 }
 
@@ -609,7 +627,8 @@ function renderResults(): void {
     html = `<p class="vg-pal__hint">Skriv navnet på en artist, et album, en radiokanal eller en bok.</p>`;
   } else {
     const albums = state.results.map((r) => {
-      byUri.set(r.uri, { kind: "album", album: r });
+      // A record already on her wall keeps the wall's copy: that one has the track list.
+      byUri.set(r.uri, { kind: "album", album: albumOnWall(wallAlbums(), r) });
       const pinBtn = `<button class="vg-pin" type="button" data-key="p:${esc(r.uri)}" data-pin="${esc(r.uri)}"${r.pinned ? " data-on" : ""}>
         ${r.pinned ? `${I.check}På veggen` : `${I.plus}Fest på veggen`}</button>`;
       return resultRow(`r:${r.uri}`, r.uri, r.cover, r.title, [r.artist, r.year].filter(Boolean).join(" · "), KIND_NAME.album, pinBtn);
@@ -710,9 +729,17 @@ app.addEventListener("click", (e) => {
 const VOL_UP = new Set(["+", "=", "AudioVolumeUp"]);
 const VOL_DOWN = new Set(["-", "_", "AudioVolumeDown"]);
 
+/** A text field has the key: holding a letter there is typing, not an action repeated. */
+const typing = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
+
 document.addEventListener("keydown", (e) => {
+  // The page never zooms: Chromium would remember it for the kiosk (logic.ts, zoomCombo).
+  if (zoomCombo(e)) { e.preventDefault(); return; }
+  // A held key acts once, except where holding means something (logic.ts, repeatAllowed).
+  // Prevented too, or a held Enter would keep clicking the focused button.
+  if (e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !repeatAllowed(e.key, typing(e.target))) { e.preventDefault(); return; }
   const was = rest;
-  wake();
+  herInput();
   if (alarmKey(e)) return;
   if (spillOpen()) return spillKey(e);
   if (state.open) return paletteKey(e);
@@ -759,6 +786,8 @@ document.addEventListener("keydown", (e) => {
 // Space must not also press the focused button on its way up.
 document.addEventListener("keyup", (e) => { if (e.key === " " && !state.open) e.preventDefault(); });
 document.addEventListener("focusin", () => tint());
+// Ctrl with the wheel, and a pinch on the trackpad (which Chromium sends as the same), zoom too.
+document.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 
 // ── themes: hers to choose ───────────────────────────────────────────
 const TEMA_KEY = "veggen.tema";
@@ -893,9 +922,15 @@ function settleHome(): void {
   home.animate([{ transform: now }, { transform: "none" }], { duration: 650, easing: "cubic-bezier(.16, 1, .3, 1)" });
 }
 
+/** The wall comes back from rest. Also called by the wall itself: the alarm's dawn and morning. */
 function wake(): void {
   lastInputAt = Date.now();
   setRest("awake");
+}
+
+/** She touched something: the wall wakes, and a note that is waiting may read itself. */
+function herInput(): void {
+  wake();
   autoReadNote();
 }
 
@@ -931,9 +966,18 @@ function ringOrigin(): { x: number; y: number } | null {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
-for (const ev of ["pointermove", "pointerdown", "wheel"] as const) {
-  document.addEventListener(ev, () => wake(), { passive: true });
+for (const ev of ["pointerdown", "wheel"] as const) {
+  document.addEventListener(ev, () => herInput(), { passive: true });
 }
+// Chromium also sends a move when the page moves under a pointer that is lying still (and once
+// when the page loads). Only a pointer that went somewhere is her.
+let pointerAt: string | null = null;
+document.addEventListener("pointermove", (e) => {
+  const at = `${e.screenX},${e.screenY}`;
+  const moved = pointerAt !== null && at !== pointerAt;
+  pointerAt = at;
+  if (moved) herInput();
+}, { passive: true });
 
 // ── the clock ────────────────────────────────────────────────────────
 const ROMAN = ["XII", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
@@ -1439,11 +1483,14 @@ async function speakNote(): Promise<void> {
   if (ok) noteHeard();
 }
 
-/** Once per note on this kiosk, at the first wake after it came (logic.ts, shouldAutoRead). */
+/**
+ * Once per note on this kiosk, the first time she touches the wall after it came (logic.ts,
+ * shouldAutoRead). Only herInput calls this: the alarm waking the wall is not her.
+ */
 function autoReadNote(): void {
   let last: string | null = null;
   try { last = localStorage.getItem(NOTE_READ_KEY); } catch { /* a convenience only */ }
-  if (!shouldAutoRead(note, last, new Date(), spillOpen())) return;
+  if (!shouldAutoRead(note, last, new Date(), spillOpen() || sceneOn())) return;
   try { localStorage.setItem(NOTE_READ_KEY, note!.id); } catch { /* read it anyway */ }
   void speakNote();
 }
@@ -1490,7 +1537,15 @@ function openGames(): void {
     close: closeGames,
     nearest: (d, scope, from) => nearest(d, scope, from, "[data-sp-nav]"),
   });
-  void api.spill().then((s) => { spillStars = s; });
+  void refreshStars();
+}
+
+/** Her stars, asked at boot and again each time the games open; a failed fetch keeps the old ones. */
+async function refreshStars(): Promise<void> {
+  const s = await api.spill();
+  if (!s || JSON.stringify(s) === JSON.stringify(spillStars)) return;
+  spillStars = s;
+  spillStarsChanged();
 }
 
 function closeGames(): void {
@@ -1513,7 +1568,7 @@ function toastLine(text: string): void {
   t.setAttribute("role", "status");
   t.textContent = text;
   vg().append(t);
-  setTimeout(() => t.remove(), 4000);
+  setTimeout(() => t.remove(), toastMs(text));
 }
 
 // ── seasons: offered, never imposed ──────────────────────────────────
@@ -1539,13 +1594,20 @@ function offerSeason(): void {
   card.setAttribute("role", "status");
   card.innerHTML = `<span class="vg-season__wall vg-swatch__wall" aria-hidden="true"><i></i><i></i><i></i><b></b></span>
     <span class="vg-season__txt"><b>${esc(line)}</b><small>Vil du ha ${esc(name.toLocaleLowerCase("nb"))} på veggen?</small></span>
-    <button class="vg-season__btn" type="button" data-season-yes>Ja takk</button>
-    <button class="vg-season__btn vg-season__btn--no" type="button" data-season-no>Nei</button>`;
+    <button class="vg-season__btn" type="button" data-nav data-key="season:yes" data-season-yes>Ja takk</button>
+    <button class="vg-season__btn vg-season__btn--no" type="button" data-nav data-key="season:no" data-season-no>Nei</button>`;
   vg().append(card);
   try { localStorage.setItem(SEASON_KEY, stamp); } catch { /* asked again next time; harmless */ }
   setTimeout(dismissSeason, 60_000);
 }
-function dismissSeason(): void { document.querySelector(".vg-season")?.remove(); }
+function dismissSeason(): void {
+  const card = document.querySelector(".vg-season");
+  if (!card) return;
+  // Answered from the keyboard: her place goes to the theme button beside it, not to nowhere.
+  const had = card.contains(document.activeElement);
+  card.remove();
+  if (had) focus(document.querySelector<HTMLElement>("[data-open-tema]"));
+}
 function acceptSeason(): void {
   const id = (document.querySelector<HTMLElement>(".vg-season")?.dataset.tema ?? "") as TemaId;
   dismissSeason();
@@ -1823,7 +1885,7 @@ void (async () => {
   // null (unreachable) is not an empty wall: no "Veggen er tom" for a server that is restarting.
   state.wall = w;
   if (!w) setTimeout(() => void refreshWall(), 3000);
-  state.shelves = s;
+  if (s) state.shelves = s; else setTimeout(() => void refreshShelves(), 3000);
   renderWall();
   renderLower();
   await poll();
@@ -1835,6 +1897,7 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshWall(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
   void refreshPlan();
+  void refreshStars();
   void refreshNote();
   void refreshAlarm();
   setInterval(() => void refreshAlarm(), ALARM_POLL_MS);
