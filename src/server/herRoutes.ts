@@ -1,7 +1,7 @@
 /**
  * What she can do on her wall (Veggen) beyond playing and pinning: take a record down, step
  * back in a story, the sleep timer, her own shelves, sending a record to her brother's review
- * queue, and having a title read aloud.
+ * queue, having a title read aloud, and the pop chart ("Topplista", chart.ts).
  *
  * Their own file, called from one line in app.ts, so the routes that defend the approval gate
  * stay where they were. The rule for every route here: **her home only**. A profile that does
@@ -23,6 +23,8 @@ import { config } from "./config.ts";
 import { policyFor } from "./gate.ts";
 import { requestAlbum } from "./manualAdd.ts";
 import { artistAlbums, shownTitle } from "./openSearch.ts";
+import { chartPlaylist } from "../store/chart.ts";
+import { chartFor, type ChartSource } from "./chart.ts";
 import { questionPrompt } from "./gameQuestion.ts";
 import type { ListenShelves } from "./listenShelves.ts";
 import { announce, noteLevel, type SpeechVoice } from "./speech.ts";
@@ -32,7 +34,7 @@ import type { SleepRunner } from "./sleepRunner.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
-  route === "/api/unpin" || route === "/api/search/artist" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
+  route === "/api/unpin" || route === "/api/chart" || route === "/api/search/artist" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -57,6 +59,8 @@ export interface HerCtx {
   speech: { configured: boolean; audioUrl(text: string, voice?: SpeechVoice | null): Promise<string | null> };
   voice: SpeechVoice | null;
   shelves: () => ListenShelves | null;
+  /** The pop chart as Music Assistant last gave it (chart.ts): one list, kept for everyone. */
+  chart: ChartSource;
   /** Les opp's rate limit: true when this profile may be read to now (and marks that it was). */
   mayRead: () => boolean;
 }
@@ -102,6 +106,7 @@ const MINE = new Set([
   "POST /api/unpin", "GET /api/speaker/sleep", "POST /api/speaker/sleep", "POST /api/send-to-brother",
   "GET /api/wall-shelves", "POST /api/wall-shelves", "POST /api/wall-shelves/rename", "POST /api/wall-shelves/remove",
   "POST /api/wall-shelves/place", "GET /api/search/artist", "POST /api/speaker/say", "GET /api/speaker/say",
+  "GET /api/chart",
 ]);
 
 /** true when the request was one of these routes and has been answered. */
@@ -199,6 +204,24 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     } catch (e) {
       console.error(`[search] artist: ${(e as Error).message}`);
       json(res, 200, { results: [] });
+    }
+    return true;
+  }
+
+  /**
+   * "Topplista · Pop" (chart.ts): the list as MA last gave it, and of it only what her explicit
+   * filter and the block list let through, judged now. Each entry is remembered for her like
+   * a search result, so she may play and pin what she was shown. Empty, never an error, when
+   * there is no list or MA cannot say: the page then draws no row.
+   */
+  if (route === "/api/chart") {
+    try {
+      const list = await c.chart.list(c.ma, chartPlaylist(db, profile.id));
+      const pinned = new Set(crateAlphabetical(db, profile.id).map((a) => a.uri));
+      json(res, 200, { items: await chartFor(db, profile.id, policyFor(profile.gate, profile.explicitFilter), list, pinned) });
+    } catch (e) {
+      console.error(`[chart] ${(e as Error).message}`);
+      json(res, 200, { items: [] });
     }
     return true;
   }
