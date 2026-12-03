@@ -4,7 +4,8 @@
  * Boundaries this file exists to hold, from ARCHITECTURE.md §5.1:
  *   /api/crate            the store, and only the store. Never Music Assistant.
  *   /admin, /api/review   the parent's review queue (§6). The ONLY way into the crate.
- *   /api/speaker/play     a uri the page already had. Never a search, never a browse.
+ *   /api/speaker/play     a uri the page already had. Never a search, never a browse. And
+ *                         never without the play gate (playGate.ts), for either child.
  *   /api/speaker/players  the one call that asks MA what it has got — a PARENT surface.
  *   /imageproxy/*         cover bytes, so the page only ever talks to its own origin.
  *   /api/pin              the open gate's only way onto a wall. Refused for an approval profile.

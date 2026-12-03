@@ -58,7 +58,7 @@ export interface AlarmRunner {
   tick(now?: number): Promise<void>;
   press(profileId: string, button: "snooze" | "stop", now?: number): Promise<boolean>;
   view(profileId: string): AlarmView;
-  /** Is the wake-up sounding for this profile now? His page asks, so any press there can stop it. */
+  /** Is a wake-up record sounding for this profile now? His page asks, so any press there can stop it. */
   ringing(profileId: string): boolean;
   /**
    * The child set the volume on their own page. While the wake-up sound fades up that ends the
@@ -274,7 +274,9 @@ export function createAlarmRunner(
       const s = stateOf(pid);
       return { phase: s.phase, nextRing: s.ringAt, lightFullAt: light.get(pid) ?? null, chimedAt: chimed.get(pid) ?? null };
     },
-    ringing: (pid) => stateOf(pid).phase === "ringer",
+    // Sounding, not merely in the ringing phase: an alarm with no record chosen says its
+    // greeting once and stays "ringer" for minutes with the room quiet.
+    ringing: (pid) => stateOf(pid).phase === "ringer" && sounds.has(pid),
     volumePressed(pid) {
       const s = sounds.get(pid);
       if (!s?.fading || stateOf(pid).phase !== "ringer") return false;
