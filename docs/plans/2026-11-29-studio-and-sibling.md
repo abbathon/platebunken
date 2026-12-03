@@ -703,3 +703,19 @@ Decided:
 - Tone.js is loaded only with the studio on. Its Recorder is not used (research/13).
 - Not yet tried on the kiosk: the tape (needs squeezelite -v and `kiosk_studio`), the tempo read
   from real records, and the latency of the loop on the X270.
+
+### 9c. After an independent review (2026-12-03, `fix/studio-review`)
+
+- **Every USB MIDI cable is read.** The helper opened each raw MIDI node once, which is cable 1
+  only. It now opens a node until the kernel has no free cable, and the page's echo filter goes by
+  the card the helper reports. WirePlumber's MIDI bridge is turned off while the studio is on
+  (`research/12-jp1-midi.md` §1 has the kernel facts).
+- **The microphone is a chosen device**, not "any input": the parent's `studioMic`, or the
+  plugged-in one, never the laptop's own. While a game listens, the record is paused (the
+  browser's echo cancellation does not hear it). Opening and letting go is `studio/mic.ts`.
+- **Knob encoding is a setting per knob** (`studioKnobs`), and the six keys arrive as `button`
+  events. Nothing is bound to the keys: pads never control Platebunken (§1).
+- **/admin has the arrival checklist's tools:** the microphone, the knob encodings and a raw MIDI
+  monitor with the browser's audio latency.
+- **Still unmeasured, all of it:** nothing here has met the JP-1, the MIC VOX or PipeWire on the
+  X270. `kiosk_audio_buffer_size` stays off until research note 15's stress test has been run.

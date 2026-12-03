@@ -31,6 +31,36 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
     `studio_track`), and /admin → Oppsett shows them with a button to clear them.
   - The clock is Tone.js (MIT), the page's first runtime dependency. It loads only when the studio
     is on (its own chunk), so the record player without the studio is unchanged.
+- The studio's hardware, in /admin → Oppsett → Studio ("Utstyret i studioet"):
+  - **Microphone** (`studioMic`): chosen from the inputs the kiosk lists. Left on automatic, the
+    studio takes the plugged-in microphone and never the laptop's own. Microphone games show only
+    while that microphone is there.
+  - **Knobs** (`studioKnobs`): each of the eight knobs has its own encoding: absolute (the
+    default), or relative as two's complement, binary offset or sign bit. It is set, never guessed.
+  - **MIDI monitor**: the last raw MIDI messages from the kiosk with the cable each came from, the
+    cables and microphones it sees, and the audio latency the browser reports. For the checklist in
+    `docs/research/12-jp1-midi.md`, without a terminal. The kiosk sends raw messages only while the
+    monitor is open, and nothing is stored.
+- The JP-1's six keys arrive as a `button` event (short and long press). Nothing uses them yet.
+- Kiosk (Ansible): `kiosk_audio_buffer_size` passes Chromium `--audio-buffer-size`. Off by
+  default; 256 is to be tried only after measuring.
+
+### Changed
+- The MIDI helper reads **every USB MIDI cable** of a device (they are subdevices of one raw MIDI
+  node), and names each cable `card-device-subdevice`. The page drops a hit echoed on a sibling
+  cable of the same card. With `kiosk_studio` on under `audio_stack: pipewire`, the audio role
+  turns off WirePlumber's ALSA MIDI monitor, which could otherwise hold the pads' input.
+- The helper accepts only the kiosk's own Origin (it also took `null`), and a page that has stopped
+  reading never loses a note-off: stale note-ons are dropped, note-offs are kept and sent first.
+- While a game listens through the microphone the record is paused, because the browser's echo
+  cancellation does not hear the record. The microphone is asked for by id.
+- The page asks for a missing MIDI helper every 5 s at most (it was 30 s).
+
+### Fixed (in the unreleased studio)
+- Gjøk left the microphone open, and kept singing over the next game, when it was stopped before
+  the microphone had opened.
+- Two quick taps on his tracks left a timer running that stopped every track played afterwards.
+- Each studio on/off left a Tone.js context ticking.
 
 ## [0.9.14] — 2026-12-02
 

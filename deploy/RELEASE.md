@@ -6,6 +6,29 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased (the studio, branch `feature/studio-create`; not tagged, do not deploy)
+
+Notes for whoever writes this release's entry. The server part is routine; the kiosk part is not.
+
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** v8 (`studio_chop`,
+  `studio_track`), from the studio work already on the branch; the review fixes add none. Two new
+  settings (`studioMic`, `studioKnobs`) live in the existing settings rows.
+- **New routes:** `POST /api/studio/monitor` (the kiosk's report) and
+  `GET /api/studio/admin/monitor` (the parent's login). In memory only.
+- **Kiosk (Ansible, owner's go, `--check --diff` first), only on the kiosk that gets the studio:**
+  1. In that kiosk's vars: `audio_stack: pipewire` and `kiosk_studio: true`. Both must be in
+     `group_vars`/`host_vars`, not left to role defaults.
+  2. Apply `--tags audio,kiosk`. The audio role writes
+     `/etc/wireplumber/wireplumber.conf.d/50-platebunken-studio.conf` (WirePlumber's ALSA MIDI
+     monitor off) and restarts WirePlumber, so the sound drops out for a moment. The kiosk role
+     installs the new `platebunken-studio.py` and restarts it.
+  3. Check: `journalctl -u platebunken-studio` names every cable of each device and does not say
+     "something else holds the rest"; `wpctl status` shows no `Midi-Bridge`; in /admin → Oppsett →
+     Studio the monitor lists the cables and shows a line per pad hit.
+  4. `kiosk_audio_buffer_size` stays unset until the latency has been measured.
+- **Rollback (kiosk):** `kiosk_studio: false` and apply `--tags audio,kiosk`: the helper and the
+  WirePlumber drop-in are removed. `audio_stack: alsa` undoes the PipeWire switch as before.
+
 ## v0.9.14
 
 - **Tag:** `v0.9.14`. CI builds `ghcr.io/abbathon/platebunken:0.9.14` from it; set `PLATEBUNKEN_TAG=0.9.14`. Deploy only after that build is green.
