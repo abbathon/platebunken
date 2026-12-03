@@ -5,6 +5,19 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- The studio plays real sounds: CC0 drums, animal and toy sounds, a marimba on bank 3 and an
+  upright piano on the keyboard (`src/ui/public/studio/samples/`, fetched by
+  `scripts/studio-samples.ts`, credits beside them). The synthesised banks play until the samples
+  are loaded, and stay if a bank fails to load.
+- Ready for the JP-1 (`docs/research/12-jp1-midi.md`): its maker's name (KUWEE) is recognised,
+  and a hit echoed on a second USB port is played once. The pad map is unchanged; it matches the
+  sister JP-MINI's measured map. A checklist for the day it arrives is in the research note.
+- Groundwork for the chop (plan §9): with the studio on, the visualiser feed keeps the last
+  12 seconds of the record in memory (`kiosk_tape_seconds`) and hands them to the page on
+  request, and `studio/chop.ts` cuts them into sixteen pad sounds where the beats hit. Not wired
+  to the screen yet.
+
 ## [0.9.14] — 2026-12-02
 
 ### Fixed
