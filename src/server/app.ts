@@ -941,11 +941,11 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       }
       if (route === "/api/alarm/choice" && method === "PUT") {
         const patch = await body(req);
-        // What wakes her is something her speaker will play, so it passes the same gate as her
-        // play button (playGate.ts) before it is stored. Refused whole: nothing of the patch is
+        // What wakes a child is something their speaker will play, so it passes the same gate
+        // as the play button (playGate.ts) before it is stored: for him, a record in his crate. Refused whole: nothing of the patch is
         // kept. The alarm asks again when it rings, for what is blocked in between.
         if (isMediaUri(patch.source) && !(await gate.mayStart(profile, patch.source))) {
-          return json(res, 403, { ok: false, error: "not allowed on this wall" });
+          return json(res, 403, { ok: false, error: policy.gate === "approval" ? "not in this crate" : "not allowed on this wall" });
         }
         return json(res, 200, { ok: true, choice: setAlarmChoice(db, profileId, patch) });
       }
@@ -1078,18 +1078,18 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const out = player();
         let payload: Record<string, unknown> | null = null;
         /**
-         * The open gate, checked before anything else — before "is there a speaker", so a
-         * refusal never depends on whether the room happens to be reachable. The approval
-         * profile skips this: the page only holds uris from his crate, and what he presses
-         * today plays exactly as it did.
+         * The play gate, checked before anything else — before "is there a speaker", so a
+         * refusal never depends on whether the room happens to be reachable. Both profiles:
+         * his crate as it is now, her clean albums and listening shelves (playGate.ts). His
+         * used to skip this, and a record withdrawn or blocked while his page still held it
+         * played from the open sleeve.
          */
-        if (policy.gate !== "approval" && route === "/api/speaker/play") {
+        if (route === "/api/speaker/play") {
           payload = await body(req);
           const uri = String(payload.uri ?? "");
           if (!uri) return json(res, 400, { error: "no album uri" });
-          // A clean album, or something a parent put on her listening shelves (playGate.ts).
           if (!(await gate.mayStart(profile, uri))) {
-            return json(res, 403, { error: "not allowed on this wall" });
+            return json(res, 403, { error: policy.gate === "approval" ? "not in this crate" : "not allowed on this wall" });
           }
         }
         if (!(isDefault ? speaker.canPlay() : speaker.playable(maConfigured(), out))) {
