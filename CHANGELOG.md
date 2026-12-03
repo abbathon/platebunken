@@ -5,6 +5,17 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Fixed
+- A hung Music Assistant never holds more than one of his play commands at a time. MA's log for
+  2026-12-03 showed every play_media waiting 30 s on a stuck playback lock and then going ahead
+  anyway, while we gave up after 15 s; the next tap was then sent into MA on top of the last, and
+  up to three piled up (until Qobuz refused a sixth concurrent stream). A timed-out play now holds
+  his lane until MA really answers (at most 45 s), and the newest tap waits for it. Replaying
+  that afternoon's 79 taps: 26 commands with up to 3 inside MA before, 16 with never more than 1
+  now (`src/server/playBacklog.test.ts`).
+  The cost, only while MA hangs: the play request and the alarm's fallback greeting answer up to
+  60 s after the tap instead of 15 s; the alarm no longer greets over a record that starts late.
+
 ## [0.9.16] — 2026-12-03
 
 ### Added
