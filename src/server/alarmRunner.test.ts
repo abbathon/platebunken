@@ -13,6 +13,8 @@ import assert from "node:assert/strict";
 delete process.env.MA_HOST;
 delete process.env.MA_TOKEN;
 process.env.VOLUME_CEILING = "50";
+// Her room is measured lower than the shared number (config.ts `roomCeilings`).
+process.env.VOLUME_CEILING__CHILD_B = "30";
 
 const { openStore } = await import("../store/db.ts");
 const crateStore = await import("../store/crate.ts");
@@ -135,4 +137,19 @@ test("no speaker of her own, or no Music Assistant: silent, and nothing is sent 
   const b = fixture({ ready: false });
   await b.runner.tick(b.ringAt);
   assert.deepEqual(b.did, []);
+});
+
+test("the wake-up sound and the greeting stop at her room's ceiling, not the shared one", async () => {
+  // Her speaker was left at 80 by something else: the fade goes to her ceiling and no further.
+  const { db, did, runner, ringAt } = fixture({ volume: 80 });
+  stored(db, CLEAN);
+  await runner.tick(ringAt);
+  for (let ms = 5_000; ms <= 90_000; ms += 5_000) await runner.tick(ringAt + ms);
+  const levels = did.filter((d) => d[0] === "volume").map((d) => d[2] as number);
+  assert.equal(Math.max(...levels), 30, "30 for her room, under the shared 50");
+  assert.equal(levels.at(-1), 30);
+
+  const g = fixture();
+  await g.runner.tick(g.ringAt);   // no source: the greeting
+  assert.deepEqual(g.did, [["announce", HERS, GREETING_URL, Math.round((2 / 7) * 30)]]);
 });

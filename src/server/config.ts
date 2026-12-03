@@ -52,8 +52,76 @@ export const VOLUME_CEILING = clamp(int("VOLUME_CEILING", 50), 0, 100);
  * underscore keeps the suffix apart from the base name.
  */
 export const PROFILE_TOKEN_PREFIX = "LISTENBRAINZ_TOKEN__";
-export const tokenEnvKey = (profileId: string): string =>
-  PROFILE_TOKEN_PREFIX + profileId.toUpperCase().replace(/-/g, "_");
+/** A profile id as the tail of a variable name: upper-cased, `-` written as `_`. */
+const envSuffix = (profileId: string): string => profileId.toUpperCase().replace(/-/g, "_");
+export const tokenEnvKey = (profileId: string): string => PROFILE_TOKEN_PREFIX + envSuffix(profileId);
+
+/**
+ * A volume ceiling per room: `VOLUME_CEILING__<ID>`, named like the token variable above.
+ *
+ * One VOLUME_CEILING served every profile, and the profiles are two children in two rooms with
+ * two different speakers. The number is MA's 0-100 level, not a loudness: the same 50 is not
+ * the same sound pressure at two pillows, so a ceiling measured in one room says nothing about
+ * the other.
+ *
+ * **It lives in the deployment, not in a settings screen, for the same reason VOLUME_CEILING
+ * does** (settings.ts): it is a hearing-safety limit that comes from an SPL meter at the pillow.
+ * A screen behind a four-digit child gate, or a phone page, is somewhere it can be nudged up on
+ * a noisy afternoon and left there; `.env` is changed by the person who measured, on purpose,
+ * with a redeploy. The page is told the number so it can show it, read-only.
+ *
+ * What each room gets (`roomCeilings`), built so that a mistake never makes a room louder
+ * than VOLUME_CEILING:
+ *
+ *   - no variable, or an empty one: VOLUME_CEILING, as before this existed.
+ *   - a number: that room's ceiling, kept inside 0..100. It is a measurement of that room, so
+ *     it may sit below VOLUME_CEILING or, written on purpose, above it; above is said at boot.
+ *   - not a number (`3O`, `30%`): VOLUME_CEILING, and it is said at boot. Never "no limit".
+ *   - one variable that two profiles' ids both map to (`kid-2` and `kid_2`): the variable cannot
+ *     say whose room it measured, so both get the lower of it and VOLUME_CEILING.
+ *
+ * Unlike the token, the default profile reads its own variable too: skipping it would leave
+ * his room at the louder shared number after a parent had written a lower one for it.
+ */
+export const PROFILE_CEILING_PREFIX = "VOLUME_CEILING__";
+export const ceilingEnvKey = (profileId: string): string => PROFILE_CEILING_PREFIX + envSuffix(profileId);
+
+export interface RoomCeilings {
+  /** Every profile asked about, in the order given. */
+  ceilings: Map<string, number>;
+  /** Said at boot. */
+  warnings: string[];
+}
+
+export function roomCeilings(
+  shared: number,
+  roomValues: Readonly<Record<string, string>>,
+  profileIds: readonly string[],
+): RoomCeilings {
+  const ids = [...new Set(profileIds)];
+  const ceilings = new Map<string, number>();
+  const warnings: string[] = [];
+  const byKey = new Map<string, string[]>();
+  for (const id of ids) byKey.set(ceilingEnvKey(id), [...(byKey.get(ceilingEnvKey(id)) ?? []), id]);
+
+  for (const [key, sharing] of byKey) {
+    const raw = (roomValues[key] ?? "").trim();
+    // Digits only. Number() would also take "1e2", "0x40" and " ", none of which is a measurement.
+    const own = /^-?\d+$/.test(raw) ? clamp(Number(raw), 0, 100) : null;
+    let ceiling = own ?? shared;
+    if (raw && own === null) {
+      warnings.push(`${key} is not a whole number; ${sharing.join(", ")} keeps VOLUME_CEILING (${shared}).`);
+    } else if (own !== null && sharing.length > 1) {
+      ceiling = Math.min(own, shared);
+      warnings.push(`${key} could mean any of the profiles ${sharing.join(", ")}; each gets ${ceiling}, the lower of it and VOLUME_CEILING.`);
+    } else if (own !== null && own > shared) {
+      warnings.push(`${key} is ${own}, above VOLUME_CEILING (${shared}): ${sharing[0]}'s room may play louder than the shared limit. Right only if that room was measured.`);
+    }
+    for (const id of sharing) ceilings.set(id, ceiling);
+  }
+  // In the order asked, not grouped by variable.
+  return { ceilings: new Map(ids.map((id) => [id, ceilings.get(id)!])), warnings };
+}
 
 export interface ProfileTokens {
   /** Every profile asked about. An empty string means: submit nothing for this profile. */
@@ -147,8 +215,17 @@ export const config = {
   playerId: str("PLAYER_ID_PRIMARY"),
 
   volume: {
+    /** The shared ceiling. A room may have its own: ask `ceilingFor` (ceiling.ts), not this. */
     ceiling: VOLUME_CEILING,
     start: clamp(int("VOLUME_START", 15), 0, VOLUME_CEILING),
+    /**
+     * Every `VOLUME_CEILING__<ID>` in the environment, by variable name. A snapshot like the
+     * tokens below; `roomCeilings` decides which room each belongs to, because the profiles
+     * live in the store.
+     */
+    roomCeilings: Object.fromEntries(
+      Object.keys(process.env).filter((k) => k.startsWith(PROFILE_CEILING_PREFIX)).map((k) => [k, str(k)]),
+    ) as Readonly<Record<string, string>>,
   },
 
   profile: {

@@ -85,6 +85,12 @@ record and `kiosk_url` must all use the same number.
 **`VOLUME_CEILING` is a hearing-safety limit**, not a preference. PRODUCT.md requires it to
 come from an SPL measurement at the child's pillow rather than from the default.
 
+With a second profile there is a second room and a second speaker, and one number does not
+mean the same loudness on both. Measure that room too and give it its own
+`VOLUME_CEILING__<ID>` (the profile id upper-cased, `-` written `_`; see `.env.example`). Until
+it is set, that room uses `VOLUME_CEILING`. The boot log prints `ceiling  <profile>: <n>/100 in
+its own room` for each room that has one, and a `!` line for a value it could not use.
+
 **`TZ` must be the household's timezone.** The new shelf is released once a day at 06:00
 *local*, and "the new shelf arrives in the morning" is a statement about the child's morning.
 A container defaults to UTC.

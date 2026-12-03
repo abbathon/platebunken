@@ -46,6 +46,7 @@ import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
 import { adminHtml } from "./admin.ts";
 import { cacheOne } from "./tracks.ts";
 import * as speaker from "./speaker.ts";
+import { ceilingFor, startFor } from "./ceiling.ts";
 import { machineNow, machinesNow, parseKiosk, parseMachineReport, recordMachine } from "./machine.ts";
 import { assignments, ownerOf, takenMessage } from "./assignments.ts";
 import type { MassClient } from "../ma/client.ts";
@@ -205,7 +206,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
     setVolume: speaker.setPlayerVolume,
     pause: speaker.pausePlayer,
     resume: speaker.resumePlayer,
-    ceiling: config.volume.ceiling,
+    // The guard acts on the default profile's speaker only, so its room's ceiling.
+    ceiling: () => ceilingFor(db, config.profile.id),
     persist: (p) => setSettings(db, { studioPending: p }),
   });
   if (maConfigured()) recordGuard.recover((storedSettings(db).studioPending ?? null) as Pending | null);
@@ -299,6 +301,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       const policy = policyFor(profile.gate, profile.explicitFilter);
       /** The speaker this profile plays to: the process-wide target for the default profile. */
       const player = () => (isDefault ? speaker.target() : load(db, profileId).playerId ?? "");
+      /** This profile's room: VOLUME_CEILING, or its own (ceiling.ts). Every level below is under it. */
+      const ceiling = () => ceilingFor(db, profileId);
       /**
        * Who else already plays to this speaker (assignments.ts, P5). Asked before Music
        * Assistant is, so a refusal never depends on whether MA happens to answer.
@@ -763,7 +767,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /*
        * What plays on a kiosk's speaker now, for the parent, and the three things worth doing
        * about it from a phone: pause, carry on, or turn it down. Volume goes through the same
-       * `levelFor` as the child's own button, so the ceiling (VOLUME_CEILING) holds here too.
+       * `levelFor` as the child's own button, so the room's ceiling holds here too.
        */
       if (route === "/api/review/now" && method === "GET") {
         const out = player();
@@ -775,7 +779,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           now: client ? nowFrom(client.queue(out), Date.now() / 1000, coverFor) : IDLE,
           speaker: out ? (load(db, profileId).playerName ?? out) : null,
           reachable: client !== null,
-          volume, ceiling: config.volume.ceiling,
+          volume, ceiling: ceiling(),
         });
       }
       if (route === "/api/review/now" && method === "POST") {
@@ -792,7 +796,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
             await client.command("players/cmd/play_pause", { player_id: out });
           }
           else if (p.action === "volume") {
-            const level = speaker.levelFor(p.step, p.steps);
+            const level = speaker.levelFor(p.step, p.steps, ceiling());
             if (level === null) return json(res, 400, { ok: false, error: "step and steps required" });
             await client.command("players/cmd/volume_set", { player_id: out, volume_level: level });
             return json(res, 200, { ok: true, level });
@@ -865,7 +869,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (!client) return json(res, 200, { ok: false, error: "no speaker to play it on" });
         const url = await speech.audioUrl(VOICE_SAMPLE, voice);
         if (!url) return json(res, 200, { ok: false, error: "Piper made no audio for that voice and speaker" });
-        const ok = await announce(client, out, url, noteLevel(null, 7, config.volume.ceiling));
+        const ok = await announce(client, out, url, noteLevel(null, 7, ceiling()));
         return json(res, 200, ok ? { ok } : { ok, error: "the speaker did not play it" });
       }
       /*
@@ -925,7 +929,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const client = out ? await maOrNull() : null;
         if (!client) return json(res, 200, { ok: false });
         const url = await speech.audioUrl(speechText(n), voiceOf(profileId));
-        const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, config.volume.ceiling));
+        const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, ceiling()));
         recordSpoken(db, profileId, n.id, ok);
         return json(res, 200, { ok });
       }
@@ -997,8 +1001,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (route === "/api/speaker/config" && method === "GET") {
         return json(res, 200, {
           configured: isDefault ? speaker.canPlay() : speaker.playable(maConfigured(), player()),
-          ceiling: config.volume.ceiling,
-          start: config.volume.start,
+          ceiling: ceiling(),
+          start: startFor(db, profileId),
         });
       }
 
@@ -1105,11 +1109,11 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
                 steps: payload.steps,
                 startIndex: payload.startIndex,
                 startUri: payload.startUri ? String(payload.startUri) : undefined,
-              }, out);
+              }, out, ceiling());
               return json(res, 200, { ok: true, level });
             }
             case "/api/speaker/volume": {
-              const level = await speaker.setVolume(payload.step, payload.steps, out);
+              const level = await speaker.setVolume(payload.step, payload.steps, out, ceiling());
               if (level === null) return json(res, 400, { error: "step and steps required" });
               return json(res, 200, { ok: true, level });
             }
