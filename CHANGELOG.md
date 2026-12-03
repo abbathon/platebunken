@@ -41,6 +41,9 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
     the line under them (much was 13–15 px), 14 px for the small capital labels. A song, a story
     or a wake-up source may take two lines rather than end in three dots, and on a 1366-wide
     screen the radio buttons are no longer squeezed off the edge by the rows beside them.
+  - Opening a sheet or the search no longer runs two full-screen filters (a blur behind the
+    scrim, a desaturation of the wall) over a wall that is always moving. The scrim is a slightly
+    deeper plain veil instead, which looks close and costs an old laptop almost nothing.
 
 ## [0.9.16] — 2026-12-03
 
