@@ -5,6 +5,21 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- **Topplista · Pop** on her wall (Veggen), her kiosk only (her brother's answers 403): a row
+  of ten sleeves, each with its place number on it. Enter plays (a record from the top; a song's
+  record from that song), F hangs the record on her wall, I opens its page (which can hang it
+  up too), O reads the title. Just the list: nothing says what is new or which way anything
+  moved. Every entry passes her explicit filter and the block list like a search result, and
+  she can play and pin exactly what the row showed.
+  - Where the list comes from (docs/research/20-qobuz-charts.md): Music Assistant has no Qobuz
+    chart to ask for. On MA 2.10 the list is a playlist a parent chooses,
+    `pb profile <id> --chart set qobuz://playlist/<id>` (`show`, `clear`); its first songs, in
+    its order. With no playlist, MA 2.11's Qobuz "most streamed" albums are used, the pop ones;
+    on MA 2.10 that list does not exist.
+  - With no list, or with Music Assistant away and none kept, the row is not drawn. The list
+    is kept three hours, and for as long as Music Assistant cannot give a new one.
+
 ## [0.9.17] — 2026-12-03
 
 ### Added

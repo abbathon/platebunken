@@ -6,6 +6,30 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased
+
+- **Routine: yes**, by the rule (no compose, `.env` or schema change), with one thing to know:
+  the server sends two Music Assistant commands it did not send before (below). Both are
+  reads. Say so in the request and let the owner decide.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none (the parent's
+  choice of playlist is a `profile_setting` row, like the listening shelves).
+- **Music Assistant:** two new commands, for her kiosk only, at most once every three hours
+  (every ten minutes while MA gives no list):
+  - `music/recommendations/items` (`provider: "qobuz"`, `item_id: "most_streamed"`). On MA
+    2.10.x Qobuz has no such row and MA answers an empty list: her wall then shows no
+    Topplista row, which is correct. From MA 2.11 it answers Qobuz's most-streamed albums.
+  - `music/playlists/playlist_tracks` (`item_id`, `provider_instance_id_or_domain`), only when
+    a parent has chosen a playlist, followed by `music/item_by_uri` for each song's album (at
+    most 40).
+  Both were read from MA's source at 2.10.15 and 2.11.0b14, not run against the household's
+  server. The MA user needs the scope it has (`library.read`).
+- **After the deploy, without a sound** (docs/research/20-qobuz-charts.md §7): `GET /api/chart`
+  for her profile answers 200 with `{"items":[…]}`; for her brother's, 403. On MA 2.10 with no
+  playlist chosen, `items` is empty and that is the expected result.
+- **To make the row appear on MA 2.10 (the parent, optional, any time after the deploy):**
+  `docker compose exec platebunken pb profile <her profile id> --chart set qobuz://playlist/<id>`.
+  No restart. `--chart clear` takes it away again.
+
 ## v0.9.17
 
 Tagged 2026-12-03.
