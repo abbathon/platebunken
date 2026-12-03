@@ -1008,7 +1008,7 @@ function openTema(): void {
   dock.inert = true;
   temaHost.innerHTML = `<div class="vg-scrim vg-scrim--clear" data-close-tema></div>
     <div class="vg-tema" role="dialog" aria-modal="true" aria-labelledby="vg-tema-h">
-      <h2 class="vg-tema__h" id="vg-tema-h">Hvilken farge skal veggen ha?</h2>
+      <h2 class="vg-tema__h" id="vg-tema-h">Fargen på veggen</h2>
       <div role="radiogroup" aria-labelledby="vg-tema-h">
         <div class="vg-tema__row">${TEMA.filter((t) => !("season" in t)).map(swatch).join("")}</div>
         <h3 class="vg-tema__sub">Årstider</h3>
@@ -2161,7 +2161,7 @@ function wakeBlock(): string {
   return `<section class="vg-wakeset" aria-labelledby="vg-wakeset-h">
     <h3 class="vg-wakeset__h" id="vg-wakeset-h">${I.bell}<span>Vekkerklokka</span><b>${esc(alarm.time)}</b><small>${esc(ALARM_DAYS_WORDS[alarm.days] ?? alarm.days)}</small></h3>
     <div class="vg-wakeset__row">
-      <p class="vg-wakeset__q" id="vg-wake-q">Hva vekker deg?</p>
+      <p class="vg-wakeset__q" id="vg-wake-q">Du våkner av</p>
       <div class="vg-wakeset__opts" role="radiogroup" aria-labelledby="vg-wake-q">
         ${opt("lyd", "Lyd", I.loud)}${opt("lys", "Lys", I.sun)}${opt("begge", "Begge", `${I.sun}${I.loud}`)}
       </div>
