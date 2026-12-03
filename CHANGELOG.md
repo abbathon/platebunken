@@ -15,6 +15,11 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   now (`src/server/playBacklog.test.ts`).
   The cost, only while MA hangs: the play request and the alarm's fallback greeting answer up to
   60 s after the tap instead of 15 s; the alarm no longer greets over a record that starts late.
+- The block list takes the parent's login. `/api/blocks` (read, add) and `/api/blocks/remove`
+  answered anyone on the LAN, so a block could be taken off again from her kiosk's keyboard.
+  They now take the /admin login (or NOTE_PIN in `x-platebunken-pin`), like `/api/review/*`.
+- `GET /api/device/report` takes the parent's login too: it names each kiosk's child. The
+  kiosk's own report (`POST`) is unchanged and needs none.
 
 ## [0.9.16] — 2026-12-03
 

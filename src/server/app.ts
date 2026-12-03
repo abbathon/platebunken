@@ -8,7 +8,7 @@
  *   /api/speaker/players  the one call that asks MA what it has got — a PARENT surface.
  *   /imageproxy/*         cover bytes, so the page only ever talks to its own origin.
  *   /api/pin              the open gate's only way onto a wall. Refused for an approval profile.
- *   /api/blocks           the parent's block list, for both children.
+ *   /api/blocks           the parent's block list, for both children. Behind the parent's login.
  *   /api/search           the open gate's catalogue search, filtered here (openSearch.ts).
  *   /api/listen-shelves   the radio, podcasts and books a parent chose for a profile.
  *
@@ -90,6 +90,20 @@ function surfaceOf(route: string): Surface | null {
     || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm")) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
+}
+
+/**
+ * Which routes take the parent's login (adminSession.ts): every parent route, and two that have
+ * no profile and so are in neither list above.
+ *
+ *   /api/blocks          the fence round the open gate. Without the login, anyone on the LAN
+ *                        could read it and take a block off again, and her kiosk has a keyboard.
+ *   GET /api/device/report  names each kiosk's child (the profile label). The POST stays open:
+ *                        it is the laptop's own timer, which has no login (machine.ts).
+ */
+function needsLogin(route: string, method: string): boolean {
+  return surfaceOf(route) === "parent" || route === "/api/blocks" || route === "/api/blocks/remove"
+    || (route === "/api/device/report" && method === "GET");
 }
 
 /**
@@ -238,8 +252,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       const surface = surfaceOf(route);
 
       /* ── the parent's login ──────────────────────────────────────────
-       * Every parent route takes the /admin session cookie, or NOTE_PIN in x-platebunken-pin
-       * (scripts, checks). Before anything else, so no answer depends on what was asked.
+       * Every parent route (`needsLogin`) takes the /admin session cookie, or NOTE_PIN in
+       * x-platebunken-pin (scripts, checks). Before anything else, so no answer depends on what
+       * was asked.
        */
       if (route === "/api/review/session" && method === "GET") {
         return json(res, 200, { ok: adminSessions.valid(cookieOf(req, ADMIN_COOKIE)), pinSet: !!config.notePin });
@@ -257,7 +272,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         res.setHeader("set-cookie", adminSessions.cleared(httpsOf(req)));
         return json(res, 200, { ok: true });
       }
-      if (surface === "parent" && !adminSessions.valid(cookieOf(req, ADMIN_COOKIE))) {
+      if (needsLogin(route, method) && !adminSessions.valid(cookieOf(req, ADMIN_COOKIE))) {
         // Only a PIN actually sent counts against the lockout: a phone whose cookie ran out
         // keeps polling, and that must not lock the parent out of logging in again.
         const sent = req.headers["x-platebunken-pin"];
@@ -415,6 +430,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       if (route === "/api/device/report" && method === "GET") {
         // Every kiosk, each with the name of the child whose screen it is (default: his crate).
+        // For /admin only: the names are why this takes the parent's login (`needsLogin`).
         const labels = new Map(listProfiles(db).map((p) => [p.id, p.label] as const));
         const machines = machinesNow().map((m) => {
           const pid = m.profile ?? (m.kiosk ? config.profile.id : null);
@@ -468,7 +484,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         });
       }
 
-      /* ── the block list (src/store/blocks.ts), for both children ─────── */
+      /* ── the block list (src/store/blocks.ts), for both children; the parent's (`needsLogin`) ── */
       if (route === "/api/blocks" && method === "GET") {
         return json(res, 200, { blocks: blocks(db) });
       }

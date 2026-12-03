@@ -408,11 +408,11 @@ test("a kiosk command is queued from /admin, taken once by that laptop, and show
   assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "shutdown -h" }, pin })).status, 400);
   const q = (await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", command: "restart" }, pin })).json;
   assert.equal(q.ok, true);
-  assert.equal((await call("/api/device/report")).json.machines[0].command.state, "waiting");
+  assert.equal((await call("/api/device/report", { pin })).json.machines[0].command.state, "waiting");
   assert.deepEqual((await call("/api/device/command?kiosk=kiosk-2")).json, { command: null });
   assert.deepEqual((await call("/api/device/command?kiosk=kiosk-1")).json, { id: q.id, command: "restart" });
   assert.deepEqual((await call("/api/device/command?kiosk=kiosk-1")).json, { command: null }, "one-shot");
-  assert.equal((await call("/api/device/report")).json.machines[0].command.state, "taken");
+  assert.equal((await call("/api/device/report", { pin })).json.machines[0].command.state, "taken");
   assert.equal((await call("/api/review/kiosk-command", { body: { kiosk: "kiosk-1", cancel: q.id } })).json.ok, false, "too late for Angre");
   assert.equal((await call("/api/device/command?kiosk=../x")).status, 400);
 });

@@ -4,7 +4,8 @@
  * `GET /api/device/command?kiosk=<name>` — so nothing on the server can reach into a laptop,
  * and a kiosk that is off simply never picks one up.
  *
- * Threat model: like /api/device/report, these routes are unauthenticated on the home LAN.
+ * Threat model: like the kiosk's own POST to /api/device/report, the pull is unauthenticated on
+ * the home LAN (queuing takes the parent's login).
  * The worst a forged request can do is one of the commands below, which is no more than
  * the power button does; nothing else can be expressed. In memory on purpose: a server
  * restart drops a queued command rather than rebooting a laptop hours later.
