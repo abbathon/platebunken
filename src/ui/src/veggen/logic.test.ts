@@ -671,3 +671,16 @@ test("the moon's words say what will happen, plainly, with no numbers of minutes
     for (const line of [w.button, w.on, w.set, w.off]) { assert.ok(!line.includes("?")); assert.ok(!/\d/.test(line)); }
   }
 });
+
+/* ── her own shelves ──────────────────────────────────────────────────── */
+import { ownRows, shelfOf } from "./logic.ts";
+
+test("her shelves are drawn from records that hang on the wall, in the order the server gave", () => {
+  const wall = [record("a"), record("b"), record("c")];
+  const shelves = [{ id: 1, name: "Dans", albums: ["c", "gone", "a"] }, { id: 2, name: "Rolig", albums: [] }];
+  const rows = ownRows(shelves, wall);
+  assert.deepEqual(rows.map((r) => [r.id, r.name, r.albums.map((a) => a.uri)]), [[1, "Dans", ["c", "a"]], [2, "Rolig", []]]);
+  assert.equal(rows[0].albums[0], wall[2], "the wall's own copy, which has the track list");
+  assert.equal(shelfOf(shelves, "a"), 1);
+  assert.equal(shelfOf(shelves, "b"), null);
+});

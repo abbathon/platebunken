@@ -18,6 +18,7 @@ import { blockList } from "../store/blocks.ts";
 import { getAlbum, withdraw } from "../store/crate.ts";
 import { getProfile, profileSettings, setProfileSettings, type Profile } from "../store/profiles.ts";
 import { localDay } from "../store/stats.ts";
+import { MAX_WALL_SHELVES, createWallShelf, placeOnShelf, removeWallShelf, renameWallShelf, shelfName, wallShelves } from "../store/wallShelves.ts";
 import { config } from "./config.ts";
 import { policyFor } from "./gate.ts";
 import { requestAlbum } from "./manualAdd.ts";
@@ -26,7 +27,8 @@ import { body, json } from "./http.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
-export const isHerRoute = (route: string): boolean => route === "/api/unpin" || route === "/api/send-to-brother";
+export const isHerRoute = (route: string): boolean =>
+  route === "/api/unpin" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -51,6 +53,8 @@ export interface HerCtx {
 
 const MINE = new Set([
   "POST /api/unpin", "GET /api/speaker/sleep", "POST /api/speaker/sleep", "POST /api/send-to-brother",
+  "GET /api/wall-shelves", "POST /api/wall-shelves", "POST /api/wall-shelves/rename", "POST /api/wall-shelves/remove",
+  "POST /api/wall-shelves/place",
 ]);
 
 /** true when the request was one of these routes and has been answered. */
@@ -105,6 +109,37 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     if (!out.ok) { json(res, 200, { ok: false, reason: "has" }); return true; }
     setProfileSettings(db, profile.id, { [SENT_KEY]: { day: today, uris: [...sent, uri] } });
     json(res, 200, { ok: true });
+    return true;
+  }
+
+  /**
+   * Her own shelves (store/wallShelves.ts): rows she names under her wall. Every answer carries
+   * the shelves as they now are, so the page draws from one place. A name she typed is
+   * validated here (`shelfName`) and escaped on the page; a record goes on a shelf only while
+   * it hangs on her wall, so a shelf is never a second way to pin.
+   */
+  if (route.startsWith("/api/wall-shelves")) {
+    const now = () => ({ shelves: wallShelves(db, profile.id), max: MAX_WALL_SHELVES });
+    if (method === "GET") { json(res, 200, now()); return true; }
+    const p = await body(req);
+    if (route === "/api/wall-shelves") {
+      const made = createWallShelf(db, profile.id, p.name);
+      if (!made.ok) json(res, made.error === "full" ? 409 : 400, { ok: false, reason: made.error, ...now() });
+      else json(res, 200, { ok: true, id: made.id, ...now() });
+      return true;
+    }
+    const id = Number(p.id);
+    if (route === "/api/wall-shelves/rename") {
+      if (!shelfName(p.name)) { json(res, 400, { ok: false, reason: "name", ...now() }); return true; }
+      json(res, 200, { ok: renameWallShelf(db, profile.id, id, p.name), ...now() });
+      return true;
+    }
+    if (route === "/api/wall-shelves/remove") {
+      json(res, 200, { ok: removeWallShelf(db, profile.id, id), ...now() });
+      return true;
+    }
+    const shelf = p.shelf === null ? null : Number(p.shelf);
+    json(res, 200, { ok: placeOnShelf(db, profile.id, String(p.uri ?? ""), shelf), ...now() });
     return true;
   }
 

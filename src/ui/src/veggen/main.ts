@@ -29,6 +29,7 @@ import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallSh
 import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
 import { UNDO_MS, hangBack, stepIn, takeDown } from "./logic.ts";
+import { ownRows, shelfOf } from "./logic.ts";
 import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
@@ -54,6 +55,8 @@ const I = {
   back10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8L7.6 5.5 12 9.2V6.5a6.5 6.5 0 1 1-6.5 6.5h-2A8.5 8.5 0 1 0 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
   fwd10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8l4.4 3.7L12 9.2V6.5a6.5 6.5 0 1 0 6.5 6.5h2A8.5 8.5 0 1 1 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
   moon: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.6 14.9A8.2 8.2 0 0 1 9.1 4.4a8.2 8.2 0 1 0 10.5 10.5Z"/></svg>`,
+  shelf: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3v12H5zM10 6h3v10h-3zM15.2 5.3l2.9-.8 2.9 10.7-2.9.8zM3 18h18v2H3z"/></svg>`,
+  pen: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15.2 4.6 4.2 4.2L8.7 19.5 4 20l.5-4.7zM16.6 3.2l1.3-1.3a1.5 1.5 0 0 1 2.1 0l2.1 2.1a1.5 1.5 0 0 1 0 2.1l-1.3 1.3z"/></svg>`,
   send: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3 10l11 2-11 2z"/></svg>`,
   down: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v2H5zM11 8h2v7.2l2.6-2.6 1.4 1.4-5 5-5-5 1.4-1.4 2.6 2.6z"/></svg>`,
   eq: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-eq"><rect x="4" y="8" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="14" rx="1"/><rect x="17" y="10" width="3" height="8" rx="1"/></svg>`,
@@ -83,6 +86,9 @@ const state = {
   q: "",
   results: [] as SearchAlbum[],
   searching: false,
+  /** Her own shelves under the wall (store/wallShelves.ts). */
+  own: [] as api.OwnShelf[],
+  ownMax: 4,
   /** Where focus was before the palette opened, by key. */
   returnTo: null as string | null,
 };
@@ -347,6 +353,96 @@ function recentTile(): string {
     }).join("")}</div></section>`;
 }
 
+/**
+ * Her own shelves: a row each, named by her, of records from her wall. The name is hers, so it
+ * is escaped like everything else that was typed. The pen beside it opens the name again; an
+ * empty shelf says how a record gets onto it.
+ */
+function ownTiles(): string {
+  return ownRows(state.own, state.wall ?? []).map((s) => `<div class="vg-lower__row"><section class="vg-sec vg-sec--own" data-section="own:${s.id}" aria-labelledby="vg-h-own-${s.id}">
+    <div class="vg-own__head"><h2 class="vg-h" id="vg-h-own-${s.id}">${esc(s.name)}</h2>
+      <button class="vg-own__edit" type="button" data-nav data-key="own-edit:${s.id}" data-shelf-edit="${s.id}" aria-label="Endre navnet på hylla ${esc(s.name)}">${I.pen}</button></div>
+    ${s.albums.length ? `<div class="vg-recents">${s.albums.map((a) => `<button class="vg-recent" type="button" data-nav data-key="own:${s.id}:${esc(a.uri)}" data-play="${esc(a.uri)}"
+        aria-label="${esc(a.title)} – ${esc(a.artist)}"${isPlaying(a.uri) ? " data-playing" : ""}>
+      <span class="vg-recent__art">${art(a.cover, a.title, "small")}</span>
+      <span class="vg-recent__name" data-detail="${esc(a.uri)}">${esc(a.title)}</span></button>`).join("")}</div>`
+      : `<p class="vg-own__empty">Hylla er tom. Gå til en plate på veggen, trykk <kbd>I</kbd> og velg hylla.</p>`}
+  </section></div>`).join("");
+}
+
+async function refreshOwn(): Promise<void> {
+  const o = await api.ownShelves();
+  if (o) setOwn(o);
+}
+
+function setOwn(o: api.OwnShelves): void {
+  const same = JSON.stringify(o.shelves) === JSON.stringify(state.own);
+  state.own = o.shelves;
+  state.ownMax = o.max;
+  if (same) return;
+  renderLower();
+  if (sheet?.kind === "detail") renderSheet();
+}
+
+/** A shelf chip on a record's page: on it → off it; another shelf → moved there. */
+function placeRecord(uri: string, shelf: number): void {
+  const to = shelfOf(state.own, uri) === shelf ? null : shelf;
+  // Shown at once; the server's answer is the truth a moment later.
+  state.own = state.own.map((s) => ({ ...s, albums: s.id === to ? [...s.albums.filter((u) => u !== uri), uri] : s.albums.filter((u) => u !== uri) }));
+  renderLower();
+  if (sheet?.kind === "detail") renderSheet();
+  void api.shelfPlace(uri, to).then((o) => { if (o) setOwn(o); });
+}
+
+/** The sheet where a shelf gets its name: a new one (and the record that goes on it), or one she has. */
+function shelfBody(sh: Extract<Sheet, { kind: "shelf" }>): string {
+  const have = sh.id === null ? null : state.own.find((s) => s.id === sh.id) ?? null;
+  return `<form class="vg-shelfform" data-shelf-form autocomplete="off">
+    <p class="vg-sheet__kind">${have ? "Hylle" : "Ny hylle"}</p>
+    <h2 class="vg-sheet__h" id="vg-shelf-h">${have ? "Navnet på hylla" : "Gi hylla et navn"}</h2>
+    <input class="vg-shelfform__in" id="vg-shelf-name" type="text" maxlength="24" spellcheck="false" enterkeyhint="done"
+      aria-labelledby="vg-shelf-h" aria-describedby="vg-shelf-hint" value="${esc(have?.name ?? "")}" data-nav data-key="s:name" data-sheet-first>
+    <p class="vg-shelfform__hint" id="vg-shelf-hint">${sh.bad ? "Bruk bokstaver og tall. Navnet kan ha opptil 24 tegn." : "For eksempel Dansemusikk eller Rolig."}</p>
+    <div class="vg-acts">
+      <button class="vg-act vg-act--go" type="submit" data-nav data-key="s:save">${I.check}<span>Lagre</span><kbd>Enter</kbd></button>
+      ${have ? `<button class="vg-act" type="button" data-nav data-key="s:rm" data-shelf-remove="${have.id}">${I.down}<span>Ta bort hylla. Platene blir på veggen</span></button>` : ""}
+    </div>
+  </form>`;
+}
+
+async function saveShelf(): Promise<void> {
+  if (sheet?.kind !== "shelf") return;
+  const sh = sheet;
+  const name = (document.getElementById("vg-shelf-name") as HTMLInputElement | null)?.value ?? "";
+  const o = sh.id === null ? await api.shelfCreate(name) : await api.shelfRename(sh.id, name);
+  if (!o || sheet !== sh) return;
+  if (o.reason === "name" || (!o.ok && o.reason !== "full")) {
+    // Not a name the wall can keep: the line under the field says what a name is. What she typed stays.
+    sheet = { ...sh, bad: true };
+    document.getElementById("vg-shelf-hint")!.textContent = "Bruk bokstaver og tall. Navnet kan ha opptil 24 tegn.";
+    return;
+  }
+  if (o.ok && sh.id === null && sh.uri && typeof o.id === "number") {
+    const placed = await api.shelfPlace(sh.uri, o.id);
+    setOwn(placed ?? o);
+  } else setOwn(o);
+  closeShelf(sh);
+}
+
+/** Back to the record's page it was opened from, or to the wall. */
+function closeShelf(sh: Extract<Sheet, { kind: "shelf" }>): void {
+  if (sh.uri && byUri.has(sh.uri)) { sheet = { kind: "detail", uri: sh.uri }; renderSheet(); sheetHost.querySelector<HTMLElement>(`[data-key="s:newshelf"], [data-shelf-place]`)?.focus(); return; }
+  closeSheet();
+}
+
+function removeShelf(id: number): void {
+  const sh = sheet?.kind === "shelf" ? sheet : null;
+  void api.shelfRemove(id).then((o) => { if (o) setOwn(o); });
+  state.own = state.own.filter((s) => s.id !== id);
+  renderLower();
+  if (sh) closeSheet();
+}
+
 /** Leaving the wall for the site: the record pauses first, so the two never sing over each other. */
 async function openDoor(): Promise<void> {
   if (shown().state === "playing") await api.playPause();
@@ -361,7 +457,7 @@ function renderLower(): void {
   // and the radio. A row with one section gives it the whole width.
   const row = (...secs: string[]) => { const on = secs.filter(Boolean); return on.length ? `<div class="vg-lower__row">${on.join("")}</div>` : ""; };
   keepFocus(lower, () => {
-    lower.innerHTML = row(doorTile(), songsTile()) +
+    lower.innerHTML = ownTiles() + row(doorTile(), songsTile()) +
       row(recentTile(), radio.length ? `<section class="vg-sec vg-sec--radio" data-section="radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
       (listening.length ? `<section class="vg-sec vg-sec--listen" data-section="listen" aria-labelledby="vg-h-listen">
@@ -648,6 +744,7 @@ function hangUp(): void {
   void api.pin(album.uri).then((ok) => {
     // Refused (a parent blocked it meanwhile): it quietly is not there, as for any pin.
     if (!ok) { state.wall = (state.wall ?? []).filter((a) => a.uri !== album.uri); renderWall(); renderLower(); }
+    else void refreshOwn(); // back on the shelf it was on
   });
 }
 
@@ -777,7 +874,7 @@ function jumpSection(back: boolean): void {
   const was = placeIn.get(to!);
   // The heading comes into view with the row, so she can read where she landed.
   sec.scrollIntoView({ block: "nearest" });
-  focus((was ? sec.querySelector<HTMLElement>(`[data-nav][data-key="${CSS.escape(was)}"]`) : null) ?? sec.querySelector<HTMLElement>("[data-nav]"));
+  focus((was ? sec.querySelector<HTMLElement>(`[data-nav][data-key="${CSS.escape(was)}"]`) : null) ?? sec.querySelector<HTMLElement>("[data-nav][data-play]") ?? sec.querySelector<HTMLElement>("[data-nav]"));
 }
 
 // ── the search palette ───────────────────────────────────────────────
@@ -943,7 +1040,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
@@ -951,6 +1048,10 @@ app.addEventListener("click", (e) => {
   if (t.dataset.volBy) return setStep(Number(t.dataset.volBy));
   if (t.dataset.takeDown) return takeRecordDown(t.dataset.takeDown);
   if (t.dataset.send) { void sendToBrother(t.dataset.send); return; }
+  if (t.dataset.shelfPlace && sheet?.kind === "detail") return placeRecord(sheet.uri, Number(t.dataset.shelfPlace));
+  if (t.dataset.shelfNew !== undefined && sheet?.kind === "detail") { sheet = { kind: "shelf", id: null, uri: sheet.uri }; renderSheet(); sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus(); return; }
+  if (t.dataset.shelfEdit) return openSheet({ kind: "shelf", id: Number(t.dataset.shelfEdit) });
+  if (t.dataset.shelfRemove) return removeShelf(Number(t.dataset.shelfRemove));
   if (t.dataset.sleepToggle !== undefined) return toggleSleep();
   if (t.dataset.seek) return stepStory(t.dataset.seek === "-10" ? -10 : 10);
   if (t.dataset.closeSheet !== undefined) return closeSheet();
@@ -1345,7 +1446,9 @@ function paintClock(): void {
 }
 
 // ── sheets: an album's own page, and what is playing now ─────────────
-type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" } | { kind: "history" };
+type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" } | { kind: "history" }
+  /** A shelf's name: `id` null makes a new one, and `uri` is the record that then goes on it. */
+  | { kind: "shelf"; id: number | null; uri?: string; bad?: boolean };
 let sheet: Sheet | null = null;
 
 function openSheet(s: Sheet): void {
@@ -1384,7 +1487,11 @@ function trackList(a: WallAlbum): string {
 /** What she can do with a record of her own, under its play button. Only for one on her wall. */
 function albumActions(a: WallAlbum): string {
   if (!onWall(a.uri)) return "";
-  return `<div class="vg-acts">
+  const on = shelfOf(state.own, a.uri);
+  const chips = state.own.map((s) => `<button class="vg-act" type="button" data-nav data-key="s:shelf:${s.id}" data-shelf-place="${s.id}" aria-pressed="${s.id === on}">${s.id === on ? I.check : I.shelf}<span>${esc(s.name)}</span></button>`).join("")
+    + (state.own.length < state.ownMax ? `<button class="vg-act" type="button" data-nav data-key="s:newshelf" data-shelf-new>${I.plus}<span>Ny hylle</span></button>` : "");
+  return `<div class="vg-acts vg-acts--shelves" role="group" aria-label="Hylle"><span class="vg-acts__h">Hylle</span>${chips}</div>
+  <div class="vg-acts">
     <button class="vg-act" type="button" data-nav data-key="s:send" data-send="${esc(a.uri)}">${I.send}<span>Send til lillebror</span></button>
     <button class="vg-act" type="button" data-nav data-key="s:down" data-take-down="${esc(a.uri)}">${I.down}<span>Ta ned fra veggen</span><kbd>⌫</kbd></button>
   </div>`;
@@ -1422,6 +1529,8 @@ function renderSheet(): void {
     if (sheet.view === "dag") noteHeard();
   } else if (sheet.kind === "history") {
     body = historyBody();
+  } else if (sheet.kind === "shelf") {
+    body = shelfBody(sheet);
   } else if (sheet.kind === "clock") {
     body = `<div class="vg-sheet__clock" data-clock-face="vg-clock__face--big"></div>
       <div class="vg-sheet__main vg-sheet__main--clock">
@@ -1510,7 +1619,7 @@ function renderSheet(): void {
   }
   keepFocus(sheetHost, () => {
     sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
-      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsOn && np.duration ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : "Om"}">
+      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsOn && np.duration ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : sheet!.kind === "shelf" ? "Hylle" : "Om"}">
         <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" || (sheet!.kind === "history" && !historyItems.length) ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
         ${body}
       </section>`;
@@ -1523,7 +1632,19 @@ function renderSheet(): void {
   tick();
 }
 
+/** The shelf-name sheet: the field has the keyboard. Esc goes back, ↑ ↓ walk the field and its buttons. */
+function shelfKey(e: KeyboardEvent, sh: Extract<Sheet, { kind: "shelf" }>): void {
+  if (e.key === "Escape") { e.preventDefault(); closeShelf(sh); return; }
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  e.preventDefault();
+  const all = Array.from(sheetHost.querySelectorAll<HTMLElement>(".vg-shelfform [data-nav], .vg-sheet__x"));
+  const order = [all.find((x) => x.classList.contains("vg-sheet__x"))!, ...all.filter((x) => !x.classList.contains("vg-sheet__x"))];
+  const i = order.indexOf(document.activeElement as HTMLElement);
+  focus(order[Math.max(0, Math.min(order.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))]);
+}
+
 function sheetKey(e: KeyboardEvent): void {
+  if (sheet?.kind === "shelf") return shelfKey(e, sheet);
   if (sheet?.kind === "day" && (e.key === "u" || e.key === "U" || e.key === "d" || e.key === "D")) {
     e.preventDefault();
     const want = e.key.toLowerCase() === "u" ? "uke" : "dag";
@@ -1613,7 +1734,7 @@ function toggleHeart(): void {
 
 function redrawSongs(): void {
   renderLower();
-  if (sheet && sheet.kind !== "day" && sheet.kind !== "clock") renderSheet();
+  if (sheet && sheet.kind !== "day" && sheet.kind !== "clock" && sheet.kind !== "shelf") renderSheet();
 }
 
 function playSong(key: string): void {
@@ -2034,6 +2155,7 @@ function closeGames(): void {
 
 spillHost.addEventListener("click", (e) => { spillClick(e); });
 spillHost.addEventListener("submit", (e) => spillSubmit(e));
+sheetHost.addEventListener("submit", (e) => { if ((e.target as HTMLElement).matches("[data-shelf-form]")) { e.preventDefault(); void saveShelf(); } });
 
 /** A line that says something and goes again, over the wall. */
 function toastLine(text: string, ms = toastMs(text)): void {
@@ -2369,6 +2491,8 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshWall(); }, 60_000);
   void refreshHistory();
   setInterval(() => { if (!document.hidden) void refreshHistory(); }, 60_000);
+  void refreshOwn();
+  setInterval(() => { if (!document.hidden && sheet?.kind !== "shelf") void refreshOwn(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
   void refreshPlan();
   void refreshStars();
