@@ -26,6 +26,7 @@ import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
 import { favouriteSongs, historyDays, isHearted, lyricAt, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
+import { parseSearches, rememberSearch, wallArtists } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -687,6 +688,46 @@ function queueSearch(): void {
   }, 220);
 }
 
+/**
+ * Her own searches, kept on this kiosk and nowhere else (localStorage; the server never sees
+ * the list). A search is kept when it led somewhere: she played or pinned one of its results.
+ */
+const SEARCHES_KEY = "veggen.sok";
+function mySearches(): string[] {
+  try { return parseSearches(localStorage.getItem(SEARCHES_KEY)); } catch { return []; }
+}
+function keepSearch(q: string): void {
+  try { localStorage.setItem(SEARCHES_KEY, JSON.stringify(rememberSearch(mySearches(), q))); } catch { /* a convenience only */ }
+}
+
+/** A word to search for, as a row she can arrow to: spelling it once is enough. */
+function suggestRow(key: string, text: string, pic: string, kind: string): string {
+  return `<div class="vg-row">
+    <button class="vg-row__main" type="button" data-key="${esc(key)}" data-suggest="${esc(text)}">
+      <span class="vg-row__art${pic ? "" : " vg-row__art--icon"}">${pic || I.search}</span>
+      <span class="vg-row__txt"><b>${esc(text)}</b></span>
+      <span class="vg-row__kind">${esc(kind)}</span>
+    </button><span class="vg-pin vg-pin--none"></span></div>`;
+}
+
+/** The empty palette: what she searched for before, and the artists on her wall. */
+function suggestions(): string {
+  const mine = mySearches().map((s, i) => suggestRow(`q:${i}`, s, "", "Søk igjen"));
+  const artists = wallArtists(wallAlbums()).map((a, i) => suggestRow(`qa:${i}`, a.name, art(a.cover, a.name, "small"), "Artist"));
+  return (mine.length ? `<h3 class="vg-pal__h">Du har søkt etter</h3>${mine.join("")}` : "")
+    + (artists.length ? `<h3 class="vg-pal__h">Fra veggen din</h3>${artists.join("")}` : "");
+}
+
+/** A suggestion chosen: it goes into the field as if she had typed it, and the search runs. */
+function useSuggestion(text: string): void {
+  const input = document.getElementById("vg-q") as HTMLInputElement | null;
+  if (!input) return;
+  state.q = input.value = text;
+  input.focus();
+  input.setSelectionRange(text.length, text.length);
+  queueSearch();
+}
+
 function resultRow(key: string, uri: string, cover: api.Cover | null, title: string, sub: string, kind: string, pinBtn: string, round = false): string {
   return `<div class="vg-row">
     <button class="vg-row__main" type="button" data-key="${esc(key)}" data-play="${esc(uri)}"${isPlaying(uri) ? " data-playing" : ""}>
@@ -703,7 +744,7 @@ function renderResults(): void {
   const mine = [...state.shelves.radio, ...state.shelves.podcast, ...state.shelves.audiobook].filter((it) => matchesShelf(q, it));
   let html = "";
   if (!q) {
-    html = `<p class="vg-pal__hint">Skriv navnet på en artist, et album, en radiokanal eller en bok.</p>`;
+    html = `<p class="vg-pal__hint">Skriv navnet på en artist, et album, en radiokanal eller en bok.</p>` + suggestions();
   } else {
     const albums = state.results.map((r) => {
       // A record already on her wall keeps the wall's copy: that one has the track list.
@@ -751,7 +792,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
@@ -779,13 +820,14 @@ app.addEventListener("click", (e) => {
     return;
   }
   if (t.dataset.close !== undefined) return closePalette();
+  if (t.dataset.suggest) return useSuggestion(t.dataset.suggest);
   if (t.dataset.openTema !== undefined) return openTema();
   if (t.dataset.openSearch !== undefined) return openPalette();
   if (t.dataset.toggle !== undefined) return togglePause();
   if (t.dataset.next !== undefined) return next();
   if (t.dataset.pin) {
     const r = state.results.find((x) => x.uri === t.dataset.pin);
-    if (r) { pin(r); renderResults(); }
+    if (r) { keepSearch(state.q); pin(r); renderResults(); }
     return;
   }
   if (t.dataset.play) {
@@ -796,6 +838,10 @@ app.addEventListener("click", (e) => {
       const onWall = wallAlbums().some((a) => a.uri === uri) || state.shelves.radio.concat(state.shelves.podcast, state.shelves.audiobook).some((x) => x.uri === uri);
       state.returnTo = onWall ? `${byUri.get(uri)?.kind === "album" ? "a" : "l"}:${uri}` : state.returnTo;
       play(uri);
+      // The search led somewhere: it is kept as a row for next time, and the field starts empty.
+      keepSearch(state.q);
+      state.q = "";
+      state.results = [];
       closePalette();
     } else {
       play(uri);
