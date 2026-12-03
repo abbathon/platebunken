@@ -45,8 +45,8 @@ export class StudioEngine {
   /** After the limiter: exactly what the speaker gets from the studio. For the visualiser. */
   readonly analyser: AnalyserNode;
 
-  readonly #kits: readonly [PadKit, PadKit, PadKit];
-  readonly #keys: KeyInstrument;
+  readonly #kits: [PadKit, PadKit, PadKit];
+  #keys: KeyInstrument;
   readonly #inst: GainNode;
   readonly #filter: BiquadFilterNode;
   readonly #echoWet: GainNode;
@@ -61,7 +61,7 @@ export class StudioEngine {
   #closed = false;
 
   constructor(opts: EngineOptions = {}) {
-    this.#kits = opts.kits ?? [DRUMS, FUN, NOTES];
+    this.#kits = [...(opts.kits ?? [DRUMS, FUN, NOTES])];
     this.#keys = opts.keys ?? POLYSYNTH;
     // "interactive" asks for the smallest buffer the device allows; latency is the feel.
     const ctx = (this.ctx = opts.context ?? new AudioContext({ latencyHint: "interactive" }));
@@ -143,6 +143,20 @@ export class StudioEngine {
 
   keyOff(note: number): void {
     this.#pool.remove(note)?.stop(this.ctx.currentTime);
+  }
+
+  /**
+   * Swap one bank's sounds (samples arriving, or a chop on bank 2). Sounds already ringing finish
+   * as they are; the next hit plays the new kit.
+   */
+  setKit(bank: Bank, kit: PadKit): void {
+    this.#kits[bank] = kit;
+  }
+
+  /** Swap the keyboard's instrument. Held notes are let go first, so none is left hanging. */
+  setKeys(keys: KeyInstrument): void {
+    this.allOff();
+    this.#keys = keys;
   }
 
   /** Let go of every held key. For a lost connection or the studio being turned off. */

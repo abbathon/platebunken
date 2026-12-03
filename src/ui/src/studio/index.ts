@@ -16,6 +16,7 @@ import { studioConnection, type StudioConnection } from "./connection.ts";
 import { ActivityReporter } from "./activity.ts";
 import type { StudioEvent } from "./midi.ts";
 import { setExtraSource } from "../visualiser.ts";
+import { loadSamples } from "./samples.ts";
 
 let engine: StudioEngine | null = null;
 let conn: StudioConnection | null = null;
@@ -82,6 +83,13 @@ export function syncStudio(on: boolean): void {
       return;
     }
     const e = engine;
+    void loadSamples(e.ctx, (s) => {
+      if (engine !== e) return;          // turned off (or on again) while loading
+      if (s.drums) e.setKit(0, s.drums);
+      if (s.fun) e.setKit(1, s.fun);
+      if (s.marimba) e.setKit(2, s.marimba);
+      if (s.piano) e.setKeys(s.piano);
+    });
     reporter = new ActivityReporter({ send: report, held: () => e.held });
     conn = studioConnection({ onEvent: handle });
     conn.start();

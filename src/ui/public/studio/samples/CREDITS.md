@@ -1,0 +1,53 @@
+# Studio samples
+
+All public domain (CC0). Fetched by `scripts/studio-samples.ts`, which says where each licence is stated.
+
+- `drums/kick.flac` — Sonic Pi `drum_bass_hard` (Freesound, CC0)
+- `drums/snare.flac` — Sonic Pi `drum_snare_hard` (Freesound, CC0)
+- `drums/hat-closed.flac` — Sonic Pi `drum_cymbal_closed` (Freesound, CC0)
+- `drums/hat-open.flac` — Sonic Pi `drum_cymbal_open` (Freesound, CC0)
+- `drums/tom-hi.flac` — Sonic Pi `drum_tom_hi_hard` (Freesound, CC0)
+- `drums/tom-mid.flac` — Sonic Pi `drum_tom_mid_hard` (Freesound, CC0)
+- `drums/tom-lo.flac` — Sonic Pi `drum_tom_lo_hard` (Freesound, CC0)
+- `drums/crash.flac` — Sonic Pi `drum_cymbal_hard` (Freesound, CC0)
+- `drums/ride.flac` — Sonic Pi `ride_tri` (Freesound, CC0)
+- `drums/cowbell.flac` — Sonic Pi `drum_cowbell` (Freesound, CC0)
+- `drums/snap.flac` — Sonic Pi `perc_snap` (Freesound, CC0)
+- `drums/wood.flac` — Sonic Pi `elec_wood` (Freesound, CC0)
+- `drums/triangle.flac` — Sonic Pi `elec_triangle` (Freesound, CC0)
+- `drums/clap.ogg` — VCSL SoloClap_vl3 (CC0)
+- `drums/tambourine.ogg` — VCSL Tamb1_Hit_v2 (CC0)
+- `drums/shaker.ogg` — VCSL Mid_ShakerDouble_Down (CC0)
+- `fun/cow.mp3` — Freesound #546481 by invertedturtle (CC0) — https://freesound.org/s/546481/
+- `fun/dog.mp3` — Freesound #827323 by qubodup (CC0) — https://freesound.org/s/827323/
+- `fun/cat.mp3` — Freesound #110011 by tuberatanka (CC0) — https://freesound.org/s/110011/
+- `fun/duck.mp3` — Freesound #445960 by Breviceps (CC0) — https://freesound.org/s/445960/
+- `fun/pig.mp3` — Freesound #442906 by qubodup (CC0) — https://freesound.org/s/442906/
+- `fun/sheep.mp3` — Freesound #171152 by esperar (CC0) — https://freesound.org/s/171152/
+- `fun/rooster.mp3` — Freesound #456804 by Breviceps (CC0) — https://freesound.org/s/456804/
+- `fun/horse.mp3` — Freesound #269571 by shadoWisp (CC0) — https://freesound.org/s/269571/
+- `fun/frog.mp3` — Freesound #527528 by Jerimee (CC0) — https://freesound.org/s/527528/
+- `fun/elephant.mp3` — Freesound #442879 by qubodup (CC0) — https://freesound.org/s/442879/
+- `fun/boing.mp3` — Freesound #161122 by reelworldstudio (CC0) — https://freesound.org/s/161122/
+- `fun/horn.mp3` — Freesound #547667 by DuranBurrus (CC0) — https://freesound.org/s/547667/
+- `fun/whistle.mp3` — Freesound #161662 by connersaw8 (CC0) — https://freesound.org/s/161662/
+- `fun/laugh.mp3` — Freesound #178419 by thenudo (CC0) — https://freesound.org/s/178419/
+- `fun/splash.mp3` — Freesound #391966 by ssierra1202 (CC0) — https://freesound.org/s/391966/
+- `fun/bell.mp3` — Freesound #156064 by marcolo91 (CC0) — https://freesound.org/s/156064/
+- `marimba/G2.ogg` — VCSL Marimba_hit_Outrigger_G2_med (CC0)
+- `marimba/B2.ogg` — VCSL Marimba_hit_Outrigger_B2_med (CC0)
+- `marimba/F3.ogg` — VCSL Marimba_hit_Outrigger_F3_med (CC0)
+- `marimba/C4.ogg` — VCSL Marimba_hit_Outrigger_C4_med (CC0)
+- `marimba/G4.ogg` — VCSL Marimba_hit_Outrigger_G4_med (CC0)
+- `marimba/B4.ogg` — VCSL Marimba_hit_Outrigger_B4_med (CC0)
+- `marimba/F5.ogg` — VCSL Marimba_hit_Outrigger_F5_med (CC0)
+- `marimba/C6.ogg` — VCSL Marimba_hit_Outrigger_C6_med (CC0)
+- `piano/C2.ogg` — VCSL Upright Piano (Yamaha) Upright1_Sus_C2_vl2 (CC0)
+- `piano/G2.ogg` — VCSL Upright Piano (Yamaha) Upright1_Sus_G2_vl2 (CC0)
+- `piano/C3.ogg` — VCSL Upright Piano (Yamaha) Upright1_Sus_C3_vl2 (CC0)
+- `piano/G3.ogg` — VCSL Upright Piano (Yamaha) Upright1_Sus_G3_vl2 (CC0)
+- `piano/C4.ogg` — VCSL Upright Piano (Yamaha) Upright1_Sus_C4_vl2 (CC0)
+- `piano/G4.ogg` — VCSL Upright Piano (Yamaha) Upright1_Sus_G4_vl2 (CC0)
+- `piano/C5.ogg` — VCSL Upright Piano (Yamaha) Upright1_Sus_C5_vl2 (CC0)
+- `piano/G5.ogg` — VCSL Upright Piano (Yamaha) Upright1_Sus_G5_vl2 (CC0)
+- `piano/C6.ogg` — VCSL Upright Piano (Yamaha) Upright1_Sus_C6_vl2 (CC0)
