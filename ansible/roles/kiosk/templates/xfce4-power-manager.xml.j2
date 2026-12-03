@@ -9,6 +9,12 @@
     <property name="dpms-on-ac-off" type="int" value="0"/>
     <property name="lock-screen-suspend-hibernate" type="bool" value="false"/>
     <property name="logind-handle-lid-switch" type="bool" value="false"/>
+    <!-- A short press of the power button does nothing. On 2026-12-03 one press logged the
+         session out and left the laptop on the login screen for 25 minutes (LightDM logs in by
+         itself only at boot). A child's hand finds that button. Holding it down still powers off
+         cleanly: logind owns the long press (roles/base). -->
+    <property name="power-button-action" type="uint" value="0"/>
+    <property name="logind-handle-power-key" type="bool" value="false"/>
     <property name="show-tray-icon" type="bool" value="false"/>
   </property>
 </channel>

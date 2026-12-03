@@ -2,6 +2,13 @@ import type { Album, Player, PlayerQueue, ServerInfo, Track } from "./types.ts";
 import { CLIENT_MIN_SERVER_SCHEMA } from "./types.ts";
 
 /**
+ * MA did not answer in time. Not a refusal: the command may still be carried out once MA wakes
+ * up, so it must never be retried or followed by a fallback — on 2026-12-03 a hung MA turned
+ * every tap into four play commands, and the backlog flipped through forty records at once.
+ */
+export class MaTimeout extends Error {}
+
+/**
  * Music Assistant WebSocket client.
  *
  * Protocol (music_assistant/controllers/webserver/websocket_client.py):
@@ -226,7 +233,7 @@ export class MassClient {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#pending.delete(message_id);
-        reject(new Error(`Timed out: ${command}`));
+        reject(new MaTimeout(`Timed out: ${command}`));
       }, this.#opts.commandTimeoutMs);
       this.#pending.set(message_id, { resolve: resolve as (v: unknown) => void, reject, timer });
       ws.send(JSON.stringify({ command, message_id, args }));
@@ -276,6 +283,7 @@ export class MassClient {
       try {
         await play(from);
       } catch (e) {
+        if (e instanceof MaTimeout) throw e;
         // "player_synced_cannot_play" and friends: ungroup, then one more attempt.
         await this.command("players/cmd/ungroup", { player_id: playerId }).catch(() => {});
         await play(from);
@@ -285,6 +293,7 @@ export class MassClient {
     try {
       await attempt(startId);
     } catch (e) {
+      if (e instanceof MaTimeout) throw e;   // slow, not refused: the start track may yet play
       console.warn(`[ma] start at ${startItem} refused (${(e as Error).message}); from the top instead`);
       await attempt(null);
       if (startIndex !== undefined && Number.isFinite(startIndex) && startIndex > 0) {

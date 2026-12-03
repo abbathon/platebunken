@@ -6,6 +6,18 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.15
+
+- **Tag:** `v0.9.15`. CI builds `ghcr.io/abbathon/platebunken:0.9.15` from it; set `PLATEBUNKEN_TAG=0.9.15`. Deploy only after that build is green.
+- **Routine:** yes. **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.
+- **What changes:** a hung Music Assistant no longer builds a backlog of play commands: a timeout
+  is not retried, and only the newest tap per speaker is sent (CHANGELOG, Fixed). Incident
+  2026-12-03, ~16:37–18:01 CET: MA timed out on `player_queues/play_media` 111 times; the cause on
+  the MA side is not known yet.
+- **Kiosk (not the image):** the kiosk role's relogin and power-button change goes out by an
+  Ansible run on kiosk-1 from the Platebunken repo, announced to the infra session first.
+- **Rollback:** the previous tag.
+
 ## v0.9.14
 
 - **Tag:** `v0.9.14`. CI builds `ghcr.io/abbathon/platebunken:0.9.14` from it; set `PLATEBUNKEN_TAG=0.9.14`. Deploy only after that build is green.

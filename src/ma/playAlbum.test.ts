@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MassClient } from "./client.ts";
+import { MassClient, MaTimeout } from "./client.ts";
 
 interface Call { cmd: string; args: Record<string, unknown> }
 
@@ -65,4 +65,21 @@ test("no start track: the album from the top, one command", async () => {
   await ma.playAlbum("p1", "qobuz://album/a1");
   assert.equal(plays(ma).length, 1);
   assert.equal("start_item" in plays(ma)[0].args, false);
+});
+
+/** MA that never answers play_media in time (2026-12-03). */
+class SlowMa extends FakeMa {
+  override async command<T = unknown>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+    this.calls.push({ cmd, args });
+    if (cmd === "player_queues/play_media") throw new MaTimeout(`Timed out: ${cmd}`);
+    return undefined as T;
+  }
+}
+
+test("a timeout is not a refusal: one play command, no ungroup retry, no fallback", async () => {
+  const ma = new SlowMa(["101", "102"]);
+  await assert.rejects(ma.playAlbum("p1", "qobuz://album/a1", "qobuz://track/102", 1), MaTimeout);
+  assert.equal(plays(ma).length, 1, "a hung MA gets one command per tap, not four");
+  assert.equal(ma.calls.some((c) => c.cmd === "players/cmd/ungroup"), false);
+  assert.equal(ma.calls.some((c) => c.cmd === "player_queues/play_index"), false);
 });
