@@ -61,6 +61,10 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   the microphone had opened.
 - Two quick taps on his tracks left a timer running that stopped every track played afterwards.
 - Each studio on/off left a Tone.js context ticking.
+- "Plata venter" did the opposite of its name: the record paused while he played and carried on
+  when he stopped. Now it plays while he plays and waits when he stops (2.5 s after his last hit),
+  from the start of the game until his first hit, and carries on by itself when the game ends or
+  the page goes away.
 
 ## [0.9.14] — 2026-12-02
 

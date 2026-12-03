@@ -12,7 +12,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GAME_HOLD_MS, IDLE_TIMEOUT_MS, createGameHold, createRecordGuard, duckedLevel, type GuardDeps, type Pending } from "./studio.ts";
+import { GAME_HOLD_MS, IDLE_TIMEOUT_MS, WAIT_CHECK_MS, createGameHold, createRecordGuard, duckedLevel, type GuardDeps, type GuardMode, type Pending } from "./studio.ts";
 import type { StudioRecordMode } from "./settings.ts";
 
 function clock() {
@@ -37,13 +37,13 @@ function clock() {
 }
 const settle = () => new Promise((r) => setImmediate(r));
 
-function rig(opts: { mode?: StudioRecordMode; enabled?: boolean; state?: "playing" | "paused" | "idle"; volume?: number; pending?: Pending | null } = {}) {
+function rig(opts: { mode?: GuardMode; enabled?: boolean; state?: "playing" | "paused" | "idle"; volume?: number; pending?: Pending | null } = {}) {
   const c = clock();
   const player = { id: "laptop", state: opts.state ?? "playing", volume: opts.volume ?? 40 };
   const calls: string[] = [];
   let stored: Pending | null = opts.pending ?? null;
   let fail = false;
-  const settings = { enabled: opts.enabled ?? true, mode: opts.mode ?? "duck", duckPercent: 50 };
+  const settings: { enabled: boolean; mode: GuardMode; duckPercent: number } = { enabled: opts.enabled ?? true, mode: opts.mode ?? "duck", duckPercent: 50 };
   const deps: GuardDeps = {
     settings: () => settings,
     player: async (id) => {
@@ -226,17 +226,101 @@ test("a report while the last command is still on its way does not duck twice", 
   assert.deepEqual(r.calls, ["volume 20", "volume 40", "volume 20"]);
 });
 
-test("a game that needs the record quiet pauses it whatever the parent's mode, for as long as it says so", () => {
-  // "Plata venter", and any game that listens through the microphone: Chromium's echo
-  // cancellation does not hear the record, so to the microphone a playing record is singing.
+/* ── games that hold the record ("Plata venter", and the microphone) ─────── */
+
+test("a game's claim on the record lasts only while the page keeps making it", () => {
   const hold = createGameHold();
   assert.equal(hold.mode("mix", 0), "mix");
-  hold.claim(1000);
+  // A game that listens through the microphone: the record is paused while it does, whatever
+  // the parent's mode. Chromium's echo cancellation does not hear the record.
+  hold.claim("quiet", 1000);
   for (const m of ["mix", "duck", "pause"] as const) assert.equal(hold.mode(m, 1000), "pause");
   assert.equal(hold.mode("mix", 1000 + GAME_HOLD_MS - 1), "pause");
   assert.equal(hold.mode("duck", 1000 + GAME_HOLD_MS), "duck", "a page that stopped saying so no longer holds it");
-  hold.claim(50_000);
+  // "Plata venter": the other way round.
+  hold.claim("wait", 50_000);
+  for (const m of ["mix", "duck", "pause"] as const) assert.equal(hold.mode(m, 50_001), "wait");
   hold.release();
-  assert.equal(hold.mode("mix", 50_001), "mix");
-  assert.ok(GAME_HOLD_MS > IDLE_TIMEOUT_MS, "the hold outlasts the guard's own timeout, so the release finds the right mode");
+  assert.equal(hold.mode("mix", 50_002), "mix");
+  assert.ok(GAME_HOLD_MS > IDLE_TIMEOUT_MS, "the hold outlasts the guard's own timeout");
+});
+
+test("Plata venter: the record plays while he plays, and waits when he stops", async () => {
+  const r = rig({ mode: "wait" });
+  await r.report(true);
+  assert.deepEqual(r.calls, [], "he is playing: the record is left playing");
+  await r.report(false);
+  assert.deepEqual(r.calls, ["pause"], "he stopped: the record waits");
+  assert.equal(r.stored()?.paused, true, "written down, so a restart puts it back");
+  await r.report(true);
+  await r.report(true);
+  assert.deepEqual(r.calls, ["pause", "resume"], "he plays again: it carries on, once");
+  assert.equal(r.stored(), null);
+});
+
+test("Plata venter: the record waits from the start, until his first hit", async () => {
+  const r = rig({ mode: "wait" });
+  await r.report(false);              // the game starting, with nothing played yet
+  assert.deepEqual(r.calls, ["pause"]);
+  await r.report(false);
+  assert.deepEqual(r.calls, ["pause"], "and is not paused twice");
+  await r.report(true);
+  assert.deepEqual(r.calls, ["pause", "resume"]);
+});
+
+test("Plata venter: a lost idle still makes the record wait, after the idle timeout", async () => {
+  const r = rig({ mode: "wait" });
+  await r.report(true);
+  await r.c.advance(IDLE_TIMEOUT_MS - 1);
+  assert.deepEqual(r.calls, []);
+  await r.c.advance(1);
+  await r.guard.idle();
+  assert.deepEqual(r.calls, ["pause"]);
+});
+
+test("Plata venter: when the game is over the waiting record carries on by itself", async () => {
+  // The page says the game ended (the route resets the guard) ...
+  const r = rig({ mode: "wait" });
+  await r.report(false);
+  r.settings.mode = "mix";
+  r.guard.reset();
+  await r.guard.idle();
+  assert.deepEqual(r.calls, ["pause", "resume"]);
+  // ... or the page died mid-game and its claim ran out: nobody says anything, and the
+  // record must still not be left paused.
+  const dead = rig({ mode: "wait" });
+  await dead.report(false);
+  dead.settings.mode = "mix";
+  await dead.c.advance(WAIT_CHECK_MS);
+  await dead.guard.idle();
+  assert.deepEqual(dead.calls, ["pause", "resume"]);
+  assert.equal(dead.stored(), null);
+});
+
+test("Plata venter: a record somebody started again while it waited is not touched", async () => {
+  const r = rig({ mode: "wait" });
+  await r.report(false);
+  r.player.state = "playing";          // the parent pressed play
+  await r.report(true);
+  assert.deepEqual(r.calls, ["pause"], "no resume: that toggle would pause it again");
+  assert.equal(r.stored(), null);
+});
+
+test("Plata venter: nothing playing, nothing to make wait; and the studio off does nothing", async () => {
+  const r = rig({ mode: "wait", state: "idle" });
+  await r.report(true);
+  await r.report(false);
+  assert.deepEqual(r.calls, []);
+  const off = rig({ mode: "wait", enabled: false });
+  await off.report(false);
+  assert.deepEqual(off.calls, []);
+});
+
+test("a game that listens through the microphone still pauses the record while it listens", async () => {
+  const r = rig({ mode: "pause" });    // what the hold gives the guard for a "quiet" claim
+  await r.report(true);                // the page's heartbeat while the game listens
+  assert.deepEqual(r.calls, ["pause"]);
+  r.guard.reset();                     // the game ended
+  await r.guard.idle();
+  assert.deepEqual(r.calls, ["pause", "resume"]);
 });
