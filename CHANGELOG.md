@@ -20,6 +20,18 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   They now take the /admin login (or NOTE_PIN in `x-platebunken-pin`), like `/api/review/*`.
 - `GET /api/device/report` takes the parent's login too: it names each kiosk's child. The
   kiosk's own report (`POST`) is unchanged and needs none.
+- Her alarm plays only what her play button would. What wakes her was stored as sent
+  (`PUT /api/alarm/choice` took any uri) and played without the gate: an explicit or blocked
+  record, or a station on no shelf, would ring. The choice is now refused (403) unless she may
+  play it, and asked again as it rings: what was blocked or taken off her shelf since gets
+  the spoken "God morgen!" instead. One check for all three (`src/server/playGate.ts`).
+- Her alarm rings on her own speaker when the default profile has none chosen. It asked
+  whether *his* speaker could play and rang silently otherwise.
+- A podcast episode plays after a server restart. The episodes she may play were known only
+  from the last time her page asked for its shelves, and a restart forgot them: every press
+  was refused until the page asked again. The shelves are now looked up before refusing.
+- A failed alarm greeting can no longer take the server down (it was not awaited, so a Music
+  Assistant that was away became an unhandled rejection).
 
 ## [0.9.16] — 2026-12-03
 

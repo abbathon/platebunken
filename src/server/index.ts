@@ -28,8 +28,9 @@ import { BACKUP_HOUR, existingBackups, backupDir, runBackup } from "./backup.ts"
 import { enabledSources } from "../curate/worker.ts";
 import { sweepTracks } from "./tracks.ts";
 import { validPin } from "./pinGuard.ts";
-import { config, listenbrainzTokens } from "./config.ts";
+import { config, listenbrainzTokens, maConfigured } from "./config.ts";
 import { createApp } from "./app.ts";
+import { createPlayGate } from "./playGate.ts";
 import { canPlay, closeMa, ma, restoreTarget, routeListensWith, target } from "./speaker.ts";
 import { assignments, ownerOf, profileOfQueue } from "./assignments.ts";
 import { recordListen } from "../store/stats.ts";
@@ -59,12 +60,14 @@ routeListensWith({
 });
 
 /** The alarm clock (plan §6): one loop for every profile, ticking every few seconds. */
-const alarm = createAlarmRunner(db, createSpeech(config.haSpeech));
+/** What a profile may start (playGate.ts): one, shared by the routes and the alarm. */
+const gate = createPlayGate(db, async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } });
+const alarm = createAlarmRunner(db, createSpeech(config.haSpeech), gate);
 /** The last silent check of Music Assistant (maContract.ts), for /metrics and HA. */
 let contract: ContractReport | null = null;
 const CONTRACT_EVERY_MS = 30 * 60_000;
 const CONTRACT_FIRST_MS = 60_000; // MA is often still connecting right after boot
-const server = createServer(createApp(db, { alarm, contract: () => contract }));
+const server = createServer(createApp(db, { alarm, gate, contract: () => contract }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 const ha = config.mqtt.host ? startHaBridge(db, alarm, config.mqtt, VERSION) : null;
 
