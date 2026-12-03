@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
+import type { ChartItem, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
 import { IDLE } from "./api.ts";
 
 /**
@@ -722,3 +722,49 @@ export function ownRows(shelves: readonly OwnShelf[], wall: readonly WallAlbum[]
 export function shelfOf(shelves: readonly OwnShelf[], uri: string): number | null {
   return shelves.find((s) => s.albums.includes(uri))?.id ?? null;
 }
+
+/* ── Topplista · Pop ──────────────────────────────────────────────── */
+
+/**
+ * The chart row on her wall: the server's list (server/chart.ts), place by place, and nothing
+ * about it but the place. No "new", no up or down, no weeks: it is a list to pick from.
+ *
+ * An album is shown by its title and plays from the top. A song is shown by its own name and
+ * plays its album from that song (`from`), as a song in her search does. `read` is what Les opp
+ * is asked to say. An entry that is not whole is left out, and no list draws no row.
+ */
+export const CHART_SHOWN = 10;
+export interface ChartTile {
+  key: string;
+  place: number;
+  title: string;
+  sub: string;
+  album: SearchAlbum;
+  from: WallTrack | undefined;
+  read: { uri: string };
+  /** On her wall: by the server's word, or pinned a moment ago. */
+  pinned: boolean;
+}
+export function chartTiles(items: readonly ChartItem[] | null, wall: readonly WallAlbum[], max = CHART_SHOWN): ChartTile[] {
+  if (!Array.isArray(items)) return [];
+  const out: ChartTile[] = [];
+  for (const it of items) {
+    if (out.length >= max) break;
+    if (!it?.album?.uri || !Number.isInteger(it.place) || it.place < 1) continue;
+    const t = it.track?.uri ? it.track : null;
+    out.push({
+      key: `top:${t?.uri ?? it.album.uri}`,
+      place: it.place,
+      title: t?.title ?? it.album.title,
+      sub: t?.artist ?? it.album.artist,
+      album: it.album,
+      from: t ? { n: t.n ?? 0, title: t.title, uri: t.uri } : undefined,
+      read: { uri: t?.uri ?? it.album.uri },
+      pinned: it.album.pinned || wall.some((a) => a.uri === it.album.uri),
+    });
+  }
+  return out;
+}
+
+/** What the row looks like, for "did the list change?": it is never reordered under her. */
+export const chartShape = (tiles: readonly ChartTile[]): string => tiles.map((t) => `${t.place}:${t.key}`).join("|");

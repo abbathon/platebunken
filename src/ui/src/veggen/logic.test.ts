@@ -684,3 +684,60 @@ test("her shelves are drawn from records that hang on the wall, in the order the
   assert.equal(shelfOf(shelves, "a"), 1);
   assert.equal(shelfOf(shelves, "b"), null);
 });
+
+/* ── Topplista · Pop: just the list ───────────────────────────────── */
+import { chartShape, chartTiles } from "./logic.ts";
+import type { ChartItem } from "./api.ts";
+
+const topAlbum = (n: number, pinned = false): ChartItem => ({
+  place: n, track: null,
+  album: { uri: `q://album/${n}`, artist: `Artist ${n}`, title: `Plate ${n}`, year: 2026, cover: { sm: `s${n}`, lg: `l${n}` }, pinned },
+});
+const topSong = (n: number, album = n, trackNo: number | null = 3): ChartItem => ({
+  ...topAlbum(album), place: n, track: { uri: `q://track/${n}`, title: `Sang ${n}`, artist: `Sanger ${n}`, n: trackNo },
+});
+
+test("Topplista: no list, an empty list or an answer that is not a list draws no row", () => {
+  assert.deepEqual(chartTiles(null, []), []);
+  assert.deepEqual(chartTiles([], []), []);
+  assert.deepEqual(chartTiles({ nope: true } as never, []), []);
+});
+
+test("Topplista: an album is shown under its place and plays from the top", () => {
+  const t = chartTiles([topAlbum(1), topAlbum(2)], []);
+  assert.deepEqual(t.map((x) => [x.place, x.title, x.sub, x.album.uri, x.from]), [
+    [1, "Plate 1", "Artist 1", "q://album/1", undefined], [2, "Plate 2", "Artist 2", "q://album/2", undefined],
+  ]);
+  assert.deepEqual(t[0].read, { uri: "q://album/1" }, "O reads the record");
+  assert.equal(t[0].key, "top:q://album/1");
+});
+
+test("Topplista: a song is shown by its own name, and Enter plays its album from that song", () => {
+  const [a, b] = chartTiles([topSong(1), topSong(2, 9, null)], []);
+  assert.deepEqual([a.title, a.sub, a.album.uri], ["Sang 1", "Sanger 1", "q://album/1"]);
+  assert.deepEqual(a.from, { n: 3, title: "Sang 1", uri: "q://track/1" });
+  assert.deepEqual(a.read, { uri: "q://track/1" }, "O reads the song, not the album");
+  assert.deepEqual(b.from, { n: 0, title: "Sang 2", uri: "q://track/2" }, "no number from MA: the uri still starts it");
+  // Two songs from one album are two places with their own keys.
+  const two = chartTiles([topSong(1, 5), topSong(2, 5)], []);
+  assert.notEqual(two[0].key, two[1].key);
+});
+
+test("Topplista: the places are the server's, in its order, ten at most; a broken entry is left out", () => {
+  const many = Array.from({ length: 14 }, (_, i) => topAlbum(i + 1));
+  assert.deepEqual(chartTiles(many, []).map((x) => x.place), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  const odd = [topAlbum(1), { place: 2 } as never, { ...topAlbum(3), place: 0 }, null as never, topAlbum(4)];
+  assert.deepEqual(chartTiles(odd, []).map((x) => x.place), [1, 4]);
+});
+
+test("Topplista: a record is marked as on her wall when the server says so or she just pinned it", () => {
+  const wall = [{ uri: "q://album/2", artist: "A", title: "T", year: null, cover: null }];
+  assert.deepEqual(chartTiles([topAlbum(1), topAlbum(2), topAlbum(3, true)], wall).map((x) => x.pinned), [false, true, true]);
+});
+
+test("Topplista: the row is redrawn only when the list itself changed", () => {
+  const a = [topAlbum(1), topSong(2)];
+  assert.equal(chartShape(chartTiles(a, [])), chartShape(chartTiles([topAlbum(1), topSong(2)], [])));
+  assert.notEqual(chartShape(chartTiles(a, [])), chartShape(chartTiles([topSong(2), topAlbum(1)], [])));
+  assert.equal(chartShape([]), "");
+});

@@ -190,6 +190,18 @@ export async function artistAlbums(uri: string): Promise<SearchAlbum[]> {
   }
 }
 
+/**
+ * "Topplista · Pop" (server/chart.ts): a ranked list, already through the gate. An entry is an
+ * album, or a song (`track`) whose album Enter plays from that song.
+ */
+export interface ChartItem {
+  place: number;
+  album: SearchAlbum;
+  track: { uri: string; title: string; artist: string; n: number | null } | null;
+}
+/** null = unreachable, which is not "no list": the caller keeps what it had. */
+export const chart = async () => (await get<{ items?: ChartItem[] } | null>("/api/chart", null))?.items ?? null;
+
 export const IDLE: NowPlaying = { state: "idle", uri: null, title: "", sub: "", track: null, elapsed: 0, duration: null, cover: null };
 /** What plays. null = no answer, which is not "idle": the caller keeps the last one (logic.ts, nowAfterPoll). */
 export const nowPlaying = () => get<NowPlaying | null>("/api/speaker/now", null);
