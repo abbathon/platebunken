@@ -14,6 +14,51 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   before. A value that is not a whole number, or a variable two profile ids map to, never makes
   a room louder than `VOLUME_CEILING`; the boot log says so. Set in `.env` and not on a settings
   screen, like `VOLUME_CEILING`: it comes from a measurement at the pillow.
+- Her wall (Veggen), for a seven-year-old who is learning to read and drives it from the keyboard:
+  - Tab and Shift+Tab jump between the wall's sections (her records, Øv og lek, Mine sanger,
+    Nylig spilt, Radio, the stories), round and round, and each section remembers where she
+    was in it. The arrows still move to the nearest thing, across sections too.
+  - "Nylig spilt": her last six records as small sleeves beside the radio, from her history;
+    Enter plays. It never reorders under her: while she stands in the row it keeps its order.
+  - The search palette helps a weak speller. With an empty field it lists her last eight
+    searches and the artists on her wall as rows to arrow to; Enter searches for one. The
+    searches are kept on the kiosk only (localStorage), and only those that led somewhere
+    (she played or pinned a result). After playing from the palette the field starts empty.
+  - The words to the song in the listening scene: Y there shows two big lines under the record
+    and the scene stays (every other key still brings the wall back).
+
+### Changed
+- Her wall (Veggen):
+  - The words to a song have the whole now sheet when they are shown: the line being sung
+    large (about 57 px on the 1366-wide kiosk, 86 px at 1080p), the next line dimmed under it,
+    two lines on screen (research 17 §7). Lines are lit by their own timing only; no word is
+    ever lit on a guess. Words without timing are shown whole, large, and ↑ ↓ read on through
+    them (they could not be scrolled from the keyboard before).
+  - The words have their own key, Y. T meant the theme on the wall and the words in the now
+    sheet. Y on the wall opens the now sheet with the words showing.
+  - Every search hint shows S. They showed `/`, which is Shift+7 on a Norwegian keyboard; `/`
+    still works.
+  - The device no longer asks her about the season. The card said "Vil du ha jul på veggen?"
+    with Ja takk and Nei; it now says "Det er jul. Jul-veggen ligger under Tema T", takes no
+    focus, and fades after twenty seconds. T while it is up opens the picker on that season.
+  - The games door is drawn asleep from 19:00 to 07:00 (a moon, "Våkner klokka 7"), the hours
+    the code already kept. It used to look awake and say so only when pressed.
+  - J on a song that cannot take a heart says what to do ("Fest plata på veggen først, så kan
+    du gi hjerter"; on radio and stories, "Hjerter er for sanger fra platene dine"). It did
+    nothing.
+  - The week view prints each day's homework, and the week's own homework once under the
+    week. It printed the word "Lekse" alone.
+  - "Hva spilte jeg?" opens at once with what the wall already has and fills when the server
+    answers; a failed fetch keeps the list instead of emptying it.
+  - "Våkne til" offers her stations, the records her hearted songs are on and the last six she
+    played, not every pinned album. What she already chose is always in the row.
+  - An open now sheet, clock or history no longer keeps the wall awake: after the idle minute
+    it closes and the wall rests (the listening scene with a record on, where the words carry
+    on if they were up). Her day and a record's page still hold it, and so does the now sheet
+    while it shows words without timing, which can be read nowhere else.
+  - The rows under her records are laid out in twos (Øv og lek and Mine sanger; Nylig spilt
+    and Radio; the stories across). With every row filled the radio was pushed off a
+    1366-wide screen. A long one-word title wraps instead of being cut ("Hakkebakk").
 
 ### Fixed
 - A hung Music Assistant never holds more than one of his play commands at a time. MA's log for
