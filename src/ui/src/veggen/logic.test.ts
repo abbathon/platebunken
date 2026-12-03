@@ -427,3 +427,182 @@ test("a toast stays six seconds at least, and longer the more words she has to r
   assert.ok(toastMs("En veldig lang sangtittel som ikke får plass er tatt ut av Mine sanger") > games);
   assert.ok(toastMs(Array(80).fill("ord").join(" ")) <= 15_000, "but never sits there for minutes");
 });
+
+/* ── Tab walks the wall's sections ────────────────────────────────────── */
+import { sectionJump } from "./logic.ts";
+
+test("Tab goes to the next section that is drawn, Shift+Tab to the one before, round and round", () => {
+  const all = ["wall", "door", "songs", "recent", "radio", "listen"];
+  assert.equal(sectionJump(all, "wall", false), "door");
+  assert.equal(sectionJump(all, "songs", false), "recent");
+  assert.equal(sectionJump(all, "listen", false), "wall", "past the last is the first");
+  assert.equal(sectionJump(all, "wall", true), "listen", "and before the first is the last");
+  assert.equal(sectionJump(all, "radio", true), "recent");
+  assert.equal(sectionJump(["wall", "door", "songs"], "songs", false), "wall", "a row the parent left empty is not a stop");
+});
+
+test("from the top bar or the dock, Tab lands on her wall and Shift+Tab on the last row", () => {
+  const all = ["wall", "door", "songs", "radio"];
+  assert.equal(sectionJump(all, null, false), "wall");
+  assert.equal(sectionJump(all, null, true), "radio");
+  assert.equal(sectionJump(all, "gone", false), "wall", "a section that was redrawn away counts as none");
+  assert.equal(sectionJump([], null, false), null);
+  assert.equal(sectionJump(["wall"], "wall", false), "wall");
+});
+
+/* ── what keeps the wall awake ────────────────────────────────────────── */
+import { restBusy } from "./logic.ts";
+
+test("a sheet she only looks at lets the wall rest; one she is working in does not", () => {
+  const quiet = { palette: false, tema: false, games: false, alarm: false, sheet: null, readingLyrics: false } as const;
+  assert.equal(restBusy(quiet), false);
+  for (const sheet of ["now", "clock", "history"] as const) assert.equal(restBusy({ ...quiet, sheet }), false, sheet);
+  for (const sheet of ["detail", "day"] as const) assert.equal(restBusy({ ...quiet, sheet }), true, sheet);
+  assert.equal(restBusy({ ...quiet, palette: true }), true);
+  assert.equal(restBusy({ ...quiet, tema: true }), true);
+  assert.equal(restBusy({ ...quiet, games: true }), true);
+  assert.equal(restBusy({ ...quiet, alarm: true }), true);
+});
+
+test("the words of a song with no timing live only on the now sheet, so it stays while she reads them", () => {
+  const s = { palette: false, tema: false, games: false, alarm: false, sheet: "now", readingLyrics: true } as const;
+  assert.equal(restBusy(s), true);
+  assert.equal(restBusy({ ...s, sheet: "clock" }), false, "only the now sheet shows them");
+  // and so an open now sheet with a record on falls to the listening scene after the idle minute
+  assert.equal(restFor(IDLE_MS, true, restBusy({ ...s, readingLyrics: false })), "lytt");
+  assert.equal(restFor(IDLE_MS, false, restBusy({ ...s, sheet: "clock", readingLyrics: false })), "drift");
+});
+
+/* ── the games door sleeps with the wall ──────────────────────────────── */
+import { GAMES_WAKE_LINE, gamesAsleep, EVENING_UNTIL } from "./logic.ts";
+
+test("the games are asleep exactly when the wall is in dusk by the clock", () => {
+  const asleep = (h: number, m = 0, search = "") => gamesAsleep(lightFor(search, at(h, m)), search);
+  assert.equal(asleep(18, 59), false);
+  assert.equal(asleep(19), true);
+  assert.equal(asleep(23, 30), true);
+  assert.equal(asleep(6, 59), true);
+  assert.equal(asleep(7), false);
+  assert.equal(asleep(12, 0, "?lys=kveld"), false, "a parent looking at dusk in daytime can still open them");
+  assert.equal(gamesAsleep("dag", ""), false, "a morning the alarm lit before seven is day, and they are up");
+});
+
+test("the door says when they wake, from the same hour the light uses", () => {
+  assert.equal(GAMES_WAKE_LINE, `Våkner klokka ${EVENING_UNTIL}`);
+  assert.equal(GAMES_WAKE_LINE, "Våkner klokka 7");
+});
+
+/* ── "Nylig spilt" and what the alarm offers ──────────────────────────── */
+import { recentRecords, wakeSources } from "./logic.ts";
+
+const heard = (album: string, n: number, at = "2026-12-03T15:00:00"): HistoryItem => ({
+  album, artist: `Artist ${album}`, albumTitle: `Plate ${album}`, cover: null, n, title: `Sang ${n}`, uri: null, at,
+});
+
+test("Nylig spilt is her last six records, each once, newest first", () => {
+  const h = [heard("a", 3), heard("a", 2), heard("b", 1), heard("a", 1), heard("c", 1), heard("d", 1), heard("e", 1), heard("f", 1), heard("g", 1)];
+  const r = recentRecords(h);
+  assert.deepEqual(r.map((x) => x.uri), ["a", "b", "c", "d", "e", "f"]);
+  assert.deepEqual(r[0], { uri: "a", artist: "Artist a", title: "Plate a", year: null, cover: null });
+  assert.deepEqual(recentRecords(h, 2).map((x) => x.uri), ["a", "b"]);
+  assert.deepEqual(recentRecords([]), []);
+});
+
+const station = (n: number): ListenItem => item({ uri: `radio://${n}`, kind: "radio", title: `Kanal ${n}` });
+const record = (uri: string, hearts: number[] = []): WallAlbum => ({
+  uri, artist: "A", title: `Plate ${uri}`, year: null, cover: null,
+  tracks: [1, 2, 3].map((n) => ({ n, title: `Sang ${n}`, uri: null, favouriteManual: hearts.includes(n) })),
+});
+
+test("Våkne til offers her stations, the records Mine sanger come from and the last six she played", () => {
+  const wall = [record("w1"), record("w2", [2]), record("w3"), record("w4", [1, 3])];
+  const s = wakeSources([station(1), station(2)], wall, [heard("h1", 1), heard("w2", 1), heard("h2", 1)], null);
+  assert.deepEqual(s.map((x) => x.uri), ["radio://1", "radio://2", "w2", "w4", "h1", "h2"], "each once; a pinned record without a heart is not listed");
+  assert.deepEqual(s.map((x) => x.round), [true, true, false, false, false, false]);
+  assert.equal(s[4].title, "Plate h1");
+});
+
+test("Våkne til never lists every pinned album, but what she already chose stays in sight", () => {
+  const wall = Array.from({ length: 30 }, (_, i) => record(`w${i}`));
+  assert.deepEqual(wakeSources([], wall, [], null), []);
+  const s = wakeSources([station(1)], wall, [], "w17");
+  assert.deepEqual(s.map((x) => x.uri), ["radio://1", "w17"]);
+  assert.deepEqual(wakeSources([station(1)], wall, [], "radio://1").map((x) => x.uri), ["radio://1"], "not twice");
+  assert.deepEqual(wakeSources([station(1)], wall, [], "gone://x").map((x) => x.uri), ["radio://1"], "a choice the wall no longer has cannot be drawn");
+  const many = Array.from({ length: 9 }, (_, i) => heard(`h${i}`, 1));
+  assert.equal(wakeSources([], [], many, null).length, 6);
+});
+
+/* ── the search palette helps a weak speller ──────────────────────────── */
+import { parseSearches, rememberSearch, wallArtists } from "./logic.ts";
+
+test("her last eight searches are kept, newest first, each once however she typed it", () => {
+  let list: string[] = [];
+  for (const q of ["frost", "  Egner ", "Vaiana"]) list = rememberSearch(list, q);
+  assert.deepEqual(list, ["Vaiana", "Egner", "frost"]);
+  assert.deepEqual(rememberSearch(list, "FROST"), ["FROST", "Vaiana", "Egner"], "the same word moves to the front, as she last wrote it");
+  assert.deepEqual(rememberSearch(list, " "), list, "nothing typed is nothing to keep");
+  assert.deepEqual(rememberSearch(list, "a"), list, "one letter is not a search");
+  const ten = Array.from({ length: 10 }, (_, i) => `sang ${i}`).reduce((l, q) => rememberSearch(l, q), [] as string[]);
+  assert.equal(ten.length, 8);
+  assert.equal(ten[0], "sang 9");
+  assert.equal(ten[7], "sang 2");
+});
+
+test("what the kiosk kept is read back carefully: anything odd is no list", () => {
+  assert.deepEqual(parseSearches(JSON.stringify(["frost", "Egner"])), ["frost", "Egner"]);
+  assert.deepEqual(parseSearches(null), []);
+  assert.deepEqual(parseSearches("not json"), []);
+  assert.deepEqual(parseSearches(JSON.stringify({ a: 1 })), []);
+  assert.deepEqual(parseSearches(JSON.stringify(["ok", 3, "", null, "  to  "])), ["ok", "to"]);
+  assert.equal(parseSearches(JSON.stringify(Array(20).fill(0).map((_, i) => `s${i}`))).length, 8);
+});
+
+test("the artists on her wall are offered once each, with a sleeve to know them by", () => {
+  const a = (uri: string, artist: string, cover: WallAlbum["cover"] = null): WallAlbum => ({ uri, artist, title: uri, year: null, cover });
+  const c = { sm: "/s", lg: "/l" };
+  const out = wallArtists([a("1", "Thorbjørn Egner"), a("2", "Diverse artister"), a("3", "thorbjørn egner", c), a("4", "Lillebjørn Nilsen", c), a("5", "Various Artists"), a("6", "")]);
+  assert.deepEqual(out, [{ name: "Thorbjørn Egner", cover: c }, { name: "Lillebjørn Nilsen", cover: c }], "a compilation's 'artist' finds nothing and is left out");
+  assert.equal(wallArtists(Array.from({ length: 20 }, (_, i) => a(String(i), `Artist ${i}`))).length, 8);
+});
+
+/* ── two lines of the song, by line timing only ───────────────────────── */
+import { lyricPair } from "./logic.ts";
+
+test("the line being sung and the one that comes next", () => {
+  const lines = [{ t: 5, text: "Første linje" }, { t: 10, text: "Andre linje" }, { t: 15, text: "" }, { t: 20, text: "Tredje linje" }];
+  assert.deepEqual(lyricPair(lines, 0), { now: "", next: "Første linje" }, "before the singing starts the first line waits, dimmed");
+  assert.deepEqual(lyricPair(lines, 5), { now: "Første linje", next: "Andre linje" });
+  assert.deepEqual(lyricPair(lines, 12), { now: "Andre linje", next: "Tredje linje" }, "the next line is the next one with words");
+  assert.deepEqual(lyricPair(lines, 16), { now: "", next: "Tredje linje" }, "an instrumental break shows what is coming");
+  assert.deepEqual(lyricPair(lines, 99), { now: "Tredje linje", next: "" });
+  assert.deepEqual(lyricPair([], 3), { now: "", next: "" });
+});
+
+/* ── a heart needs a record on her wall ───────────────────────────────── */
+import { heartHint } from "./logic.ts";
+
+test("J on something that cannot take a heart says what to do, and never asks", () => {
+  const wall = [record("w1")];
+  const np = (over: Partial<NowPlaying>): NowPlaying => ({ ...IDLE, state: "playing", uri: "w1", track: 2, ...over });
+  assert.equal(heartHint(wall, np({}), false), null, "a song on her wall takes the heart");
+  assert.equal(heartHint(wall, np({ uri: "other" }), false), "Fest plata på veggen først, så kan du gi hjerter");
+  assert.equal(heartHint(wall, np({ uri: "radio://1", track: null }), true), "Hjerter er for sanger fra platene dine");
+  assert.equal(heartHint(wall, IDLE, false), null, "nothing plays: nothing to say");
+  assert.equal(heartHint(wall, np({ track: null }), false), null, "her own record, a moment before the speaker names the song");
+  for (const line of [heartHint(wall, np({ uri: "other" }), false)!, heartHint(wall, np({ uri: "r" }), true)!]) assert.ok(!line.includes("?"));
+});
+
+/* ── homework in the week view ────────────────────────────────────────── */
+import { homeworkDue, weeklyHomework } from "./logic.ts";
+
+test("the week prints each day's own homework, and the week's homework once", () => {
+  const p = { homework: [
+    { week: 49, due: "2026-12-02", weekly: false, text: "Les side 12", optional: null },
+    { week: 49, due: null, weekly: true, text: "Øv på ukas ord", optional: null },
+    { week: 50, due: null, weekly: true, text: "Neste ukes ord", optional: null },
+  ] } as unknown as Ukeplan;
+  assert.deepEqual(homeworkDue(p, "2026-12-02").map((h) => h.text), ["Les side 12"]);
+  assert.deepEqual(homeworkDue(p, "2026-12-03"), []);
+  assert.deepEqual(weeklyHomework(p, 49).map((h) => h.text), ["Øv på ukas ord"]);
+});
