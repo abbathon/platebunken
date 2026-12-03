@@ -13,6 +13,7 @@
  * Ported from the dev-only Vite plugin that stood in for this file. There is no second copy
  * now: `vite dev` proxies to this server, so what is developed against is what ships.
  */
+import { latestWins } from "./latestWins.ts";
 import { MassClient } from "../ma/client.ts";
 import type { PlaybackState } from "../ma/types.ts";
 import type { Listen, NowPlaying } from "../ma/listens.ts";
@@ -232,9 +233,18 @@ export interface PlayRequest {
  * best-effort, and the `await` order below is the whole point of the function.
  */
 export async function play(req: PlayRequest, player: string = target()): Promise<number> {
+  const level = levelFor(req.step, req.steps) ?? config.volume.start;
+  // The latest tap wins (latestWins.ts): a tap made while an earlier one is still waiting on MA
+  // replaces any other waiting tap, so a slow MA never builds a backlog of records.
+  await playLane(player, () => startRecord(req, player, level));
+  return level;
+}
+
+const playLane = latestWins();
+
+async function startRecord(req: PlayRequest, player: string, level: number): Promise<void> {
   const c = await ma();
 
-  const level = levelFor(req.step, req.steps) ?? config.volume.start;
   await c.setVolume(player, level);
 
   // BEFORE the command, not after. MA can report the new queue faster than the command's own
@@ -251,7 +261,6 @@ export async function play(req: PlayRequest, player: string = target()): Promise
   if (!req.startUri && Number.isFinite(index) && index > 0) {
     await c.playIndex(player, index).catch(() => {});
   }
-  return level;
 }
 
 export async function setVolume(step: unknown, steps: unknown, player: string = target()): Promise<number | null> {
