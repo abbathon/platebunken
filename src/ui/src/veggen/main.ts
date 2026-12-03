@@ -25,7 +25,7 @@ import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
 import { favouriteSongs, historyDays, isHearted, lyricAt, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
-import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
+import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -315,6 +315,28 @@ function songsTile(): string {
     </div></section>`;
 }
 
+/**
+ * "Nylig spilt": her last six records as small sleeves, newest first, from her history. Enter
+ * plays the record again; the server's gate decides, as for a search result. Not drawn until
+ * she has played something.
+ */
+let recentShape = "";
+function recentTile(): string {
+  const recs = recentRecords(historyItems);
+  recentShape = recs.map((a) => a.uri).join("|");
+  if (!recs.length) return "";
+  return `<section class="vg-sec vg-sec--recent" data-section="recent" aria-labelledby="vg-h-recent">
+    <h2 class="vg-h" id="vg-h-recent">Nylig spilt</h2>
+    <div class="vg-recents">${recs.map((a) => {
+      // Her wall's own copy when it hangs there: that one has the track list for its page.
+      byUri.set(a.uri, { kind: "album", album: albumOnWall(wallAlbums(), a) });
+      return `<button class="vg-recent" type="button" data-nav data-key="rec:${esc(a.uri)}" data-play="${esc(a.uri)}"
+          aria-label="${esc(a.title)} – ${esc(a.artist)}"${isPlaying(a.uri) ? " data-playing" : ""}>
+        <span class="vg-recent__art">${art(a.cover, a.title, "small")}</span>
+        <span class="vg-recent__name" data-detail="${esc(a.uri)}">${esc(a.title)}</span></button>`;
+    }).join("")}</div></section>`;
+}
+
 /** Leaving the wall for the site: the record pauses first, so the two never sing over each other. */
 async function openDoor(): Promise<void> {
   if (shown().state === "playing") await api.playPause();
@@ -325,16 +347,32 @@ async function openDoor(): Promise<void> {
 function renderLower(): void {
   const { radio, podcast, audiobook } = state.shelves;
   const listening = listeningOrder(podcast, audiobook);
+  // Two rows of two, then the stories across: what she does and her own songs, what she played
+  // and the radio. A row with one section gives it the whole width.
+  const row = (...secs: string[]) => { const on = secs.filter(Boolean); return on.length ? `<div class="vg-lower__row">${on.join("")}</div>` : ""; };
   keepFocus(lower, () => {
-    lower.innerHTML = doorTile() + songsTile() +
-      (radio.length ? `<section class="vg-sec vg-sec--radio" data-section="radio" aria-labelledby="vg-h-radio">
+    lower.innerHTML = row(doorTile(), songsTile()) +
+      row(recentTile(), radio.length ? `<section class="vg-sec vg-sec--radio" data-section="radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
       (listening.length ? `<section class="vg-sec vg-sec--listen" data-section="listen" aria-labelledby="vg-h-listen">
         <h2 class="vg-h" id="vg-h-listen">${podcast.length && audiobook.length ? "Hørespill, podkast og bøker" : podcast.length ? "Hørespill og podkast" : "Lydbøker"}</h2>
         <div class="vg-listens">${listening.map(listenTile).join("")}</div></section>` : "");
   });
   lower.hidden = false;
+  recentStale = false;
 }
+
+/**
+ * Nylig spilt changes as she listens, but never under her: while she stands in that row it
+ * keeps its order, and it is redrawn when she has walked on.
+ */
+let recentStale = false;
+const inRecent = () => !!(document.activeElement as HTMLElement | null)?.closest(".vg-sec--recent");
+function recentChanged(): void {
+  if (recentRecords(historyItems).map((a) => a.uri).join("|") === recentShape) return;
+  if (inRecent()) recentStale = true; else renderLower();
+}
+home.addEventListener("focusin", () => { if (recentStale && !inRecent()) renderLower(); });
 
 // ── now playing ──────────────────────────────────────────────────────
 const shown = (): NowPlaying => (state.hope && Date.now() < state.hope.until ? state.hope.np : state.np);
@@ -1323,6 +1361,7 @@ async function refreshHistory(): Promise<void> {
     if (wasEmpty) sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus();
   }
   if (sheet?.kind === "clock") renderSheet();
+  recentChanged();
 }
 
 function historyBody(): string {
