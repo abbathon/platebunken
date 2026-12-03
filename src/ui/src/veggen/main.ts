@@ -10,9 +10,10 @@
 // tell her something was withheld. Search results arrive already filtered (server/openSearch.ts)
 // and an empty shelf is simply not drawn.
 //
-// Keys: arrows move to the nearest thing that way · Enter plays · Space pauses · / searches ·
-// T picks a theme · Esc goes back · + and − set the volume. The mouse works too, but nothing
-// needs it.
+// Keys: arrows move to the nearest thing that way · Tab and Shift+Tab jump between the wall's
+// sections · Enter plays · Space pauses · S searches (so does /, but that is Shift+7 on her
+// keyboard and no hint shows it) · T picks a theme · Y shows the words to the song · Esc goes
+// back · + and − set the volume. The mouse works too, but nothing needs it.
 //
 // The wall is never quite still (2026-11-29, the parent's ask): the theme's light drifts over
 // the paint, the sun crosses the room and the sleeves' shadows turn with it (style.css). After a
@@ -24,6 +25,7 @@ import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
 import { favouriteSongs, historyDays, isHearted, lyricAt, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
+import { heartHint, sectionJump } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -169,12 +171,12 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
           <span class="vg-tema-btn__dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Tema</span><kbd>T</kbd>
         </button>
         <button class="vg-find" type="button" data-nav data-key="find" data-open-search>
-          ${I.search}<span>Søk etter musikk, radio og bøker</span><kbd>/</kbd>
+          ${I.search}<span>Søk etter musikk, radio og bøker</span><kbd>S</kbd>
         </button>
       </div>
     </header>
     <main class="vg-wall" id="vg-wall">
-      <section class="vg-grid" id="vg-grid" aria-label="Musikken min"></section>
+      <section class="vg-grid" id="vg-grid" data-section="wall" aria-label="Musikken min"></section>
       <div class="vg-lower" id="vg-lower"></div>
     </main>
   </div>
@@ -265,7 +267,7 @@ const KORARTI = "https://www.korarti.no/simplesaml/module.php/saml/sp/login/defa
 const korArti = new URLSearchParams(location.search).get("korarti") === "1";
 
 function doorTile(): string {
-  return `<section class="vg-sec vg-sec--door" aria-labelledby="vg-h-door">
+  return `<section class="vg-sec vg-sec--door" data-section="door" aria-labelledby="vg-h-door">
     <h2 class="vg-h" id="vg-h-door">Øv og lek</h2>
     <div class="vg-doors">
     <button class="vg-door" type="button" data-nav data-key="door:spill" data-door="spill">
@@ -284,7 +286,7 @@ function doorTile(): string {
  */
 function songsTile(): string {
   const songs = favouriteSongs(wallAlbums());
-  return `<section class="vg-sec vg-sec--songs" aria-labelledby="vg-h-songs">
+  return `<section class="vg-sec vg-sec--songs" data-section="songs" aria-labelledby="vg-h-songs">
     <h2 class="vg-h" id="vg-h-songs">Mine sanger</h2>
     <div class="vg-songs">
       ${songs.map(({ album, track }) => `<button class="vg-song" type="button" data-nav data-key="song:${esc(album.uri)}#${track.n}" data-song="${esc(album.uri)}#${track.n}">
@@ -310,9 +312,9 @@ function renderLower(): void {
   const listening = listeningOrder(podcast, audiobook);
   keepFocus(lower, () => {
     lower.innerHTML = doorTile() + songsTile() +
-      (radio.length ? `<section class="vg-sec vg-sec--radio" aria-labelledby="vg-h-radio">
+      (radio.length ? `<section class="vg-sec vg-sec--radio" data-section="radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
-      (listening.length ? `<section class="vg-sec vg-sec--listen" aria-labelledby="vg-h-listen">
+      (listening.length ? `<section class="vg-sec vg-sec--listen" data-section="listen" aria-labelledby="vg-h-listen">
         <h2 class="vg-h" id="vg-h-listen">${podcast.length && audiobook.length ? "Hørespill, podkast og bøker" : podcast.length ? "Hørespill og podkast" : "Lydbøker"}</h2>
         <div class="vg-listens">${listening.map(listenTile).join("")}</div></section>` : "");
   });
@@ -354,7 +356,7 @@ function renderDock(): void {
     keepFocus(dock, () => {
       dock.dataset.state = np.state;
       dock.innerHTML = np.state === "idle"
-        ? `<span class="vg-dock__idle">Stille. Velg noe på veggen, eller trykk <kbd>/</kbd> for å søke.</span>${volumeControl("vol")}`
+        ? `<span class="vg-dock__idle">Stille. Velg noe på veggen, eller trykk <kbd>S</kbd> for å søke.</span>${volumeControl("vol")}`
         : `<button class="vg-dock__open" type="button" data-nav data-key="np" data-open-now aria-label="Det som spilles nå: ${esc(np.title)}">
           <span class="vg-dock__art">${art(np.cover, np.title, "small")}</span>
           <span class="vg-dock__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
@@ -553,6 +555,30 @@ function focus(e: HTMLElement | null | undefined): boolean {
 
 const firstOnWall = () => grid.querySelector<HTMLElement>("[data-nav]");
 
+/**
+ * Tab and Shift+Tab: from one section of the wall to the next (logic.ts, sectionJump). Each
+ * section remembers where she was in it, so going back lands on the same thing; the arrows go
+ * on moving to the nearest thing, across sections too, as they always did.
+ */
+const placeIn = new Map<string, string>();
+home.addEventListener("focusin", (e) => {
+  const t = e.target as HTMLElement;
+  const sec = t.closest<HTMLElement>("[data-section]")?.dataset.section;
+  if (sec && t.dataset.key) placeIn.set(sec, t.dataset.key);
+});
+
+function jumpSection(back: boolean): void {
+  const drawn = Array.from(home.querySelectorAll<HTMLElement>("[data-section]")).filter((s) => s.getClientRects().length && s.querySelector("[data-nav]"));
+  const cur = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-section]")?.dataset.section ?? null;
+  const to = sectionJump(drawn.map((s) => s.dataset.section!), cur, back);
+  const sec = drawn.find((s) => s.dataset.section === to);
+  if (!sec) return;
+  const was = placeIn.get(to!);
+  // The heading comes into view with the row, so she can read where she landed.
+  sec.scrollIntoView({ block: "nearest" });
+  focus((was ? sec.querySelector<HTMLElement>(`[data-nav][data-key="${CSS.escape(was)}"]`) : null) ?? sec.querySelector<HTMLElement>("[data-nav]"));
+}
+
 // ── the search palette ───────────────────────────────────────────────
 function openPalette(): void {
   if (state.open) return;
@@ -749,8 +775,11 @@ document.addEventListener("keydown", (e) => {
   // From the listening scene the first key only brings the wall back — except the ones that
   // answer the music itself, which work from anywhere.
   if (was === "lytt" && !(e.key === " " || VOL_UP.has(e.key) || VOL_DOWN.has(e.key))) { e.preventDefault(); return; }
+  if (e.key === "Tab") { e.preventDefault(); jumpSection(e.shiftKey); return; }
   if (e.key === "/" || e.key === "s" || e.key === "S") { e.preventDefault(); openPalette(); return; }
   if (e.key === "t" || e.key === "T") { e.preventDefault(); openTema(); return; }
+  // Y: the words to the song that is on (the now sheet, with them showing).
+  if ((e.key === "y" || e.key === "Y") && shown().state !== "idle" && shown().duration) { e.preventDefault(); openLyrics(); return; }
   // I: about the thing she is on. N: what is playing now.
   if (e.key === "i" || e.key === "I") {
     const uri = (document.activeElement as HTMLElement | null)?.dataset.play;
@@ -1117,7 +1146,7 @@ function renderSheet(): void {
           ${np.duration ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:next" data-next aria-label="Neste">${I.next}</button>` : ""}
           ${volumeControl("s:vol")}
         </div>
-        ${np.duration ? `<button class="vg-lyrtoggle" type="button" data-nav data-key="s:lyrics" data-lyrics-toggle aria-pressed="${lyricsOn}">${lyricsOn ? "Vis sporene" : "Sangtekst"} <kbd>T</kbd></button>` : ""}
+        ${np.duration ? `<button class="vg-lyrtoggle" type="button" data-nav data-key="s:lyrics" data-lyrics-toggle aria-pressed="${lyricsOn}">${lyricsOn ? "Vis sporene" : "Sangtekst"} <kbd>Y</kbd></button>` : ""}
         ${lyricsOn && np.duration ? lyricsBlock(np) : album ? trackList(album) : ""}
       </div>`;
   } else {
@@ -1177,7 +1206,8 @@ function sheetKey(e: KeyboardEvent): void {
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
-  if ((e.key === "t" || e.key === "T") && sheet?.kind === "now") { e.preventDefault(); toggleLyrics(); return; }
+  // Y, not T: T is the theme on the wall, and one key must not mean two things.
+  if ((e.key === "y" || e.key === "Y") && sheet?.kind === "now") { e.preventDefault(); toggleLyrics(); return; }
   const cur = document.activeElement as HTMLElement | null;
   if (cur?.dataset.hist && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
     e.preventDefault();
@@ -1217,10 +1247,20 @@ function heartButton(np: NowPlaying): string {
 /**
  * Her heart on the playing song, from the now sheet, the wall (J) or the button. Shown at once
  * and put back if the server says no: the page never shows her an error, only the old heart.
+ * On something that cannot take one, a line says what to do instead (logic.ts, heartHint).
  */
 function toggleHeart(): void {
   const np = shown();
-  if (np.state === "idle" || isHearted(wallAlbums(), np.uri, np.track) === null) return;
+  if (np.state === "idle") return;
+  if (isHearted(wallAlbums(), np.uri, np.track) === null) {
+    // Not a dead key: one line says what a heart needs. A statement, never a question.
+    const known = np.uri ? byUri.get(np.uri) : undefined;
+    const shelfItem = known?.kind === "listen" || [...state.shelves.radio, ...state.shelves.podcast, ...state.shelves.audiobook].some((x) => x.uri === np.uri)
+      || (known?.kind !== "album" && np.track === null);
+    const hint = heartHint(wallAlbums(), np, shelfItem);
+    if (hint) toastLine(hint);
+    return;
+  }
   const t = wallAlbums().find((a) => a.uri === np.uri)!.tracks!.find((x) => x.n === np.track)!;
   const on = !t.favouriteManual;
   t.favouriteManual = on;
@@ -1282,6 +1322,12 @@ let lyricsOn = (() => { try { return localStorage.getItem(LYRICS_KEY) === "1"; }
 let lyr: { key: string; data: api.Lyrics | null; loading: boolean } | null = null;
 let lyrAt = -2;
 const songKey = (np: NowPlaying) => `${np.uri}#${np.track}#${np.title}`;
+
+/** Y on the wall: what is playing now, with the words showing. */
+function openLyrics(): void {
+  if (!lyricsOn) { lyricsOn = true; try { localStorage.setItem(LYRICS_KEY, "1"); } catch { /* a convenience only */ } }
+  openSheet({ kind: "now" });
+}
 
 function toggleLyrics(): void {
   if (sheet?.kind !== "now") return;
