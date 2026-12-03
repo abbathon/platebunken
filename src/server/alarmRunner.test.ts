@@ -153,3 +153,46 @@ test("the wake-up sound and the greeting stop at her room's ceiling, not the sha
   await g.runner.tick(g.ringAt);   // no source: the greeting
   assert.deepEqual(g.did, [["announce", HERS, GREETING_URL, Math.round((2 / 7) * 30)]]);
 });
+
+/* ── the fade and the child's own volume (2026-12-03 review) ──────────── */
+
+test("the fade climbs each tick while it rings, and says that it is ringing", async () => {
+  const { db, did, runner, ringAt } = fixture({ volume: 30 });
+  stored(db, CLEAN);
+  assert.equal(runner.ringing(SIS), false);
+  await runner.tick(ringAt);
+  assert.equal(runner.ringing(SIS), true);
+  await runner.tick(ringAt + 30_000);
+  await runner.tick(ringAt + 60_000);
+  const levels = did.filter((d) => d[0] === "volume").map((d) => d[2]);
+  assert.deepEqual(levels, [1, 1, 16, 30]);
+});
+
+test("a press on the volume while it rings ends the fade at that level: no tick turns it back", async () => {
+  const { db, did, runner, ringAt } = fixture({ volume: 30 });
+  stored(db, CLEAN);
+  await runner.tick(ringAt);
+  await runner.tick(ringAt + 10_000);
+  const before = did.length;
+  assert.equal(runner.volumePressed(SIS), true, "it was fading");
+  await runner.tick(ringAt + 15_000);
+  await runner.tick(ringAt + 60_000);
+  assert.deepEqual(did.slice(before), [], "the alarm leaves the volume where the child put it");
+  assert.equal(runner.ringing(SIS), true, "turning it down is not turning it off");
+});
+
+test("an alarm that only greeted is not something to stop: his first press must not be spent on it", async () => {
+  // No record chosen: "God morgen!" is said once and the room is quiet, though the machine
+  // stays in its ringing phase for the length of a ring.
+  const { did, runner, ringAt } = fixture();
+  await runner.tick(ringAt);
+  assert.deepEqual(did.map((d) => d[0]), ["announce"]);
+  assert.equal(runner.view(SIS).phase, "ringer");
+  assert.equal(runner.ringing(SIS), false);
+});
+
+test("a press on the volume when nothing rings is nothing to the alarm", () => {
+  const { runner } = fixture();
+  assert.equal(runner.volumePressed(SIS), false);
+  assert.equal(runner.ringing(SIS), false);
+});

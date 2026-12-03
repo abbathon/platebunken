@@ -65,6 +65,8 @@ export interface Track {
   name: string;
   /** Position within the album. This is the numeral the child sees. */
   track_number?: number;
+  /** Which disc of the album. MA writes 0 when it does not know (models: `disc_number: int = 0`). */
+  disc_number?: number;
   duration?: number;
   /** Present on a Track resolved inside a QueueItem; absent on album_tracks results. */
   album?: { item_id: string; name: string; uri?: string } | null;
@@ -148,4 +150,10 @@ export interface PlayerQueue {
   flow_mode: boolean;
   shuffle_enabled: boolean;
   repeat_mode: string;
+  /**
+   * MA 2.10: the queue played to its end and is parked on its last item; pressing play starts
+   * it over from the first (controllers/player_queues `mark_ended`). Absent on 2.9, which
+   * cleared the queue at its end instead.
+   */
+  ended?: boolean;
 }

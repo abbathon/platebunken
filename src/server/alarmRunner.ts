@@ -22,7 +22,7 @@
  * default profile's (`speaker.canPlay()`): her alarm rang silently whenever his speaker was unset.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { GRACE_MS, fadeLevel, initialAlarm, nextRing, step, type AlarmPhase, type AlarmState, type Effect } from "../alarm/alarm.ts";
+import { FADE_UP_MS, GRACE_MS, fadeLevel, initialAlarm, nextRing, step, type AlarmPhase, type AlarmState, type Effect } from "../alarm/alarm.ts";
 import { alarmConfig } from "../alarm/store.ts";
 import { getProfile, listProfiles } from "../store/profiles.ts";
 import { config, maConfigured } from "./config.ts";
@@ -49,7 +49,8 @@ export interface AlarmView {
   chimedAt: number | null;
 }
 
-interface Sound { player: string; since: number; herLevel: number; restore: number | null }
+/** `fading`: the alarm still owns the volume. Over once it is up, or once the child pressed it. */
+interface Sound { player: string; since: number; herLevel: number; restore: number | null; fading: boolean }
 
 interface Speech { audioUrl(message: string, voice?: SpeechVoice | null): Promise<string | null> }
 
@@ -57,6 +58,14 @@ export interface AlarmRunner {
   tick(now?: number): Promise<void>;
   press(profileId: string, button: "snooze" | "stop", now?: number): Promise<boolean>;
   view(profileId: string): AlarmView;
+  /** Is a wake-up record sounding for this profile now? His page asks, so any press there can stop it. */
+  ringing(profileId: string): boolean;
+  /**
+   * The child set the volume on their own page. While the wake-up sound fades up that ends the
+   * fade, at the level they chose: the fade set the level again every tick, so each press was
+   * undone within five seconds. True when a fade was ended.
+   */
+  volumePressed(profileId: string): boolean;
   /** Called with every ringing / snoozed / stopped, after it is carried out. */
   onEvent(fn: (profileId: string, name: "ringing" | "snoozed" | "stopped") => void): void;
 }
@@ -154,7 +163,7 @@ export function createAlarmRunner(
     try {
       await room.setVolume(player, 1); // volume BEFORE audio, as speaker.play does
       await room.play(player, source);
-      sounds.set(pid, { player, since: now, herLevel, restore });
+      sounds.set(pid, { player, since: now, herLevel, restore, fading: true });
     } catch (e) {
       log(pid, `could not play ${source}: ${(e as Error).message}; greeting instead`);
       if (restore !== null) await room.setVolume(player, Math.min(restore, ceilingFor(db, pid))).catch(() => {});
@@ -230,10 +239,13 @@ export function createAlarmRunner(
     const lit = light.get(pid);
     if (lit !== undefined && r.state.phase === "venter" && now > lit + cfg.maxRingMs) light.delete(pid);
     await carryOut(pid, r.effects, now, cfg.source);
-    // The fade up, one step per tick while it rings.
+    // The fade up, one step per tick while it rings, until it is up or the child took the
+    // volume (volumePressed). After that the level is theirs: it used to be set again on
+    // every tick for as long as it rang.
     const s = sounds.get(pid);
-    if (s && r.state.phase === "ringer") {
+    if (s?.fading && r.state.phase === "ringer") {
       await room.setVolume(s.player, fadeLevel(now - s.since, s.herLevel, ceilingFor(db, pid))).catch(() => {});
+      if (now - s.since >= FADE_UP_MS) s.fading = false;
     }
   }
 
@@ -261,6 +273,16 @@ export function createAlarmRunner(
       // The loop ticks every few seconds, so the machine's own state is current enough.
       const s = stateOf(pid);
       return { phase: s.phase, nextRing: s.ringAt, lightFullAt: light.get(pid) ?? null, chimedAt: chimed.get(pid) ?? null };
+    },
+    // Sounding, not merely in the ringing phase: an alarm with no record chosen says its
+    // greeting once and stays "ringer" for minutes with the room quiet.
+    ringing: (pid) => stateOf(pid).phase === "ringer" && sounds.has(pid),
+    volumePressed(pid) {
+      const s = sounds.get(pid);
+      if (!s?.fading || stateOf(pid).phase !== "ringer") return false;
+      s.fading = false;
+      log(pid, "volume pressed while ringing; the fade stops there");
+      return true;
     },
     onEvent(fn) { listeners.push(fn); },
   };

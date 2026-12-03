@@ -7,9 +7,13 @@
  * It was written out once, inside the play route, and the alarm played its source without it:
  * any uri a page sent was stored and rung.
  *
- * The approval profile passes, as it always has in the play route: the crate's boundary is
- * upstream (`approve()` and the store's trigger, gate.ts), and his page only holds uris from
- * his crate. The open gate passes
+ * The approval profile may start what is in his crate now (approved, released, not withdrawn:
+ * the question the play log asks, `inCrate` in store/crate.ts) and not on the block list. It
+ * used to pass anything, on the grounds that his page only holds uris from his crate. But a
+ * page holds what it loaded: a record withdrawn or blocked since stayed playable from an open
+ * sleeve or the now-playing bar, and any uri at all was taken for his alarm.
+ *
+ * The open gate passes
  *
  *   - an album its policy allows (explicit filter and block list, gate.ts), and
  *   - what a parent put on her listening shelves: the chosen uris, and the podcast episodes the
@@ -24,7 +28,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import { blockList } from "../store/blocks.ts";
-import { getAlbum } from "../store/crate.ts";
+import { getAlbum, inCrate } from "../store/crate.ts";
 import type { Profile } from "../store/profiles.ts";
 import { shelves as chosenShelves } from "../store/shelves.ts";
 import { policyFor } from "./gate.ts";
@@ -47,7 +51,11 @@ export function createPlayGate(
     shelves,
     async mayStart(profile, uri) {
       const policy = policyFor(profile.gate, profile.explicitFilter);
-      if (policy.gate === "approval") return true;
+      if (policy.gate === "approval") {
+        if (!inCrate(db, profile.id, uri)) return false;
+        const album = getAlbum(db, uri);
+        return album !== null && !blockList(db).isBlocked(album);
+      }
       // A record she found in search is written down now, and then judged like any other.
       admit(db, profile.id, uri);
       if (policy.mayPlay(getAlbum(db, uri), blockList(db))) return true;

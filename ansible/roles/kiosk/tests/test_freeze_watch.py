@@ -22,8 +22,9 @@ import unittest
 TEMPLATE = pathlib.Path(__file__).resolve().parent.parent / "templates" / "platebunken-freeze-watch.py.j2"
 
 
-def load(port, tmp):
+def load(port, tmp, extra_sites=0):
     values = {
+        "1 if kiosk_extra_urls | default([]) | length else 0": str(extra_sites),
         "kiosk_debug_port": str(port),
         "kiosk_freeze_watch_log": f"{tmp}/watch.log",
         "kiosk_freeze_evidence_dir": f"{tmp}/evidence",
@@ -51,6 +52,10 @@ def load(port, tmp):
     return mod
 
 
+# What the probe answers on the kiosk's own page with the crate drawn.
+HEALTHY = '{"up":1,"heapMB":20,"nodes":300,"origin":"http://server.example","app":5}'
+
+
 class Round(unittest.TestCase):
     """One run of main(), with everything that touches the machine replaced."""
 
@@ -59,8 +64,9 @@ class Round(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.tmp = self._tmp.name
 
-    def watch(self, port, command=None, logged_out=False, page='{"up":1}'):
-        w = load(port, self.tmp)
+    def watch(self, port, command=None, logged_out=False, page=HEALTHY, extra_sites=0):
+        w = load(port, self.tmp, extra_sites)
+        w.save_evidence = lambda: self.did.append("evidence") or "/evidence"
         self.did = []
         w.pending_command = lambda: command
         w.logged_out = lambda: logged_out
@@ -74,6 +80,8 @@ class Round(unittest.TestCase):
 
         def evaluate(expression, timeout=5, await_promise=False):
             self.did.append("evaluate")
+            if isinstance(page, Exception):
+                raise page
             return page
         w.evaluate = evaluate
         w.sys = types.SimpleNamespace(argv=["platebunken-freeze-watch.py"], exit=w.sys.exit)
@@ -150,8 +158,89 @@ class Round(unittest.TestCase):
         w = self.watch(9222)
         w.main()
         self.assertEqual(self.did, ["evaluate", "evaluate", "count"])
-        self.assertIn('page={"up":1}', self.log())
+        self.assertIn('page={"up":1,', self.log())
         self.assertIn("platebunken_kiosk_page_ok 1", self.metrics())
+
+    # ── a page that answers is not yet a page that works (2026-12-03 review) ──
+    def strikes_of(self, w):
+        return w.strikes()
+
+    def test_an_error_reply_from_devtools_is_not_an_answer(self):
+        # {"id":1,"error":{...}} used to come back as None, which zeroed the strikes and
+        # wrote page_ok 1: a page DevTools could not even evaluate in was called healthy.
+        w = self.watch(9222)
+        with self.assertRaises(w.PageError):
+            w.answer({"id": 1, "error": {"code": -32000, "message": "Cannot find context with specified id"}})
+        with self.assertRaises(w.PageError):
+            w.answer({"id": 1, "result": {"result": {"type": "object", "subtype": "error"}, "exceptionDetails": {"text": "Uncaught"}}})
+        self.assertEqual(w.answer({"id": 1, "result": {"result": {"type": "string", "value": "ok"}}}), "ok")
+
+    def test_an_error_reply_is_a_strike_and_page_ok_is_0(self):
+        w = self.watch(9222)
+        w.evaluate = lambda *a, **k: (_ for _ in ()).throw(w.PageError("Cannot find context"))
+        w.main()
+        self.assertEqual(self.strikes_of(w), 1)
+        self.assertIn("platebunken_kiosk_page_ok 0", self.metrics())
+        self.assertIn("strike=1/3", self.log())
+
+    def test_no_value_at_all_is_a_strike(self):
+        w = self.watch(9222, page=None)
+        w.main()
+        self.assertEqual(self.strikes_of(w), 1)
+        self.assertIn("platebunken_kiosk_page_ok 0", self.metrics())
+
+    def test_another_origin_is_a_strike_on_a_kiosk_that_opens_no_other_site(self):
+        # Chromium's own error page (the server was away when the page loaded) answers the
+        # probe perfectly well, for ever.
+        w = self.watch(9222, page='{"up":1,"heapMB":5,"nodes":40,"origin":"chrome-error://chromewebdata","app":-1}')
+        w.main()
+        self.assertEqual(self.strikes_of(w), 1)
+        self.assertIn("fault=elsewhere", self.log())
+        self.assertIn("platebunken_kiosk_page_ok 0", self.metrics())
+
+    def test_an_empty_stage_is_a_strike(self):
+        w = self.watch(9222, page='{"up":1,"heapMB":5,"nodes":40,"origin":"http://server.example","app":0}')
+        w.main()
+        self.assertEqual(self.strikes_of(w), 1)
+        self.assertIn("fault=blank", self.log())
+
+    def test_three_broken_rounds_restart_chromium_and_a_good_round_starts_the_count_again(self):
+        blank = '{"up":1,"heapMB":5,"nodes":40,"origin":"http://server.example","app":0}'
+        w = self.watch(9222, page=blank)
+        w.main(); w.main()
+        self.assertNotIn("restart", self.did)
+        good = self.watch(9222)
+        good.main()
+        self.assertEqual(self.strikes_of(good), 0)
+        w = self.watch(9222, page=blank)
+        w.main(); w.main()
+        self.assertNotIn("restart", self.did)
+        w.main()
+        self.assertIn("restart", self.did)
+        self.assertNotIn("evidence", self.did, "gdb backtraces are for a frozen page, not a blank one")
+        self.assertIn("RECOVERED", self.log())
+        self.assertEqual(self.strikes_of(w), 0)
+        self.assertIn("platebunken_kiosk_freezes_total 1", self.metrics())
+
+    def test_a_frozen_page_still_saves_evidence_before_the_restart(self):
+        w = self.watch(9222, page=None)
+        w.evaluate = lambda *a, **k: (_ for _ in ()).throw(w.Timeout())
+        w.main(); w.main(); w.main()
+        self.assertEqual([d for d in self.did if d in ("evidence", "restart")], ["evidence", "restart"])
+
+    def test_a_kiosk_that_may_open_other_sites_is_not_struck_for_being_on_one(self):
+        w = self.watch(9222, extra_sites=1, page='{"up":1,"heapMB":5,"nodes":40,"origin":"https://www.example.org","app":-1}')
+        w.main()
+        self.assertEqual(self.strikes_of(w), 0)
+        self.assertIn("platebunken_kiosk_page_ok 1", self.metrics())
+
+    def test_browser_not_reachable_is_logged_and_not_struck_as_before(self):
+        # Chromium is not up yet, or is being restarted by the launcher: its own loop's job.
+        w = self.watch(9222, page=ConnectionRefusedError("refused"))
+        w.main()
+        self.assertEqual(self.strikes_of(w), 0)
+        self.assertIn("page=ERROR(ConnectionRefusedError", self.log())
+        self.assertIn("platebunken_kiosk_page_ok 0", self.metrics())
 
     def test_with_a_port_reload_asks_the_page(self):
         w = self.watch(9222, command="reload")
