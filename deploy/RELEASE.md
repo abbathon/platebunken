@@ -6,9 +6,9 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased
+## v0.9.17
 
-Not tagged; nothing here is deployed yet. For whoever cuts the next tag:
+Tagged 2026-12-03.
 
 - **Routine: no.** This release migrates the store. **Compose changes:** none.
 - **Schema migration: yes, store v7 → v8** (her own shelves: two new tables, `wall_shelf` and
