@@ -37,6 +37,10 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   - The season card's "Ja takk" and "Nei" can be reached with the arrow keys.
   - A toast stays as long as it takes her to read it: six seconds at least, a second more per
     word past four, fifteen at most (it was four seconds for everything).
+  - Text she has to read is larger: at least 18 px for names, sentences and lists and 16 px for
+    the line under them (much was 13–15 px), 14 px for the small capital labels. A song, a story
+    or a wake-up source may take two lines rather than end in three dots, and on a 1366-wide
+    screen the radio buttons are no longer squeezed off the edge by the rows beside them.
 
 ## [0.9.16] — 2026-12-03
 
