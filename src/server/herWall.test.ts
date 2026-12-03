@@ -405,3 +405,61 @@ test("a record he already has is not sent again; and his kiosk cannot send anyth
   assert.deepEqual(r.json, { ok: false, reason: "has" });
   assert.equal((await call("/api/send-to-brother", { body: { uri: his } })).status, 403);
 });
+
+/* ── her own shelves ────────────────────────────────────────────────────── */
+
+const shelfCall = (call: Awaited<ReturnType<typeof serve>>["call"], path: string, body?: unknown) => call(`/api/wall-shelves${path}`, { profile: SIS, body });
+
+test("she makes a shelf, puts a pinned record on it, renames it and takes it away", async (t) => {
+  const { call, hang, wall } = await serve(t);
+  const uri = await hang(1);
+  assert.deepEqual((await shelfCall(call, "")).json, { shelves: [], max: 4 });
+  const made = await shelfCall(call, "", { name: "  Dansemusikk " });
+  assert.equal(made.status, 200);
+  assert.deepEqual(made.json, { ok: true, id: 1, shelves: [{ id: 1, name: "Dansemusikk", albums: [] }], max: 4 });
+  assert.deepEqual((await shelfCall(call, "/place", { uri, shelf: 1 })).json.shelves, [{ id: 1, name: "Dansemusikk", albums: [uri] }]);
+  assert.equal((await shelfCall(call, "/rename", { id: 1, name: "Disko" })).json.shelves[0].name, "Disko");
+  assert.deepEqual((await shelfCall(call, "/place", { uri, shelf: null })).json.shelves[0].albums, []);
+  assert.deepEqual((await shelfCall(call, "/remove", { id: 1 })).json, { ok: true, shelves: [], max: 4 });
+  assert.equal((await wall()).length, 1, "the record never left her wall");
+});
+
+test("a name that cannot be one, a fifth shelf, and a record that is not on her wall are refused", async (t) => {
+  const { db, call } = await serve(t);
+  for (const name of ["<img src=x onerror=alert(1)>", "", "x".repeat(25), 12]) {
+    const r = await shelfCall(call, "", { name });
+    assert.equal(r.status, 400);
+    assert.equal(r.json.reason, "name");
+  }
+  for (const name of ["En", "To", "Tre", "Fire"]) assert.equal((await shelfCall(call, "", { name })).status, 200);
+  const fifth = await shelfCall(call, "", { name: "Fem" });
+  assert.equal(fifth.status, 409);
+  assert.equal(fifth.json.reason, "full");
+  // Known to the store and clean, but not pinned: a shelf is not a second way onto the wall.
+  crateStore.upsertAlbum(db, crateStore.fromMassAlbum(maAlbum(6, false)));
+  const r = await shelfCall(call, "/place", { uri: "qobuz://album/6", shelf: 1 });
+  assert.equal(r.json.ok, false);
+  assert.deepEqual(r.json.shelves.map((s: { albums: string[] }) => s.albums), [[], [], [], []]);
+  assert.equal((await shelfCall(call, "/rename", { id: 1, name: "<b>" })).status, 400);
+});
+
+test("a record blocked after she shelved it is gone from the shelf's answer, bytes and all", async (t) => {
+  const { db, call, hang } = await serve(t);
+  const uri = await hang(6);
+  await shelfCall(call, "", { name: "Rolig" });
+  await shelfCall(call, "/place", { uri, shelf: 1 });
+  block(db, { kind: "artist", artist: "Artist6x", title: null, uri: null });
+  const r = await shelfCall(call, "");
+  assert.deepEqual(r.json.shelves, [{ id: 1, name: "Rolig", albums: [] }]);
+  assert.ok(!r.text.includes("album/6"));
+});
+
+test("his kiosk has no shelves to make: every shelf route is a 403 and nothing is stored", async (t) => {
+  const { db, call } = await serve(t);
+  const { wallShelves } = await import("../store/wallShelves.ts");
+  assert.equal((await call("/api/wall-shelves")).status, 403);
+  for (const [path, body] of [["", { name: "Hans" }], ["/rename", { id: 1, name: "x" }], ["/remove", { id: 1 }], ["/place", { uri: "x", shelf: 1 }]] as const) {
+    assert.equal((await call(`/api/wall-shelves${path}`, { body })).status, 403);
+  }
+  assert.deepEqual(wallShelves(db, KID), []);
+});

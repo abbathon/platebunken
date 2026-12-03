@@ -216,6 +216,23 @@ export async function sendToBrother(uri: string): Promise<"ok" | "cap" | "has" |
     return j?.ok ? "ok" : j?.reason === "cap" ? "cap" : j?.reason === "has" ? "has" : "no";
   } catch { return "no"; }
 }
+/** Her own shelves under the wall (server store/wallShelves.ts). Every answer is all of them. */
+export interface OwnShelf { id: number; name: string; albums: string[] }
+export interface OwnShelves { shelves: OwnShelf[]; max: number; ok?: boolean; reason?: string; id?: number }
+export const ownShelves = () => get<OwnShelves | null>("/api/wall-shelves", null);
+/** null = unreachable. A refusal still carries the shelves, with ok false and maybe a reason ("name", "full"). */
+async function shelfPost(path: string, body: Record<string, unknown>): Promise<OwnShelves | null> {
+  try {
+    const r = await fetch(`/api/wall-shelves${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = (await r.json().catch(() => null)) as OwnShelves | null;
+    return j && Array.isArray(j.shelves) ? j : null;
+  } catch { return null; }
+}
+export const shelfCreate = (name: string) => shelfPost("", { name });
+export const shelfRename = (id: number, name: string) => shelfPost("/rename", { id, name });
+export const shelfRemove = (id: number) => shelfPost("/remove", { id });
+export const shelfPlace = (uri: string, shelf: number | null) => shelfPost("/place", { uri, shelf });
+
 /** Her heart on a song from her wall. The server refuses a record that is not on it. */
 export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
 /** An album she played, for the parent's weekly digest. Not sent for radio, podcasts or books. */

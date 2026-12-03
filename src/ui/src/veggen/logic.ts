@@ -148,7 +148,7 @@ export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
  * listening scene shows timed lines only), so that sheet stays while they are up. It ends with
  * the record.
  */
-export type SheetKind = "detail" | "now" | "clock" | "day" | "history";
+export type SheetKind = "detail" | "now" | "clock" | "day" | "history" | "shelf";
 const RESTING_SHEETS: ReadonlySet<SheetKind> = new Set(["now", "clock", "history"]);
 
 export function restBusy(s: { palette: boolean; tema: boolean; games: boolean; alarm: boolean; sheet: SheetKind | null; readingLyrics: boolean }): boolean {
@@ -706,4 +706,19 @@ export function sleepWords(mode: "record" | "time"): { button: string; on: strin
   return mode === "record"
     ? { button: "Stopp etter denne plata", on: "Siste plate", set: "Siste plate. Musikken stopper når plata er ferdig", off: "Musikken spiller videre" }
     : { button: "Stopp om en halv time", on: "Stopper av seg selv", set: "Musikken stopper om en halv time", off: "Musikken spiller videre" };
+}
+
+/* ── her own shelves (store/wallShelves.ts) ────────────────────────── */
+
+export interface OwnShelf { id: number; name: string; albums: string[] }
+
+/** Each shelf with the wall's own copy of its records; one the wall does not have is left out. */
+export function ownRows(shelves: readonly OwnShelf[], wall: readonly WallAlbum[]): { id: number; name: string; albums: WallAlbum[] }[] {
+  const byUri = new Map(wall.map((a) => [a.uri, a] as const));
+  return shelves.map((s) => ({ id: s.id, name: s.name, albums: s.albums.map((u) => byUri.get(u)).filter((a): a is WallAlbum => !!a) }));
+}
+
+/** The shelf a record is on, or null. */
+export function shelfOf(shelves: readonly OwnShelf[], uri: string): number | null {
+  return shelves.find((s) => s.albums.includes(uri))?.id ?? null;
 }
