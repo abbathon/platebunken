@@ -121,7 +121,7 @@ function draw(): void {
   } else if (screen.at === "levels") {
     const g = screen.game, cur = levelOf(g);
     html = `<header class="sp-head"><p class="sp-kicker">${esc(SUBJECT_NAME[g.subject])}</p><h2 class="sp-h">${esc(g.name)}</h2><p class="sp-sub">${esc(g.about)}</p></header>
-      <p class="sp-ask">Hvilket trinn vil du øve på?</p>
+      <p class="sp-ask">Velg trinnet du vil øve på.</p>
       <div class="sp-levels">${g.levels.map((l) => `<button class="sp-level" type="button" data-sp-nav data-sp-level="${l}"${l === cur ? " data-sp-first" : ""}>
         <b>${l}.</b><small>trinn</small>${starRow(stars[`${g.id}:${l}`] ?? 0)}</button>`).join("")}</div>`;
   } else if (screen.at === "play") {
