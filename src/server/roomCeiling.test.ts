@@ -78,8 +78,8 @@ test("each room's ceiling is its own: hers from VOLUME_CEILING__<ID>, his the sh
 
 test("her page and her settings are told her room's ceiling, and a start level under it", async (t) => {
   const { call } = await serve(t);
-  assert.deepEqual((await call("/api/speaker/config", { profile: SIS })).json, { configured: false, ceiling: 30, start: 30 });
-  assert.deepEqual((await call("/api/speaker/config")).json, { configured: false, ceiling: 50, start: 40 });
+  assert.deepEqual((await call("/api/speaker/config", { profile: SIS })).json, { configured: false, ceiling: 30, start: 30, level: null });
+  assert.deepEqual((await call("/api/speaker/config")).json, { configured: false, ceiling: 50, start: 40, level: null });
   const hers = (await call(`/api/settings?profile=${SIS}`)).json, his = (await call("/api/settings")).json;
   assert.deepEqual([hers.volumeCeiling, hers.volumeStart], [30, 30]);
   assert.deepEqual([his.volumeCeiling, his.volumeStart], [50, 40]);

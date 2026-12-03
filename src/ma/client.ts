@@ -338,6 +338,12 @@ export class MassClient {
     return this.command("players/cmd/volume_set", { player_id: playerId, volume_level: Math.round(level) });
   }
   pause(playerId: string) { return this.command("players/cmd/pause", { player_id: playerId }); }
+  /**
+   * Play, never a toggle: nothing when it already plays, unpause when paused, and otherwise MA
+   * resumes the queue where it was parked (players `cmd_play`, read in 2.9.9 and 2.10.15).
+   */
+  play(playerId: string) { return this.command("players/cmd/play", { player_id: playerId }); }
+  stop(playerId: string) { return this.command("players/cmd/stop", { player_id: playerId }); }
   playPause(playerId: string) { return this.command("players/cmd/play_pause", { player_id: playerId }); }
   next(playerId: string) { return this.command("players/cmd/next", { player_id: playerId }); }
   previous(playerId: string) { return this.command("players/cmd/previous", { player_id: playerId }); }

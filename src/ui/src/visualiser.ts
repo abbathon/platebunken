@@ -14,6 +14,11 @@
  * Built to be cheap on the kiosk's old i915: about 50 fillRects and one polyline per frame, and
  * gradients built once per window size. No shadowBlur and no filters, which are what actually
  * cost frames on that GPU.
+ *
+ * And it rests. The frame loop used to run for as long as the crate or a sleeve was on screen,
+ * clearing a full-screen canvas sixty times a second through every silent hour. Now it stops
+ * once nothing sounds and the bars have fallen, and starts again with the first frame that
+ * carries sound (`onFrame`) or the first studio hit (`wakeVisualiser`).
  */
 
 export const VIS_MODES = ["off", "regnbue", "signal", "puls"] as const;
@@ -36,6 +41,8 @@ let ws: WebSocket | null = null;
 let retry = 0, retryTimer = 0;
 let lastAudioAt = 0;
 let raf = 0;
+/** The frame loop is going. False while resting: active, but nothing to draw. */
+let running = false;
 let canvas: HTMLCanvasElement | null = null;
 
 // Beats, found in the data rather than known: a jump in the bass well above its recent average.
@@ -62,7 +69,7 @@ function onFrame(buf: ArrayBuffer): void {
   const b = new Uint8Array(buf);
   if (b.length < 1 + BANDS + WAVE) return;
   const now = performance.now();
-  if (b[0] === 1) lastAudioAt = now;
+  if (b[0] === 1) { lastAudioAt = now; start(); }
   for (let i = 0; i < BANDS; i++) target[i] = b[0] ? b[1 + i] / 255 : 0;
   for (let i = 0; i < WAVE; i++) wave[i] = b[0] ? (b[1 + BANDS + i] - 128) / 128 : 0;
   const low = (target[0] + target[1] + target[2] + target[3]) / 4;
@@ -111,9 +118,10 @@ export function syncVisualiser(next: VisMode, nowPlaying: boolean): void {
     sized = "";
     document.body.insertBefore(canvas, document.getElementById("app"));
     connect();
-    raf = requestAnimationFrame(tick);
+    start();
   } else {
     cancelAnimationFrame(raf);
+    running = false;
     disconnect();
     canvas?.remove();
     canvas = null;
@@ -121,10 +129,28 @@ export function syncVisualiser(next: VisMode, nowPlaying: boolean): void {
   }
 }
 
+/** Start the frame loop if it is wanted and resting. Cheap to call on every audio frame. */
+function start(): void {
+  if (!active || running) return;
+  running = true;
+  lastT = performance.now();
+  raf = requestAnimationFrame(tick);
+}
+
+/**
+ * Something outside the record's feed is about to sound: a studio hit (main.ts). The studio's
+ * bars are read in the frame loop itself, so a resting loop would never see them start.
+ */
+export function wakeVisualiser(): void {
+  start();
+}
+
+/** Should the loop keep going? Only while something sounds or the bars are still falling. */
+export const keepDrawing = (sounding: boolean, energy: number): boolean => sounding || energy >= 0.01;
+
 let lastT = 0;
 function tick(now: number): void {
-  if (!active || !canvas) return;
-  raf = requestAnimationFrame(tick);
+  if (!active || !canvas) { running = false; return; }
   const dt = Math.min(0.1, Math.max(0, (now - lastT) / 1000));
   lastT = now;
   const record = playing();
@@ -146,7 +172,10 @@ function tick(now: number): void {
   const g = canvas.getContext("2d")!;
   size(g, canvas);
   g.clearRect(0, 0, canvas.width, canvas.height);
-  if (energy < 0.01) return;   // silent and settled: nothing to draw
+  // Silent and settled: the canvas is clear, and the loop rests until there is sound again.
+  if (!keepDrawing(on, energy)) { running = false; return; }
+  raf = requestAnimationFrame(tick);
+  if (energy < 0.01) return;   // sound has begun but the bars have not risen yet
   if (beatCount !== seenBeat) { seenBeat = beatCount; hueTarget += mode === "puls" ? 47 : 18; }
   hueShift += (hueTarget - hueShift) * Math.min(1, 0.08 * dt * 60);
   if (mode === "regnbue") regnbue(g, canvas.width, canvas.height);
