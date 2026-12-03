@@ -29,6 +29,7 @@ import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallSh
 import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
 import { UNDO_MS, hangBack, stepIn, takeDown } from "./logic.ts";
+import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -52,6 +53,7 @@ const I = {
   sun: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17a5 5 0 0 1 10 0zM11 6h2v3h-2zM4.2 9.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 10.3l2.1-2.1 1.4 1.4-2.1 2.1zM2 17h3v2H2zM19 17h3v2h-3zM6 19h12v2H6z"/></svg>`,
   back10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8L7.6 5.5 12 9.2V6.5a6.5 6.5 0 1 1-6.5 6.5h-2A8.5 8.5 0 1 0 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
   fwd10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8l4.4 3.7L12 9.2V6.5a6.5 6.5 0 1 0 6.5 6.5h2A8.5 8.5 0 1 1 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
+  moon: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.6 14.9A8.2 8.2 0 0 1 9.1 4.4a8.2 8.2 0 1 0 10.5 10.5Z"/></svg>`,
   down: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v2H5zM11 8h2v7.2l2.6-2.6 1.4 1.4-5 5-5-5 1.4-1.4 2.6 2.6z"/></svg>`,
   eq: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-eq"><rect x="4" y="8" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="14" rx="1"/><rect x="17" y="10" width="3" height="8" rx="1"/></svg>`,
 };
@@ -192,6 +194,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <div id="vg-tema-host"></div>
   <div id="vg-sheet-host"></div>
   <div id="vg-spill-host"></div>
+  <div class="vg-dusk" id="vg-dusk" aria-hidden="true"><i class="vg-dusk__veil"></i><i class="vg-dusk__moon" id="vg-moon" hidden></i></div>
   <div class="vg-dawn" id="vg-dawn" aria-hidden="true" hidden><i class="vg-dawn__veil"></i><i class="vg-dawn__glow"></i></div>
   <div id="vg-wake-host"></div>
 </div>`;
@@ -647,6 +650,77 @@ function hangUp(): void {
   });
 }
 
+// ── the sleep timer: Siste plate (server/sleepRunner.ts) ─────────────
+// M, or the moon on the now sheet, makes what plays the last record. A moon then sets slowly
+// along the top edge and the wall dims a little with it; nothing counts down and nothing pops
+// up (research 16 §3). The server fades the volume and stops; the wall then goes dark and still
+// until she touches it. M again takes it back.
+let sleepV: SleepState = SLEEP_OFF;
+const duskEl = document.getElementById("vg-dusk")!;
+const moonEl = document.getElementById("vg-moon")!;
+
+/** Which timer M would set for what is on: a record ends; a station, a podcast or a book does not. */
+function sleepMode(): "record" | "time" {
+  const np = shown();
+  const it = np.uri ? byUri.get(np.uri) : undefined;
+  return it?.kind === "album" || np.track !== null ? "record" : "time";
+}
+
+function paintSleep(): void {
+  const m = moonAt(sleepV);
+  moonEl.hidden = !m;
+  if (m) {
+    moonEl.style.setProperty("--x", `${m.x.toFixed(2)}vw`);
+    moonEl.style.setProperty("--y", `${m.y + Math.round(m.sunk * 64)}px`);
+    moonEl.style.setProperty("--o", String(1 - m.sunk * 0.85));
+  }
+  duskEl.style.setProperty("--veil", String(duskVeil(sleepV)));
+  vg().toggleAttribute("data-asleep", sleepV.asleep);
+  for (const b of Array.from(document.querySelectorAll<HTMLElement>("[data-sleep-toggle]"))) {
+    b.setAttribute("aria-pressed", String(sleepV.on));
+    const w = sleepWords(sleepV.on && sleepV.mode ? sleepV.mode : sleepMode());
+    b.querySelector("span")!.textContent = sleepV.on ? w.on : w.button;
+  }
+}
+
+function setSleep(v: SleepState): void {
+  const fell = v.asleep && !sleepV.asleep;
+  sleepV = v;
+  // The music has stopped: whatever was open closes, and the wall is left dark and still.
+  if (fell) { if (state.open) closePalette(); if (temaOpen) closeTema(false); if (sheet) closeSheet(); }
+  paintSleep();
+}
+
+async function refreshSleep(): Promise<void> {
+  const v = await api.sleep();
+  if (v) setSleep(v);
+}
+
+/** M: set it for what is on, or take it back. With nothing on there is nothing to stop. */
+function toggleSleep(): void {
+  if (shown().state === "idle" && !sleepV.on) return;
+  const on = !sleepV.on;
+  const w = sleepWords(on ? sleepMode() : sleepV.mode ?? sleepMode());
+  void api.sleepSet(on).then((v) => {
+    if (!v) return;
+    setSleep(v);
+    if (v.on === on) toastLine(on ? w.set : w.off);
+  });
+}
+
+/** A key or a touch on the sleeping wall: it is hers again, and that touch does nothing else. */
+function wakeFromSleep(): boolean {
+  if (!sleepV.asleep) return false;
+  setSleep(SLEEP_OFF);
+  void api.sleepSet(false);
+  return true;
+}
+
+const sleepButton = () => {
+  const w = sleepWords(sleepV.on && sleepV.mode ? sleepV.mode : sleepMode());
+  return `<button class="vg-act vg-act--moon" type="button" data-nav data-key="s:sleep" data-sleep-toggle aria-pressed="${sleepV.on}">${I.moon}<span>${esc(sleepV.on ? w.on : w.button)}</span><kbd>M</kbd></button>`;
+};
+
 // ── spatial navigation ───────────────────────────────────────────────
 type Dir = "left" | "right" | "up" | "down";
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
@@ -868,13 +942,14 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
   if (t.dataset.wakeSrc !== undefined) return chooseWake({ source: t.dataset.wakeSrc || null });
   if (t.dataset.volBy) return setStep(Number(t.dataset.volBy));
   if (t.dataset.takeDown) return takeRecordDown(t.dataset.takeDown);
+  if (t.dataset.sleepToggle !== undefined) return toggleSleep();
   if (t.dataset.seek) return stepStory(t.dataset.seek === "-10" ? -10 : 10);
   if (t.dataset.closeSheet !== undefined) return closeSheet();
   if (t.dataset.detail) { e.stopPropagation(); return openSheet({ kind: "detail", uri: t.dataset.detail }); }
@@ -943,6 +1018,8 @@ document.addEventListener("keydown", (e) => {
   if (rest === "lytt" && (e.key === "y" || e.key === "Y") && !e.ctrlKey && !e.metaKey && !e.altKey
     && !sceneOn() && !spillOpen() && !state.open && !temaOpen && !sheet) { e.preventDefault(); toggleSceneLyrics(); return; }
   const was = rest;
+  // A sleeping wall: the first key only wakes it, unless the alarm is what woke it.
+  if (!sceneOn() && wakeFromSleep()) { e.preventDefault(); herInput(); return; }
   herInput();
   if (alarmKey(e)) return;
   if (spillOpen()) return spillKey(e);
@@ -976,6 +1053,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "z" || e.key === "Z") { e.preventDefault(); hangUp(); return; }
+  if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
   if ((plan || wx || note) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
   if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
@@ -1195,7 +1273,7 @@ function ringOrigin(): { x: number; y: number } | null {
 }
 
 for (const ev of ["pointerdown", "wheel"] as const) {
-  document.addEventListener(ev, () => herInput(), { passive: true });
+  document.addEventListener(ev, () => { wakeFromSleep(); herInput(); }, { passive: true });
 }
 // Chromium also sends a move when the page moves under a pointer that is lying still (and once
 // when the page loads). Only a pointer that went somewhere is her.
@@ -1340,7 +1418,7 @@ function renderSheet(): void {
     if (np.state === "idle") { closeSheet(); return; }
     const it = np.uri ? byUri.get(np.uri) : undefined;
     const album = it?.kind === "album" ? it.album : null;
-    const toggle = np.duration ? `<button class="vg-lyrtoggle" type="button" data-nav data-key="s:lyrics" data-lyrics-toggle aria-pressed="${lyricsOn}">${lyricsOn ? "Vis sporene" : "Sangtekst"} <kbd>Y</kbd></button>` : "";
+    const toggle = np.duration && !np.seek ? `<button class="vg-lyrtoggle" type="button" data-nav data-key="s:lyrics" data-lyrics-toggle aria-pressed="${lyricsOn}">${lyricsOn ? "Vis sporene" : "Sangtekst"} <kbd>Y</kbd></button>` : "";
     // With the words up, the sheet is theirs: the record and its name step into one line at the
     // top, the controls into one at the bottom, and everything between is two big lines.
     if (lyricsOn && np.duration) body = `<header class="vg-lyrhead">
@@ -1361,6 +1439,7 @@ function renderSheet(): void {
             aria-label="${np.state === "paused" ? "Spill" : "Pause"}">${np.state === "paused" ? I.play : I.pause}</button>
           <button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:next" data-next aria-label="Neste">${I.next}</button>
           ${toggle}
+          ${sleepButton()}
           ${volumeControl("s:vol")}
         </div>
       </footer>`;
@@ -1379,7 +1458,7 @@ function renderSheet(): void {
           ${np.duration ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:next" data-next aria-label="Neste">${I.next}</button>` : ""}
           ${volumeControl("s:vol")}
         </div>
-        ${toggle}
+        <div class="vg-acts">${toggle}${sleepButton()}</div>
         ${album ? trackList(album) : ""}
       </div>`;
   } else {
@@ -1443,6 +1522,7 @@ function sheetKey(e: KeyboardEvent): void {
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
+  if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
   if (e.key === "Backspace" && sheet?.kind === "detail" && onWall(sheet.uri)) { e.preventDefault(); takeRecordDown(sheet.uri); return; }
   // Y, not T: T is the theme on the wall, and one key must not mean two things.
   if ((e.key === "y" || e.key === "Y") && sheet?.kind === "now") { e.preventDefault(); toggleLyrics(); return; }
@@ -2278,6 +2358,8 @@ void (async () => {
   void refreshNote();
   void refreshAlarm();
   setInterval(() => void refreshAlarm(), ALARM_POLL_MS);
+  void refreshSleep();
+  setInterval(() => void refreshSleep(), ALARM_POLL_MS);
   setInterval(() => { if (!document.hidden) void refreshNote(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshPlan(); }, 15 * 60_000);
   setInterval(() => { if (!document.hidden) { paintToday(); if (sheet?.kind === "day" && sheet.view === "dag") renderSheet(); } }, 30_000);

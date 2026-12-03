@@ -676,3 +676,34 @@ export function stepIn(np: NowPlaying, elapsed: number, by: number): number | nu
   if (np.state === "idle" || !np.seek || !np.duration) return null;
   return Math.round(Math.max(0, Math.min(Math.max(0, np.duration - 2), elapsed + by)));
 }
+
+/* ── the sleep timer (server/sleepRunner.ts) ───────────────────────── */
+
+export interface SleepState { on: boolean; mode: "record" | "time" | null; progress: number; fading: boolean; asleep: boolean }
+export const SLEEP_OFF: SleepState = { on: false, mode: null, progress: 0, fading: false, asleep: false };
+
+/**
+ * Where the moon is: across the top edge from left to right in a shallow arc, sinking under
+ * the edge over the last tenth. x in percent of the width, y in pixels down from its highest
+ * point, sunk from 0 (whole) to 1 (gone). A picture of time passing; never a number.
+ */
+export function moonAt(s: SleepState): { x: number; y: number; sunk: number } | null {
+  if (!s.on) return null;
+  const p = Math.max(0, Math.min(1, s.progress));
+  return { x: 6 + p * 88, y: Math.round(18 * (2 * p - 1) ** 2), sunk: p <= 0.9 ? 0 : Math.min(1, (p - 0.9) / 0.1) };
+}
+
+/** How much of the dusk veil lies over the wall: a little as the moon goes, dark once asleep. */
+export function duskVeil(s: SleepState): number {
+  if (s.asleep) return 1;
+  if (!s.on) return 0;
+  const p = Math.max(0, Math.min(1, s.progress));
+  return Number((p * 0.3 + (s.fading ? 0.3 : 0)).toFixed(3));
+}
+
+/** The moon button, and the lines when it is set and taken back. Statements; no minutes left. */
+export function sleepWords(mode: "record" | "time"): { button: string; on: string; set: string; off: string } {
+  return mode === "record"
+    ? { button: "Stopp etter denne plata", on: "Siste plate", set: "Siste plate. Musikken stopper når plata er ferdig", off: "Musikken spiller videre" }
+    : { button: "Stopp om en halv time", on: "Stopper av seg selv", set: "Musikken stopper om en halv time", off: "Musikken spiller videre" };
+}

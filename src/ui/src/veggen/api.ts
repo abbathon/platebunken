@@ -180,6 +180,17 @@ export const nowPlaying = () => get<NowPlaying | null>("/api/speaker/now", null)
 export const speakerConfig = () =>
   get<{ configured: boolean; ceiling: number; start: number } | null>("/api/speaker/config", null);
 
+/** The sleep timer (server/sleepRunner.ts): where the moon is, and whether the wall sleeps. */
+export interface Sleep { on: boolean; mode: "record" | "time" | null; progress: number; fading: boolean; asleep: boolean }
+/** null = no answer: the caller keeps what it had. */
+export const sleep = () => get<Sleep | null>("/api/speaker/sleep", null);
+export async function sleepSet(on: boolean): Promise<Sleep | null> {
+  try {
+    const r = await fetch("/api/speaker/sleep", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on }) });
+    return r.ok ? ((await r.json()) as Sleep) : null;
+  } catch { return null; }
+}
+
 export const VOLUME_STEPS = 7;
 export const play = (uri: string, step: number, from?: WallTrack) => post("/api/speaker/play", {
   uri, step, steps: VOLUME_STEPS,
