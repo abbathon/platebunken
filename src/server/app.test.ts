@@ -35,6 +35,7 @@ const { createApp } = await import("./app.ts");
 const { wireCrate } = await import("./crate.ts");
 const { wireSettings } = await import("./settings.ts");
 const { config } = await import("./config.ts");
+const { forgetMachines } = await import("./machine.ts");
 
 const KID = config.profile.id;
 const SIS = "child_b";
@@ -65,10 +66,13 @@ async function serve(t: { after: (fn: () => void) => void }) {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const call = async (path: string, opts: { method?: string; body?: unknown; profile?: string; cookie?: string } = {}) => {
+  const call = async (path: string, opts: { method?: string; body?: unknown; profile?: string; cookie?: string; pin?: string | null } = {}) => {
     const headers: Record<string, string> = {};
-    // The parent's routes take the login (adminSession.ts); the header PIN stands in for it.
-    if (path.startsWith("/api/review") || path === "/api/profiles") headers["x-platebunken-pin"] = PIN;
+    // The parent's routes take the login (adminSession.ts); the header PIN stands in for it
+    // unless a test says otherwise (pin: null sends none).
+    const parent = path.startsWith("/api/review") || path === "/api/profiles" || path.startsWith("/api/blocks");
+    const pin = opts.pin !== undefined ? opts.pin : parent ? PIN : null;
+    if (pin !== null) headers["x-platebunken-pin"] = pin;
     if (opts.body !== undefined) headers["content-type"] = "application/json";
     if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
     if (opts.cookie) headers.cookie = opts.cookie;
@@ -223,6 +227,33 @@ test("a blocked album cannot be approved, and leaves the review queue", async (t
   assert.equal((await call("/api/review")).json.pending.length, 0);
   const r = await call("/api/review/decide", { body: { uri: album(3, true).uri, decision: "approved" } });
   assert.equal(r.json.ok, false);
+});
+
+test("the block list is the parent's: without the login nothing is read, added or removed", async (t) => {
+  // Her kiosk has a keyboard and sits on the same LAN as this route. Unblocking was one POST.
+  const { call } = await serve(t);
+  await call("/api/blocks", { body: { kind: "artist", artist: "Artist 2" } });
+  const [b] = (await call("/api/blocks")).json.blocks as { kind: string; key: string }[];
+  assert.equal((await call("/api/blocks", { pin: null })).status, 401);
+  assert.equal((await call("/api/blocks", { pin: null, profile: SIS })).status, 401, "her kiosk's binding is not a login");
+  assert.equal((await call("/api/blocks", { pin: null, body: { kind: "artist", artist: "Artist 1" } })).status, 401);
+  assert.equal((await call("/api/blocks/remove", { pin: null, body: { kind: b!.kind, key: b!.key } })).status, 401);
+  assert.equal((await call("/api/blocks/remove", { pin: "00000000", body: { kind: b!.kind, key: b!.key } })).status, 401);
+  assert.deepEqual((await call("/api/blocks")).json.blocks.map((x: { key: string }) => x.key), [b!.key], "still exactly the one block");
+});
+
+test("the kiosks' reports are read with the parent's login; a kiosk still posts its own without one", async (t) => {
+  // The answer names each kiosk's child (the profile label), so it is not for the LAN at large.
+  const { call } = await serve(t);
+  forgetMachines();
+  t.after(forgetMachines);
+  const post = await call("/api/device/report", { body: { kiosk: "kiosk-2", profile: SIS, system: { uptimeSec: 60 } } });
+  assert.deepEqual(post.json, { ok: true }, "the laptop's timer has no login and needs none");
+  const open = await call("/api/device/report");
+  assert.equal(open.status, 401);
+  assert.equal(open.text.includes("child B"), false, "no label leaves without the login");
+  const mine = await call("/api/device/report", { pin: PIN });
+  assert.equal(mine.json.machines[0].profileLabel, "child B");
 });
 
 test("a malformed block is a 400", async (t) => {
