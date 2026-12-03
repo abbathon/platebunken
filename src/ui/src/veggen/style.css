@@ -597,14 +597,15 @@ kbd {
 .vg[data-rest="lytt"] .vg-dock { opacity: 0; translate: -50% 28px; }
 
 .vg-lytt {
-  --L: min(48vh, 34vw);
+  --L: min(48vh, 34vw); --cy: 44vh;
   position: absolute; inset: 0; z-index: 3; pointer-events: none;
   opacity: 0; visibility: hidden; transition: opacity 1s cubic-bezier(.16, 1, .3, 1), visibility 0s 1s;
 }
 .vg[data-rest="lytt"] .vg-lytt { opacity: 1; visibility: visible; transition: opacity 1.4s cubic-bezier(.16, 1, .3, 1) .35s, visibility 0s; }
 .vg-lytt__rec {
-  position: absolute; left: 50%; top: calc(44vh - var(--L) / 2); width: var(--L); aspect-ratio: 1;
+  position: absolute; left: 50%; top: calc(var(--cy) - var(--L) / 2); width: var(--L); aspect-ratio: 1;
   translate: -50% 0; border-radius: 6px; overflow: hidden;
+  transition: top .9s cubic-bezier(.16, 1, .3, 1), width .9s cubic-bezier(.16, 1, .3, 1);
   --sx: calc((0.5 - var(--sun)) * 2);
   box-shadow: calc(var(--sx) * 4px) 4px 8px var(--hang), calc(var(--sx) * 22px) 34px 60px -18px var(--hang-far);
   animation: float 11s ease-in-out infinite alternate;
@@ -615,9 +616,20 @@ kbd {
 .vg[data-rest="lytt"] .vg-lytt__rec { animation: arrive 1.1s cubic-bezier(.16, 1, .3, 1) .35s both, float 11s ease-in-out 1.5s infinite alternate; }
 @keyframes arrive { from { opacity: 0; transform: translateY(18px) scale(.95); } }
 .vg-lytt__txt {
-  position: absolute; left: 50%; top: calc(44vh + var(--L) / 2 + 42px); translate: -50% 0;
+  position: absolute; left: 50%; top: calc(var(--cy) + var(--L) / 2 + 42px); translate: -50% 0;
   width: min(72vw, 900px); display: grid; justify-items: center; gap: 8px; text-align: center;
+  transition: top .9s cubic-bezier(.16, 1, .3, 1), width .9s cubic-bezier(.16, 1, .3, 1);
 }
+/* The words under the record (Y in the scene, main.ts paintLyttMode): the record steps up and
+   back to give two lines the lower half of the screen. */
+.vg-lytt[data-lyrics] { --L: min(31vh, 26vw); --cy: 24vh; }
+.vg-lytt[data-lyrics] .vg-lytt__txt { top: calc(var(--cy) + var(--L) / 2 + 26px); width: min(88vw, 1500px); gap: 6px; }
+.vg-lytt[data-lyrics] .vg-lytt__txt b { font-size: clamp(20px, 1.6vw, 30px); }
+.vg-lytt[data-lyrics] .vg-lytt__bar { margin-top: 8px; }
+.vg-lytt__lyr { display: none; width: 100%; margin-top: clamp(10px, 3vh, 34px); --now: clamp(34px, min(4.3vw, 7vh), 86px); }
+.vg-lytt[data-lyrics] .vg-lytt__lyr { display: grid; animation: arrive .7s cubic-bezier(.16, 1, .3, 1) both; }
+.vg-lytt__lyr .vg-lyr2__now { min-height: 2.24em; justify-items: center; }
+@media (prefers-reduced-motion: reduce) { .vg-lytt__rec, .vg-lytt__txt { transition: none; } .vg-lytt[data-lyrics] .vg-lytt__lyr { animation: none; } }
 .vg-lytt__txt b { max-width: 100%; font: 700 clamp(26px, 2.2vw, 42px)/1.15 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
 .vg-lytt__txt small { max-width: 100%; font: 400 clamp(16px, 1.1vw, 21px)/1.3 Lexend, sans-serif; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vg-lytt__bar { width: var(--L); height: 3px; margin-top: 14px; border-radius: 2px; background: color-mix(in oklab, var(--ink) 14%, transparent); overflow: hidden; }
@@ -738,19 +750,43 @@ kbd {
 }
 .vg-lyrtoggle[aria-pressed="true"] { background: var(--ink); color: var(--pal); }
 .vg-lyrtoggle:focus { box-shadow: 0 0 0 3px var(--ring); }
-.vg-lyr {
-  position: relative; list-style: none; margin: 14px 0 0; padding: 18px 0 160px; border-top: 1px solid var(--pal-line);
-  max-height: max(200px, calc(100vh - 560px)); overflow-y: auto; display: grid; align-content: start; gap: 10px; scrollbar-width: none;
-  mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent);
-  font: 600 clamp(20px, 1.7vw, 26px)/1.35 Lexend, sans-serif; text-wrap: balance;
+/* With the words up the now sheet is theirs (main.ts): the record and its name in one line at
+   the top, the controls in one at the bottom, and between them two lines she can read from
+   where she sits: the one being sung, and the next one waiting. Research 17 §7: big, plain,
+   short lines, two on screen, never hyphenated. */
+.vg-sheet--lyrics {
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 0;
+  width: min(1560px, calc(100vw - 96px)); height: calc(100vh - 96px); max-height: none; padding: 30px 44px 30px;
 }
-.vg-lyr:not(.is-synced) { padding-bottom: 24px; font-weight: 500; font-size: clamp(18px, 1.4vw, 22px); }
-.vg-lyr.is-synced li { color: color-mix(in oklab, var(--ink) 45%, transparent); transition: color .3s, transform .3s cubic-bezier(.16, 1, .3, 1); transform-origin: left center; }
-.vg-lyr.is-synced li.is-past { color: color-mix(in oklab, var(--ink) 30%, transparent); }
-.vg-lyr.is-synced li.is-now { color: var(--ink); transform: scale(1.04); }
-.vg-lyr__gap { height: 10px; }
-.vg-lyr__none { margin: 22px 0 0; font-size: 18px; color: var(--ink-2); }
-@media (prefers-reduced-motion: reduce) { .vg-lyr.is-synced li { transition: none; } .vg-lyr.is-synced li.is-now { transform: none; } }
+.vg-lyrhead { display: flex; align-items: center; gap: 20px; padding-right: 110px; }
+.vg-lyrhead__art { flex: none; width: 84px; height: 84px; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 16px -8px var(--hang-far); }
+.vg-lyrhead__txt { min-width: 0; display: grid; gap: 6px; }
+.vg-lyrhead__txt .vg-sheet__kind { margin: 0; }
+.vg-lyrhead__h { margin: 0; font: 800 clamp(22px, 1.8vw, 32px)/1.1 Lexend, sans-serif; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-lyrhead__sub { margin: 0; font-size: 17px; line-height: 1.25; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-lyrstage { min-height: 0; display: grid; align-content: center; padding: 1vh 0 2vh; }
+.vg-lyrfoot .vg-sheet__prog { margin-top: 0; }
+.vg-lyrfoot .vg-sheet__ctl { margin-top: 16px; }
+.vg-lyrfoot .vg-lyrtoggle { margin: 0 0 0 10px; }
+
+/* The two lines, here and in the listening scene. The sung line sits on the floor of a box two
+   lines tall, so a long line wraps upward and the next line never moves. */
+.vg-lyr2 { --now: clamp(36px, min(4.3vw, 7.6vh), 86px); display: grid; gap: clamp(12px, 2.6vh, 30px); }
+.vg-lyr2 p { margin: 0; hyphens: none; overflow-wrap: normal; text-wrap: balance; }
+.vg-lyr2__now { min-height: 2.24em; display: grid; align-content: end; font: 700 var(--now)/1.12 Lexend, sans-serif; letter-spacing: -.02em; color: var(--ink); }
+.vg-lyr2__now.is-rest { color: color-mix(in oklab, var(--ink) 28%, transparent); }
+.vg-lyr2__next { min-height: 2.4em; font: 600 calc(var(--now) * .58)/1.2 Lexend, sans-serif; letter-spacing: -.01em; color: color-mix(in oklab, var(--ink) 50%, transparent); }
+
+/* Words without timing: the whole text, large, to read at her own pace (↑ ↓ read on). */
+.vg-lyr {
+  list-style: none; margin: 0; padding: 12px 8px 48px 0; height: 100%; min-height: 0; overflow-y: auto;
+  display: grid; align-content: start; gap: 8px; scrollbar-width: none; border-radius: 10px;
+  mask-image: linear-gradient(transparent, #000 5%, #000 88%, transparent);
+  font: 600 clamp(24px, min(2.3vw, 4.2vh), 38px)/1.35 Lexend, sans-serif; text-wrap: balance; hyphens: none;
+}
+.vg-lyr:focus { outline: none; box-shadow: inset 4px 0 0 var(--ring); padding-left: 18px; }
+.vg-lyr__gap { height: .6em; }
+.vg-lyr__none { margin: 0; font-size: 20px; color: var(--ink-2); }
 .vg-track { width: 100%; display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-radius: 10px; transition: background .15s; }
 .vg-track__n { width: 2ch; flex: none; text-align: right; font: 500 16px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .vg-track__t { flex: 1; min-width: 0; font: 500 18px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

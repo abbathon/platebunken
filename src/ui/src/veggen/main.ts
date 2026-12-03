@@ -18,15 +18,16 @@
 // The wall is never quite still (2026-11-29, the parent's ask): the theme's light drifts over
 // the paint, the sun crosses the room and the sleeves' shadows turn with it (style.css). After a
 // quiet minute it rests — drifting, or with a record on, the listening scene: the record hangs
-// on silk drawn from the music itself (sound.ts). Any key brings her wall straight back.
+// on silk drawn from the music itself (sound.ts). Any key brings her wall straight back, except
+// Y, which shows the song's words under the record and leaves the scene as it is.
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
-import { favouriteSongs, historyDays, isHearted, lyricAt, shouldAutoRead, weatherWords } from "./logic.ts";
+import { favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
-import { parseSearches, rememberSearch, wallArtists } from "./logic.ts";
+import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -707,7 +708,7 @@ function suggestRow(key: string, text: string, pic: string, kind: string): strin
       <span class="vg-row__art${pic ? "" : " vg-row__art--icon"}">${pic || I.search}</span>
       <span class="vg-row__txt"><b>${esc(text)}</b></span>
       <span class="vg-row__kind">${esc(kind)}</span>
-    </button><span class="vg-pin vg-pin--none"></span></div>`;
+    </button></div>`;
 }
 
 /** The empty palette: what she searched for before, and the artists on her wall. */
@@ -861,6 +862,9 @@ document.addEventListener("keydown", (e) => {
   // A held key acts once, except where holding means something (logic.ts, repeatAllowed).
   // Prevented too, or a held Enter would keep clicking the focused button.
   if (e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !repeatAllowed(e.key, typing(e.target))) { e.preventDefault(); return; }
+  // Y in the listening scene shows or hides the words there, and the scene stays.
+  if (rest === "lytt" && (e.key === "y" || e.key === "Y") && !e.ctrlKey && !e.metaKey && !e.altKey
+    && !sceneOn() && !spillOpen() && !state.open && !temaOpen && !sheet) { e.preventDefault(); toggleSceneLyrics(); return; }
   const was = rest;
   herInput();
   if (alarmKey(e)) return;
@@ -1039,9 +1043,13 @@ function setRest(r: Rest): void {
   if (r === rest) return;
   const from = rest;
   rest = r;
+  // A sheet she was only looking at (now, the clock, her history) goes when the wall rests:
+  // left open, it would hold the screen lit all night (logic.ts, restBusy).
+  if (r !== "awake" && sheet) closeSheet();
   if (from === "drift") settleHome();
   if (r === "lytt") { renderLytt(); tintFromDock(); }
   vg().dataset.rest = r;
+  paintLyttMode();
   if (r === "awake") tint();
 }
 
@@ -1069,7 +1077,8 @@ const restPin = new URLSearchParams(location.search).get("hvile");
 
 function checkRest(): void {
   if (restPin === "drift" || restPin === "lytt") return setRest(restPin);
-  setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", state.open || temaOpen || !!sheet || spillOpen() || sceneOn()));
+  const busy = restBusy({ palette: state.open, tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
+  setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
 }
 
 let lyttShape = "";
@@ -1078,10 +1087,14 @@ function renderLytt(): void {
   const shape = `${np.uri}|${np.title}|${np.sub}|${np.cover?.lg ?? ""}|${!!np.duration}`;
   if (shape === lyttShape) return;
   lyttShape = shape;
+  // The two lyric lines are always in the scene, empty; Y gives them room (paintLyttMode), so
+  // the record is never redrawn for them.
   lyttHost.innerHTML = np.state === "idle" ? "" : `
     <div class="vg-lytt__rec">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
     <div class="vg-lytt__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
-      ${np.duration ? `<span class="vg-lytt__bar"><i data-lytt-bar></i></span>` : `<span class="vg-lytt__live"><i></i>Direkte</span>`}</div>`;
+      ${np.duration ? `<span class="vg-lytt__bar"><i data-lytt-bar></i></span>` : `<span class="vg-lytt__live"><i></i>Direkte</span>`}
+      ${twoLines(" vg-lytt__lyr")}</div>`;
+  paintLyttMode();
   tick();
 }
 
@@ -1234,7 +1247,31 @@ function renderSheet(): void {
     if (np.state === "idle") { closeSheet(); return; }
     const it = np.uri ? byUri.get(np.uri) : undefined;
     const album = it?.kind === "album" ? it.album : null;
-    body = `<div class="vg-sheet__art">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
+    const toggle = np.duration ? `<button class="vg-lyrtoggle" type="button" data-nav data-key="s:lyrics" data-lyrics-toggle aria-pressed="${lyricsOn}">${lyricsOn ? "Vis sporene" : "Sangtekst"} <kbd>Y</kbd></button>` : "";
+    // With the words up, the sheet is theirs: the record and its name step into one line at the
+    // top, the controls into one at the bottom, and everything between is two big lines.
+    if (lyricsOn && np.duration) body = `<header class="vg-lyrhead">
+        <span class="vg-lyrhead__art">${art(np.cover, np.title, "small")}</span>
+        <div class="vg-lyrhead__txt">
+          <p class="vg-sheet__kind">Spilles nå${album ? ` · ${esc(album.title)}` : ""}</p>
+          <h2 class="vg-lyrhead__h">${esc(np.title)}</h2>
+          <p class="vg-lyrhead__sub">${esc(np.sub)}</p>
+        </div>
+        ${heartButton(np)}
+      </header>
+      <div class="vg-lyrstage">${lyricsStage(np)}</div>
+      <footer class="vg-lyrfoot">
+        ${npBlock(np)}
+        <div class="vg-sheet__ctl">
+          <button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:prev" data-prev aria-label="Forrige">${I.prev}</button>
+          <button class="vg-dock__btn vg-dock__btn--main vg-sheet__btn vg-sheet__btn--main" type="button" data-nav data-key="s:toggle" data-toggle data-sheet-first
+            aria-label="${np.state === "paused" ? "Spill" : "Pause"}">${np.state === "paused" ? I.play : I.pause}</button>
+          <button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:next" data-next aria-label="Neste">${I.next}</button>
+          ${toggle}
+          ${volumeControl("s:vol")}
+        </div>
+      </footer>`;
+    else body = `<div class="vg-sheet__art">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
       <div class="vg-sheet__main">
         <p class="vg-sheet__kind">Spilles nå${album ? ` · ${esc(album.title)}` : ""}</p>
         <div class="vg-sheet__titlerow"><h2 class="vg-sheet__h">${esc(np.title)}</h2>${heartButton(np)}</div>
@@ -1247,8 +1284,8 @@ function renderSheet(): void {
           ${np.duration ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:next" data-next aria-label="Neste">${I.next}</button>` : ""}
           ${volumeControl("s:vol")}
         </div>
-        ${np.duration ? `<button class="vg-lyrtoggle" type="button" data-nav data-key="s:lyrics" data-lyrics-toggle aria-pressed="${lyricsOn}">${lyricsOn ? "Vis sporene" : "Sangtekst"} <kbd>Y</kbd></button>` : ""}
-        ${lyricsOn && np.duration ? lyricsBlock(np) : album ? trackList(album) : ""}
+        ${toggle}
+        ${album ? trackList(album) : ""}
       </div>`;
   } else {
     const it = byUri.get(sheet.uri)!;
@@ -1281,7 +1318,7 @@ function renderSheet(): void {
   }
   keepFocus(sheetHost, () => {
     sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
-      <section class="vg-sheet vg-sheet--${sheet!.kind}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : "Om"}">
+      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsOn && np.duration ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : "Om"}">
         <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" || (sheet!.kind === "history" && !historyItems.length) ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
         ${body}
       </section>`;
@@ -1289,6 +1326,8 @@ function renderSheet(): void {
   paintVolume();
   markTracks();
   if (sheet.kind === "clock") applyKlokke(klokke);
+  lyrShape = "";
+  paintLyrics();
   tick();
 }
 
@@ -1319,6 +1358,13 @@ function sheetKey(e: KeyboardEvent): void {
   }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && cur?.dataset.vol !== undefined) {
     e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
+  }
+  // The whole text of a song without timing: up and down read on through it, and walk out of
+  // it at either end.
+  if (cur?.dataset.lyrics !== undefined && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    const down = e.key === "ArrowDown";
+    const more = down ? cur.scrollTop + cur.clientHeight < cur.scrollHeight - 2 : cur.scrollTop > 0;
+    if (more) { e.preventDefault(); cur.scrollBy({ top: (down ? 1 : -1) * cur.clientHeight * 0.6, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); return; }
   }
   const d = DIRS[e.key];
   if (!d) return;
@@ -1439,61 +1485,123 @@ function playHistory(i: number): void {
 }
 
 // ── the words to the song (server/lyrics.ts) ──────────────────────────
+// Shown two ways, both for a child who is learning to read (research 17 §6–7): on the now
+// sheet, which they then have to themselves, and under the record in the listening scene.
+// Either way she sees two lines: the one being sung, large, and the next one, dimmed. Lines
+// are lit by their own timing and nothing finer. No word is ever lit on a guess.
 const LYRICS_KEY = "veggen.sangtekst";
 let lyricsOn = (() => { try { return localStorage.getItem(LYRICS_KEY) === "1"; } catch { return false; } })();
 let lyr: { key: string; data: api.Lyrics | null; loading: boolean } | null = null;
-let lyrAt = -2;
+/** The two lines last painted, so a line is only redrawn (and eased in) when it changes. */
+let lyrShape = "";
+/** The song she pressed Y for in the listening scene, until it is known whether it has words. */
+let sceneAsked: string | null = null;
 const songKey = (np: NowPlaying) => `${np.uri}#${np.track}#${np.title}`;
+
+function setLyrics(on: boolean): void {
+  lyricsOn = on;
+  try { localStorage.setItem(LYRICS_KEY, on ? "1" : "0"); } catch { /* a convenience only */ }
+}
 
 /** Y on the wall: what is playing now, with the words showing. */
 function openLyrics(): void {
-  if (!lyricsOn) { lyricsOn = true; try { localStorage.setItem(LYRICS_KEY, "1"); } catch { /* a convenience only */ } }
+  setLyrics(true);
   openSheet({ kind: "now" });
 }
 
 function toggleLyrics(): void {
   if (sheet?.kind !== "now") return;
-  lyricsOn = !lyricsOn;
-  try { localStorage.setItem(LYRICS_KEY, lyricsOn ? "1" : "0"); } catch { /* a convenience only */ }
+  setLyrics(!lyricsOn);
   renderSheet();
 }
 
-/** The words for the playing song, asked once per song; the sheet redraws when they come. */
-function lyricsBlock(np: NowPlaying): string {
+/** The words for the playing song, asked once per song; whoever shows them redraws when they come. */
+function lyricsFor(np: NowPlaying): NonNullable<typeof lyr> {
   const key = songKey(np);
   if (lyr?.key !== key) {
     lyr = { key, data: null, loading: true };
-    lyrAt = -2;
     void api.lyrics().then((data) => {
       if (lyr?.key !== key) return;
       lyr = { key, data, loading: false };
-      if (sheet?.kind === "now") renderSheet();
+      if (sheet?.kind === "now" && lyricsOn) renderSheet();
+      paintLyttMode();
     });
   }
-  if (lyr.loading) return `<p class="vg-lyr__none">Henter sangteksten …</p>`;
-  if (!lyr.data) return `<p class="vg-lyr__none">Denne sangen har ingen sangtekst her.</p>`;
-  lyrAt = -2;
-  return `<ol class="vg-lyr${lyr.data.synced ? " is-synced" : ""}" data-lyrics aria-label="Sangtekst">${lyr.data.lines
-    .map((l, i) => (l.text ? `<li data-l="${i}">${esc(l.text)}</li>` : `<li class="vg-lyr__gap" aria-hidden="true"></li>`)).join("")}</ol>`;
+  return lyr;
 }
 
-/** The line being sung, lit and kept in the middle of the view. Four times a second, only while shown. */
-function paintLyrics(): void {
-  const list = sheetHost.querySelector<HTMLElement>("[data-lyrics].is-synced");
-  if (!list || !lyr?.data) return;
+const twoLines = (cls = "") => `<div class="vg-lyr2${cls}" data-lyr2><p class="vg-lyr2__now" data-lyr-now></p><p class="vg-lyr2__next" data-lyr-next></p></div>`;
+
+/** The now sheet's stage: two timed lines, or the whole text to read when it has no timing. */
+function lyricsStage(np: NowPlaying): string {
+  const l = lyricsFor(np);
+  if (l.loading) return `<p class="vg-lyr__none">Henter sangteksten …</p>`;
+  if (!l.data) return `<p class="vg-lyr__none">Denne sangen har ingen sangtekst her.</p>`;
+  if (l.data.synced) return twoLines();
+  return `<ol class="vg-lyr" data-lyrics data-nav data-key="s:words" tabindex="0" aria-label="Sangtekst">${l.data.lines
+    .map((x) => (x.text ? `<li>${esc(x.text)}</li>` : `<li class="vg-lyr__gap" aria-hidden="true"></li>`)).join("")}</ol>`;
+}
+
+/** Words without timing are up on the now sheet: they can be read nowhere else (logic.ts, restBusy). */
+const readingPlainLyrics = () => sheet?.kind === "now" && lyricsOn && !!lyr?.data && !lyr.data.synced && lyr.key === songKey(shown());
+
+/** Whether the listening scene shows the words: she asked for them, and this song's are timed. */
+function sceneLyrics(): boolean {
   const np = shown();
-  const e = elapsedNow(np, state.hope && Date.now() < state.hope.until ? Date.now() : state.polledAt, Date.now());
-  const at = lyricAt(lyr.data.lines, e);
-  if (at === lyrAt) return;
-  lyrAt = at;
-  for (const li of Array.from(list.querySelectorAll<HTMLElement>("[data-l]"))) {
-    const i = Number(li.dataset.l);
-    li.classList.toggle("is-now", i === at);
-    li.classList.toggle("is-past", i < at);
+  if (rest !== "lytt" || !lyricsOn || np.state === "idle" || !np.duration) return false;
+  return !!lyricsFor(np).data?.synced;
+}
+
+/** The scene makes room for two lines under the record, or gives the room back. Never a redraw. */
+function paintLyttMode(): void {
+  lyttHost.toggleAttribute("data-lyrics", sceneLyrics());
+  lyrShape = "";
+  paintLyrics();
+  // She pressed Y here and this song has nothing to show in the scene: one line says so.
+  const np = shown();
+  if (sceneAsked && sceneAsked === songKey(np) && lyr?.key === sceneAsked && !lyr.loading) {
+    sceneAsked = null;
+    if (!lyr.data) toastLine("Denne sangen har ingen sangtekst her");
+    else if (!lyr.data.synced) toastLine("Sangteksten står under Spilles nå. Trykk N");
   }
-  const now = list.querySelector<HTMLElement>(".is-now");
-  // The list scrolls itself, never the sheet: scrollIntoView would move the title off screen too.
-  if (now) list.scrollTo({ top: now.offsetTop - list.clientHeight / 2 + now.offsetHeight / 2, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
+/**
+ * Y in the listening scene: the words come up under the record, or go away, and the scene
+ * stays. It is the one key besides the music's own that does not bring the wall back.
+ */
+function toggleSceneLyrics(): void {
+  const np = shown();
+  setLyrics(!lyricsOn);
+  sceneAsked = null;
+  if (lyricsOn) {
+    if (np.duration) sceneAsked = songKey(np);
+    else toastLine("Denne sangen har ingen sangtekst her");
+  }
+  paintLyttMode();
+}
+
+/** The line being sung and the next, wherever they show. Four times a second, only on a change. */
+function paintLyrics(): void {
+  const np = shown();
+  if (!lyr?.data?.synced || lyr.key !== songKey(np)) return;
+  const stages = Array.from(document.querySelectorAll<HTMLElement>("[data-lyr2]"));
+  if (!stages.length) return;
+  const e = elapsedNow(np, state.hope && Date.now() < state.hope.until ? Date.now() : state.polledAt, Date.now());
+  const pair = lyricPair(lyr.data.lines, e);
+  const shape = `${pair.now}\n${pair.next}`;
+  if (shape === lyrShape) return;
+  lyrShape = shape;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const st of stages) {
+    const now = st.querySelector<HTMLElement>("[data-lyr-now]")!, next = st.querySelector<HTMLElement>("[data-lyr-next]")!;
+    const changed = now.textContent !== (pair.now || "♪");
+    // Between lines and before the first, a note holds the place of the line.
+    now.textContent = pair.now || "♪";
+    now.classList.toggle("is-rest", !pair.now);
+    next.textContent = pair.next;
+    if (changed && !still) now.animate([{ opacity: .35, transform: "translateY(.18em)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: "cubic-bezier(.16, 1, .3, 1)" });
+  }
 }
 setInterval(() => { if (!document.hidden) paintLyrics(); }, 250);
 
