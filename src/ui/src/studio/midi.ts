@@ -68,7 +68,10 @@ export interface PadMap {
 
 /**
  * THE JP-1's MAP — A GUESS until the hardware arrives. Change it here and only here; the tests
- * in midi.test.ts say what each field does.
+ * in midi.test.ts say what each field does. docs/research/12-jp1-midi.md has what is known (the
+ * pads match the sister JP-MINI's measured map) and the checklist to run on arrival.
+ *
+ * - The name: the JP-MINI reports its maker as KUWEE, so that is matched too.
  *
  * - Pads on notes 36–51 is the General MIDI drum convention almost every pad controller ships
  *   with (36 is the kick), and pad 0 is the bottom-left, where a drummer's hand expects it.
@@ -81,7 +84,7 @@ export interface PadMap {
  *   at 63 and 65 mean `offset`, at 1 and 65 mean `sign`.
  */
 export const PAD_MAP: PadMap = {
-  namePattern: /jp-?1|jamjum/i,
+  namePattern: /jp-?1|jamjum|kuwee/i,
   baseNote: 36,
   pads: 16,
   bank: { by: "offset", size: 16 },
@@ -154,9 +157,23 @@ export function knobEvent(cc: number, raw: number, map: PadMap = PAD_MAP): Studi
  * let go of them. A note-off that never arrives would otherwise drone until the page reloads,
  * and a four-year-old will pull a USB cable out mid-chord.
  */
+/**
+ * The JP-MINI sends every pad hit on two of its three USB ports, ~9 ms apart (research/12), and
+ * the helper opens every port, so the same hit arrives twice. A hit on the same pad from another
+ * port of the same card within this window is that echo, not a second hit — a child cannot hit
+ * one pad twice in 30 ms.
+ */
+export const ECHO_MS = 30;
+
+/** "jp1-2" (the helper's id for port 2 of card "jp1") → "jp1". */
+const cardOf = (id: string): string => id.replace(/-\d+$/, "");
+
 export class MidiRouter {
   readonly #map: PadMap;
   #roles = new Map<number, Role>();
+  #cards = new Map<number, string>();
+  /** `card:bank:index` → when it was last hit, and from which device. */
+  #lastHit = new Map<string, { at: number; device: number }>();
   /** device index → held notes */
   #held = new Map<number, Set<number>>();
 
@@ -172,6 +189,7 @@ export class MidiRouter {
       if (!present.has(index)) out.push(...this.#release(index));
     }
     this.#roles = new Map(list.map((d) => [d.index, roleOf(d.name, this.#map)]));
+    this.#cards = new Map(list.map((d) => [d.index, cardOf(d.id)]));
     return out;
   }
 
@@ -180,7 +198,7 @@ export class MidiRouter {
     return [...this.#held.keys()].flatMap((i) => this.#release(i));
   }
 
-  message(m: RawMidi): StudioEvent[] {
+  message(m: RawMidi, now: number = performance.now()): StudioEvent[] {
     const role = this.#roles.get(m.device) ?? "keys";
     const type = m.status & 0xf0, channel = m.status & 0x0f;
     const on = type === 0x90 && m.data2 > 0;
@@ -189,7 +207,12 @@ export class MidiRouter {
     if (role === "pads") {
       if (on) {
         const pad = padOf(channel, m.data1, this.#map);
-        return pad ? [{ kind: "pad", ...pad, velocity: m.data2 / 127 }] : [];
+        if (!pad) return [];
+        const key = `${this.#cards.get(m.device) ?? m.device}:${pad.bank}:${pad.index}`;
+        const last = this.#lastHit.get(key);
+        if (last && last.device !== m.device && now - last.at < ECHO_MS) return [];
+        this.#lastHit.set(key, { at: now, device: m.device });
+        return [{ kind: "pad", ...pad, velocity: m.data2 / 127 }];
       }
       if (type === 0xb0) {
         const k = knobEvent(m.data1, m.data2, this.#map);

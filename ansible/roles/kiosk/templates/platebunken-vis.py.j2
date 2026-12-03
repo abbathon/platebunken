@@ -14,6 +14,14 @@
 #   byte 0           1 if squeezelite is outputting audio, else 0
 #   bytes 1..B       band levels, 0–255, bass first
 #   bytes B+1..B+64  waveform, 0–255, 128 is silence
+#
+# The tape (the studio's "chop", plan §9). With the studio on, this also keeps the last
+# TAPE_SECONDS of what squeezelite played, stereo s16, in memory only. A page that sends the text
+# frame "tape" gets one binary frame back:
+#   byte 0           0x54 ("T"), so it cannot be mistaken for a spectrum frame (0 or 1)
+#   bytes 1..4       sample rate, u32 little-endian
+#   bytes 5..        interleaved stereo s16 little-endian, oldest first (may be empty)
+# Nothing is written to disk; the page slices it and the server keeps the slices.
 import asyncio, base64, glob, hashlib, math, mmap, struct, time
 
 import numpy as np
@@ -22,6 +30,8 @@ PORT = {{ kiosk_vis_port }}
 FPS = {{ kiosk_vis_fps }}
 BANDS = {{ kiosk_vis_bands }}
 ORIGIN = "{{ kiosk_origin }}"
+TAPE_SECONDS = {{ kiosk_tape_seconds if kiosk_studio else 0 }}
+TAPE_HZ = 60               # polls a second: squeezelite's buffer holds ~186 ms at 44.1 kHz
 WAVE = 64
 FFT = 2048                 # frames: ~46 ms at 44.1 kHz, ~21 Hz bins
 FLOOR_DB, CEIL_DB = -72.0, -6.0
@@ -39,15 +49,33 @@ class Shm:
     def __init__(self):
         self.mm, self.path = None, None
 
-    def read(self):
-        """(running, rate, frames[FFT] mono float32) or None if squeezelite has no buffer."""
+    def _map(self):
         if self.mm is None:
             paths = glob.glob("/dev/shm/squeezelite-*")
             if not paths:
-                return None
+                return False
             self.path = paths[0]
             with open(self.path, "rb") as f:
                 self.mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+        return True
+
+    def ring(self):
+        """(size, index, ring bytes view, rate) while squeezelite is playing, else None. For the tape."""
+        if not self._map():
+            return None
+        try:
+            size, index, running, rate, updated = HEAD.unpack_from(self.mm, HEAD_AT)
+            if not running or time.time() - updated > 2:
+                return None
+            return size, index, memoryview(self.mm)[BUF_AT:BUF_AT + size * 2], rate or 44100
+        except (ValueError, struct.error):
+            self.mm = None
+            return None
+
+    def read(self):
+        """(running, rate, frames[FFT] mono float32) or None if squeezelite has no buffer."""
+        if not self._map():
+            return None
         try:
             size, index, running, rate, updated = HEAD.unpack_from(self.mm, HEAD_AT)
             buf = np.frombuffer(self.mm, dtype=np.int16, count=size, offset=BUF_AT)
@@ -63,6 +91,50 @@ class Shm:
         # running stays 1 through a pause on some builds; a buffer that has not moved is silence.
         fresh = running and (time.time() - updated) < 2
         return bool(fresh), rate or 44100, frames
+
+
+class Tape:
+    """The last `seconds` of squeezelite's output, copied out of its ring as it moves.
+
+    squeezelite's buffer is only 8192 stereo frames (~186 ms at 44.1 kHz, ~85 ms at 96 kHz), so
+    the tape polls it TAPE_HZ times a second and copies whatever is new since the last look. A
+    poll that comes too late for the ring to still hold the gap (the laptop stalled) loses that
+    stretch: the chop then has a seam, which is better than nothing. A new rate (a hi-res
+    record) starts the tape over, because mixed rates in one tape would play at the wrong pitch.
+    """
+
+    def __init__(self, seconds):
+        self.seconds = seconds
+        self.rate = 0
+        self.last = None              # squeezelite's write index at the previous look, in samples
+        self.data = bytearray()        # interleaved s16, oldest first
+
+    def take(self, size, index, ring, rate):
+        """One look. `ring` is squeezelite's buffer as bytes-like (size s16 samples)."""
+        if not self.seconds or size <= 0:
+            return
+        if rate != self.rate:
+            self.rate, self.last, self.data = rate, index, bytearray()
+            return
+        n = (index - self.last) % size
+        if n % 2:
+            n -= 1                    # a look mid-frame: wait for the right channel
+        if n == 0:
+            return
+        start = self.last
+        end = start + n
+        if end <= size:
+            self.data += ring[start * 2:end * 2]
+        else:
+            self.data += ring[start * 2:size * 2]
+            self.data += ring[0:(end - size) * 2]
+        self.last = end % size
+        cap = self.seconds * rate * 2 * 2
+        if len(self.data) > cap:
+            del self.data[:len(self.data) - cap]
+
+    def frame(self):
+        return b"T" + struct.pack("<I", self.rate) + bytes(self.data)
 
 
 def band_edges(rate):
@@ -100,6 +172,30 @@ def frame(shm, edges_cache):
 
 
 clients = set()
+tape = Tape(TAPE_SECONDS)
+
+
+def ws_header(opcode, n):
+    if n < 126:
+        return bytes([0x80 | opcode, n])
+    if n < 65536:
+        return bytes([0x80 | opcode, 126]) + struct.pack(">H", n)
+    return bytes([0x80 | opcode, 127]) + struct.pack(">Q", n)
+
+
+async def read_frame(reader):
+    """One client frame → (opcode, payload). Clients always mask; anything over 1 KiB is refused."""
+    b0, b1 = await reader.readexactly(2)
+    n = b1 & 0x7F
+    if n == 126:
+        (n,) = struct.unpack(">H", await reader.readexactly(2))
+    elif n == 127:
+        (n,) = struct.unpack(">Q", await reader.readexactly(8))
+    if n > 1024:
+        raise ValueError("frame too large")
+    mask = await reader.readexactly(4) if b1 & 0x80 else b"\0\0\0\0"
+    data = bytes(c ^ mask[i % 4] for i, c in enumerate(await reader.readexactly(n)))
+    return b0 & 0x0F, data
 
 
 async def serve(reader, writer):
@@ -120,8 +216,16 @@ async def serve(reader, writer):
                  b"Sec-WebSocket-Accept: " + accept + b"\r\n\r\n")
     clients.add(writer)
     try:
-        while await reader.read(1024):     # the page sends nothing; this just notices it leaving
-            pass
+        while True:
+            op, data = await read_frame(reader)
+            if op == 0x8:              # close
+                break
+            if op == 0x1 and data == b"tape":
+                payload = tape.frame()
+                writer.write(ws_header(0x2, len(payload)) + payload)
+                await writer.drain()
+    except (asyncio.IncompleteReadError, ConnectionError, ValueError):
+        pass
     finally:
         clients.discard(writer)
         writer.close()
@@ -134,8 +238,7 @@ async def pump():
         t = time.monotonic()
         if clients:
             payload = frame(shm, edges)
-            msg = bytes([0x82, len(payload)]) if len(payload) < 126 else \
-                bytes([0x82, 126]) + struct.pack(">H", len(payload))
+            msg = ws_header(0x2, len(payload))
             for w in list(clients):
                 if w.transport.get_write_buffer_size() > 64_000:
                     continue                # a stuck page does not get a backlog
@@ -143,10 +246,24 @@ async def pump():
         await asyncio.sleep(max(0, period - (time.monotonic() - t)))
 
 
+async def record():
+    """The tape's own loop, independent of whether a page is watching the spectrum."""
+    shm = Shm()
+    while True:
+        got = shm.ring()
+        if got is not None:
+            tape.take(*got)
+        await asyncio.sleep(1 / TAPE_HZ)
+
+
 async def main():
     server = await asyncio.start_server(serve, "127.0.0.1", PORT)
     async with server:
-        await asyncio.gather(server.serve_forever(), pump())
+        loops = [server.serve_forever(), pump()]
+        if TAPE_SECONDS:
+            loops.append(record())
+        await asyncio.gather(*loops)
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

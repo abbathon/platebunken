@@ -50,6 +50,9 @@ kiosk_visualiser: true
 kiosk_vis_port: 8786
 kiosk_vis_fps: 30
 kiosk_vis_bands: 48
+# With kiosk_studio on, the feed also keeps the last this-many seconds of the record in memory
+# for the studio's chop (plan §9). Stereo s16 at 44.1 kHz is ~176 kB a second.
+kiosk_tape_seconds: 12
 
 # The studio's MIDI feed (docs/plans/2026-11-29-studio-and-sibling.md §1): platebunken-studio.py
 # reads the USB pads and keyboard from /dev/snd/midiC*D* and passes each message to the page on
