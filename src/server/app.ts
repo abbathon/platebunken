@@ -51,7 +51,8 @@ import { assignments, ownerOf, takenMessage } from "./assignments.ts";
 import type { MassClient } from "../ma/client.ts";
 import { HOME_FILE, homeFor } from "./home.ts";
 import { admit, openSearch } from "./openSearch.ts";
-import { createShelfCache, EMPTY_SHELVES, shelfUris } from "./listenShelves.ts";
+import { EMPTY_SHELVES } from "./listenShelves.ts";
+import { createPlayGate, type PlayGate } from "./playGate.ts";
 import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenShelves } from "../store/shelves.ts";
 import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
@@ -59,7 +60,7 @@ import { metricsText } from "./metrics.ts";
 import type { ContractReport } from "./maContract.ts";
 import { ADMIN_COOKIE, createAdminSessions, newSecret } from "./adminSession.ts";
 import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
-import { alarmChoice, alarmParent, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
+import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
 
@@ -127,6 +128,11 @@ export interface AppDeps {
   };
   /** The alarm loop (alarmRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
   alarm?: AlarmRunner;
+  /**
+   * What a profile may start (playGate.ts). index.ts makes one and hands the same one to the
+   * alarm loop, so the alarm and the play button cannot disagree; tests may leave it out.
+   */
+  gate?: PlayGate;
   /** The last Music Assistant check (maContract.ts), for /metrics. */
   contract?: () => ContractReport | null;
 }
@@ -137,11 +143,12 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
     deps.ma ?? (() => (maConfigured() ? speaker.ma() : null));
   /** MA, or null when it is not configured or will not answer. Never throws. */
   const maOrNull = async () => { try { return (await maFor()) ?? null; } catch { return null; } };
-  const shelfCache = createShelfCache();
+  const gate = deps.gate ?? createPlayGate(db, maOrNull);
+  const shelfCache = gate.shelves;
   const weather = deps.weather ?? createWeather(config.haWeather);
   const lyrics = createLyrics();
   const speech = deps.speech ?? createSpeech(config.haSpeech);
-  const alarm = deps.alarm ?? createAlarmRunner(db, speech);
+  const alarm = deps.alarm ?? createAlarmRunner(db, speech, gate);
   const notePin = createPinGuard(config.notePin);
   /*
    * The parent's login (adminSession.ts). The signing secret lives in the store, created on
@@ -929,7 +936,14 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, { enabled: p.enabled, time: p.time, days: p.days, ...alarm.view(profileId), choice: alarmChoice(db, profileId) });
       }
       if (route === "/api/alarm/choice" && method === "PUT") {
-        return json(res, 200, { ok: true, choice: setAlarmChoice(db, profileId, await body(req)) });
+        const patch = await body(req);
+        // What wakes her is something her speaker will play, so it passes the same gate as her
+        // play button (playGate.ts) before it is stored. Refused whole: nothing of the patch is
+        // kept. The alarm asks again when it rings, for what is blocked in between.
+        if (isMediaUri(patch.source) && !(await gate.mayStart(profile, patch.source))) {
+          return json(res, 403, { ok: false, error: "not allowed on this wall" });
+        }
+        return json(res, 200, { ok: true, choice: setAlarmChoice(db, profileId, patch) });
       }
       if ((route === "/api/alarm/snooze" || route === "/api/alarm/stop") && method === "POST") {
         const ok = await alarm.press(profileId, route.endsWith("snooze") ? "snooze" : "stop");
@@ -1069,10 +1083,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           payload = await body(req);
           const uri = String(payload.uri ?? "");
           if (!uri) return json(res, 400, { error: "no album uri" });
-          admit(db, profileId, uri);
-          // A clean album, or something a parent put on her listening shelves.
-          const fromShelf = () => shelfUris(chosenShelves(db, profileId), shelfCache.last(profileId)).has(uri);
-          if (!policy.mayPlay(getAlbum(db, uri), blockList(db)) && !fromShelf()) {
+          // A clean album, or something a parent put on her listening shelves (playGate.ts).
+          if (!(await gate.mayStart(profile, uri))) {
             return json(res, 403, { error: "not allowed on this wall" });
           }
         }

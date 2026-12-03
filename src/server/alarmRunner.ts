@@ -7,21 +7,28 @@
  *   light       the wall's sunrise, read by the page from GET /api/alarm (lightFullAt).
  *   sound       her record or station on her player, from MA level 1 up to her level over a
  *               minute (fadeLevel), never above the ceiling. No choice made: a spoken chime.
+ *               Her choice is asked of the play gate again as it rings (playGate.ts): what was
+ *               blocked or taken off her shelf since she chose is not played, and she gets the
+ *               spoken chime instead.
  *   chime       an MA announcement over what already plays ("God morgen!", MA's chime first).
  *   fadeOut     down to nothing, paused, and her own volume put back for whatever comes next.
  *   event       logged, and passed to whoever listens (the MQTT bridge publishes them to HA).
  *
  * Nothing here throws into the loop: a speaker that will not answer is a log line, and the
  * machine carries on (it rang, as far as HA is concerned).
+ *
+ * Every profile rings on its own player. Whether it can is asked of that player, never of the
+ * default profile's (`speaker.canPlay()`): her alarm rang silently whenever his speaker was unset.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { GRACE_MS, fadeLevel, initialAlarm, nextRing, step, type AlarmPhase, type AlarmState, type Effect } from "../alarm/alarm.ts";
 import { alarmConfig } from "../alarm/store.ts";
-import { listProfiles } from "../store/profiles.ts";
-import { config } from "./config.ts";
+import { getProfile, listProfiles } from "../store/profiles.ts";
+import { config, maConfigured } from "./config.ts";
 import { commandState, queueCommand } from "./kioskCommands.ts";
 import { machinesNow } from "./machine.ts";
 import { load } from "./settings.ts";
+import type { PlayGate } from "./playGate.ts";
 import * as speaker from "./speaker.ts";
 import { announce, noteLevel, type SpeechVoice } from "./speech.ts";
 
@@ -52,7 +59,40 @@ export interface AlarmRunner {
   onEvent(fn: (profileId: string, name: "ringing" | "snoozed" | "stopped") => void): void;
 }
 
-export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Date.now()): AlarmRunner {
+/**
+ * The rooms, as the alarm uses them. The server passes nothing and gets Music Assistant
+ * (speaker.ts); the tests pass a fake, so a ring can be watched without a speaker.
+ */
+export interface AlarmRoom {
+  /** Is Music Assistant configured at all? Which player is the caller's question. */
+  ready(): boolean;
+  playerNow(player: string): Promise<{ state: string; volume: number | null } | null>;
+  setVolume(player: string, level: number): Promise<void>;
+  play(player: string, uri: string): Promise<void>;
+  pause(player: string): Promise<void>;
+  announce(player: string, url: string, level: number): Promise<boolean>;
+}
+
+const maRoom: AlarmRoom = {
+  ready: maConfigured,
+  playerNow: speaker.playerNow,
+  setVolume: speaker.setPlayerVolume,
+  play: async (player, uri) => { await (await speaker.ma()).playAlbum(player, uri); },
+  pause: speaker.pausePlayer,
+  announce: async (player, url, level) => announce(await speaker.ma(), player, url, level),
+};
+
+export interface AlarmOptions { started?: number; room?: AlarmRoom }
+
+/**
+ * `gate` is required, not optional: a runner made without one would play whatever is stored,
+ * which is the hole this parameter closes.
+ */
+export function createAlarmRunner(
+  db: DatabaseSync, speech: Speech, gate: Pick<PlayGate, "mayStart">, opts: AlarmOptions = {},
+): AlarmRunner {
+  const started = opts.started ?? Date.now();
+  const room = opts.room ?? maRoom;
   const states = new Map<string, AlarmState>();
   const light = new Map<string, number>();
   const sounds = new Map<string, Sound>();
@@ -71,27 +111,51 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
     return s.ttsVoice ? { voice: s.ttsVoice, speaker: s.ttsSpeaker } : null;
   };
 
+  /** Can this profile's own speaker be reached? `player` is the profile's, from `playerOf`. */
+  const canRing = (player: string) => speaker.playable(room.ready(), player);
+
+  /** The spoken chime. Never throws: it is the fallback, and nothing stands behind it. */
   async function greet(pid: string, player: string): Promise<void> {
-    const url = await speech.audioUrl(GREETING, voiceOf(pid));
-    if (!url) return log(pid, "no greeting audio (speech is off or failed)");
-    await announce(await speaker.ma(), player, url, noteLevel(null, 7, config.volume.ceiling));
+    try {
+      const url = await speech.audioUrl(GREETING, voiceOf(pid));
+      if (!url) return log(pid, "no greeting audio (speech is off or failed)");
+      await room.announce(player, url, noteLevel(null, 7, config.volume.ceiling));
+    } catch (e) {
+      log(pid, `greeting: ${(e as Error).message}`);
+    }
+  }
+
+  /** The play gate's answer for her choice, now. Any doubt is a no: she gets the greeting. */
+  async function allowed(pid: string, source: string): Promise<boolean> {
+    const profile = getProfile(db, pid);
+    if (!profile) return false;
+    try {
+      return await gate.mayStart(profile, source);
+    } catch (e) {
+      log(pid, `play gate: ${(e as Error).message}`);
+      return false;
+    }
   }
 
   async function startSound(pid: string, source: string | null, now: number): Promise<void> {
     const player = playerOf(pid);
-    if (!player || !speaker.canPlay()) return log(pid, "no speaker; rang silently");
-    const before = await speaker.playerNow(player).catch(() => null);
+    if (!canRing(player)) return log(pid, "no speaker; rang silently");
+    const before = await room.playerNow(player).catch(() => null);
     const restore = before?.volume ?? null;
     // Her level is what her speaker was left at, but never so low that she would not hear it.
     const herLevel = Math.max(restore ?? config.volume.start, noteLevel(null, 7, config.volume.ceiling));
-    if (!source) return void greet(pid, player);
+    if (source && !(await allowed(pid, source))) {
+      log(pid, `${source} is not allowed on this wall (any more); greeting instead`);
+      source = null;
+    }
+    if (!source) return greet(pid, player);
     try {
-      await speaker.setPlayerVolume(player, 1); // volume BEFORE audio, as speaker.play does
-      await (await speaker.ma()).playAlbum(player, source);
+      await room.setVolume(player, 1); // volume BEFORE audio, as speaker.play does
+      await room.play(player, source);
       sounds.set(pid, { player, since: now, herLevel, restore });
     } catch (e) {
       log(pid, `could not play ${source}: ${(e as Error).message}; greeting instead`);
-      if (restore !== null) await speaker.setPlayerVolume(player, restore).catch(() => {});
+      if (restore !== null) await room.setVolume(player, restore).catch(() => {});
       await greet(pid, player);
     }
   }
@@ -101,13 +165,13 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
     sounds.delete(pid);
     if (!s) return;
     try {
-      const from = (await speaker.playerNow(s.player))?.volume ?? s.herLevel;
+      const from = (await room.playerNow(s.player))?.volume ?? s.herLevel;
       for (let i = FADE_OUT_STEPS - 1; i >= 0; i--) {
-        await speaker.setPlayerVolume(s.player, Math.round((from * i) / FADE_OUT_STEPS));
+        await room.setVolume(s.player, Math.round((from * i) / FADE_OUT_STEPS));
         await new Promise((r) => setTimeout(r, FADE_OUT_STEP_MS));
       }
-      await speaker.pausePlayer(s.player);
-      if (s.restore !== null) await speaker.setPlayerVolume(s.player, s.restore);
+      await room.pause(s.player);
+      if (s.restore !== null) await room.setVolume(s.player, s.restore);
     } catch (e) {
       log(pid, `fade out: ${(e as Error).message}`);
     }
@@ -128,7 +192,7 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
         case "chime": {
           chimed.set(pid, now);
           const player = playerOf(pid);
-          if (player && speaker.canPlay()) await greet(pid, player);
+          if (canRing(player)) await greet(pid, player);
           break;
         }
         case "fadeOut": await fadeOut(pid); break;
@@ -145,8 +209,8 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
 
   async function playing(pid: string): Promise<boolean> {
     const player = playerOf(pid);
-    if (!player || !speaker.canPlay()) return false;
-    const p = await speaker.playerNow(player).catch(() => null);
+    if (!canRing(player)) return false;
+    const p = await room.playerNow(player).catch(() => null);
     return p?.state === "playing";
   }
 
@@ -166,7 +230,7 @@ export function createAlarmRunner(db: DatabaseSync, speech: Speech, started = Da
     // The fade up, one step per tick while it rings.
     const s = sounds.get(pid);
     if (s && r.state.phase === "ringer") {
-      await speaker.setPlayerVolume(s.player, fadeLevel(now - s.since, s.herLevel, config.volume.ceiling)).catch(() => {});
+      await room.setVolume(s.player, fadeLevel(now - s.since, s.herLevel, config.volume.ceiling)).catch(() => {});
     }
   }
 

@@ -305,6 +305,49 @@ test("she can start what a parent put on a shelf, and nothing else that is not a
   assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "radiobrowser://radio/other" } })).status, 403);
 });
 
+test("after a restart an episode still plays: the shelves are resolved before refusing, not only when her page asks", async (t) => {
+  // The episodes are kept in memory. A fresh server has none until /api/listen-shelves is
+  // asked, and her page, already open, does not ask again for minutes: every press was a 403.
+  const { db, ma, call } = await serve(t, ITEMS);
+  addToShelf(db, SIS, "podcast", POD);
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "podcastfeed://podcast_episode/e1" } })).status, 503, "past the gate: no speaker is next");
+  assert.ok(ma.calls.includes("music/podcasts/podcast_episodes"), "Music Assistant was asked for the shelf");
+  const asked = ma.calls.length;
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "podcastfeed://podcast_episode/other" } })).status, 403, "an episode the shelf never offered");
+  assert.equal(ma.calls.length, asked, "and the answer came from what was just resolved");
+});
+
+test("with no podcast shelf, a uri that is not hers is refused without asking Music Assistant", async (t) => {
+  const { db, ma, call } = await serve(t, ITEMS);
+  addToShelf(db, SIS, "radio", RADIO);
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "podcastfeed://podcast_episode/e1" } })).status, 403);
+  assert.deepEqual(ma.calls, []);
+});
+
+/* ── what wakes her (PUT /api/alarm/choice) goes through the same gate as her play button ── */
+
+test("her alarm takes a record or a station she may play, and refuses anything else, storing nothing", async (t) => {
+  const { db, call } = await serve(t, ITEMS);
+  addToShelf(db, SIS, "radio", RADIO);
+  await call("/api/search?q=x", { profile: SIS });   // she has seen the catalogue: 1 clean, 2 explicit, 5 blocked
+  const choose = (source: string | null) => call("/api/alarm/choice", { method: "PUT", profile: SIS, body: { source } });
+  const stored = async () => (await call("/api/alarm", { profile: SIS })).json.choice.source;
+
+  assert.equal((await choose(uriOf(1))).json.choice.source, uriOf(1), "a clean record");
+  assert.equal((await choose(RADIO)).json.choice.source, RADIO, "a station on her shelf");
+  for (const [uri, why] of [[uriOf(2), "marked explicit"], [uriOf(5), "blocked"], ["radiobrowser://radio/other", "not on her shelf"], ["qobuz://album/999", "never seen"]] as const) {
+    const r = await choose(uri);
+    assert.equal(r.status, 403, why);
+    assert.equal(r.json.ok, false);
+    assert.equal(await stored(), RADIO, `${why}: what she had chosen is still there`);
+  }
+  // The other half of a refused patch is not stored either.
+  assert.equal((await call("/api/alarm/choice", { method: "PUT", profile: SIS, body: { wake: "lys", source: uriOf(2) } })).status, 403);
+  assert.equal((await call("/api/alarm", { profile: SIS })).json.choice.wake, "begge");
+  assert.equal((await choose(null)).json.choice.source, null, "back to the greeting");
+  assert.equal((await call("/api/alarm/choice", { method: "PUT", profile: SIS, body: { wake: "lyd" } })).json.choice.wake, "lyd", "a patch without a source is not judged");
+});
+
 /* ── now playing ──────────────────────────────────────────────────────── */
 
 test("now playing is idle without a speaker, and reads her own speaker's queue", async (t) => {
