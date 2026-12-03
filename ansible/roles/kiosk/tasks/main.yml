@@ -97,30 +97,26 @@
     - /etc/polkit-1/rules.d/46-platebunken-suspend.rules
 
 - name: The freeze watch
+  # On every kiosk, with or without the debug port (kiosk_debug_port). It was removed with the
+  # port, but it is also what carries out /admin's commands, wakes the screen for the alarm and
+  # logs a logged-out laptop back in. Without the port it skips only the page probe.
   ansible.builtin.template:
     src: platebunken-freeze-watch.py.j2
     dest: /usr/local/bin/platebunken-freeze-watch.py
     mode: "0755"
-  when: kiosk_remote_debugging_port | int > 0
 
 - name: Run the freeze watch every minute
   # Root's crontab, so it can read every Chromium process and write under /var/log.
   ansible.builtin.cron:
     name: platebunken freeze watch
     job: /usr/local/bin/platebunken-freeze-watch.py
-    state: "{{ 'present' if kiosk_remote_debugging_port | int > 0 else 'absent' }}"
-
-- name: No freeze watch when the debug port is off
-  ansible.builtin.file:
-    path: /usr/local/bin/platebunken-freeze-watch.py
-    state: absent
-  when: kiosk_remote_debugging_port | int <= 0
+    state: present
 
 - name: gdb, for backtraces in the freeze evidence
   # Library-level frames only (no Chromium debug symbols), enough to tell a V8 hang from a
   # Mesa/i915 one from a lock wait.
   tags: [packages]
-  when: kiosk_remote_debugging_port | int > 0
+  when: kiosk_debug_port | int > 0
   ansible.builtin.apt:
     name: gdb
     state: present
@@ -217,13 +213,34 @@
       #!/bin/sh
       # Managed by Ansible — platebunken/ansible/roles/kiosk. Back to the kiosk's own page.
       exec /usr/local/bin/platebunken-freeze-watch.py 'location.href.startsWith({{ kiosk_url.split('?')[0] | to_json }}) || location.assign({{ kiosk_url | to_json }})'
-  when: kiosk_extra_urls | default([]) | length > 0
+  when:
+    - kiosk_extra_urls | default([]) | length > 0
+    - kiosk_debug_port | int > 0
+
+- name: The way home from another site, on a kiosk with no debug port
+  # Nothing can ask the page to navigate (kiosk_keyboard), and there is no browser chrome. So
+  # the key stops this user's Chromium, and platebunken-kiosk.sh's loop starts it again at
+  # kiosk_url a few seconds later. It does that on the kiosk's own page too: the script cannot
+  # know where she is. Run by the kiosk user's own session, so it reaches only her Chromium.
+  ansible.builtin.copy:
+    dest: /usr/local/bin/platebunken-home
+    mode: "0755"
+    content: |
+      #!/bin/sh
+      # Managed by Ansible — platebunken/ansible/roles/kiosk. Back to the kiosk's own page:
+      # no DevTools port here, so Chromium is stopped and the kiosk loop starts it at home.
+      exec pkill -TERM -u "$(id -u)" -x chromium
+  when:
+    - kiosk_extra_urls | default([]) | length > 0
+    - kiosk_debug_port | int <= 0
 
 - name: Chromium managed policy
   # §8: DeveloperToolsAvailability 2, URLBlocklist ["*"] + an allowlist of exactly one page.
   # While kiosk_remote_debugging_port is on it is 1 instead: at 2 the debug port opens but
   # every page answers "Target is not inspectable". The price is that F12 / Ctrl+Shift+I open
   # DevTools on the kiosk itself, so it goes back to 2 the moment the port is turned off.
+  # A kiosk with a keyboard a child can reach never pays that price: kiosk_keyboard keeps it
+  # at 2 and the port off (defaults/main.yml, kiosk_debug_port).
   # ForceEphemeralProfiles stays FALSE on purpose — an ephemeral profile wipes the cover
   # cache on every reboot, and warm covers are what keep a held-down arrow key from showing
   # black squares.

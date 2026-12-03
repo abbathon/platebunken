@@ -6,6 +6,39 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased
+
+Not tagged; nothing here is deployed yet. For whoever cuts the next tag:
+
+- **Routine:** yes for the image, if no `.env` key is added. **Compose changes:** none.
+  **Schema migration:** no.
+- **`.env` keys:** one new, optional: `VOLUME_CEILING__<PROFILE ID>` (the profile id upper-cased,
+  `-` written `_`), a volume ceiling for that profile's room. Not set: the room keeps
+  `VOLUME_CEILING` and nothing changes. Setting it is the parent's call after measuring that
+  room, and makes the deploy **not routine** (an `.env` change). After a deploy with it set,
+  the boot log says `ceiling  <profile>: <n>/100 in its own room`; a `! VOLUME_CEILING__…` line
+  means the value was not used as written.
+- **What changes for callers:** `/api/blocks`, `/api/blocks/remove` and `GET /api/device/report`
+  now answer 401 without the parent's login (the /admin cookie, or `NOTE_PIN` in
+  `x-platebunken-pin`). /admin already sends the cookie. The kiosks' `POST /api/device/report`
+  and `GET /api/device/command` are unchanged. A monitor that reads `GET /api/device/report`
+  needs the header; `/metrics` and `/healthz` are unchanged.
+- **Kiosk (not the image), an Ansible run from the Platebunken repo, announced to the infra
+  session first:**
+  - both kiosks: the report script now sends a capitalised profile id whole (no effect on a
+    lowercase id), and the freeze watch is installed whether or not the debug port is on.
+  - kiosk-2 only, and only once its `host_vars` gets `kiosk_keyboard: true` (see
+    `ansible/host_vars/second-kiosk.example.yml`; the file itself is gitignored): Chromium's
+    `DeveloperToolsAvailability` becomes 2 and the debug port goes away. Consequences on
+    kiosk-2: `platebunken_kiosk_page_ok` is no longer written (the heartbeat still is), so an
+    alert on that series must not treat "absent" as frozen; a frozen page there is not healed
+    by itself; Shift+Esc / Home and /admin's reload restart Chromium. Needs a Chromium
+    restart on the kiosk to take effect (the restart command from /admin, or a reboot).
+  - kiosk-1: its Chromium policy and launcher render byte for byte as before; its freeze watch
+    is the new file and does what it did (its port is on).
+- **Rollback:** the previous tag. For the kiosk, remove `kiosk_keyboard` from the host's vars
+  and run the role again.
+
 ## v0.9.16
 
 - **Tag:** `v0.9.16`. CI builds `ghcr.io/abbathon/platebunken:0.9.16` from it; set `PLATEBUNKEN_TAG=0.9.16`. Deploy only after that build is green.
