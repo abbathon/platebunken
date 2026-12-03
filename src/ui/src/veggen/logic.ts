@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
+import type { Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
 import { IDLE } from "./api.ts";
 
 /**
@@ -135,6 +135,50 @@ export type Rest = "awake" | "drift" | "lytt";
 export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
   if (busy || idleMs < IDLE_MS) return "awake";
   return playing ? "lytt" : "drift";
+}
+
+/**
+ * What counts as her being in the middle of something. The palette, the theme picker, a game
+ * and the alarm always do. A sheet does only when it is one she works in: a record's page, her
+ * day. The now sheet, the clock and her history are things she looks at and walks away from,
+ * and an open one must not keep the screen lit all night: after the idle minute they close and
+ * the wall rests like any other time.
+ *
+ * One exception: a song's words without timing can only be read on the now sheet (the
+ * listening scene shows timed lines only), so that sheet stays while they are up. It ends with
+ * the record.
+ */
+export type SheetKind = "detail" | "now" | "clock" | "day" | "history";
+const RESTING_SHEETS: ReadonlySet<SheetKind> = new Set(["now", "clock", "history"]);
+
+export function restBusy(s: { palette: boolean; tema: boolean; games: boolean; alarm: boolean; sheet: SheetKind | null; readingLyrics: boolean }): boolean {
+  if (s.palette || s.tema || s.games || s.alarm) return true;
+  if (!s.sheet) return false;
+  if (s.sheet === "now" && s.readingLyrics) return true;
+  return !RESTING_SHEETS.has(s.sheet);
+}
+
+/**
+ * The games sleep while the wall is in dusk by the clock (19:00–07:00), and the door is drawn
+ * asleep for exactly those hours. A dusk pinned in the URL (`?lys=kveld`, a parent looking in
+ * daytime) puts nothing to sleep, and a morning the alarm lit before seven is day already.
+ */
+export function gamesAsleep(light: Light, search: string): boolean {
+  return light === "kveld" && new URLSearchParams(search).get("lys") !== "kveld";
+}
+export const GAMES_WAKE_LINE = `Våkner klokka ${EVENING_UNTIL}`;
+
+/**
+ * Tab and Shift+Tab walk the wall's sections (her records, Øv og lek, Mine sanger, Nylig spilt,
+ * Radio, the stories), round and round. `sections` is what is drawn, in order; `current` is the
+ * one focus is in, or null from the top bar and the dock: then Tab lands on the first and
+ * Shift+Tab on the last. The arrows go on moving to the nearest thing, as before.
+ */
+export function sectionJump(sections: readonly string[], current: string | null, back: boolean): string | null {
+  if (!sections.length) return null;
+  const i = current === null ? -1 : sections.indexOf(current);
+  if (i < 0) return back ? sections[sections.length - 1] : sections[0];
+  return sections[(i + (back ? -1 : 1) + sections.length) % sections.length];
 }
 
 /**
@@ -292,6 +336,12 @@ export function homeworkFor(plan: Ukeplan, date: string): PlanHomework[] {
   return plan.homework.filter((h) => h.due === date || (h.weekly && h.week === week));
 }
 
+/** Homework to hand in on `date` only, for that day's column in the week view. */
+export const homeworkDue = (plan: Ukeplan, date: string): PlanHomework[] => plan.homework.filter((h) => h.due === date);
+
+/** The week's own homework, printed once under the week rather than in all five columns. */
+export const weeklyHomework = (plan: Ukeplan, week: number): PlanHomework[] => plan.homework.filter((h) => h.weekly && h.week === week);
+
 /** What is coming within `days`: the plan's events, and julaften, soonest first. */
 export function upcoming(plan: Ukeplan | null, now: Date, days = 21): PlanEvent[] {
   const today = isoOf(now), last = isoOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
@@ -382,6 +432,92 @@ export function historyDays(items: readonly HistoryItem[], now: Date): { label: 
   return out.map(({ label, items }) => ({ label, items }));
 }
 
+/** "Nylig spilt": her last `n` records, each once, newest first, from her history. */
+export function recentRecords(items: readonly HistoryItem[], n = 6): WallAlbum[] {
+  const out: WallAlbum[] = [];
+  for (const it of items) {
+    if (out.length >= n) break;
+    if (out.some((a) => a.uri === it.album)) continue;
+    out.push({ uri: it.album, artist: it.artist, title: it.albumTitle, year: null, cover: it.cover });
+  }
+  return out;
+}
+
+/**
+ * What "Våkne til" offers. Not every record on her wall (forty sleeves in a row to arrow past),
+ * but what she would wake to: her stations, the records her hearted songs are on, and the last
+ * six she played. Each once. What she already chose is always there, so the ring shows on it.
+ */
+export interface WakeSource { uri: string; title: string; cover: Cover | null; round: boolean }
+export function wakeSources(radio: readonly ListenItem[], wall: readonly WallAlbum[], history: readonly HistoryItem[], chosen: string | null): WakeSource[] {
+  const out: WakeSource[] = [];
+  const add = (uri: string, title: string, cover: Cover | null, round = false) => {
+    if (!out.some((s) => s.uri === uri)) out.push({ uri, title, cover, round });
+  };
+  for (const r of radio) add(r.uri, r.title, r.cover, true);
+  for (const a of wall) if (a.tracks?.some((t) => t.favouriteManual)) add(a.uri, a.title, a.cover);
+  for (const a of recentRecords(history)) add(a.uri, a.title, a.cover);
+  const mine = chosen ? wall.find((a) => a.uri === chosen) : undefined;
+  if (mine) add(mine.uri, mine.title, mine.cover);
+  return out;
+}
+
+/* ── the search palette's help for a weak speller ─────────────────── */
+
+/** How many of her own searches the palette keeps, and how many artists it offers. */
+export const SEARCHES_KEPT = 8;
+const ARTISTS_OFFERED = 8;
+
+/**
+ * Her searches, newest first, each once however she spelled the capitals. Kept on the kiosk
+ * only (main.ts, localStorage): a word she managed to spell once is a row to arrow to next time.
+ */
+export function rememberSearch(list: readonly string[], q: string, max = SEARCHES_KEPT): string[] {
+  const t = q.trim().replace(/\s+/g, " ");
+  if ([...t].length < 2) return [...list];
+  return [t, ...list.filter((x) => fold(x) !== fold(t))].slice(0, max);
+}
+
+/** What the kiosk kept, read back: a list of words, or nothing. Never a throw. */
+export function parseSearches(raw: string | null): string[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? "[]");
+    if (!Array.isArray(v)) return [];
+    return v.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean).slice(0, SEARCHES_KEPT);
+  } catch {
+    return [];
+  }
+}
+
+/** A compilation's "artist" is not a name to search for. */
+const NOT_AN_ARTIST = new Set(["diverse artister", "diverse", "various artists", "various", "blandede artister", "ukjent artist"]);
+
+/** The artists on her wall, once each in the wall's order, with a sleeve of theirs to know them by. */
+export function wallArtists(wall: readonly WallAlbum[], max = ARTISTS_OFFERED): { name: string; cover: Cover | null }[] {
+  const out: { name: string; cover: Cover | null }[] = [];
+  for (const a of wall) {
+    const name = a.artist.trim();
+    if (!name || NOT_AN_ARTIST.has(fold(name))) continue;
+    const have = out.find((x) => fold(x.name) === fold(name));
+    if (have) have.cover ??= a.cover;
+    else out.push({ name, cover: a.cover });
+  }
+  return out.slice(0, max);
+}
+
+/**
+ * Why J did nothing, said as a thing to do and never as a question: the playing record is not
+ * on her wall (the server would refuse the heart), or it is a station or a story. null when
+ * the heart can be given, when nothing plays, and in the moment before the speaker has named
+ * the song on a record of hers.
+ */
+export function heartHint(wall: readonly WallAlbum[], np: NowPlaying, shelfItem: boolean): string | null {
+  if (np.state === "idle" || !np.uri) return null;
+  if (shelfItem) return "Hjerter er for sanger fra platene dine";
+  if (!wall.some((a) => a.uri === np.uri)) return "Fest plata på veggen først, så kan du gi hjerter";
+  return null;
+}
+
 /** Which synced lyric line is being sung at `elapsed` seconds: -1 before the first, or for plain lyrics. */
 export function lyricAt(lines: readonly { t: number | null; text?: string }[], elapsed: number): number {
   let at = -1;
@@ -391,6 +527,18 @@ export function lyricAt(lines: readonly { t: number | null; text?: string }[], e
     at = i;
   }
   return at;
+}
+
+/**
+ * The two lines she reads while singing (research 17 §6–7): the one being sung, large, and the
+ * next one with words in it, dimmed. By line timing only. A word is never lit on a guess: a
+ * wipe that runs ahead of the voice teaches the wrong word. Before the singing starts and in a
+ * break, `now` is empty and the coming line waits.
+ */
+export function lyricPair(lines: readonly { t: number | null; text: string }[], elapsed: number): { now: string; next: string } {
+  const at = lyricAt(lines, elapsed);
+  const next = lines.slice(at + 1).find((l) => l.text.trim())?.text ?? "";
+  return { now: at < 0 ? "" : lines[at].text.trim(), next: next.trim() };
 }
 
 /**
