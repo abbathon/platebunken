@@ -39,19 +39,25 @@ test("pause and play are their own commands, never a toggle", async () => {
 
 test("next in the middle of the record is next, and says the record goes on", async () => {
   const f = fake(queue({ current_index: 1, items: 3 }));
-  assert.deepEqual(await f.transport.next("p1"), { ended: false });
+  assert.deepEqual(await f.transport.next("p1", { stopAtEnd: true }), { ended: false });
   assert.deepEqual(f.sent, ["next p1"]);
 });
 
 test("next on the last track stops the speaker: MA's own next would do nothing there", async () => {
   const f = fake(queue({ current_index: 2, items: 3 }));
-  assert.deepEqual(await f.transport.next("p1"), { ended: true });
+  assert.deepEqual(await f.transport.next("p1", { stopAtEnd: true }), { ended: true });
   assert.deepEqual(f.sent, ["stop p1"]);
+});
+
+test("a caller that did not ask for the stop gets MA's next as before (her wall on a station)", async () => {
+  const f = fake(queue({ current_index: 0, items: 1 }));
+  assert.deepEqual(await f.transport.next("p1"), { ended: false });
+  assert.deepEqual(f.sent, ["next p1"]);
 });
 
 test("next with no queue known is sent as it was", async () => {
   const f = fake(undefined);
-  assert.deepEqual(await f.transport.next("p1"), { ended: false });
+  assert.deepEqual(await f.transport.next("p1", { stopAtEnd: true }), { ended: false });
   assert.deepEqual(f.sent, ["next p1"]);
 });
 

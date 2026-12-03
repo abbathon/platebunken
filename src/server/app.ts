@@ -1153,9 +1153,10 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
               return json(res, 200, sent(await speaker.pause(out)));
             case "/api/speaker/resume":
               return json(res, 200, sent(await speaker.resume(out)));
-            // `ended`: that was the last track, and the speaker was stopped (transport.ts).
+            // His page asks for `atEnd: "stop"`: on the last track the speaker is stopped and
+            // the answer says `ended` (transport.ts). Her wall sends none and gets MA's next.
             case "/api/speaker/next":
-              return json(res, 200, sent(await speaker.next(out)));
+              return json(res, 200, sent(await speaker.next(out, { stopAtEnd: payload.atEnd === "stop" })));
             case "/api/speaker/previous":
               return json(res, 200, sent(await speaker.previous(out)));
           }
