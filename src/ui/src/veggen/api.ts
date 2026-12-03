@@ -164,9 +164,26 @@ export async function wall(): Promise<WallAlbum[] | null> {
 /** Her stations and stories. null = unreachable, which is not the same as none: the caller keeps what it had. */
 export const shelves = () => get<Shelves | null>("/api/listen-shelves", null);
 
-export async function search(q: string, signal?: AbortSignal): Promise<SearchAlbum[]> {
+/** A song in her search: Enter plays its album from this song. */
+export interface SearchTrack { uri: string; title: string; artist: string; n: number | null; album: SearchAlbum }
+export interface SearchArtist { uri: string; name: string; cover: Cover | null }
+export interface SearchAnswer { albums: SearchAlbum[]; tracks: SearchTrack[]; artists: SearchArtist[] }
+
+/** Her search: albums, songs and artists, already through the gate (server/openSearch.ts). */
+export async function search(q: string, signal?: AbortSignal): Promise<SearchAnswer> {
   try {
     const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { cache: "no-store", signal });
+    const j = r.ok ? await r.json() : null;
+    return { albums: j?.results ?? [], tracks: j?.tracks ?? [], artists: j?.artists ?? [] };
+  } catch {
+    return { albums: [], tracks: [], artists: [] };
+  }
+}
+
+/** The albums of an artist her search showed. Empty for anything else. */
+export async function artistAlbums(uri: string): Promise<SearchAlbum[]> {
+  try {
+    const r = await fetch(`/api/search/artist?uri=${encodeURIComponent(uri)}`, { cache: "no-store" });
     return r.ok ? ((await r.json()).results ?? []) : [];
   } catch {
     return [];

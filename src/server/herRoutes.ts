@@ -15,20 +15,21 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import { blockList } from "../store/blocks.ts";
-import { getAlbum, withdraw } from "../store/crate.ts";
+import { crateAlphabetical, getAlbum, withdraw } from "../store/crate.ts";
 import { getProfile, profileSettings, setProfileSettings, type Profile } from "../store/profiles.ts";
 import { localDay } from "../store/stats.ts";
 import { MAX_WALL_SHELVES, createWallShelf, placeOnShelf, removeWallShelf, renameWallShelf, shelfName, wallShelves } from "../store/wallShelves.ts";
 import { config } from "./config.ts";
 import { policyFor } from "./gate.ts";
 import { requestAlbum } from "./manualAdd.ts";
+import { artistAlbums } from "./openSearch.ts";
 import { homeFor } from "./home.ts";
 import { body, json } from "./http.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
-  route === "/api/unpin" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
+  route === "/api/unpin" || route === "/api/search/artist" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -54,7 +55,7 @@ export interface HerCtx {
 const MINE = new Set([
   "POST /api/unpin", "GET /api/speaker/sleep", "POST /api/speaker/sleep", "POST /api/send-to-brother",
   "GET /api/wall-shelves", "POST /api/wall-shelves", "POST /api/wall-shelves/rename", "POST /api/wall-shelves/remove",
-  "POST /api/wall-shelves/place",
+  "POST /api/wall-shelves/place", "GET /api/search/artist",
 ]);
 
 /** true when the request was one of these routes and has been answered. */
@@ -109,6 +110,25 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     if (!out.ok) { json(res, 200, { ok: false, reason: "has" }); return true; }
     setProfileSettings(db, profile.id, { [SENT_KEY]: { day: today, uris: [...sent, uri] } });
     json(res, 200, { ok: true });
+    return true;
+  }
+
+  /**
+   * Enter on an artist in her search: that artist's albums, through the same gate as any
+   * search result (openSearch.ts `artistAlbums`). Only for an artist this profile was shown;
+   * empty, never an error, for anything else or when MA cannot say.
+   */
+  if (route === "/api/search/artist") {
+    const uri = new URL(req.url ?? "/", "http://localhost").searchParams.get("uri") ?? "";
+    const client = profile.search && uri ? await c.ma() : null;
+    if (!client) { json(res, 200, { results: [] }); return true; }
+    try {
+      const pinned = new Set(crateAlphabetical(db, profile.id).map((a) => a.uri));
+      json(res, 200, { results: await artistAlbums(db, client, profile.id, policyFor(profile.gate, profile.explicitFilter), uri, pinned) });
+    } catch (e) {
+      console.error(`[search] artist: ${(e as Error).message}`);
+      json(res, 200, { results: [] });
+    }
     return true;
   }
 
