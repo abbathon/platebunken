@@ -57,6 +57,41 @@ Not tagged; nothing here is deployed yet. For whoever cuts the next tag:
     restart on the kiosk to take effect (the restart command from /admin, or a reboot).
   - kiosk-1: its Chromium policy and launcher render byte for byte as before; its freeze watch
     is the new file and does what it did (its port is on).
+- **Also in this release, his crate (kiosk-1 review; CHANGELOG, Fixed):** image only, no
+  `.env` key, no compose change, no migration, so still routine.
+  - New routes: `POST /api/speaker/pause`, `POST /api/speaker/resume`. Changed answers, all
+    additions: `GET /api/speaker/position` now also has `volume` and `alarm` (and
+    `discNumber`, `queueIndex`, `queueItems` inside `position`); `GET /api/speaker/config` has
+    `level`; `POST /api/speaker/play` answers `resumed` beside `level`; `POST
+    /api/speaker/next` answers `ended` (and `skipped` on any transport route when a newer tap
+    replaced it).
+  - `POST /api/speaker/play` and `PUT /api/alarm/choice` now answer 403 for the approval
+    profile when the uri is not in his crate or is blocked. Anything that started records on
+    his speaker through these routes with uris outside his crate (a script, an automation)
+    stops working; Home Assistant playing to the speaker through Music Assistant is not
+    affected.
+  - New commands to Music Assistant: `players/cmd/play` and `players/cmd/stop` (both present
+    in MA 2.9.9 through 2.10.15, checked in its source). After the deploy, on kiosk-1 with a
+    record on: Pause, wait a minute, Play (carries on); forward on the last track (sound
+    stops, crate comes back); reload the page from /admin while a record plays (the
+    now-playing bar shows it within a few seconds, and the volume blocks match the room).
+  - The kiosk loads the new page at its next reload: queue "reload" for kiosk-1 from /admin
+    after the deploy.
+- **Kiosk-1 (not the image), the same Ansible run as above:**
+  - the freeze watch treats a page that answers but is not the crate as a strike (CHANGELOG).
+    `platebunken_kiosk_page_ok` can now be 0 for an error page or an empty stage, not only for
+    a frozen page; three such minutes restart Chromium and count in
+    `platebunken_kiosk_freezes_total`, with a `RECOVERED: ... answered but was not the crate`
+    line in the watch log.
+  - `xfce4-power-manager.xml`: `logind-handle-power-key` becomes true (it was false, which
+    made xfpm block logind's long press). It takes effect when the kiosk session starts again:
+    reboot the laptop after the run (or restart LightDM). Then check on the kiosk:
+    `systemd-inhibit --list` must show no `xfce4-power-manager` line whose "What" includes
+    `handle-power-key`; a short press of the power button must do nothing; and holding it
+    must power the laptop off cleanly (`journalctl -b -1 -u systemd-logind` then shows "Power
+    key pressed long" or a normal shutdown). logind's long press is 5 s; if the laptop's
+    firmware cuts the power first (about 4 s on many machines), the cut is hard and nothing
+    in software can change that. That has to be tried once, by the parent, on the machine.
 - **Rollback:** the previous tag. For the kiosk, remove `kiosk_keyboard` from the host's vars
   and run the role again.
 

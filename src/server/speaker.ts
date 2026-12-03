@@ -18,7 +18,8 @@ import { MassClient } from "../ma/client.ts";
 import type { PlaybackState } from "../ma/types.ts";
 import type { Listen, NowPlaying } from "../ma/listens.ts";
 import { createListenRouter } from "./listenRouter.ts";
-import { positionOf, type Position } from "../ma/position.ts";
+import { positionOf, queueHolds, type Position } from "../ma/position.ts";
+import { createTransport, held } from "./transport.ts";
 import { config, maConfigured } from "./config.ts";
 
 let client: MassClient | null = null;
@@ -113,9 +114,21 @@ export function nowPlaying(player: string = target()): NowPlaying | null {
  * the client's cached queue and never connects by itself: a page polling this must not be what
  * opens the MA socket.
  */
-export function position(): Position | null {
-  if (!client) return null;
-  return positionOf(client.queue(target()), Date.now() / 1000);
+export function position(player: string = target()): Position | null {
+  if (!client || !player) return null;
+  return positionOf(client.queue(player), Date.now() / 1000);
+}
+
+/**
+ * The speaker's own level (MA's 0-100) as MA last reported it, or null when nothing is known.
+ * From the client's cache, like `position`: it never connects by itself. His page turns it
+ * back into blocks, so they show what the room does after a reload, the alarm or the parent's
+ * phone, rather than VOLUME_START.
+ */
+export function volumeNow(player: string = target()): number | null {
+  if (!client || !player) return null;
+  const v = client.player(player)?.volume_level;
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
 export async function ma(): Promise<MassClient> {
@@ -222,7 +235,17 @@ export interface PlayRequest {
   steps: unknown;
   startIndex?: unknown;
   startUri?: string;
+  /**
+   * His Play on a record he paused: carry it on if the speaker is still parked on this record
+   * (`queueHolds`), and start it at the track given otherwise. Decided here, when the command
+   * is sent, from MA's own queue. The page used to send a bare toggle, which resumed whatever
+   * the queue last held. `trackUris`: the record's tracks, for `queueHolds`.
+   */
+  resume?: boolean;
+  trackUris?: readonly (string | null)[];
 }
+
+export interface Played { level: number; resumed: boolean }
 
 /**
  * Start a record.
@@ -233,12 +256,12 @@ export interface PlayRequest {
  * correcting the volume afterwards means the loud moment still happened. So this is not
  * best-effort, and the `await` order below is the whole point of the function.
  */
-export async function play(req: PlayRequest, player: string = target(), ceiling = config.volume.ceiling): Promise<number> {
+export async function play(req: PlayRequest, player: string = target(), ceiling = config.volume.ceiling): Promise<Played> {
   const level = startLevel(req.step, req.steps, ceiling);
   // The latest tap wins (latestWins.ts): a tap made while an earlier one is still waiting on MA
   // replaces any other waiting tap, so a slow MA never builds a backlog of records.
-  await playLane(player, () => startRecord(req, player, level));
-  return level;
+  const resumed = await playLane(player, () => startRecord(req, player, level));
+  return { level, resumed: resumed === true };
 }
 
 /**
@@ -251,10 +274,19 @@ export function startLevel(step: unknown, steps: unknown, ceiling = config.volum
 
 const playLane = latestWins();
 
-async function startRecord(req: PlayRequest, player: string, level: number): Promise<void> {
+/** Pause, play, back and forward share the lane with play: one command in MA per speaker. */
+const transport = createTransport(ma, playLane);
+
+/** True when the record was carried on rather than started. */
+async function startRecord(req: PlayRequest, player: string, level: number): Promise<boolean> {
   const c = await ma();
 
   await c.setVolume(player, level);
+
+  if (req.resume && queueHolds(c.queue(player), req.uri, req.trackUris ?? [])) {
+    await held(c.play(player));
+    return true;
+  }
 
   // BEFORE the command, not after. MA can report the new queue faster than the command's own
   // reply comes back, and arming afterwards would credit the child's own choice to autoplay.
@@ -270,6 +302,7 @@ async function startRecord(req: PlayRequest, player: string, level: number): Pro
   if (!req.startUri && Number.isFinite(index) && index > 0) {
     await c.playIndex(player, index).catch(() => {});
   }
+  return false;
 }
 
 export async function setVolume(
@@ -301,14 +334,22 @@ export const pausePlayer = async (id: string) => { await (await ma()).pause(id);
  * has watched work. The caller checks that the player is paused first, so the toggle resumes.
  */
 export const resumePlayer = async (id: string) => { await (await ma()).playPause(id); };
-export const next = async (player: string = target()) => { await (await ma()).next(player); };
+/**
+ * Forward, and whether that was the end of the record (transport.ts): on the last track MA's
+ * own `next` does nothing, so the speaker is stopped instead.
+ */
+export const next = (player: string = target(), opts: { stopAtEnd?: boolean } = {}) => transport.next(player, opts);
+
+/** His Pause and his Play: two commands, never the toggle (transport.ts). */
+export const pause = (player: string = target()) => transport.pause(player);
+export const resume = (player: string = target()) => transport.resume(player);
 
 /**
  * Back one track. Asked of Music Assistant rather than re-issued as a play at track n-1,
  * because MA owns the queue and is the only thing that knows where in it the record actually
  * is — the page's idea of the current track is a copy that autoplay can move underneath it.
  */
-export const previous = async (player: string = target()) => { await (await ma()).previous(player); };
+export const previous = (player: string = target()) => transport.previous(player);
 
 /**
  * Whether this process can actually play anything right now.

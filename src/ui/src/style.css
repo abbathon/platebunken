@@ -271,7 +271,14 @@ html, body {
    title happens to be — so a long title pushed the whole number line out from under the stage's
    padding and under the right rail, where the rail sat on top of the rows. Measured at 1280px:
    9px under the rail, and 154px at 900px. */
-.np__side { display: grid; gap: 18px; align-content: center; min-height: 0; min-width: 0; }
+.np__side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: center; min-height: 0; min-width: 0; }
+/* The column is the width the stage gives it, and the number line stays inside it. Without the
+   explicit column above, the column was as wide as its widest child: the transport, four
+   buttons that cannot shrink below 108px here and are wider than the column at 1366. The list
+   stretched with it, and the like buttons at the end of each row ended up under the right
+   rail, where a press on "like" for the first rows landed on a shelf button instead. The
+   transport still runs past the column's edge, below the rail, where it always was. */
+.np__side > .transport { justify-self: start; }
 .np__artist {
   font-size: clamp(26px, 3.6vw, 52px); font-weight: 800; letter-spacing: -0.03em;
   line-height: 0.96; margin: 0;
@@ -281,20 +288,19 @@ html, body {
 /* ── the album view — §4.2, the number line ─────────────────────
    One straight, evenly spaced column. Geometry carries the pedagogic effect, not the
    numerals. Never a wheel, arc, ring, carousel or grid. */
-/* The scroll hint, above and below the number line. Reserved space, opacity-toggled by
-   main.ts's `updateTrackScrollHints` — never `hidden`, for the same reason `.track__fav`'s
-   column is reserved unconditionally: a hint that changes the layout when it appears is a
-   layout that moves under him. */
-.tracks-wrap { display: flex; flex-direction: column; min-height: 0; }
-.tracks__more {
-  flex: none; height: 20px;
-  display: flex; align-items: center; justify-content: center;
-  color: var(--ink-dim); opacity: 0; transition: opacity 160ms;
-}
-.tracks__more[data-show="1"] { opacity: 0.7; }
-.tracks__more svg { width: 30px; height: 15px; fill: currentColor; }
-.tracks__more--down svg { transform: scaleY(-1); }
-.tracks { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1 1 auto; min-height: 0; max-height: 46vh; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+/* More of the list: two buttons beside it (main.ts, the pager in `albumView`), each a full
+   76px target, the up one level with the top of the list and the down one with its bottom.
+   They were two small chevrons above and below that did nothing when pressed. Beside the list
+   rather than above and below it, as the flip arrows stand beside the crate: the list keeps
+   its height (it gains the 40px the two strips took), and the down button does not sit on top
+   of Play. Their column is always there, and a button with nothing that way goes to nothing
+   like a flip arrow at the end of the crate, so nothing moves when one appears. */
+.tracks-wrap { display: grid; grid-template-columns: var(--target) minmax(0, 1fr); gap: 8px; min-height: 0; }
+.tracks__pager { display: flex; flex-direction: column; justify-content: space-between; }
+.tracks__page svg { width: 44px; height: 44px; }
+.tracks__page--down svg { transform: scaleY(-1); }
+.tracks__page[disabled] { opacity: 0; pointer-events: none; }
+.tracks { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; max-height: calc(46vh + 40px); scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
 .track {
   display: grid; grid-template-columns: 78px 1fr; align-items: center;
   gap: 16px; min-height: 96px; width: 100%;

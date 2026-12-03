@@ -701,12 +701,22 @@ export function recordPlay(
   uri: string,
   trackN?: number | null,
 ): boolean {
-  const inCrate = db.prepare(
-    `SELECT 1 FROM approved WHERE profile_id = ? AND uri = ? AND position IS NOT NULL AND withdrawn_at IS NULL`,
-  ).get(profileId, uri);
-  if (!inCrate) return false;
+  if (!inCrate(db, profileId, uri)) return false;
   appendPlay(db, profileId, uri, trackN);
   return true;
+}
+
+/**
+ * Is this record in the profile's crate now: approved, released and not withdrawn?
+ *
+ * One question with two askers: the play log above, and the play gate (server/playGate.ts)
+ * before any sound starts. They used to disagree: a record withdrawn while his page still
+ * held it played, and was then refused by the log.
+ */
+export function inCrate(db: DatabaseSync, profileId: string, uri: string): boolean {
+  return db.prepare(
+    `SELECT 1 FROM approved WHERE profile_id = ? AND uri = ? AND position IS NOT NULL AND withdrawn_at IS NULL`,
+  ).get(profileId, uri) !== undefined;
 }
 
 /**
