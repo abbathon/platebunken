@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.18] — 2026-12-03
+
 ### Added
 - **Topplista · Pop** on her wall (Veggen), her kiosk only (her brother's answers 403): a row
   of ten sleeves, each with its place number on it. Enter plays (a record from the top; a song's
