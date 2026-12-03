@@ -86,6 +86,13 @@ function report(playing: boolean): void {
 
 function handle(ev: StudioEvent): void {
   if (!engine) return;
+  if (ev.kind === "button") {
+    // The JP-1's six keys. Nothing is theirs yet (pads never control Platebunken's records,
+    // plan §1), so a press is noted and goes no further: it makes no sound, does not bring the
+    // studio up and does not count as playing.
+    console.info(`[studio] key ${ev.index + 1}${ev.long ? " (long)" : ""}`);
+    return;
+  }
   // A game may take a hit for itself (Lysrutenett: the pads set steps instead of playing).
   const taken = game?.g.capture?.(ev) ?? false;
   if (!taken) {

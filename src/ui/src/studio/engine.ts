@@ -126,7 +126,8 @@ export class StudioEngine {
     this.wake();
     if (e.kind === "pad") this.pad(e.bank, e.index, e.velocity);
     else if (e.kind === "key") e.on ? this.keyOn(e.note, e.velocity) : this.keyOff(e.note);
-    else this.knob(e);
+    else if (e.kind === "knob") this.knob(e);
+    // A button makes no sound.
   }
 
   /** A pad, now — or at `when` (context time), for the loop and a track playing back. */

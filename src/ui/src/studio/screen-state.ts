@@ -162,7 +162,7 @@ export class ScreenState {
       this.key[i] = 1;
       return { kind: "key", key: i, velocity: e.velocity };
     }
-    if (e.index < 0 || e.index >= this.knobs.length) return null;
+    if (e.kind !== "knob" || e.index < 0 || e.index >= this.knobs.length) return null;
     this.knobs[e.index] = knobStep(this.knobs[e.index], e);
     this.knob[e.index] = 1;
     return null;
