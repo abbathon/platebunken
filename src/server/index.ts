@@ -13,6 +13,7 @@
  * is built, by Vite, because a browser cannot do the same.)
  */
 import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
+import { createSleepRunner, maSleepRoom, SLEEP_TICK_MS } from "./sleepRunner.ts";
 import { createSpeech } from "./speech.ts";
 import { startHaBridge } from "./haBridge.ts";
 import { checkMaContract, contractInput, type ContractReport } from "./maContract.ts";
@@ -64,11 +65,13 @@ routeListensWith({
 /** What a profile may start (playGate.ts): one, shared by the routes and the alarm. */
 const gate = createPlayGate(db, async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } });
 const alarm = createAlarmRunner(db, createSpeech(config.haSpeech), gate);
+/** Her sleep timer (sleepRunner.ts): one loop, like the alarm's, so a reloaded page changes nothing. */
+const sleep = createSleepRunner(db, maSleepRoom(async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } }));
 /** The last silent check of Music Assistant (maContract.ts), for /metrics and HA. */
 let contract: ContractReport | null = null;
 const CONTRACT_EVERY_MS = 30 * 60_000;
 const CONTRACT_FIRST_MS = 60_000; // MA is often still connecting right after boot
-const server = createServer(createApp(db, { alarm, gate, contract: () => contract }));
+const server = createServer(createApp(db, { alarm, gate, sleep, contract: () => contract }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 const ha = config.mqtt.host ? startHaBridge(db, alarm, config.mqtt, VERSION) : null;
 
@@ -362,6 +365,7 @@ server.listen(config.port, config.host, () => {
   wake();
   setInterval(wake, CHECK_INTERVAL_MS).unref();
   setInterval(() => void alarm.tick().then(() => ha?.sync()), ALARM_TICK_MS).unref();
+  setInterval(() => void sleep.tick(), SLEEP_TICK_MS).unref();
   setTimeout(() => void checkContract(), CONTRACT_FIRST_MS).unref();
   setInterval(() => void checkContract(), CONTRACT_EVERY_MS).unref();
 });

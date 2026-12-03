@@ -51,21 +51,6 @@ export function isStory(q: PlayerQueue | null | undefined): boolean {
   return (type === "podcast_episode" || type === "audiobook") && Number.isFinite(duration) && duration > 0;
 }
 
-/** How close to the end a step forward may land: the story then ends by itself, never by a seek past it. */
-const END_MARGIN_SEC = 2;
-
-/**
- * Where a step of `by` seconds lands in the story that is on, in whole seconds, never before
- * its start or past its end. null when nothing that can be stepped in is on.
- */
-export function seekPosition(q: PlayerQueue | null | undefined, nowSec: number, by: number): number | null {
-  if (!q || !isStory(q) || (q.state !== "playing" && q.state !== "paused")) return null;
-  const duration = Number(q.current_item!.media_item!.duration ?? q.current_item!.duration);
-  let at = Number(q.elapsed_time) || 0;
-  if (q.state === "playing" && Number.isFinite(q.elapsed_time_last_updated)) at += Math.max(0, nowSec - q.elapsed_time_last_updated);
-  return Math.round(Math.max(0, Math.min(Math.max(0, duration - END_MARGIN_SEC), at + by)));
-}
-
 export function nowFrom(q: PlayerQueue | null | undefined, nowSec: number, coverFor: CoverFor = () => null): WireNowPlaying {
   const item = q?.current_item;
   if (!q || !item || (q.state !== "playing" && q.state !== "paused")) return IDLE;

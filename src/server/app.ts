@@ -65,6 +65,8 @@ import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, set
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
 import { handleHer, isHerRoute } from "./herRoutes.ts";
+import { SEEK_STEP_SEC, seekStory } from "./storySeek.ts";
+import { createSleepRunner, maSleepRoom, type SleepRunner } from "./sleepRunner.ts";
 
 /**
  * A failure reaching Music Assistant is a 502 and a log line, never an exception that takes
@@ -135,6 +137,8 @@ export interface AppDeps {
    * alarm loop, so the alarm and the play button cannot disagree; tests may leave it out.
    */
   gate?: PlayGate;
+  /** Her sleep timer's loop (sleepRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
+  sleep?: SleepRunner;
   /** The last Music Assistant check (maContract.ts), for /metrics. */
   contract?: () => ContractReport | null;
 }
@@ -151,6 +155,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const lyrics = createLyrics();
   const speech = deps.speech ?? createSpeech(config.haSpeech);
   const alarm = deps.alarm ?? createAlarmRunner(db, speech, gate);
+  const sleep = deps.sleep ?? createSleepRunner(db, maSleepRoom(maOrNull));
   const notePin = createPinGuard(config.notePin);
   /*
    * The parent's login (adminSession.ts). The signing secret lives in the store, created on
@@ -311,7 +316,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       const takenBy = (id: string) => ownerOf(assignments(db, config.profile.id, speaker.target()), id, profileId);
 
       /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
-      if (await handleHer({ db, req, res, route, method, profile, player, ceiling, ma: maOrNull })) return;
+      if (await handleHer({ db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep })) return;
 
       /* ── health ──────────────────────────────────────────────────────
        * Asks the app, not the port. A container whose socket is open but whose store will not
@@ -1076,6 +1081,20 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         save(db, { playerId: id, playerName: name }, profileId);
         speaker.reassignListens();
         return json(res, 200, { ok: true, id, name });
+      }
+
+      /**
+       * Ten seconds back or forward in a story on her speaker (storySeek.ts). Her home only:
+       * his kiosk has no such key, and is answered 403 before anything is read.
+       */
+      if (route === "/api/speaker/seek" && method === "POST") {
+        if (homeFor(profile) !== "veggen") return json(res, 403, { ok: false, error: "only on a wall" });
+        const by = (await body(req)).by;
+        if (by !== SEEK_STEP_SEC && by !== -SEEK_STEP_SEC) return json(res, 400, { ok: false, error: "by must be 10 or -10" });
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        const position = client ? await seekStory(client, out, by) : null;
+        return json(res, 200, position === null ? { ok: false } : { ok: true, position });
       }
 
       if (route.startsWith("/api/speaker/") && method === "POST") {
