@@ -10,7 +10,10 @@
 #      what each kind of Chromium process is using right now;
 #   2. after {{ kiosk_freeze_recover_after }} TIMEOUTs in a row, saves what a frozen Chromium
 #      looks like from the outside to {{ kiosk_freeze_evidence_dir }}/<time>/ and then restarts
-#      Chromium only — the launcher's loop brings the crate back, no reboot, no parent;
+#      Chromium only — the launcher's loop brings the crate back, no reboot, no parent.
+#      A page that answers but is not the crate counts the same way, without the evidence
+#      (page_fault below): DevTools answering with an error, Chromium's own error page, or the
+#      kiosk's page with nothing drawn on it. All three used to be logged as healthy;
 #   0. first, asks the server whether the parent queued a command from /admin (reload the page,
 #      restart Chromium, reboot) and runs it. The laptop pulls; the server cannot reach in, and
 #      only those three exist (src/server/kioskCommands.ts);
@@ -49,9 +52,16 @@ CHROMIUM_BIN = "/usr/lib/chromium/chromium"
 UPGRADE_RESTART_HOURS = range(3, 5)
 KIOSK_USER = "{{ kiosk_user }}"
 RELOGIN_AFTER = {{ kiosk_relogin_after }}
+# `origin` and `app` are what tell the crate from a page that merely answers: where the page
+# is, and how many children its stage has (-1: no stage at all, which is not this page).
 PROBE = ("JSON.stringify({up: Math.round(performance.now() / 1000),"
          " heapMB: Math.round(performance.memory.usedJSHeapSize / 1e6),"
-         " nodes: document.getElementsByTagName('*').length})")
+         " nodes: document.getElementsByTagName('*').length,"
+         " origin: location.origin,"
+         " app: (document.getElementById('app') || {childElementCount: -1}).childElementCount})")
+ORIGIN = "{{ kiosk_origin }}"
+# 1 on a kiosk that may open other sites (kiosk_extra_urls): being on one of them is not a fault.
+OTHER_SITES = {{ 1 if kiosk_extra_urls | default([]) | length else 0 }}
 FRAME_PROBE = "new Promise(r => requestAnimationFrame(() => r('ok')))"
 COMMAND_URL = "{{ kiosk_origin }}/api/device/command?kiosk={{ inventory_hostname | lower }}"
 KIOSK_URL = {{ kiosk_url | to_json }}
@@ -62,6 +72,45 @@ X_ENV = {"DISPLAY": ":0", "XAUTHORITY": "/var/run/lightdm/root/:0"}
 
 class Timeout(Exception):
     pass
+
+
+class PageError(Exception):
+    """DevTools answered, and the answer was an error: nothing was evaluated in the page."""
+
+
+def answer(msg):
+    """The value in a Runtime.evaluate reply. An error reply ({"id":1,"error":...}) or a throw
+    inside the page (exceptionDetails) raises: both used to come back as None, and None was
+    then logged as a healthy page."""
+    if msg.get("error"):
+        raise PageError(str(msg["error"].get("message", msg["error"]))[:200])
+    reply = msg.get("result", {})
+    if reply.get("exceptionDetails"):
+        raise PageError(str(reply["exceptionDetails"].get("text", "exception in the page"))[:200])
+    result = reply.get("result", {})
+    return result.get("value", result.get("description"))
+
+
+def page_fault(page):
+    """What is wrong with a page that answered the probe, or None when it is the crate.
+
+    no-answer  nothing usable came back
+    elsewhere  not the kiosk's own origin: Chromium's error page (the server was away when the
+               page loaded) answers the probe perfectly well, for ever
+    blank      the kiosk's page with an empty stage: its script threw before or while drawing
+    """
+    try:
+        d = json.loads(page)
+    except (TypeError, ValueError):
+        return "no-answer"
+    if not isinstance(d, dict):
+        return "no-answer"
+    if d.get("origin") != ORIGIN:
+        return None if OTHER_SITES else "elsewhere"
+    app = d.get("app")
+    if not isinstance(app, int) or app <= 0:
+        return "blank"
+    return None
 
 
 def evaluate(expression, timeout=5, await_promise=False):
@@ -109,8 +158,7 @@ def evaluate(expression, timeout=5, await_promise=False):
                 n = struct.unpack(">Q", read(8))[0]
             msg = json.loads(read(n))
             if msg.get("id") == 1:
-                result = msg.get("result", {}).get("result", {})
-                return result.get("value", result.get("description"))
+                return answer(msg)
     except (socket.timeout, TimeoutError) as e:
         raise Timeout() from e
 
@@ -538,8 +586,10 @@ def main():
         return
 
     frame = "-"
+    fault = None
     try:
         page = evaluate(PROBE)
+        fault = page_fault(page)
         try:
             frame = evaluate(FRAME_PROBE, timeout=3, await_promise=True)
         except Timeout:
@@ -548,14 +598,21 @@ def main():
             frame = "?"
     except Timeout:
         page = "TIMEOUT"
+    except PageError as e:
+        page = f"ERROR(PageError: {e})"
+        fault = "no-answer"
     except Exception as e:
+        # The browser itself could not be asked (not up yet, or between the launcher's
+        # restarts): logged and reported as not ok, and left to the launcher's loop, as before.
         page = f"ERROR({type(e).__name__}: {e})"
 
     pages = page_count()
-    n = strikes() + 1 if page == "TIMEOUT" else 0
+    frozen = page == "TIMEOUT"
+    n = strikes() + 1 if frozen or fault else 0
     strikes(n)
-    log(f"page={page} frame={frame} pages={pages if pages is not None else '?'} {audio()} {usage()}" + (f" strike={n}/{RECOVER_AFTER}" if n else ""))
-    ok = not (page == "TIMEOUT" or str(page).startswith("ERROR"))
+    log(f"page={page} frame={frame} pages={pages if pages is not None else '?'} {audio()} {usage()}"
+        + (f" fault={fault}" if fault else "") + (f" strike={n}/{RECOVER_AFTER}" if n else ""))
+    ok = not (frozen or fault or str(page).startswith("ERROR"))
     if n < RECOVER_AFTER:
         write_metrics(ok, freezes(), pages)
 
@@ -568,10 +625,13 @@ def main():
         return
 
     if n >= RECOVER_AFTER:
-        out = save_evidence()
+        # The evidence is what a FROZEN Chromium looks like from outside (backtraces, wait
+        # channels). A page that answers has none of that to show.
+        out = save_evidence() if frozen else None
         restart_chromium()
         strikes(0)
-        log(f"RECOVERED: restarted Chromium after {n} minutes frozen; evidence in {out}")
+        log(f"RECOVERED: restarted Chromium after {n} minutes frozen; evidence in {out}" if frozen
+            else f"RECOVERED: restarted Chromium after {n} minutes of a page that answered but was not the crate ({fault})")
         write_metrics(False, freezes(1))
         return
     elif page != "TIMEOUT" and time.localtime().tm_hour in UPGRADE_RESTART_HOURS and browser_older_than_binary():
