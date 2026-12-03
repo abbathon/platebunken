@@ -35,7 +35,7 @@
   --dock-ink: #eef1f5;
   --dock-ink-2: #b8c3d3;
   --pal-line: color-mix(in srgb, var(--ink) 10%, transparent);
-  --scrim: color-mix(in srgb, var(--ink) 38%, transparent);
+  --scrim: color-mix(in srgb, var(--ink) 46%, transparent);
   --pinned: #1c7550;
   --blend: multiply;
   --cover-light: 1;
@@ -69,7 +69,7 @@
   --dock-ink: #e8ebf0;
   --dock-ink-2: #9aa5b6;
   --pal-line: rgb(255 255 255 / .08);
-  --scrim: rgb(5 8 14 / .55);
+  --scrim: rgb(5 8 14 / .62);
   --pinned: #7fd3a8;
   --cover-light: .86;
   --tint-mix: 7%;
@@ -246,7 +246,6 @@ kbd {
 
 /* Silke (sound.ts). Between the light and the wall's contents: covers are opaque and sit over it. */
 .vg-silk { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; opacity: 0; mix-blend-mode: var(--blend); }
-.vg-home[inert] { filter: saturate(.85); }
 
 .vg-top__end { display: flex; align-items: center; gap: 12px; }
 .vg-top { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 26px clamp(24px, 4vw, 64px) 10px; }
@@ -464,10 +463,14 @@ kbd {
 @keyframes eq { to { transform: scaleY(.35); } }
 
 /* ── the search palette ───────────────────────────────────────────── */
-.vg-scrim { position: fixed; inset: 0; z-index: 80; background: var(--scrim); backdrop-filter: blur(2px); animation: fade .2s ease-out; }
+/* A plain veil in the wall's own ink, a little deeper than it once was. It used to blur what
+   was behind it (and the wall under it lost some colour by a filter): two full-screen filters
+   over a wall that never stops moving, every frame, on an old laptop. The deeper veil sets the
+   sheet off as well, and costs one blend. */
+.vg-scrim { position: fixed; inset: 0; z-index: 80; background: var(--scrim); animation: fade .2s ease-out; }
 @keyframes fade { from { opacity: 0; } }
 /* The theme picker's: she is choosing how the wall looks, so the wall stays in plain sight. */
-.vg-scrim--clear { background: none; backdrop-filter: none; }
+.vg-scrim--clear { background: none; }
 .vg-pal {
   position: fixed; z-index: 90; left: 50%; top: 9vh; translate: -50% 0; width: min(780px, calc(100vw - 48px)); max-height: 80vh;
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto; border-radius: 18px; overflow: hidden;
