@@ -11,6 +11,14 @@
  * **There is no fallback here.** A failure throws, and the page renders §10's sleepy state
  * and retries. An empty crate is a bad screen; the wrong albums is a broken promise.
  */
+/**
+ * No request waits for ever (see speaker.ts `ASK_MS`): a server that takes the connection and
+ * then says nothing must read as "could not be reached", which every caller here already
+ * handles, and not as a page that never finishes loading.
+ */
+const ASK_MS = 8_000;
+const giveUp = () => AbortSignal.timeout(ASK_MS);
+
 export type Cover = { sm: string; lg: string };
 
 export type Track = {
@@ -98,7 +106,7 @@ const toAlbum = (a: any): Album => ({
 });
 
 export async function loadCrate(): Promise<Crate> {
-  const res = await fetch("/api/crate", { cache: "no-store" });
+  const res = await fetch("/api/crate", { cache: "no-store", signal: giveUp() });
   if (!res.ok) throw new Error(`crate: ${res.status}`);
   const data = await res.json();
 
@@ -144,6 +152,7 @@ export function recordPlay(uri: string, track?: number): void {
     // The track number is what makes a favourite possible: it records which track he CHOSE,
     // not merely that the album was on.
     body: JSON.stringify({ uri, track }),
+    signal: giveUp(),
   }).catch((e) => console.warn(`[played] ${(e as Error).message}`));
 }
 
@@ -157,6 +166,7 @@ export function recordFavourite(uri: string, track: number, on: boolean): void {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ uri, track, on }),
+    signal: giveUp(),
   }).catch((e) => console.warn(`[favourite] ${(e as Error).message}`));
 }
 
@@ -184,7 +194,7 @@ export type Stats = {
 /** For the settings screen's Statistics tab. Null on any failure: the tab says so, nothing else does. */
 export async function loadStats(days: number): Promise<Stats | null> {
   try {
-    const res = await fetch(`/api/stats?days=${days}`, { cache: "no-store" });
+    const res = await fetch(`/api/stats?days=${days}`, { cache: "no-store", signal: giveUp() });
     return res.ok ? ((await res.json()) as Stats) : null;
   } catch (e) {
     console.warn(`[stats] ${(e as Error).message}`);
@@ -205,7 +215,7 @@ export async function loadStats(days: number): Promise<Stats | null> {
  */
 export async function loadSettings(): Promise<Record<string, unknown> | null> {
   try {
-    const res = await fetch("/api/settings", { cache: "no-store" });
+    const res = await fetch("/api/settings", { cache: "no-store", signal: giveUp() });
     return res.ok ? ((await res.json()) as Record<string, unknown>) : null;
   } catch (e) {
     console.warn(`[settings] ${(e as Error).message}`);
@@ -223,6 +233,7 @@ export function saveSettings(patch: Record<string, unknown>): void {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(patch),
+    signal: giveUp(),
   }).catch((e) => console.warn(`[settings] ${(e as Error).message}`));
 }
 
