@@ -28,7 +28,7 @@ import { favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } 
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
-import { UNDO_MS, hangBack, takeDown } from "./logic.ts";
+import { UNDO_MS, hangBack, stepIn, takeDown } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -50,6 +50,8 @@ const I = {
   history: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.4 5H7a6 6 0 1 0 1.2-2.3L10 8.5H4v-6l2.8 2.8A8 8 0 0 1 12 4Zm-1 4h2v4.6l3.2 1.9-1 1.7L11 13.7z"/></svg>`,
   bell: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1.5 1.5 0 0 1 1.5 1.5v.6A6 6 0 0 1 18 11v4.2l1.7 2.3a.8.8 0 0 1-.6 1.3H4.9a.8.8 0 0 1-.6-1.3L6 15.2V11a6 6 0 0 1 4.5-5.9v-.6A1.5 1.5 0 0 1 12 3Zm-2.2 17h4.4a2.2 2.2 0 0 1-4.4 0Z"/></svg>`,
   sun: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17a5 5 0 0 1 10 0zM11 6h2v3h-2zM4.2 9.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 10.3l2.1-2.1 1.4 1.4-2.1 2.1zM2 17h3v2H2zM19 17h3v2h-3zM6 19h12v2H6z"/></svg>`,
+  back10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8L7.6 5.5 12 9.2V6.5a6.5 6.5 0 1 1-6.5 6.5h-2A8.5 8.5 0 1 0 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
+  fwd10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8l4.4 3.7L12 9.2V6.5a6.5 6.5 0 1 0 6.5 6.5h2A8.5 8.5 0 1 1 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
   down: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v2H5zM11 8h2v7.2l2.6-2.6 1.4 1.4-5 5-5-5 1.4-1.4 2.6 2.6z"/></svg>`,
   eq: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-eq"><rect x="4" y="8" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="14" rx="1"/><rect x="17" y="10" width="3" height="8" rx="1"/></svg>`,
 };
@@ -407,7 +409,7 @@ function paintVolume(): void {
 let dockShape = "";
 function renderDock(): void {
   const np = shown();
-  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.track}`;
+  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.track}|${!!np.seek}`;
   if (shape !== dockShape) {
     dockShape = shape;
     keepFocus(dock, () => {
@@ -419,8 +421,10 @@ function renderDock(): void {
           <span class="vg-dock__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
             ${np.duration ? `<span class="vg-bar vg-bar--dock"><i data-np-bar></i></span>` : `<span class="vg-dock__live"><i></i>Direkte</span>`}</span>
           <span class="vg-dock__time" data-np-time></span></button>
+          ${np.seek ? seekButton(-10, "back", "vg-dock__btn") : ""}
           <button class="vg-dock__btn vg-dock__btn--main" type="button" data-nav data-key="toggle" data-toggle
             aria-label="${np.state === "paused" ? "Spill" : "Pause"}">${np.state === "paused" ? I.play : I.pause}</button>
+          ${np.seek ? seekButton(10, "fwd", "vg-dock__btn") : ""}
           ${np.duration ? `<button class="vg-dock__btn" type="button" data-nav data-key="next" data-next aria-label="Neste">${I.next}</button>` : ""}
           ${volumeControl("vol")}`;
     });
@@ -432,6 +436,11 @@ function renderDock(): void {
   }
   tick();
 }
+
+/** Ten seconds back or forward, for a story (a podcast, a hørespill, a book). Keys: , and . */
+const seekButton = (by: -10 | 10, key: string, cls: string) =>
+  `<button class="${cls} vg-seek" type="button" data-nav data-key="${cls === "vg-dock__btn" ? "" : "s:"}${key}" data-seek="${by}"
+    aria-label="${by < 0 ? "Ti sekunder tilbake" : "Ti sekunder fram"}">${by < 0 ? I.back10 : I.fwd10}<kbd>${by < 0 ? "," : "."}</kbd></button>`;
 
 function tick(): void {
   const np = shown();
@@ -494,6 +503,17 @@ function togglePause(): void {
   state.polledAt = Date.now();
   renderDock();
   void api.playPause().then(() => setTimeout(() => void poll(), 500));
+}
+
+/** , and . — the clock moves at once, and the speaker follows. Nothing happens on a song or a station. */
+function stepStory(by: -10 | 10): void {
+  if (state.hope && Date.now() < state.hope.until) return;
+  const to = stepIn(state.np, elapsedNow(state.np, state.polledAt, Date.now()), by);
+  if (to === null) return;
+  state.np = { ...state.np, elapsed: to };
+  state.polledAt = Date.now();
+  tick();
+  void api.seek(by).then(() => setTimeout(() => void poll(), 900));
 }
 
 function next(): void {
@@ -848,13 +868,14 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
   if (t.dataset.wakeSrc !== undefined) return chooseWake({ source: t.dataset.wakeSrc || null });
   if (t.dataset.volBy) return setStep(Number(t.dataset.volBy));
   if (t.dataset.takeDown) return takeRecordDown(t.dataset.takeDown);
+  if (t.dataset.seek) return stepStory(t.dataset.seek === "-10" ? -10 : 10);
   if (t.dataset.closeSheet !== undefined) return closeSheet();
   if (t.dataset.detail) { e.stopPropagation(); return openSheet({ kind: "detail", uri: t.dataset.detail }); }
   if (t.dataset.openNow !== undefined) return openSheet({ kind: "now" });
@@ -931,7 +952,7 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   // From the listening scene the first key only brings the wall back — except the ones that
   // answer the music itself, which work from anywhere.
-  if (was === "lytt" && !(e.key === " " || VOL_UP.has(e.key) || VOL_DOWN.has(e.key))) { e.preventDefault(); return; }
+  if (was === "lytt" && !(e.key === " " || e.key === "," || e.key === "." || VOL_UP.has(e.key) || VOL_DOWN.has(e.key))) { e.preventDefault(); return; }
   if (e.key === "Tab") { e.preventDefault(); jumpSection(e.shiftKey); return; }
   if (e.key === "/" || e.key === "s" || e.key === "S") { e.preventDefault(); openPalette(); return; }
   if (e.key === "t" || e.key === "T") { e.preventDefault(); openTema(); return; }
@@ -961,6 +982,7 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
   }
   if (e.key === " ") { e.preventDefault(); togglePause(); return; }
+  if (e.key === "," || e.key === ".") { e.preventDefault(); stepStory(e.key === "," ? -10 : 10); return; }
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
   if (e.key === "Escape") {
@@ -1349,9 +1371,11 @@ function renderSheet(): void {
         <p class="vg-sheet__sub">${esc(np.sub)}</p>
         ${npBlock(np)}
         <div class="vg-sheet__ctl">
-          ${np.duration ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:prev" data-prev aria-label="Forrige">${I.prev}</button>` : ""}
+          ${np.duration && !np.seek ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:prev" data-prev aria-label="Forrige">${I.prev}</button>` : ""}
+          ${np.seek ? seekButton(-10, "back", "vg-dock__btn vg-sheet__btn") : ""}
           <button class="vg-dock__btn vg-dock__btn--main vg-sheet__btn vg-sheet__btn--main" type="button" data-nav data-key="s:toggle" data-toggle data-sheet-first
             aria-label="${np.state === "paused" ? "Spill" : "Pause"}">${np.state === "paused" ? I.play : I.pause}</button>
+          ${np.seek ? seekButton(10, "fwd", "vg-dock__btn vg-sheet__btn") : ""}
           ${np.duration ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:next" data-next aria-label="Neste">${I.next}</button>` : ""}
           ${volumeControl("s:vol")}
         </div>
@@ -1415,6 +1439,7 @@ function sheetKey(e: KeyboardEvent): void {
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === " ") { e.preventDefault(); togglePause(); return; }
+  if (e.key === "," || e.key === ".") { e.preventDefault(); stepStory(e.key === "," ? -10 : 10); return; }
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }

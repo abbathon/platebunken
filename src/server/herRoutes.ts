@@ -18,6 +18,7 @@ import { withdraw } from "../store/crate.ts";
 import type { Profile } from "../store/profiles.ts";
 import { homeFor } from "./home.ts";
 import { body, json } from "./http.ts";
+import { seekPosition } from "./nowPlaying.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean => route === "/api/unpin";
@@ -37,7 +38,10 @@ export interface HerCtx {
   ma: () => Promise<(Pick<MassClient, "command" | "queue"> & Partial<Pick<MassClient, "player">>) | null>;
 }
 
-const MINE = new Set(["POST /api/unpin"]);
+const MINE = new Set(["POST /api/unpin", "POST /api/speaker/seek"]);
+
+/** One step in a story: `,` and `.` on her keyboard. */
+const SEEK_STEP_SEC = 10;
 
 /** true when the request was one of these routes and has been answered. */
 export async function handleHer(c: HerCtx): Promise<boolean> {
@@ -55,6 +59,34 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     const uri = String((await body(req)).uri ?? "");
     if (!uri) { json(res, 400, { ok: false, error: "no album uri" }); return true; }
     json(res, 200, { ok: withdraw(db, profile.id, uri) });
+    return true;
+  }
+
+  /**
+   * Ten seconds back or forward in a podcast, a hørespill or an audiobook, and in nothing else
+   * (nowPlaying.ts `isStory`): a song is a thing you let run, and a station has no "back".
+   *
+   * One command, `player_queues/seek` with the queue and an absolute `position` in seconds,
+   * read from Music Assistant's own source for 2.9.9 and 2.10.15
+   * (controllers/player_queues: `seek(queue_id, position)`), which refuses a position past the
+   * item's duration. Absolute and not MA's relative `player_queues/skip`, because that one adds
+   * to the queue's `elapsed_time` snapshot, which does not tick (ma/types.ts): pressed twenty
+   * seconds after MA last reported, "ten back" would land thirty back.
+   */
+  if (route === "/api/speaker/seek") {
+    const by = (await body(req)).by;
+    if (by !== SEEK_STEP_SEC && by !== -SEEK_STEP_SEC) { json(res, 400, { ok: false, error: "by must be 10 or -10" }); return true; }
+    const out = c.player();
+    const client = out ? await c.ma() : null;
+    const position = client ? seekPosition(client.queue(out), Date.now() / 1000, by) : null;
+    if (!client || position === null) { json(res, 200, { ok: false }); return true; }
+    try {
+      await client.command("player_queues/seek", { queue_id: out, position });
+      json(res, 200, { ok: true, position });
+    } catch (e) {
+      console.error(`[speaker] seek: ${(e as Error).message}`);
+      json(res, 200, { ok: false });
+    }
     return true;
   }
   return false;
