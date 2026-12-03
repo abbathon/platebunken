@@ -11,24 +11,47 @@
 # Devices are looked for every {{ kiosk_studio_rescan_seconds }} s, so a pad plugged in after boot appears by itself and one
 # pulled out is simply dropped.
 #
+# EVERY USB MIDI CABLE IS READ. A USB device's cables are subdevices of one raw MIDI node, not
+# nodes of their own (the JP-MINI has three, and sends each pad hit on two of them:
+# docs/research/12-jp1-midi.md §1). Opening /dev/snd/midiC<c>D<d> gives the first input
+# subdevice nobody has open, and once none is left a non-blocking open fails with EBUSY (Linux
+# sound/core/rawmidi.c, assign_substream and snd_rawmidi_open). So each node is opened until
+# EBUSY, and SNDRV_RAWMIDI_IOCTL_INFO on each descriptor says which subdevice it got. The page
+# de-duplicates a hit that arrives on two cables of one card (src/ui/src/studio/midi.ts).
+#
+# An input subdevice has one reader at a time. Anything subscribed to the device through the
+# ALSA sequencer (snd-seq-midi opens the raw input for it) takes it from us, which is what
+# WirePlumber's MIDI bridge does: the audio role turns that bridge off while the studio is on
+# (roles/audio/tasks/pipewire.yml). A cable held by someone else is logged once and tried
+# again at every scan.
+#
 # Frames to the page:
 #   binary, 4 bytes, one per MIDI message:
-#     byte 0     device index (stable while the device stays plugged in)
+#     byte 0     cable index (stable while the device stays plugged in)
 #     bytes 1-3  status, data1, data2 — data2 is 0 for program change and channel pressure.
 #                A note-on with velocity 0 arrives as a note-off (0x8n, note, 0).
-#   text, JSON, on connect and whenever a device comes or goes:
-#     {"devices": [{"index": 0, "id": "<ALSA card id>", "name": "<card name>"}, ...]}
+#   text, JSON, on connect and whenever a cable comes or goes — one entry per cable:
+#     {"devices": [{"index": 0, "id": "<card id>-<device>-<subdevice>", "card": "<card id>",
+#                   "device": 0, "subdevice": 0, "name": "<card name>", "port": "<cable name>"}, ...]}
 #
 # SysEx, system common and real-time bytes (clock, start/stop, active sensing) are dropped.
 #
+# A page that has stopped reading gets no backlog of hits (a drum that sounds seconds late is
+# worse than one that does not sound), but it never loses a note-off: see Outbox.
+#
 # Standard library only. tests/test_studio_midi.py loads this file, so it must stay free of
 # template tags other than plain {{ '{{ variable }}' }} substitutions, and do nothing on import.
-import asyncio, base64, glob, hashlib, json, os, re, sys
+import asyncio, base64, errno, fcntl, glob, hashlib, json, os, re, struct, sys
 
 PORT = {{ kiosk_studio_port }}
 ORIGIN = "{{ kiosk_origin }}"
 RESCAN_S = {{ kiosk_studio_rescan_seconds }}
 READ_SIZE = 256
+# No device has this many cables; it only stops a misbehaving node being opened for ever.
+MAX_CABLES = 16
+# What may wait in a page's socket before it counts as stuck.
+BACKLOG_BYTES = 64_000
+DRAIN_S = 0.05
 
 
 # ── the parser: bytes in, complete channel messages out ──────────────────────────────────
@@ -98,7 +121,7 @@ def log(msg):
 
 
 def card_info(path):
-    """(id, name) of the ALSA card a /dev/snd/midiC<card>D<dev> belongs to."""
+    """(card id, card name, device number) of the ALSA card a /dev/snd/midiC<card>D<dev> is on."""
     m = re.search(r"midiC(\d+)D(\d+)$", path)
     card = m.group(1) if m else "?"
     try:
@@ -114,83 +137,156 @@ def card_info(path):
                 break
     except OSError:
         pass
-    if m and m.group(2) != "0":
-        cid, name = f"{cid}-{m.group(2)}", f"{name} ({m.group(2)})"
-    return cid, name
+    return cid, name, int(m.group(2)) if m else 0
+
+
+# struct snd_rawmidi_info (include/uapi/sound/asound.h): device, subdevice, stream, card, flags,
+# id[64], name[80], subname[32], subdevices_count, subdevices_avail, reserved[64].
+RAWMIDI_INFO = struct.Struct("=IIiiI64s80s32sII64s")
+# _IOR('W', 0x01, struct snd_rawmidi_info)
+RAWMIDI_IOCTL_INFO = (2 << 30) | (RAWMIDI_INFO.size << 16) | (ord("W") << 8) | 0x01
+RAWMIDI_STREAM_INPUT = 1
+
+
+def cable_info(fd):
+    """(card, device, subdevice, cable name, cables on the device) of an open raw MIDI input,
+    or None if the kernel will not say."""
+    buf = bytearray(RAWMIDI_INFO.size)
+    struct.pack_into("=i", buf, 8, RAWMIDI_STREAM_INPUT)
+    try:
+        fcntl.ioctl(fd, RAWMIDI_IOCTL_INFO, buf)
+    except OSError:
+        return None
+    device, sub, _, card, _, _, _, subname, count, _, _ = RAWMIDI_INFO.unpack(buf)
+    return card, device, sub, subname.split(b"\0", 1)[0].decode("utf-8", "replace"), count
+
+
+class Cable:
+    def __init__(self, fd, index, path, cid, name, device, sub, port):
+        self.fd, self.index, self.path = fd, index, path
+        self.card, self.name, self.device, self.sub, self.port = cid, name, device, sub, port
+        self.parser = MidiParser()
+
+    @property
+    def id(self):
+        return f"{self.card}-{self.device}-{self.sub}"
+
+    def entry(self):
+        return {"index": self.index, "id": self.id, "card": self.card, "device": self.device,
+                "subdevice": self.sub, "name": self.name, "port": self.port}
 
 
 class Devices:
-    def __init__(self, loop, send):
+    """Every input cable of every raw MIDI node, kept open. The I/O is injectable for the tests."""
+
+    def __init__(self, loop, send, opener=os.open, info=cable_info, glob=glob.glob, close=os.close):
         self.loop, self.send = loop, send
-        self.open = {}        # path -> (fd, index, parser, id, name)
-        self.failed = {}      # path -> errno last seen, so a busy device is logged once
+        self.opener, self.info, self.glob, self.close = opener, info, glob, close
+        self.cables = {}      # fd -> Cable
+        self.total = {}       # path -> how many cables the kernel says the node has
+        self.said = {}        # path -> what was last logged about it, so it is logged once
 
     def free_index(self):
-        used = {v[1] for v in self.open.values()}
+        used = {c.index for c in self.cables.values()}
         return next(i for i in range(256) if i not in used)
 
     def listing(self):
-        return json.dumps({"devices": [{"index": i, "id": cid, "name": name}
-                                       for _, i, _, cid, name in sorted(self.open.values(), key=lambda v: v[1])]})
+        return json.dumps({"devices": [c.entry() for c in sorted(self.cables.values(), key=lambda c: c.index)]})
+
+    def mine(self, path):
+        return [c for c in self.cables.values() if c.path == path]
+
+    def say(self, path, msg):
+        if self.said.get(path) != msg:
+            self.said[path] = msg
+            log(f"{path}: {msg}")
 
     def scan(self):
         changed = False
-        present = set(glob.glob("/dev/snd/midiC*D*"))
-        for path in list(self.open):
-            if path not in present:
-                self.drop(path, "gone")
+        present = set(self.glob("/dev/snd/midiC*D*"))
+        for c in list(self.cables.values()):
+            if c.path not in present:
+                self.drop(c, "gone")
                 changed = True
-        for path in sorted(present - set(self.open)):
-            try:
-                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-            except OSError as e:
-                if self.failed.get(path) != e.errno:
-                    # EBUSY usually means something else holds the input, e.g. PipeWire's MIDI
-                    # bridge through the ALSA sequencer. Retried every scan.
-                    log(f"{path}: {os.strerror(e.errno)}")
-                    self.failed[path] = e.errno
-                continue
-            self.failed.pop(path, None)
-            cid, name = card_info(path)
-            index = self.free_index()
-            self.open[path] = (fd, index, MidiParser(), cid, name)
-            self.loop.add_reader(fd, self.readable, path)
-            log(f"{path}: device {index}, {name}")
-            changed = True
+        for path in set(self.total) | set(self.said):
+            if path not in present:
+                self.total.pop(path, None)
+                self.said.pop(path, None)
+        for path in sorted(present):
+            changed = self.open_cables(path) or changed
         if changed:
             self.send(self.listing())
 
-    def readable(self, path):
-        fd, index, parser, _, _ = self.open[path]
+    def open_cables(self, path):
+        """Open the node until the kernel has no free input cable left. True if any was opened."""
+        opened = False
+        while True:
+            have = len(self.mine(path))
+            if have >= self.total.get(path, MAX_CABLES):
+                break
+            try:
+                fd = self.opener(path, os.O_RDONLY | os.O_NONBLOCK)
+            except OSError as e:
+                total = self.total.get(path)
+                if e.errno != errno.EBUSY:
+                    self.say(path, os.strerror(e.errno))
+                elif total and have < total:
+                    self.say(path, f"reading {have} of {total} cables; something else holds the rest")
+                elif not have:
+                    # Usually PipeWire's MIDI bridge, through the ALSA sequencer.
+                    self.say(path, "busy: something else is reading it")
+                break
+            cid, name, device = card_info(path)
+            got = self.info(fd)
+            if got:
+                _, device, sub, port, total = got
+                if total:
+                    self.total[path] = min(total, MAX_CABLES)
+            else:
+                sub, port = have, ""
+            if any(c.sub == sub for c in self.mine(path)):
+                # The kernel never hands one subdevice out twice; if it seems to, stop here
+                # rather than read the same cable under two names.
+                self.close(fd)
+                break
+            cable = Cable(fd, self.free_index(), path, cid, name, device, sub, port)
+            self.cables[fd] = cable
+            self.loop.add_reader(fd, self.readable, fd)
+            self.said.pop(path, None)
+            log(f"{path}: cable {sub} is device {cable.index}, {name} {port}".rstrip())
+            opened = True
+        return opened
+
+    def readable(self, fd):
+        c = self.cables.get(fd)
+        if not c:
+            return
         try:
             chunk = os.read(fd, READ_SIZE)
         except BlockingIOError:
             return
         except OSError as e:
-            self.drop(path, os.strerror(e.errno))
+            self.drop(c, os.strerror(e.errno))
             self.send(self.listing())
             return
         if not chunk:
-            self.drop(path, "closed")
+            self.drop(c, "closed")
             self.send(self.listing())
             return
-        for msg in parser.feed(chunk):
-            self.send(bytes([index]) + msg)
+        for msg in c.parser.feed(chunk):
+            self.send(bytes([c.index]) + msg)
 
-    def drop(self, path, why):
-        fd, index = self.open.pop(path)[:2]
+    def drop(self, c, why):
+        self.cables.pop(c.fd, None)
         try:
-            self.loop.remove_reader(fd)
+            self.loop.remove_reader(c.fd)
         except Exception:
             pass
         try:
-            os.close(fd)
+            self.close(c.fd)
         except OSError:
             pass
-        log(f"{path}: device {index} dropped ({why})")
-
-
-clients = set()
+        log(f"{c.path}: device {c.index} dropped ({why})")
 
 
 def ws_frame(payload):
@@ -207,14 +303,88 @@ def ws_frame(payload):
     return bytes([op, 127]) + n.to_bytes(8, "big") + payload
 
 
+class Outbox:
+    """What one page is sent, and what it is spared while it is not reading.
+
+    A page that keeps up gets every frame at once. One with more than BACKLOG_BYTES waiting is
+    stuck, and piling more onto it would only make every hit sound late when it wakes. So until
+    its socket drains:
+      - a note-on is dropped: a hit that sounds seconds late is worse than one that does not;
+      - a NOTE-OFF IS NEVER DROPPED. It is kept (once per note) and sent before anything else,
+        or the note it ends would drone until the page is reloaded;
+      - a controller, bend or program keeps its newest value only, and so does the device list.
+    """
+
+    def __init__(self, write, buffered):
+        self.write, self.buffered = write, buffered
+        self.listing = None
+        self.values = {}      # (cable, status[, controller]) -> newest frame
+        self.offs = {}        # (cable, status, note) -> the note-off
+
+    @property
+    def pending(self):
+        return bool(self.listing is not None or self.values or self.offs)
+
+    def send(self, payload):
+        if self.buffered() > BACKLOG_BYTES:
+            return self.hold(payload)
+        self.flush()
+        self.write(ws_frame(payload))
+
+    def hold(self, payload):
+        if isinstance(payload, str):
+            self.listing = payload
+            return
+        kind = payload[1] & 0xF0
+        if kind == 0x80:
+            self.offs[payload[:3]] = payload
+        elif kind == 0x90:
+            pass
+        elif kind in (0xA0, 0xB0):
+            self.values[payload[:3]] = payload
+        else:
+            self.values[payload[:2]] = payload
+
+    def flush(self):
+        if not self.pending or self.buffered() > BACKLOG_BYTES:
+            return
+        held = ([self.listing] if self.listing is not None else []) + list(self.values.values()) + list(self.offs.values())
+        self.listing, self.values, self.offs = None, {}, {}
+        for payload in held:
+            self.write(ws_frame(payload))
+
+
+clients = {}          # writer -> Outbox
+draining = False
+
+
 def broadcast(payload):
-    if not clients:
+    for box in list(clients.values()):
+        box.send(payload)
+    drain_later()
+
+
+def drain_later():
+    """While a page holds anything back, look again shortly: a note-off must not wait for the next hit."""
+    global draining
+    if draining or not any(b.pending for b in clients.values()):
         return
-    data = ws_frame(payload)
-    for w in list(clients):
-        if w.transport.get_write_buffer_size() > 64_000:
-            continue                       # a stuck page does not get a backlog
-        w.write(data)
+    draining = True
+    asyncio.get_running_loop().call_later(DRAIN_S, drain)
+
+
+def drain():
+    global draining
+    draining = False
+    for box in list(clients.values()):
+        box.flush()
+    drain_later()
+
+
+def may_connect(headers):
+    """A WebSocket upgrade from the kiosk's own page, and from nothing else. Not "null", which is
+    what a sandboxed frame or a file: page sends, and so says nothing about who is asking."""
+    return bool(headers.get("sec-websocket-key")) and headers.get("origin") == ORIGIN
 
 
 async def serve(reader, writer, devices):
@@ -225,21 +395,21 @@ async def serve(reader, writer, devices):
         return
     headers = {k.strip().lower(): v.strip() for k, _, v in
                (line.partition(":") for line in head.split("\r\n")[1:] if ":" in line)}
-    key = headers.get("sec-websocket-key")
-    if not key or headers.get("origin") not in (ORIGIN, "null"):
+    if not may_connect(headers):
         writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
         writer.close()
         return
+    key = headers["sec-websocket-key"]
     accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
     writer.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
                  b"Sec-WebSocket-Accept: " + accept + b"\r\n\r\n")
     writer.write(ws_frame(devices.listing()))
-    clients.add(writer)
+    clients[writer] = Outbox(writer.write, writer.transport.get_write_buffer_size)
     try:
         while await reader.read(1024):     # the page sends nothing; this just notices it leaving
             pass
     finally:
-        clients.discard(writer)
+        clients.pop(writer, None)
         writer.close()
 
 

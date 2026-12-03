@@ -50,10 +50,13 @@
       failed_when: false
       changed_when: true
 
-    - name: PipeWire's clock drop-in goes
+    - name: PipeWire's clock drop-in and WirePlumber's MIDI drop-in go
       ansible.builtin.file:
-        path: /etc/pipewire/pipewire.conf.d/50-platebunken.conf
+        path: "{{ item }}"
         state: absent
+      loop:
+        - /etc/pipewire/pipewire.conf.d/50-platebunken.conf
+        - /etc/wireplumber/wireplumber.conf.d/50-platebunken-studio.conf
 
     - name: Did the pipewire path turn on lingering?
       ansible.builtin.stat:

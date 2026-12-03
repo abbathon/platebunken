@@ -109,10 +109,23 @@ them too, `apt purge pipewire-pulse wireplumber pipewire-jack` afterwards.
 Off by default. `kiosk_studio: true` installs `platebunken-studio.py` and its system service: it
 reads the USB pads and keyboard from `/dev/snd/midiC*D*` (looking again every
 `kiosk_studio_rescan_seconds`, so hot-plug works) and sends each MIDI message to the page as a
-4-byte binary frame (device index, status, data1, data2) on `ws://127.0.0.1:kiosk_studio_port`
-(8787), checking the Origin like the visualiser feed. The Chromium policy allows that address
-only while it is on. `false` stops and removes it again. The parser is tested against the
-template itself:
+4-byte binary frame (cable index, status, data1, data2) on `ws://127.0.0.1:kiosk_studio_port`
+(8787). Only the kiosk's own origin may connect. The Chromium policy allows that address only
+while it is on. `false` stops and removes it again.
+
+It reads **every USB MIDI cable** of a device: cables are subdevices of one raw MIDI node, so the
+helper opens each node until the kernel says EBUSY. Its log (`journalctl -u platebunken-studio`)
+names each cable it got, and says once if something else holds one.
+
+Set `kiosk_studio` in `group_vars/kiosk.yml` or the host's `host_vars`, and apply the `audio` tag
+with it: under `audio_stack: pipewire` the audio role then writes
+`/etc/wireplumber/wireplumber.conf.d/50-platebunken-studio.conf`, which turns off WirePlumber's
+ALSA MIDI monitor (`monitor.alsa-midi`) and restarts WirePlumber (the sound drops out for a
+moment). Without that, WirePlumber's MIDI bridge can hold the pads' input and the helper gets
+nothing. To check on the kiosk: `wpctl status` shows no `Midi-Bridge`, and the helper's log says
+it reads every cable rather than "something else holds the rest".
+
+The parser, the cables and the send queue are tested against the template itself:
 
 ```
 python3 -I -m unittest discover -s ansible/roles/kiosk/tests -v

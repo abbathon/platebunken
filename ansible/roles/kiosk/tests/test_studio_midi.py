@@ -1,10 +1,12 @@
-"""The studio helper's MIDI parser, tested against the deployed template itself.
+"""The studio helper's MIDI parser, cables and send queue, tested against the deployed template itself.
 
     python3 -I -m unittest discover -s ansible/roles/kiosk/tests -v
 
 The template is loaded as a module with its {{ ... }} placeholders replaced by literals, so
 what is tested is what Ansible installs. Standard library only.
 """
+import errno
+import json
 import pathlib
 import re
 import types
@@ -17,13 +19,14 @@ def load():
     src = TEMPLATE.read_text()
     if "{%" in src:
         raise AssertionError("platebunken-studio.py.j2 must not use {% %} blocks; the tests load it as Python")
-    src = re.sub(r"\{\{[^}]*\}\}", "0", src)
+    src = re.sub(r"\{\{[^}]*\}\}", "0", src)   # ORIGIN becomes "0", the port 0
     mod = types.ModuleType("platebunken_studio")
     exec(compile(src, str(TEMPLATE), "exec"), mod.__dict__)
     return mod
 
 
 studio = load()
+studio.log = lambda _msg: None   # the helper logs every cable it opens; not here
 
 
 def feed(*chunks):
@@ -111,6 +114,214 @@ class Frames(unittest.TestCase):
     def test_long_text_frame(self):
         f = studio.ws_frame("x" * 300)
         self.assertEqual(f[:4], bytes([0x81, 126, 1, 44]))
+
+
+class FakeLoop:
+    def __init__(self):
+        self.readers = {}
+
+    def add_reader(self, fd, fn, *args):
+        self.readers[fd] = (fn, args)
+
+    def remove_reader(self, fd):
+        self.readers.pop(fd, None)
+
+
+class FakeAlsa:
+    """Raw MIDI nodes as the kernel hands them out (sound/core/rawmidi.c, assign_substream):
+    each open of a node takes the first input subdevice nobody has open, and when none is
+    left a non-blocking open fails with EBUSY."""
+
+    def __init__(self, nodes, taken=()):
+        self.nodes = dict(nodes)          # path -> number of cables (input subdevices)
+        self.held = {}                    # fd -> (path, subdevice)
+        self.taken = set(taken)           # (path, subdevice) held by another program
+        self.closed = []
+        self.next_fd = 100
+        self.with_info = True
+
+    def glob(self, _pattern):
+        return list(self.nodes)
+
+    def opener(self, path, _flags):
+        busy = {s for (p, s) in self.held.values() if p == path} | {s for (p, s) in self.taken if p == path}
+        free = [s for s in range(self.nodes[path]) if s not in busy]
+        if not free:
+            raise OSError(errno.EBUSY, "busy")
+        self.next_fd += 1
+        self.held[self.next_fd] = (path, free[0])
+        return self.next_fd
+
+    def info(self, fd):
+        if not self.with_info:
+            return None
+        path, sub = self.held[fd]
+        card, device = (int(n) for n in re.search(r"midiC(\d+)D(\d+)$", path).groups())
+        return card, device, sub, f"cable {sub + 1}", self.nodes[path]
+
+    def close(self, fd):
+        self.closed.append(fd)
+        self.held.pop(fd, None)
+
+    def devices(self, sent):
+        return studio.Devices(FakeLoop(), sent.append, opener=self.opener, info=self.info,
+                              glob=self.glob, close=self.close)
+
+
+def listing(sent):
+    return json.loads([s for s in sent if isinstance(s, str)][-1])["devices"]
+
+
+class Cables(unittest.TestCase):
+    def test_every_cable_of_a_device_is_opened(self):
+        # The JP-MINI has three USB MIDI cables: three subdevices of ONE rawmidi node.
+        alsa, sent = FakeAlsa({"/dev/snd/midiC2D0": 3}), []
+        d = alsa.devices(sent)
+        d.scan()
+        got = listing(sent)
+        self.assertEqual([(x["device"], x["subdevice"]) for x in got], [(0, 0), (0, 1), (0, 2)])
+        self.assertEqual(len({x["index"] for x in got}), 3)
+        self.assertEqual(len({x["card"] for x in got}), 1, "all three say which card they are cables of")
+
+    def test_the_id_names_card_device_and_subdevice(self):
+        alsa, sent = FakeAlsa({"/dev/snd/midiC2D0": 2, "/dev/snd/midiC2D1": 1}), []
+        alsa.devices(sent).scan()
+        got = listing(sent)
+        card = got[0]["card"]
+        self.assertEqual([x["id"] for x in got], [f"{card}-0-0", f"{card}-0-1", f"{card}-1-0"])
+        self.assertEqual(got[1]["port"], "cable 2")
+
+    def test_a_second_scan_opens_nothing_twice(self):
+        alsa, sent = FakeAlsa({"/dev/snd/midiC2D0": 3}), []
+        d = alsa.devices(sent)
+        d.scan()
+        n = len(sent)
+        d.scan()
+        self.assertEqual(len(alsa.held), 3)
+        self.assertEqual(len(sent), n, "nothing changed, so nothing is announced")
+
+    def test_a_cable_someone_else_holds_is_picked_up_when_it_is_let_go(self):
+        # WirePlumber's MIDI bridge (through the sequencer) holding cable 0 leaves us the rest.
+        alsa, sent = FakeAlsa({"/dev/snd/midiC2D0": 2}, taken=[("/dev/snd/midiC2D0", 0)]), []
+        d = alsa.devices(sent)
+        d.scan()
+        self.assertEqual([x["subdevice"] for x in listing(sent)], [1])
+        alsa.taken.clear()
+        d.scan()
+        self.assertEqual(sorted(x["subdevice"] for x in listing(sent)), [0, 1])
+
+    def test_without_the_info_ioctl_cables_are_numbered_in_the_order_opened(self):
+        alsa, sent = FakeAlsa({"/dev/snd/midiC1D0": 2}), []
+        alsa.with_info = False
+        alsa.devices(sent).scan()
+        self.assertEqual([x["subdevice"] for x in listing(sent)], [0, 1])
+
+    def test_a_device_pulled_out_closes_all_its_cables(self):
+        alsa, sent = FakeAlsa({"/dev/snd/midiC2D0": 3, "/dev/snd/midiC3D0": 1}), []
+        d = alsa.devices(sent)
+        d.scan()
+        del alsa.nodes["/dev/snd/midiC2D0"]
+        d.scan()
+        self.assertEqual(len(alsa.closed), 3)
+        self.assertEqual(len(listing(sent)), 1)
+
+    def test_a_runaway_node_is_not_opened_forever(self):
+        alsa, sent = FakeAlsa({"/dev/snd/midiC2D0": 1000}), []
+        alsa.with_info = False
+        alsa.devices(sent).scan()
+        self.assertEqual(len(alsa.held), studio.MAX_CABLES)
+
+    def test_the_info_struct_is_the_kernels_size(self):
+        # struct snd_rawmidi_info (include/uapi/sound/asound.h) is 268 bytes, and the ioctl is
+        # _IOR('W', 0x01, struct snd_rawmidi_info).
+        self.assertEqual(studio.RAWMIDI_INFO.size, 268)
+        self.assertEqual(studio.RAWMIDI_IOCTL_INFO, 0x810C5701)
+
+
+class FakePage:
+    """A page's socket: what was written to it, and how much of that is still waiting."""
+
+    def __init__(self):
+        self.frames, self.waiting = [], 0
+
+    def write(self, data):
+        self.frames.append(data)
+
+    def buffered(self):
+        return self.waiting
+
+    def payloads(self):
+        return [f[2:] for f in self.frames]
+
+
+ON, OFF, CC = (lambda n, v=100: bytes([0, 0x90, n, v])), (lambda n: bytes([0, 0x80, n, 0])), (lambda c, v: bytes([0, 0xB0, c, v]))
+
+
+class Backlog(unittest.TestCase):
+    def box(self):
+        page = FakePage()
+        return page, studio.Outbox(page.write, page.buffered)
+
+    def test_a_page_that_keeps_up_gets_every_frame_in_order(self):
+        page, box = self.box()
+        for m in (ON(60), OFF(60), CC(70, 5)):
+            box.send(m)
+        self.assertEqual(page.payloads(), [ON(60), OFF(60), CC(70, 5)])
+
+    def test_a_backlogged_page_never_loses_a_note_off(self):
+        page, box = self.box()
+        box.send(ON(60))
+        page.waiting = studio.BACKLOG_BYTES + 1
+        box.send(OFF(60))
+        box.send(ON(62))
+        box.send(OFF(62))
+        self.assertEqual(page.payloads(), [ON(60)], "nothing more is piled onto a stuck page")
+        page.waiting = 0
+        box.flush()
+        self.assertEqual(page.payloads(), [ON(60), OFF(60), OFF(62)],
+                         "the note-offs arrive; the hit that would have sounded late does not")
+
+    def test_held_note_offs_go_out_before_anything_new(self):
+        page, box = self.box()
+        page.waiting = studio.BACKLOG_BYTES + 1
+        box.send(OFF(60))
+        page.waiting = 0
+        box.send(ON(60))
+        self.assertEqual(page.payloads(), [OFF(60), ON(60)])
+
+    def test_a_note_off_is_held_once_however_often_it_comes(self):
+        page, box = self.box()
+        page.waiting = studio.BACKLOG_BYTES + 1
+        for _ in range(500):
+            box.send(ON(60))
+            box.send(OFF(60))
+        page.waiting = 0
+        box.flush()
+        self.assertEqual(page.payloads(), [OFF(60)])
+
+    def test_a_backlogged_knob_keeps_its_newest_value_and_the_newest_device_list(self):
+        page, box = self.box()
+        page.waiting = studio.BACKLOG_BYTES + 1
+        box.send('{"devices": [1]}')
+        box.send(CC(70, 1))
+        box.send(CC(70, 9))
+        box.send('{"devices": [2]}')
+        self.assertTrue(box.pending)
+        page.waiting = 0
+        box.flush()
+        self.assertEqual(page.frames, [studio.ws_frame('{"devices": [2]}'), studio.ws_frame(CC(70, 9))])
+        self.assertFalse(box.pending)
+
+
+class Origin(unittest.TestCase):
+    def test_only_the_kiosks_own_page_may_connect(self):
+        ok = {"sec-websocket-key": "x", "origin": studio.ORIGIN}
+        self.assertTrue(studio.may_connect(ok))
+        # "null" is what a sandboxed frame, a file: page or a data: URL sends.
+        self.assertFalse(studio.may_connect({**ok, "origin": "null"}))
+        self.assertFalse(studio.may_connect({**ok, "origin": "http://elsewhere.example"}))
+        self.assertFalse(studio.may_connect({"sec-websocket-key": "x"}))
+        self.assertFalse(studio.may_connect({"origin": studio.ORIGIN}))
 
 
 if __name__ == "__main__":

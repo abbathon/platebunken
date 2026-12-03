@@ -77,6 +77,45 @@
     mode: "0644"
   register: audio_pipewire_conf
 
+# ── the studio's pads are the helper's, not WirePlumber's ──
+# WirePlumber's alsa-midi monitor makes a "Midi-Bridge" node on the ALSA sequencer. Once that
+# bridge is subscribed to a USB MIDI port, snd-seq-midi holds the port's raw input open
+# (sound/core/seq/seq_midi.c, midisynth_subscribe), and a raw MIDI input has one reader: the
+# studio's helper (roles/kiosk, platebunken-studio.py) then gets EBUSY on that cable and the
+# pad is silent. Nothing on the kiosk uses MIDI through PipeWire, so with the studio on the
+# monitor is switched off. `monitor.alsa-midi` is the feature's name in WirePlumber 0.5
+# (docs: daemon/configuration/features; trixie ships 0.5.8). The sound cards are a different
+# monitor (`monitor.alsa`) and are not touched.
+- name: WirePlumber drop-in directory
+  when: audio_studio_midi
+  ansible.builtin.file:
+    path: /etc/wireplumber/wireplumber.conf.d
+    state: directory
+    mode: "0755"
+
+- name: WirePlumber leaves the MIDI devices alone while the studio is on
+  when: audio_studio_midi
+  ansible.builtin.copy:
+    dest: /etc/wireplumber/wireplumber.conf.d/50-platebunken-studio.conf
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/audio (kiosk_studio: true).
+      # The studio's helper reads the USB MIDI devices itself, and a raw MIDI input has one
+      # reader. Without this, WirePlumber's MIDI bridge can hold the pads.
+      wireplumber.profiles = {
+        main = {
+          monitor.alsa-midi = disabled
+        }
+      }
+    mode: "0644"
+  register: audio_wp_midi_on
+
+- name: And has them back when it is off
+  when: not audio_studio_midi
+  ansible.builtin.file:
+    path: /etc/wireplumber/wireplumber.conf.d/50-platebunken-studio.conf
+    state: absent
+  register: audio_wp_midi_off
+
 # ── the kiosk user's session exists from boot ──
 - name: Is the kiosk user already lingering?
   ansible.builtin.stat:
@@ -151,6 +190,15 @@
 - name: A new clock setting needs PipeWire restarted
   when: audio_pipewire_conf.changed and not ansible_check_mode
   ansible.builtin.command: "{{ audio_user_systemctl }} restart pipewire.service wireplumber.service pipewire-pulse.service"
+  changed_when: true
+
+- name: A changed MIDI setting needs WirePlumber restarted
+  # Only WirePlumber, and only when the clock change above has not just restarted it. The
+  # sound drops out for a moment while it brings the card back.
+  when: >-
+    (audio_wp_midi_on.changed or audio_wp_midi_off.changed)
+    and not audio_pipewire_conf.changed and not ansible_check_mode
+  ansible.builtin.command: "{{ audio_user_systemctl }} restart wireplumber.service"
   changed_when: true
 
 # ── squeezelite as the kiosk user's service ──

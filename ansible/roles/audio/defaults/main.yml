@@ -31,3 +31,8 @@ squeezelite_pipewire_device: pipewire
 # device would move the whole default sink instead, and that is the sink the instruments play
 # through too: turning the record down would turn the drums down with it.
 squeezelite_pipewire_mixer: ""
+
+# Whether WirePlumber's ALSA MIDI monitor is switched off (pipewire only), so that the studio's
+# helper is the one reader of the pads and the keyboard (tasks/pipewire.yml). It follows
+# kiosk_studio, which must therefore be set in group_vars or host_vars, like audio_stack.
+audio_studio_midi: "{{ kiosk_studio | default(false) | bool }}"

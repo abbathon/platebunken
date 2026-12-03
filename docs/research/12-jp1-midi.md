@@ -42,6 +42,17 @@ assumed to carry over, **[I]** inferred.
   `/dev/snd/midiC<n>D0` normally opens subdevice 0 and sees each press once. **If our code reads
   every port or sequencer client port, it must de-duplicate** (same message less than 20 ms apart
   on a sibling port) [I].
+- **What the helper does (2026-12-03).** It reads every cable, because in MCP mode a press comes
+  on cable 3 only. Checked in the kernel source (v6.12, `sound/core/rawmidi.c`): each open of the
+  node takes the first input subdevice that nobody has open (`assign_substream`), and a
+  non-blocking open fails with EBUSY when none is left (`snd_rawmidi_open`). So the helper opens
+  the node until EBUSY and asks each descriptor which subdevice it got
+  (`SNDRV_RAWMIDI_IOCTL_INFO`). alsa-lib's `hw:C,D,S` does the same job another way, through
+  `SNDRV_CTL_IOCTL_RAWMIDI_PREFER_SUBDEVICE` on the control device. An input subdevice has one
+  reader: a sequencer subscription opens it too (`seq_midi.c`, `midisynth_subscribe`), which is
+  how WirePlumber's MIDI bridge can take the pads, so the audio role turns that bridge off while
+  the studio is on. The page drops the echo (same message from a sibling cable of the same card
+  within 30 ms). Not yet run against real hardware.
 
 ## 2. Pads: factory note map
 
