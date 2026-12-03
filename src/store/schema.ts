@@ -349,4 +349,32 @@ export const MIGRATIONS: readonly string[] = [
     SELECT RAISE(ABORT, 'open gate: this album is explicit for this profile''s filter');
   END;
   `,
+  /* v8 ─────────────────────────────────────────────────────────────────── */ `
+  -- The studio makes music (plan §9). A chop is the last seconds of a record he was playing,
+  -- cut into sixteen pad sounds: the audio is raw mono s16 at its own rate, the cuts are JSON.
+  -- It never leaves this server. The newest chop is the one on his bank 2; older ones are kept
+  -- only while one of his tracks still plays them (studio.ts removes the rest).
+  CREATE TABLE studio_chop (
+    id         TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL REFERENCES profile(id) ON DELETE CASCADE,
+    made_at    TEXT NOT NULL,
+    rate       INTEGER NOT NULL CHECK (rate BETWEEN 8000 AND 192000),
+    slices     TEXT NOT NULL,
+    pcm        BLOB NOT NULL
+  ) STRICT;
+  CREATE INDEX studio_chop_profile ON studio_chop (profile_id, made_at);
+
+  -- His own tracks: what he played, as timed events, not audio. They are played back by the
+  -- same instruments, so a track is a few kilobytes and the record's audio is never in one.
+  CREATE TABLE studio_track (
+    id         TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL REFERENCES profile(id) ON DELETE CASCADE,
+    made_at    TEXT NOT NULL,
+    chop_id    TEXT REFERENCES studio_chop(id) ON DELETE SET NULL,
+    bpm        REAL NOT NULL,
+    length_s   REAL NOT NULL,
+    events     TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX studio_track_profile ON studio_track (profile_id, made_at);
+  `,
 ];

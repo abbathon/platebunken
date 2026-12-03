@@ -61,6 +61,10 @@ import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
 import { alarmChoice, alarmParent, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
+import {
+  CHOP_MAX_BYTES, TRACK_MAX_S, chopAudio, chopById, clearStudio, currentChop, saveChop, saveTrack, studioCounts, track as studioTrack,
+  tracks as studioTracks, validEvents, validSlices,
+} from "../store/studio.ts";
 
 /**
  * A failure reaching Music Assistant is a 502 and a log line, never an exception that takes
@@ -83,6 +87,8 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
  * profile at all.
  */
 function surfaceOf(route: string): Surface | null {
+  if (route === "/api/studio/admin") return "parent";
+  if (route.startsWith("/api/studio/")) return "child";
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
     || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/lyrics" || route.startsWith("/api/note") || route.startsWith("/api/spill")
@@ -958,6 +964,65 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const payload = await body(req);
         if (speaker.canPlay()) recordGuard.activity(payload.playing === true);
         return json(res, 200, { ok: true });
+      }
+
+      /*
+       * His chop and his tracks (store/studio.ts, plan §9). The chop's audio is the record's own,
+       * cut on the kiosk: it is kept here for him and served back only to his own kiosk.
+       */
+      if (route === "/api/studio/chop" && method === "GET") {
+        return json(res, 200, { chop: currentChop(db, profileId) });
+      }
+      if (route === "/api/studio/chop" && method === "POST") {
+        const q = new URL(req.url ?? "/", "http://x").searchParams;
+        const rate = Number(q.get("rate"));
+        if (!Number.isInteger(rate) || rate < 8000 || rate > 192000) return json(res, 400, { ok: false, error: "rate" });
+        const pcm = await rawBody(req, CHOP_MAX_BYTES);
+        if (!pcm || pcm.length < 2 || pcm.length % 2) return json(res, 400, { ok: false, error: "audio" });
+        let parsed: unknown = null;
+        try { parsed = JSON.parse(q.get("slices") ?? ""); } catch { /* checked below */ }
+        const slices = validSlices(parsed, pcm.length / 2);
+        if (!slices) return json(res, 400, { ok: false, error: "slices" });
+        return json(res, 200, { ok: true, chop: saveChop(db, profileId, rate, slices, pcm) });
+      }
+      {
+        const m = /^\/api\/studio\/chop\/([\w-]{1,64})\.pcm$/.exec(route);
+        if (m && method === "GET") {
+          const pcm = chopAudio(db, profileId, m[1]!);
+          if (!pcm) return json(res, 404, { ok: false });
+          // A chop never changes once made: its id names one recording.
+          res.writeHead(200, { "content-type": "application/octet-stream", "content-length": pcm.length, "cache-control": "private, max-age=31536000, immutable" });
+          res.end(pcm);
+          return;
+        }
+      }
+      if (route === "/api/studio/tracks" && method === "GET") {
+        return json(res, 200, { tracks: studioTracks(db, profileId) });
+      }
+      if (route === "/api/studio/tracks" && method === "POST") {
+        const t = await body(req, 512 * 1024);
+        const lengthS = Number(t.lengthS), bpm = Number(t.bpm);
+        if (!(lengthS > 0 && lengthS <= TRACK_MAX_S) || !(bpm >= 40 && bpm <= 240)) return json(res, 400, { ok: false, error: "length or tempo" });
+        const events = validEvents(t.events, lengthS);
+        if (!events || events.length === 0) return json(res, 400, { ok: false, error: "events" });
+        const chopId = typeof t.chopId === "string" ? t.chopId : null;
+        return json(res, 200, { ok: true, track: saveTrack(db, profileId, { chopId, bpm, lengthS, events }) });
+      }
+      {
+        const m = /^\/api\/studio\/tracks\/([\w-]{1,64})$/.exec(route);
+        if (m && method === "GET") {
+          const t = studioTrack(db, profileId, m[1]!);
+          if (!t) return json(res, 404, { ok: false });
+          // The chop its bank-2 hits play: the page fetches its audio by id when it is not the current one.
+          return json(res, 200, { track: t, chop: t.chopId ? chopById(db, profileId, t.chopId) : null });
+        }
+      }
+      // The parent's view of it, and the one way to clear it (/admin → Oppsett → Studio).
+      if (route === "/api/studio/admin" && method === "GET") {
+        return json(res, 200, studioCounts(db, profileId));
+      }
+      if (route === "/api/studio/admin" && method === "DELETE") {
+        return json(res, 200, { ok: true, cleared: clearStudio(db, profileId) });
       }
 
       /* ── the speaker ─────────────────────────────────────────────────── */

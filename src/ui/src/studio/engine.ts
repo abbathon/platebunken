@@ -129,21 +129,30 @@ export class StudioEngine {
     else this.knob(e);
   }
 
-  pad(bank: Bank, index: number, velocity: number): void {
-    const hit = this.#kits[bank]?.pads[index];
-    if (!hit || this.#sounding >= MAX_ONE_SHOTS) return;
-    hit(this.#voiceKit(), this.#inst, this.ctx.currentTime, velocityGain(velocity));
+  /** A pad, now — or at `when` (context time), for the loop and a track playing back. */
+  pad(bank: Bank, index: number, velocity: number, when?: number): void {
+    this.padWith(this.#kits[bank], index, velocity, when);
   }
 
-  keyOn(note: number, velocity: number): void {
-    const t = this.ctx.currentTime;
+  /** A pad of a kit that is not on a bank: an old track's chop. */
+  padWith(kit: PadKit | undefined, index: number, velocity: number, when?: number): void {
+    const hit = kit?.pads[index];
+    if (!hit || this.#sounding >= MAX_ONE_SHOTS || this.#closed) return;
+    hit(this.#voiceKit(), this.#inst, Math.max(this.ctx.currentTime, when ?? 0), velocityGain(velocity));
+  }
+
+  keyOn(note: number, velocity: number, when?: number): void {
+    const t = Math.max(this.ctx.currentTime, when ?? 0);
     const voice = this.#keys.start(this.#voiceKit(), this.#inst, note, velocityGain(velocity), t);
     this.#pool.add(note, voice)?.voice.stop(t);
   }
 
-  keyOff(note: number): void {
-    this.#pool.remove(note)?.stop(this.ctx.currentTime);
+  keyOff(note: number, when?: number): void {
+    this.#pool.remove(note)?.stop(Math.max(this.ctx.currentTime, when ?? 0));
   }
+
+  /** The kit on a bank now. */
+  kit(bank: Bank): PadKit { return this.#kits[bank]; }
 
   /**
    * Swap one bank's sounds (samples arriving, or a chop on bank 2). Sounds already ringing finish

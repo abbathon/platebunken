@@ -68,7 +68,7 @@ async function serve(t: { after: (fn: () => void) => void }) {
   const call = async (path: string, opts: { method?: string; body?: unknown; profile?: string; cookie?: string } = {}) => {
     const headers: Record<string, string> = {};
     // The parent's routes take the login (adminSession.ts); the header PIN stands in for it.
-    if (path.startsWith("/api/review") || path === "/api/profiles") headers["x-platebunken-pin"] = PIN;
+    if (path.startsWith("/api/review") || path === "/api/profiles" || path.startsWith("/api/studio/admin")) headers["x-platebunken-pin"] = PIN;
     if (opts.body !== undefined) headers["content-type"] = "application/json";
     if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
     if (opts.cookie) headers.cookie = opts.cookie;
@@ -79,7 +79,7 @@ async function serve(t: { after: (fn: () => void) => void }) {
     const text = await r.text();
     return { status: r.status, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })(), headers: r.headers };
   };
-  return { db, call };
+  return { db, call, base };
 }
 
 /* ── the existing child: nothing he can observe changes ────────────────── */
@@ -330,4 +330,51 @@ test("she records a round and gets her stars; the digest shows the practice; his
   const d = (await call(`/api/review/digest?profile=${SIS}&days=7`)).json;
   assert.deepEqual(d.practice.minutes, { matte: 2 });
   assert.equal((await call("/api/spill/round", { body: { game: "regn", subject: "matte", level: 2, right: 1, asked: 1, seconds: 1 } })).status, 409);
+});
+
+
+/* ── the studio's chop and tracks (plan §9) ─────────────────────────────── */
+
+const SLICES16 = Array.from({ length: 16 }, (_, i) => ({ start: i * 4, end: i * 4 + 4 }));
+
+test("a chop is sent as raw audio, kept for that child, and served back", async (t) => {
+  const { call, base } = await serve(t);
+  const pcm = new Uint8Array(128).fill(3);   // 64 samples
+  const url = `${base}/api/studio/chop?rate=44100&slices=${encodeURIComponent(JSON.stringify(SLICES16))}`;
+  const r = await fetch(url, { method: "POST", body: pcm, headers: { "content-type": "application/octet-stream" } });
+  assert.equal(r.status, 200);
+  const { chop } = await r.json() as { chop: { id: string } };
+  assert.equal((await call("/api/studio/chop")).json.chop.id, chop.id);
+  const back = new Uint8Array(await (await fetch(`${base}/api/studio/chop/${chop.id}.pcm`)).arrayBuffer());
+  assert.deepEqual([...back], [...pcm]);
+  assert.equal((await call("/api/studio/chop", { profile: SIS })).json.chop, null, "not hers");
+  assert.equal((await fetch(`${base}/api/studio/chop/${chop.id}.pcm`, { headers: { "x-platebunken-profile": SIS } })).status, 404);
+});
+
+test("a chop with slices outside its audio, or no rate, is refused", async (t) => {
+  const { base } = await serve(t);
+  const pcm = new Uint8Array(16);
+  const bad = await fetch(`${base}/api/studio/chop?rate=44100&slices=${encodeURIComponent(JSON.stringify(SLICES16))}`, { method: "POST", body: pcm });
+  assert.equal(bad.status, 400);
+  const noRate = await fetch(`${base}/api/studio/chop?slices=[]`, { method: "POST", body: pcm });
+  assert.equal(noRate.status, 400);
+});
+
+test("a track is saved and listed; the parent sees counts and clears it", async (t) => {
+  const { call } = await serve(t);
+  const events = [{ t: 0, k: "pad", b: 0, i: 0, v: 1 }, { t: 0.5, k: "pad", b: 0, i: 1, v: 0.5 }];
+  const saved = await call("/api/studio/tracks", { body: { bpm: 100, lengthS: 2, events, chopId: null } });
+  assert.equal(saved.status, 200);
+  const id = saved.json.track.id;
+  assert.equal((await call("/api/studio/tracks")).json.tracks.length, 1);
+  assert.deepEqual((await call(`/api/studio/tracks/${id}`)).json.track.events, events);
+  assert.equal((await call("/api/studio/tracks", { body: { bpm: 100, lengthS: 2, events: [] } })).status, 400, "an empty track is nothing");
+  assert.deepEqual((await call("/api/studio/admin")).json, { chop: false, tracks: 1 });
+  assert.equal((await call("/api/studio/admin", { method: "DELETE" })).status, 200);
+  assert.equal((await call("/api/studio/tracks")).json.tracks.length, 0);
+});
+
+test("clearing the studio is the parent's: no login, no clear", async (t) => {
+  const { base } = await serve(t);
+  assert.equal((await fetch(`${base}/api/studio/admin`, { method: "DELETE" })).status, 401);
 });

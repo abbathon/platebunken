@@ -686,3 +686,20 @@ Decided:
   crate, without the approval gate (§1 "Recording").
 - JP-1 facts and what to measure on arrival: `docs/research/12-jp1-midi.md`. FOSS to build on:
   `docs/research/13-foss-studio.md`.
+
+### 9a. Built (2026-12-03, `feature/studio-create`)
+
+- Under the cover, two by two: chop, loop, record, his tracks. Under the banks: the grid. All
+  ≥ 76 px, fixed places. No text anywhere; the record key is the machine's one red.
+- One shared bar of sixteen steps (`studio/pattern.ts`): the loop writes into it and the grid
+  edits it, so the grid always shows what the loop plays. Pads only; the keyboard is not looped.
+- A track is events (`studio/pattern.ts` `Take`), stored by the server and played back by the
+  same instruments. A bank-2 hit in a track plays the chop that was on bank 2 when he made it;
+  that chop is kept while any track uses it. Only his part is saved, never the record's audio.
+  Putting his tracks in the crate (played through Music Assistant) needs them rendered to audio
+  first, and is left for later.
+- Chop failing (no record on this kiosk, or the tape is empty) shakes the scissors once. No
+  message, no blame.
+- Tone.js is loaded only with the studio on. Its Recorder is not used (research/13).
+- Not yet tried on the kiosk: the tape (needs squeezelite -v and `kiosk_studio`), the tempo read
+  from real records, and the latency of the loop on the X270.

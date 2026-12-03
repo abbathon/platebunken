@@ -125,8 +125,8 @@ function hitIn(x: Float32Array, h: number): number {
 }
 
 /** One slice as samples, with its fades, ready for an AudioBuffer. */
-export function render(mono: Float32Array, s: Slice, rate: number): Float32Array {
-  const out = mono.slice(s.start, s.end);
+export function render(mono: Float32Array, s: Slice, rate: number): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(mono.subarray(s.start, s.end));
   const fi = Math.min(out.length >> 1, Math.round(FADE_IN_S * rate));
   const fo = Math.min(out.length >> 1, Math.round(FADE_OUT_S * rate));
   for (let i = 0; i < fi; i++) out[i] *= i / fi;
