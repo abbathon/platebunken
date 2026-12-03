@@ -15,7 +15,7 @@ import { StudioEngine } from "./engine.ts";
 import { studioConnection, type StudioConnection } from "./connection.ts";
 import { ActivityReporter } from "./activity.ts";
 import { PAD_MAP, roleOf, withKnobModes, type MidiDevice, type StudioEvent } from "./midi.ts";
-import { micHold, openMic, pickMic, type InputDevice } from "./mic.ts";
+import { MIC_HOLD_MS, micHold, openMic, pickMic, type InputDevice } from "./mic.ts";
 import { createMonitorClient, type MonitorClient, type MonitorFacts } from "./monitor.ts";
 import { setExtraSource } from "../visualiser.ts";
 import { loadSamples } from "./samples.ts";
@@ -68,10 +68,15 @@ export const studioActive = (): boolean => reporter?.active ?? false;
 
 let lastActive = false;
 
-/** "Plata venter" is running: every report says so, and the server pauses the record for it. */
+/**
+ * "Plata venter" is running: the record plays while he plays and waits when he stops. Every
+ * report says so, and between reports a heartbeat does (he may sit still for a long time, and
+ * the server lets a game it has not heard from go: studio.ts, GAME_HOLD_MS).
+ */
 let waitGame = false;
+let waitBeat: ReturnType<typeof setInterval> | null = null;
 
-const sendActivity = (body: { playing: boolean; game?: string }): void => {
+const sendActivity = (body: { playing?: boolean; game?: string }): void => {
   void fetch("/api/studio/activity", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -198,7 +203,13 @@ function hostFor(ui: GameUi): GameHost | null {
     lightRestore: () => post("/api/studio/light", { restore: true }),
     waitGame(on) {
       waitGame = on;
-      if (!on) post("/api/studio/activity", { playing: false, game: "none" });
+      if (waitBeat) { clearInterval(waitBeat); waitBeat = null; }
+      if (on) {
+        // Said at once, so the record waits from the start if he is not playing yet.
+        sendActivity({ playing: studioActive(), game: "venter" });
+        // No `playing`: this only keeps the game's claim alive, it is not a report about him.
+        waitBeat = setInterval(() => sendActivity({ game: "venter" }), MIC_HOLD_MS);
+      } else sendActivity({ playing: false, game: "none" });
     },
     listen,
     devices: () => devices,

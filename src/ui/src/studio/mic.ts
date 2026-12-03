@@ -109,7 +109,7 @@ export function openMic(deps: MicDeps, deviceId: string, onLevel: (rms: number) 
   return stop;
 }
 
-/** Shorter than the server's hold (studio.ts, GAME_HOLD_MS) and its idle timeout. */
+/** How often a game renews its claim on the record. Shorter than the server's hold (studio.ts, GAME_HOLD_MS) and its idle timeout. */
 export const MIC_HOLD_MS = 2000;
 
 export interface MicHoldDeps {

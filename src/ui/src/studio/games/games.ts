@@ -228,7 +228,8 @@ const venter: GameDef = {
   needs: (d) => d.pads || d.keys,
   start(h) {
     // The server pauses the record whenever he stops playing and lets it go when he plays —
-    // he conducts it. Nothing on screen but the record itself, which is the point.
+    // he conducts it (src/server/studio.ts, the guard's `wait`). It waits from the start, until
+    // his first hit. Nothing on screen but the record itself, which is the point.
     h.waitGame(true);
     return { stop() { h.waitGame(false); } };
   },

@@ -138,8 +138,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const studioLight = deps.studioLight ?? createStudioLight(config.haLight);
   /**
    * "Plata venter" (plan §9b), and any game that listens through the microphone: while one
-   * runs, the guard pauses the record whatever the parent's mode, for as long as the page keeps
-   * saying so (studio.ts, `createGameHold`).
+   * runs it decides what the guard does, whatever the parent's mode, for as long as the page
+   * keeps saying so (studio.ts, `createGameHold`). "Plata venter" makes the record wait while he
+   * is NOT playing; a microphone game pauses it for as long as it listens.
    */
   const gameHold = createGameHold();
   /** What the kiosk's studio hears, for /admin's monitor. In memory only. */
@@ -981,10 +982,18 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const payload = await body(req);
         // Only for a game the parent switched on: a page cannot pause the record by naming one.
         const games = loadSettings(db).studioGames;
-        if ((payload.game === "venter" && games.includes("venter"))
-          || (payload.game === "mic" && games.some((g) => STUDIO_MIC_GAMES.includes(g)))) gameHold.claim(Date.now());
-        if (payload.game === "none") gameHold.release();
-        if (speaker.canPlay()) recordGuard.activity(payload.playing === true);
+        if (payload.game === "venter" && games.includes("venter")) gameHold.claim("wait", Date.now());
+        else if (payload.game === "mic" && games.some((g) => STUDIO_MIC_GAMES.includes(g))) gameHold.claim("quiet", Date.now());
+        if (payload.game === "none") {
+          // The game is over: whatever it did to the record is undone now, under the parent's mode.
+          gameHold.release();
+          if (speaker.canPlay()) recordGuard.reset();
+          return json(res, 200, { ok: true });
+        }
+        // A game's heartbeat names the game and says nothing about his hands: it renews the
+        // claim above and is not a report that he stopped.
+        const heartbeat = payload.playing === undefined && typeof payload.game === "string";
+        if (speaker.canPlay() && !heartbeat) recordGuard.activity(payload.playing === true);
         return json(res, 200, { ok: true });
       }
 

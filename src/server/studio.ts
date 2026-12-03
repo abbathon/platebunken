@@ -6,6 +6,8 @@
  *   mix    nothing. The record plays on and the instruments play over it. The default.
  *   duck   the MA player's volume drops by `studioDuckPercent` and comes back when he stops.
  *   pause  the queue pauses, and carries on when he stops.
+ *   wait   not the parent's: a game's ("Plata venter", through `createGameHold`). The record
+ *          plays while he plays and is paused when he stops, so he conducts it.
  *
  * **Duck only means what it says under `audio_stack: pipewire`.** There squeezelite uses
  * software volume on its own PipeWire stream, so the MA volume moves the record and nothing
@@ -48,8 +50,18 @@ export interface Pending {
   paused: boolean;
 }
 
+/**
+ * What the guard does. The parent's three modes, and `wait`, which only a game asks for
+ * ("Plata venter"): the record plays WHILE he plays and waits when he stops — he conducts it.
+ * It is `pause` the other way round.
+ */
+export type GuardMode = StudioRecordMode | "wait";
+
+/** How often a record made to wait is checked for a game that has gone without saying so. */
+export const WAIT_CHECK_MS = 5000;
+
 export interface GuardDeps {
-  settings(): { enabled: boolean; mode: StudioRecordMode; duckPercent: number };
+  settings(): { enabled: boolean; mode: GuardMode; duckPercent: number };
   target(): string;
   /** null when MA does not know the player (it was removed): there is nothing left to undo. */
   player(id: string): Promise<{ state: PlaybackState; volume: number | null } | null>;
@@ -95,11 +107,13 @@ export const GAME_HOLD_MS = 15_000;
  * While a claim holds, the guard's mode is `pause`.
  */
 export function createGameHold() {
-  let until = 0;
+  let until = 0, kind: "quiet" | "wait" = "quiet";
   return {
-    claim(now: number): void { until = now + GAME_HOLD_MS; },
+    /** `quiet`: paused while the game runs (the microphone). `wait`: paused while he is not playing. */
+    claim(k: "quiet" | "wait", now: number): void { kind = k; until = now + GAME_HOLD_MS; },
     release(): void { until = 0; },
-    mode: (parents: StudioRecordMode, now: number): StudioRecordMode => (now < until ? "pause" : parents),
+    mode: (parents: StudioRecordMode, now: number): GuardMode =>
+      now >= until ? parents : kind === "wait" ? "wait" : "pause",
   };
 }
 
@@ -116,6 +130,7 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
   let pending: Pending | null = null;
   let timeout: unknown = null;
   let retry: unknown = null;
+  let waitCheck: unknown = null;
   let chain: Promise<void> = Promise.resolve();
 
   const enqueue = (step: () => Promise<void>) => {
@@ -127,6 +142,7 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
   async function enter(): Promise<void> {
     const s = d.settings();
     if (!s.enabled || s.mode === "mix") return;
+    if (s.mode === "wait") return release();   // he plays: a record made to wait carries on
     if (pending) return;            // still ducked or paused from before: nothing to add
     const id = d.target();
     if (!id) return;
@@ -145,7 +161,43 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
     }
   }
 
+  /**
+   * He stopped. In every mode but `wait` that puts the record back. In `wait` it is the other
+   * way round: now the record is paused, until he plays again or the game is over.
+   */
+  async function leave(): Promise<void> {
+    const s = d.settings();
+    if (!s.enabled || s.mode !== "wait") return release();
+    if (pending) return watch();    // already waiting
+    const id = d.target();
+    if (!id) return;
+    let p;
+    try { p = await d.player(id); } catch (e) { return log(`could not read the player: ${(e as Error).message}`); }
+    if (!p || p.state !== "playing") return;   // nothing playing, nothing to make wait
+    remember({ player: id, volume: null, duckedTo: null, paused: true });
+    try { await d.pause(id); } catch (e) { log(`pause failed: ${(e as Error).message}`); }
+    watch();
+  }
+
+  /**
+   * A record made to wait is waiting for a page to say he plays again. If that page dies, or
+   * the game ends without a word, nobody would: so while it waits, look every WAIT_CHECK_MS
+   * whether the game still holds it, and put it back as soon as it does not.
+   */
+  function watch(): void {
+    cancel(waitCheck);
+    waitCheck = later(() => enqueue(async () => {
+      waitCheck = null;
+      if (!pending) return;
+      const s = d.settings();
+      if (s.enabled && s.mode === "wait") return watch();
+      if (!active) await release();
+    }), WAIT_CHECK_MS);
+  }
+
   async function release(): Promise<void> {
+    cancel(waitCheck);
+    waitCheck = null;
     cancel(retry);
     retry = null;
     const was = pending;
@@ -170,9 +222,10 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
   function goIdle(): void {
     cancel(timeout);
     timeout = null;
-    if (!active) return;
+    const was = active;
     active = false;
-    enqueue(release);
+    // In `wait`, idle is when something happens, whether or not he had played yet.
+    if (was || d.settings().mode === "wait") enqueue(leave);
   }
 
   return {
