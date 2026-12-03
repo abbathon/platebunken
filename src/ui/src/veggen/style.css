@@ -513,6 +513,11 @@ kbd {
 .vg-row__main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 7px 12px 7px 7px; border-radius: 12px; transition: background .15s; }
 .vg-row__art { width: 48px; height: 48px; flex: none; border-radius: 6px; overflow: hidden; }
 .vg-row__art--round { border-radius: 50%; }
+/* a word to search for again: the looking glass where a cover would be */
+.vg-row__art--icon { display: grid; place-items: center; background: color-mix(in oklab, var(--ink) 8%, transparent); }
+.vg-row__art--icon svg { width: 22px; height: 22px; fill: var(--ink-2); }
+.vg-row__main:focus .vg-row__art--icon { background: color-mix(in oklab, var(--pal) 16%, transparent); }
+.vg-row__main:focus .vg-row__art--icon svg { fill: currentColor; }
 .vg-row__art .vg-sleeve--round { padding: 4px; font-size: 11px; }
 .vg-row__txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .vg-row__txt b { font: 600 18px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
