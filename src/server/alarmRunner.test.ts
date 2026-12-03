@@ -181,6 +181,16 @@ test("a press on the volume while it rings ends the fade at that level: no tick 
   assert.equal(runner.ringing(SIS), true, "turning it down is not turning it off");
 });
 
+test("an alarm that only greeted is not something to stop: his first press must not be spent on it", async () => {
+  // No record chosen: "God morgen!" is said once and the room is quiet, though the machine
+  // stays in its ringing phase for the length of a ring.
+  const { did, runner, ringAt } = fixture();
+  await runner.tick(ringAt);
+  assert.deepEqual(did.map((d) => d[0]), ["announce"]);
+  assert.equal(runner.view(SIS).phase, "ringer");
+  assert.equal(runner.ringing(SIS), false);
+});
+
 test("a press on the volume when nothing rings is nothing to the alarm", () => {
   const { runner } = fixture();
   assert.equal(runner.volumePressed(SIS), false);

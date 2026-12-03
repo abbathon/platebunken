@@ -94,6 +94,87 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   - Opening a sheet or the search no longer runs two full-screen filters (a blur behind the
     scrim, a desaturation of the wall) over a wall that is always moving. The scrim is a slightly
     deeper plain veil instead, which looks close and costs an old laptop almost nothing.
+- His crate (kiosk-1), from a review of what the page believes against what the speaker does:
+  - The page shows what is playing, whoever started it. It knew only what had been pressed on
+    it: after a Chromium restart, a reload from /admin, his alarm, or a parent starting a
+    record, sound played with the now-playing bar idle and Pause dead. The speaker is now asked
+    every two seconds whether or not the page holds a record, and a record from his crate is
+    adopted (never anything that is not in his crate). (`src/ui/src/playback.ts`)
+  - A record that ends by itself ends on screen: back to the crate, that sleeve selected.
+    "Nothing playing" used to only remove the progress bar. A record he paused stays paused,
+    also after Music Assistant lets go of a queue that has been paused for 30 s.
+  - Back and forward act only on the sleeve that is playing. With one record playing and
+    another open, forward skipped the playing one and marked the open one as playing.
+  - Play carries on only the record he paused, and only if the speaker is still on it; in
+    every other case it starts the record at his track. It was a play/pause toggle, which
+    resumed whatever queue Music Assistant last held. Pause and play are now two commands
+    (`players/cmd/pause`, `players/cmd/play`), so a belief that is a moment old cannot turn a
+    Pause into a play. New routes `POST /api/speaker/pause` and `/api/speaker/resume`; `play`
+    takes `resume: true` and answers `resumed`. Her wall keeps `/api/speaker/playpause`.
+  - Forward on the last track stops the speaker. Music Assistant's own `next` does nothing
+    there (read in its source, 2.9.9 to 2.10.15), so the page went back to the crate while the
+    sound carried on with every control dead. The end is decided from MA's queue, not the
+    page's list; `POST /api/speaker/next` with `atEnd: "stop"` answers `ended`.
+    (`src/server/transport.ts`)
+  - A record of several discs lights the right row. The list keeps the first of each track
+    number (disc 1), MA's queue has every disc, and the row was found by number: disc 2's
+    first track lit row 1. The row is found by the track's uri; a track that is not on the
+    list lights none. A track is started by its place on the list, not its number minus one.
+    The position answer carries `discNumber`, `queueIndex` and `queueItems`.
+  - Back draws what Music Assistant does: it starts the track over once it is five seconds in,
+    and only steps back before that. The light used to step back every time.
+  - Back, forward, pause and play go through the same latest-wins lane as play: while Music
+    Assistant hangs, one command is in it and only the newest of his other taps is sent.
+  - The approval gate holds where the sound starts. A record withdrawn or blocked while his
+    page still held it played from the open sleeve or the now-playing bar (and was then
+    refused by the play log), and `PUT /api/alarm/choice` took any uri for him.
+    `/api/speaker/play` now asks the play gate for every profile: for him, in his crate now
+    (the play log's own question) and not blocked. Refused: 403. His wall is redrawn when the
+    crate changes, an open sleeve that is no longer his closes, and the frame is never left
+    past the end of a crate that shrank.
+  - A play is written to the play log once the server has taken it, not when he pressed. A
+    press the server refused or never heard was silent in the room and a play in his charts.
+  - The volume blocks show what the room does. They started from VOLUME_START on every load,
+    so after a reload "−" could make it louder. `/api/speaker/config` carries the speaker's
+    `level` and the position answer its `volume`; the page turns it into blocks (the inverse
+    of `levelFor`), at boot and whenever it changes (the parent's phone, the alarm).
+  - A page loaded while the server was away recovers by itself. The speaker's config and the
+    settings were asked for once; missed, every press was silent until the next restart. They
+    are asked for again every ten seconds until they arrive, and a press made meanwhile is
+    sent anyway. Every request the page makes gives up after 8 s, so a server that takes the
+    connection and says nothing shows the sleepy state, not a blank page.
+  - A page that breaks while drawing shows the sleepy state and reloads itself (after 2 s,
+    then 10 s, 1 min, 5 min while it keeps failing). It used to stay empty for good.
+    (`src/ui/src/recover.ts`)
+  - His alarm can be stopped from his screen: while a wake-up record sounds, any press stops
+    it as the wall's Stop does (`POST /api/alarm/stop`), and does nothing else. Volume is the
+    exception: it works as always, and a volume press ends the alarm's fade at that level.
+    The fade set the level again every five seconds for as long as it rang, so turning it
+    down was undone; it also stops by itself once it is up. (Her alarm's fade gets the same.)
+  - A press counts when the finger goes down. Controls acted on `click`, and a button redrawn
+    between down and up (the track changed, a poll) lost the press. Enter and Space work as
+    before; a finger on the track list still acts on the click, so the list can be dragged.
+  - The track list can be paged. The two small chevrons above and below it looked like
+    controls and did nothing, and with a trackpad the tracks past the fold could not be
+    reached. They are two 76 px buttons beside the list now; a press moves it by the rows
+    that fit, less one. The number line also stays inside its column: the like buttons at the
+    end of the rows sat under the shelf rail at 1366 px, where a press on "like" hit a shelf.
+    The titles are shorter for it.
+  - The development pill ("12 in the crate", a theme button) is no longer drawn on the kiosk.
+  - The visualiser's frame loop rests while nothing sounds, instead of clearing a full-screen
+    canvas sixty times a second through every silent hour.
+- Kiosk: the freeze watch no longer calls a page healthy because it answers. A DevTools error
+  reply was read as "no problem", zeroed the strikes and wrote `page_ok 1`. An error reply, no
+  value, another origin (Chromium's own error page, left there when the server was away at
+  load) or the kiosk's page with an empty stage is now a strike and `page_ok 0`; three in a
+  row restart Chromium. A kiosk with `kiosk_extra_urls` is not struck for being on another
+  site. (Kiosk: applied with the Ansible role, not the image.)
+- Kiosk: holding the power button can power off again. `logind-handle-power-key=false` made
+  xfce4-power-manager hold an inhibitor lock on the power key, and logind refuses the long
+  press while it is held (read in both sources; `PowerKeyIgnoreInhibited` does not override
+  that lock). The setting is now true, with xfpm's own action still "nothing", so a short
+  press does nothing and logind's long press (5 s) powers off. Not yet seen on the kiosk:
+  `deploy/RELEASE.md` has the check. (Kiosk: applied with the Ansible role, not the image.)
 
 ## [0.9.16] — 2026-12-03
 
