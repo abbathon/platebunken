@@ -51,7 +51,7 @@ import { machineNow, machinesNow, parseKiosk, parseMachineReport, recordMachine 
 import { assignments, ownerOf, takenMessage } from "./assignments.ts";
 import type { MassClient } from "../ma/client.ts";
 import { HOME_FILE, homeFor } from "./home.ts";
-import { admit, openSearch } from "./openSearch.ts";
+import { admit, openSearchAll } from "./openSearch.ts";
 import { EMPTY_SHELVES } from "./listenShelves.ts";
 import { createPlayGate, type PlayGate } from "./playGate.ts";
 import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenShelves } from "../store/shelves.ts";
@@ -729,7 +729,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (!client) return json(res, 200, { results: [] });
         try {
           const pinned = new Set(crateAlphabetical(db, profileId).map((a) => a.uri));
-          return json(res, 200, { results: await openSearch(db, client, profileId, policy, q, pinned) });
+          // Albums (`results`), songs and artists, each through the gate (openSearch.ts).
+          return json(res, 200, await openSearchAll(db, client, profileId, policy, q, pinned));
         } catch (e) {
           console.error(`[search] ${(e as Error).message}`);
           return json(res, 200, { results: [] });

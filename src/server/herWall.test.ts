@@ -463,3 +463,105 @@ test("his kiosk has no shelves to make: every shelf route is a 403 and nothing i
   }
   assert.deepEqual(wallShelves(db, KID), []);
 });
+
+/* ── search by song and by artist ───────────────────────────────────────── */
+
+const maTrack = (id: string, name: string, albumN: number | null, explicit: boolean | null, artists: string[] = [`Artist${albumN}x`]) => ({
+  item_id: id, provider: "qobuz", uri: `qobuz://track/${id}`, name, track_number: 3, duration: 180,
+  artists: artists.map((a, i) => ({ item_id: `ta${id}${i}`, name: a })),
+  album: albumN === null ? null : { item_id: String(albumN), name: `Title${albumN}x`, uri: `qobuz://album/${albumN}` },
+  metadata: { explicit },
+});
+const maArtist = (n: number) => ({ item_id: `a${n}`, provider: "qobuz", uri: `qobuz://artist/a${n}`, name: `Artist${n}x`, metadata: { images: [image] } });
+
+/**
+ * shown: SongA (album 1, clean, in the answer) and SongF (album 9, clean, fetched).
+ * dropped: SongB explicit itself · SongC on explicit album 2 · SongD by blocked Artist5x ·
+ * SongE on album 8, explicit when fetched · SongG with no album · SongH featuring Artist5x.
+ */
+const SONGS = [
+  maTrack("s1", "SongAx", 1, false), maTrack("s2", "SongBx", 6, true), maTrack("s3", "SongCx", 2, false),
+  maTrack("s4", "SongDx", 5, false), maTrack("s5", "SongEx", 8, false), maTrack("s6", "SongFx", 9, null),
+  maTrack("s7", "SongGx", null, false), maTrack("s8", "SongHx", 6, false, ["Artist6x", "Artist5x"]),
+];
+function withSongs(ma: FakeMa): void {
+  ma.answers["music/search"] = { albums: CATALOGUE, tracks: SONGS, artists: [maArtist(1), maArtist(5), maArtist(6)] };
+  ma.answers["music/item_by_uri"] = (a: Record<string, unknown>) => {
+    if (a.uri === "qobuz://album/8") return maAlbum(8, true);
+    if (a.uri === "qobuz://album/9") return maAlbum(9, false);
+    throw new Error("not found");
+  };
+  ma.answers["music/artists/artist_albums"] = (a: Record<string, unknown>) =>
+    a.item_id === "a1" ? [maAlbum(1, false), maAlbum(2, true, { artists: [{ item_id: "a1", name: "Artist1x" }] }), maAlbum(11, false, { artists: [{ item_id: "a1", name: "Artist1x" }] }), maAlbum(5, false)] : [];
+}
+
+test("Sanger: a song is shown only when neither it nor its album is explicit or blocked", async (t) => {
+  const { ma, call } = await serve(t);
+  withSongs(ma);
+  const r = await call("/api/search?q=song", { profile: SIS });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.tracks.map((x: { title: string }) => x.title), ["SongAx", "SongFx"]);
+  const a = r.json.tracks[0];
+  assert.deepEqual({ uri: a.uri, artist: a.artist, n: a.n, album: a.album.uri, albumTitle: a.album.title }, { uri: "qobuz://track/s1", artist: "Artist1x", n: 3, album: "qobuz://album/1", albumTitle: "Title1x" });
+  assert.match(a.album.cover.sm, /imageproxy/);
+  // The bytes: no dropped song's name or uri, no explicit album, nothing of the blocked artist.
+  for (const gone of ["SongBx", "SongCx", "SongDx", "SongEx", "SongGx", "SongHx", "track/s2", "track/s3", "track/s4", "track/s5", "track/s8", "album/8", "album/2", "Artist5x", "album/5"]) {
+    assert.ok(!r.text.includes(gone), `${gone} left the server`);
+  }
+  assert.deepEqual(r.json.results.map((x: { uri: string }) => x.uri), ["qobuz://album/1", "qobuz://album/3", "qobuz://album/6"], "Album: as before");
+});
+
+test("Enter on a song plays its album from that song: the gate accepts what was shown, and nothing else", async (t) => {
+  const { db, ma, call } = await serve(t);
+  withSongs(ma);
+  await call("/api/search?q=song", { profile: SIS });
+  assert.equal(crateStore.getAlbum(db, "qobuz://album/9"), null, "searching wrote nothing down");
+  // No speaker is configured here, so a play that passes the gate is a 503 and a refused one a 403.
+  const shown = await call("/api/speaker/play", { profile: SIS, body: { uri: "qobuz://album/9", startUri: "qobuz://track/s6", step: 3, steps: 7 } });
+  assert.equal(shown.status, 503);
+  assert.ok(crateStore.getAlbum(db, "qobuz://album/9"), "admitted when she played it");
+  const dropped = await call("/api/speaker/play", { profile: SIS, body: { uri: "qobuz://album/8", startUri: "qobuz://track/s5", step: 3, steps: 7 } });
+  assert.equal(dropped.status, 403);
+  assert.equal(crateStore.getAlbum(db, "qobuz://album/8"), null);
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/8" } })).status, 403);
+});
+
+test("Artister: a blocked artist is not offered; an artist's albums pass the same gate; an artist never shown lists nothing", async (t) => {
+  const { ma, call } = await serve(t);
+  withSongs(ma);
+  const r = await call("/api/search?q=artist", { profile: SIS });
+  assert.deepEqual(r.json.artists.map((a: { name: string; uri: string }) => [a.name, a.uri]), [["Artist1x", "qobuz://artist/a1"], ["Artist6x", "qobuz://artist/a6"]]);
+  assert.match(r.json.artists[0].cover.sm, /imageproxy/);
+
+  const albums = await call(`/api/search/artist?uri=${encodeURIComponent("qobuz://artist/a1")}`, { profile: SIS });
+  assert.equal(albums.status, 200);
+  assert.deepEqual(albums.json.results.map((x: { uri: string }) => x.uri), ["qobuz://album/1", "qobuz://album/11"]);
+  for (const gone of ["album/2", "album/5", "Artist5x"]) assert.ok(!albums.text.includes(gone), `${gone} left the server`);
+  const asked = ma.calls.filter((c) => c.cmd === "music/artists/artist_albums");
+  assert.deepEqual(asked.map((c) => c.args), [{ item_id: "a1", provider_instance_id_or_domain: "qobuz" }]);
+  // What the list showed can be pinned; what it dropped cannot.
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/11" } })).status, 200);
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/2" } })).status, 403);
+
+  // The blocked artist's uri, and one made up: empty, and Music Assistant is not asked.
+  for (const uri of ["qobuz://artist/a5", "qobuz://artist/zz", ""]) {
+    const none = await call(`/api/search/artist?uri=${encodeURIComponent(uri)}`, { profile: SIS });
+    assert.deepEqual(none.json, { results: [] });
+  }
+  assert.equal(ma.calls.filter((c) => c.cmd === "music/artists/artist_albums").length, 1);
+});
+
+test("strict hides an unmarked song; his kiosk gets no songs, no artists and no artist list", async (t) => {
+  const { db, ma, call } = await serve(t);
+  const { setExplicitFilter } = await import("../store/profiles.ts");
+  withSongs(ma);
+  setExplicitFilter(db, SIS, "strict");
+  const r = await call("/api/search?q=song", { profile: SIS });
+  assert.deepEqual(r.json.tracks.map((x: { title: string }) => x.title), ["SongAx"], "SongF is unmarked, and unmarked is not clean");
+  const before = ma.calls.length;
+  const his = await call("/api/search?q=song");
+  assert.equal(his.status, 403);
+  assert.deepEqual(his.json, { results: [] });
+  assert.equal((await call(`/api/search/artist?uri=${encodeURIComponent("qobuz://artist/a1")}`)).status, 403);
+  assert.equal(ma.calls.length, before, "and MA is never asked");
+});

@@ -85,6 +85,11 @@ const state = {
   open: false,
   q: "",
   results: [] as SearchAlbum[],
+  /** The palette's other groups: songs and artists (server/openSearch.ts). */
+  tracks: [] as api.SearchTrack[],
+  artists: [] as api.SearchArtist[],
+  /** Enter on an artist: the palette shows that artist's albums until she types or presses Esc. */
+  artistView: null as { uri: string; name: string; albums: SearchAlbum[]; loading: boolean } | null,
   searching: false,
   /** Her own shelves under the wall (store/wallShelves.ts). */
   own: [] as api.OwnShelf[],
@@ -888,7 +893,7 @@ function openPalette(): void {
     <div class="vg-pal" role="dialog" aria-modal="true" aria-label="Søk">
       <label class="vg-pal__field">${I.search}
         <input id="vg-q" type="text" autocomplete="off" spellcheck="false" enterkeyhint="search"
-          placeholder="Artist, album, kanal eller bok" value="${esc(state.q)}" aria-controls="vg-res">
+          placeholder="Sang, artist, album, kanal eller bok" value="${esc(state.q)}" aria-controls="vg-res">
         <kbd>Esc</kbd>
       </label>
       <div class="vg-pal__res" id="vg-res"></div>
@@ -917,15 +922,18 @@ let inflight: AbortController | null = null;
 function queueSearch(): void {
   clearTimeout(searchTimer);
   const q = state.q.trim();
-  if (!q) { inflight?.abort(); state.results = []; state.searching = false; renderResults(); return; }
+  state.artistView = null;
+  if (!q) { inflight?.abort(); state.results = []; state.tracks = []; state.artists = []; state.searching = false; renderResults(); return; }
   state.searching = true;
   renderResults();
   searchTimer = setTimeout(async () => {
     inflight?.abort();
     const ctl = (inflight = new AbortController());
-    const results = await api.search(q, ctl.signal);
+    const found = await api.search(q, ctl.signal);
     if (ctl.signal.aborted || q !== state.q.trim()) return;
-    state.results = results;
+    state.results = found.albums;
+    state.tracks = found.tracks;
+    state.artists = found.artists;
     state.searching = false;
     renderResults();
   }, 220);
@@ -980,6 +988,54 @@ function resultRow(key: string, uri: string, cover: api.Cover | null, title: str
     </button>${pinBtn}</div>`;
 }
 
+/** An album in the palette: a search result, or one of an artist's albums. */
+function albumRow(r: SearchAlbum): string {
+  // A record already on her wall keeps the wall's copy: that one has the track list.
+  byUri.set(r.uri, { kind: "album", album: albumOnWall(wallAlbums(), r) });
+  const pinBtn = `<button class="vg-pin" type="button" data-key="p:${esc(r.uri)}" data-pin="${esc(r.uri)}"${r.pinned ? " data-on" : ""}>
+    ${r.pinned ? `${I.check}På veggen` : `${I.plus}Fest på veggen`}</button>`;
+  return resultRow(`r:${r.uri}`, r.uri, r.cover, r.title, [r.artist, r.year].filter(Boolean).join(" · "), KIND_NAME.album, pinBtn);
+}
+
+/** Enter on a song: its album plays from that song, and the palette closes as for an album. */
+function playSearchTrack(uri: string): void {
+  const t = state.tracks.find((x) => x.uri === uri);
+  if (!t) return;
+  const album = albumOnWall(wallAlbums(), t.album);
+  byUri.set(album.uri, { kind: "album", album });
+  state.returnTo = wallAlbums().some((a) => a.uri === album.uri) ? `a:${album.uri}` : state.returnTo;
+  play(album.uri, { n: t.n ?? 0, title: t.title, uri: t.uri });
+  keepSearch(state.q);
+  state.q = "";
+  state.results = []; state.tracks = []; state.artists = [];
+  closePalette();
+}
+
+/** Enter on an artist: the palette lists that artist's albums. Esc, or typing, brings the search back. */
+function openArtist(uri: string): void {
+  const a = state.artists.find((x) => x.uri === uri);
+  if (!a) return;
+  const view: NonNullable<typeof state.artistView> = { uri, name: a.name, albums: [], loading: true };
+  state.artistView = view;
+  renderResults();
+  (document.getElementById("vg-q") as HTMLInputElement | null)?.focus();
+  void api.artistAlbums(uri).then((albums) => {
+    if (state.artistView !== view) return;
+    view.albums = albums;
+    view.loading = false;
+    renderResults();
+    if (state.open && albums.length) focus(document.querySelector<HTMLElement>("#vg-res .vg-row__main"));
+  });
+}
+
+function closeArtist(): void {
+  const was = state.artistView;
+  if (!was) return;
+  state.artistView = null;
+  renderResults();
+  focus(document.querySelector<HTMLElement>(`#vg-res [data-key="${CSS.escape(`ar:${was.uri}`)}"]`) ?? document.getElementById("vg-q"));
+}
+
 function renderResults(): void {
   const res = document.getElementById("vg-res");
   if (!res) return;
@@ -987,21 +1043,33 @@ function renderResults(): void {
   const mine = [...state.shelves.radio, ...state.shelves.podcast, ...state.shelves.audiobook].filter((it) => matchesShelf(q, it));
   let html = "";
   if (!q) {
-    html = `<p class="vg-pal__hint">Skriv navnet på en artist, et album, en radiokanal eller en bok.</p>` + suggestions();
+    html = `<p class="vg-pal__hint">Skriv navnet på en sang, en artist, et album, en radiokanal eller en bok.</p>` + suggestions();
+  } else if (state.artistView) {
+    // One artist's albums, each one an album row like any other.
+    const v = state.artistView;
+    html = `<h3 class="vg-pal__h">Album av ${esc(v.name)}</h3>` + (v.albums.length ? v.albums.map(albumRow).join("")
+      : `<p class="vg-pal__hint${v.loading ? " vg-pal__hint--busy" : ""}">${v.loading ? `Leter etter album av ${esc(v.name)} …` : `Fant ingen album av ${esc(v.name)}.`}</p>`);
   } else {
-    const albums = state.results.map((r) => {
-      // A record already on her wall keeps the wall's copy: that one has the track list.
-      byUri.set(r.uri, { kind: "album", album: albumOnWall(wallAlbums(), r) });
-      const pinBtn = `<button class="vg-pin" type="button" data-key="p:${esc(r.uri)}" data-pin="${esc(r.uri)}"${r.pinned ? " data-on" : ""}>
-        ${r.pinned ? `${I.check}På veggen` : `${I.plus}Fest på veggen`}</button>`;
-      return resultRow(`r:${r.uri}`, r.uri, r.cover, r.title, [r.artist, r.year].filter(Boolean).join(" · "), KIND_NAME.album, pinBtn);
-    });
+    const songs = state.tracks.map((t) => `<div class="vg-row">
+      <button class="vg-row__main" type="button" data-key="t:${esc(t.uri)}" data-song-play="${esc(t.uri)}">
+        <span class="vg-row__art">${art(t.album.cover, t.album.title, "small")}</span>
+        <span class="vg-row__txt"><b>${esc(t.title)}</b><small>${esc([t.artist, t.album.title].filter(Boolean).join(" · "))}</small></span>
+        <span class="vg-row__kind">Sang</span>
+      </button><span class="vg-pin vg-pin--none"></span></div>`);
+    const artists = state.artists.map((a) => `<div class="vg-row">
+      <button class="vg-row__main" type="button" data-key="ar:${esc(a.uri)}" data-artist="${esc(a.uri)}">
+        <span class="vg-row__art vg-row__art--round">${art(a.cover, a.name, "small")}</span>
+        <span class="vg-row__txt"><b>${esc(a.name)}</b><small>Se albumene</small></span>
+        <span class="vg-row__kind">Artist</span>
+      </button><span class="vg-pin vg-pin--none"></span></div>`);
+    const albums = state.results.map(albumRow);
     const group = (h: string, rows: string[]) => rows.length ? `<h3 class="vg-pal__h">${h}</h3>${rows.join("")}` : "";
     const kinds = (k: api.ShelfKind) => mine.filter((it) => it.kind === k).map((it) => {
       byUri.set(it.uri, { kind: "listen", item: it });
       return resultRow(`r:${it.uri}`, it.uri, it.cover, it.title, lineFor(it), KIND_NAME[k], `<span class="vg-pin vg-pin--none"></span>`, k === "radio");
     });
-    html = group("Musikk", albums) + group("Radio", kinds("radio")) + group("Hørespill og podkast", kinds("podcast")) + group("Lydbøker", kinds("audiobook"));
+    html = group("Sanger", songs) + group("Artister", artists) + group("Album", albums)
+      + group("Radio", kinds("radio")) + group("Hørespill og podkast", kinds("podcast")) + group("Lydbøker", kinds("audiobook"));
     if (!html) {
       html = state.searching
         ? `<p class="vg-pal__hint vg-pal__hint--busy">Leter etter «${esc(q)}» …</p>`
@@ -1013,14 +1081,15 @@ function renderResults(): void {
   const foot = document.getElementById("vg-pal-foot");
   if (foot) foot.innerHTML = `<span><kbd>↑</kbd><kbd>↓</kbd> velg</span>` + (q
     ? `<span><kbd>Enter</kbd> spill</span><span><kbd>→</kbd> fest på veggen</span>`
-    : res.querySelector("[data-suggest]") ? `<span><kbd>Enter</kbd> søk etter det</span>` : "") + `<span><kbd>Esc</kbd> lukk</span>`;
+    : res.querySelector("[data-suggest]") ? `<span><kbd>Enter</kbd> søk etter det</span>` : "")
+    + `<span><kbd>Esc</kbd> ${state.artistView ? "tilbake til søket" : "lukk"}</span>`;
 }
 
 function paletteKey(e: KeyboardEvent): void {
   const act = document.activeElement as HTMLElement | null;
   const input = document.getElementById("vg-q") as HTMLInputElement | null;
   const rows = Array.from(document.querySelectorAll<HTMLElement>(".vg-row__main"));
-  if (e.key === "Escape") { e.preventDefault(); closePalette(); return; }
+  if (e.key === "Escape") { e.preventDefault(); if (state.artistView) closeArtist(); else closePalette(); return; }
   if (act === input) {
     // While a new query is on its way the rows below are the old query's: stay in the field.
     if (state.searching && (e.key === "ArrowDown" || e.key === "Enter")) { e.preventDefault(); return; }
@@ -1040,7 +1109,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
@@ -1081,8 +1150,10 @@ app.addEventListener("click", (e) => {
   if (t.dataset.openSearch !== undefined) return openPalette();
   if (t.dataset.toggle !== undefined) return togglePause();
   if (t.dataset.next !== undefined) return next();
+  if (t.dataset.songPlay) return playSearchTrack(t.dataset.songPlay);
+  if (t.dataset.artist) return openArtist(t.dataset.artist);
   if (t.dataset.pin) {
-    const r = state.results.find((x) => x.uri === t.dataset.pin);
+    const r = [...state.results, ...(state.artistView?.albums ?? [])].find((x) => x.uri === t.dataset.pin);
     if (r) { keepSearch(state.q); pin(r); renderResults(); }
     return;
   }
@@ -1097,7 +1168,7 @@ app.addEventListener("click", (e) => {
       // The search led somewhere: it is kept as a row for next time, and the field starts empty.
       keepSearch(state.q);
       state.q = "";
-      state.results = [];
+      state.results = []; state.tracks = []; state.artists = []; state.artistView = null;
       closePalette();
     } else {
       play(uri);
