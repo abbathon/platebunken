@@ -154,7 +154,12 @@
 
 - name: The power button needs holding down
   # A short press does nothing (a child's hand finds it; XFCE's own action is off in the kiosk
-  # role); holding it down (~2 s, before the hardware's own ~4 s cut) is a clean power-off.
+  # role); holding it down is a clean power-off. logind's long press is five seconds, fixed
+  # (systemd src/login/logind-button.c, LONG_PRESS_DURATION, v252 and v257), not the ~2 s this
+  # comment used to say. Many laptops cut the power in firmware after about four: whether
+  # logind gets there first on this machine has to be tried on it. And logind only acts if
+  # nothing holds a handle-power-key lock, which xfce4-power-manager did until its
+  # logind-handle-power-key was set true (kiosk role, xfce4-power-manager.xml.j2).
   ansible.builtin.lineinfile:
     path: /etc/systemd/logind.conf
     regexp: "^#?{{ item.key }}="

@@ -4,7 +4,8 @@
  * Boundaries this file exists to hold, from ARCHITECTURE.md §5.1:
  *   /api/crate            the store, and only the store. Never Music Assistant.
  *   /admin, /api/review   the parent's review queue (§6). The ONLY way into the crate.
- *   /api/speaker/play     a uri the page already had. Never a search, never a browse.
+ *   /api/speaker/play     a uri the page already had. Never a search, never a browse. And
+ *                         never without the play gate (playGate.ts), for either child.
  *   /api/speaker/players  the one call that asks MA what it has got — a PARENT surface.
  *   /imageproxy/*         cover bytes, so the page only ever talks to its own origin.
  *   /api/pin              the open gate's only way onto a wall. Refused for an approval profile.
@@ -33,7 +34,8 @@ import { announce, createSpeech, isVoiceName, noteLevel, speakerNumber, type Lis
 import { createPinGuard } from "./pinGuard.ts";
 import { currentNote, markHeard, recordSpoken, setNote, speechText } from "../store/note.ts";
 import { wireStats } from "./stats.ts";
-import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
+import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings, tracks as storedTracks } from "../store/crate.ts";
+import { SKIPPED } from "./latestWins.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
 import { block, blockList, blocks, unblock } from "../store/blocks.ts";
 import { load, load as loadSettings, save, wireSettings } from "./settings.ts";
@@ -115,6 +117,13 @@ function needsLogin(route: string, method: string): boolean {
  */
 /** What the routes use of MA. `player` is optional so a fake need not model players. */
 type MaPick = Pick<MassClient, "command" | "queue"> & Partial<Pick<MassClient, "player">>;
+
+/**
+ * The answer to one of his transport taps (transport.ts). `skipped`: a newer tap took its
+ * place before it was sent to Music Assistant; still a 200, the page has nothing to do.
+ */
+const sent = (r: void | { ended: boolean } | typeof SKIPPED): Record<string, unknown> =>
+  r === SKIPPED ? { ok: true, skipped: true } : { ok: true, ...(r ?? {}) };
 
 export interface AppDeps {
   ma?: () => Promise<MaPick>;
@@ -941,11 +950,11 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       }
       if (route === "/api/alarm/choice" && method === "PUT") {
         const patch = await body(req);
-        // What wakes her is something her speaker will play, so it passes the same gate as her
-        // play button (playGate.ts) before it is stored. Refused whole: nothing of the patch is
+        // What wakes a child is something their speaker will play, so it passes the same gate
+        // as the play button (playGate.ts) before it is stored: for him, a record in his crate. Refused whole: nothing of the patch is
         // kept. The alarm asks again when it rings, for what is blocked in between.
         if (isMediaUri(patch.source) && !(await gate.mayStart(profile, patch.source))) {
-          return json(res, 403, { ok: false, error: "not allowed on this wall" });
+          return json(res, 403, { ok: false, error: policy.gate === "approval" ? "not in this crate" : "not allowed on this wall" });
         }
         return json(res, 200, { ok: true, choice: setAlarmChoice(db, profileId, patch) });
       }
@@ -1003,14 +1012,26 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           configured: isDefault ? speaker.canPlay() : speaker.playable(maConfigured(), player()),
           ceiling: ceiling(),
           start: startFor(db, profileId),
+          // What the speaker is at now (MA's 0-100), or null when MA has not said. The page
+          // draws its blocks from this, so "−" after a reload never makes it louder.
+          level: speaker.volumeNow(player()),
         });
       }
 
       // Where in the track the speaker is. `null` is a normal answer: nothing is playing, or
       // MA has not connected yet, and the page then draws no bar.
       // Its own route: /api/speaker/now is the older child's now-playing bar (above).
+      //
+      // It is also the one thing his page asks every two seconds, so two more facts ride along:
+      // the speaker's level (as in /api/speaker/config), and whether his alarm is ringing, so
+      // that any press on his screen can stop it (/api/alarm/stop).
       if (route === "/api/speaker/position" && method === "GET") {
-        return json(res, 200, { position: speaker.position() });
+        const out = player();
+        return json(res, 200, {
+          position: speaker.position(out),
+          volume: speaker.volumeNow(out),
+          alarm: alarm.ringing(profileId),
+        });
       }
 
       if (route === "/api/speaker/device" && method === "GET") {
@@ -1078,18 +1099,18 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const out = player();
         let payload: Record<string, unknown> | null = null;
         /**
-         * The open gate, checked before anything else — before "is there a speaker", so a
-         * refusal never depends on whether the room happens to be reachable. The approval
-         * profile skips this: the page only holds uris from his crate, and what he presses
-         * today plays exactly as it did.
+         * The play gate, checked before anything else — before "is there a speaker", so a
+         * refusal never depends on whether the room happens to be reachable. Both profiles:
+         * his crate as it is now, her clean albums and listening shelves (playGate.ts). His
+         * used to skip this, and a record withdrawn or blocked while his page still held it
+         * played from the open sleeve.
          */
-        if (policy.gate !== "approval" && route === "/api/speaker/play") {
+        if (route === "/api/speaker/play") {
           payload = await body(req);
           const uri = String(payload.uri ?? "");
           if (!uri) return json(res, 400, { error: "no album uri" });
-          // A clean album, or something a parent put on her listening shelves (playGate.ts).
           if (!(await gate.mayStart(profile, uri))) {
-            return json(res, 403, { error: "not allowed on this wall" });
+            return json(res, 403, { error: policy.gate === "approval" ? "not in this crate" : "not allowed on this wall" });
           }
         }
         if (!(isDefault ? speaker.canPlay() : speaker.playable(maConfigured(), out))) {
@@ -1103,29 +1124,42 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
               // speaker's volume on its way to being rejected.
               const uri = String(payload.uri ?? "");
               if (!uri) return json(res, 400, { error: "no album uri" });
-              const level = await speaker.play({
+              const resume = payload.resume === true;
+              const played = await speaker.play({
                 uri,
                 step: payload.step,
                 steps: payload.steps,
                 startIndex: payload.startIndex,
                 startUri: payload.startUri ? String(payload.startUri) : undefined,
+                // His Play on a paused record: carried on only if the speaker still holds it.
+                resume,
+                trackUris: resume ? storedTracks(db, uri).map((t) => t.uri) : undefined,
               }, out, ceiling());
-              return json(res, 200, { ok: true, level });
+              // `level` as it always was; `resumed` says the record was carried on, not started.
+              return json(res, 200, { ok: true, ...played });
             }
             case "/api/speaker/volume": {
               const level = await speaker.setVolume(payload.step, payload.steps, out, ceiling());
               if (level === null) return json(res, 400, { error: "step and steps required" });
+              // During the alarm's fade this press ends the fade, at this level (alarmRunner.ts).
+              alarm.volumePressed(profileId);
               return json(res, 200, { ok: true, level });
             }
+            // The toggle stays for her wall, whose one key is play/pause. His page sends the
+            // two below: a toggle turns a Pause pressed on an old belief into a play.
             case "/api/speaker/playpause":
               await speaker.playPause(out);
               return json(res, 200, { ok: true });
+            case "/api/speaker/pause":
+              return json(res, 200, sent(await speaker.pause(out)));
+            case "/api/speaker/resume":
+              return json(res, 200, sent(await speaker.resume(out)));
+            // His page asks for `atEnd: "stop"`: on the last track the speaker is stopped and
+            // the answer says `ended` (transport.ts). Her wall sends none and gets MA's next.
             case "/api/speaker/next":
-              await speaker.next(out);
-              return json(res, 200, { ok: true });
+              return json(res, 200, sent(await speaker.next(out, { stopAtEnd: payload.atEnd === "stop" })));
             case "/api/speaker/previous":
-              await speaker.previous(out);
-              return json(res, 200, { ok: true });
+              return json(res, 200, sent(await speaker.previous(out)));
           }
         } catch (e) {
           return maFailed(res, route, e);
