@@ -631,3 +631,16 @@ test("Z hangs it up where it was: the wall is in artist order, as the server sen
   assert.deepEqual(hangBack(wall, wall[0]).map((a) => a.uri), ["1", "3"], "already there: not twice");
   assert.equal(UNDO_MS, 8000);
 });
+
+/* ── ten seconds back in a story ──────────────────────────────────────── */
+import { stepIn } from "./logic.ts";
+
+test("a step in a story moves the clock at once, inside the story; a song does not step", () => {
+  const story: NowPlaying = { ...IDLE, state: "playing", uri: "p://podcast_episode/1", duration: 600, seek: true };
+  assert.equal(stepIn(story, 100, -10), 90);
+  assert.equal(stepIn(story, 4, -10), 0);
+  assert.equal(stepIn(story, 595, 10), 598);
+  assert.equal(stepIn({ ...story, seek: undefined }, 100, -10), null, "a song");
+  assert.equal(stepIn({ ...story, duration: null }, 100, -10), null, "a station");
+  assert.equal(stepIn(IDLE, 0, 10), null);
+});

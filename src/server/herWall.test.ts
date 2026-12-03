@@ -173,3 +173,58 @@ test("his kiosk cannot take a record off his crate: 403, and the crate is byte f
   assert.equal(r.status, 403);
   assert.equal((await call("/api/crate")).text, before);
 });
+
+/* ── ten seconds back, for stories only ─────────────────────────────────── */
+
+const storyQueue = (over: Partial<PlayerQueue> = {}, uri = "podcastfeed--Ab1://podcast_episode/5", duration: number | null = 600): PlayerQueue => ({
+  queue_id: SPEAKER, display_name: "", active: true, available: true, items: 1, state: "paused",
+  current_index: 0, index_in_buffer: 0, elapsed_time: 100, elapsed_time_last_updated: 0,
+  current_item: { queue_item_id: "q", name: "x", duration, media_item: { item_id: "5", uri, name: "Episode", duration: duration ?? undefined, metadata: {} } },
+  next_item: null, flow_mode: false, shuffle_enabled: false, repeat_mode: "off", ...over,
+});
+const seeks = (ma: FakeMa) => ma.calls.filter((c) => c.cmd === "player_queues/seek").map((c) => c.args);
+
+test("comma and full stop: ten seconds back and forward in a story, as one seek on her own queue", async (t) => {
+  const { ma, call } = await serve(t);
+  ma.queue = storyQueue();
+  assert.equal((await call("/api/speaker/now", { profile: SIS })).json.seek, true, "the page is told it can step in this one");
+  const back = await call("/api/speaker/seek", { profile: SIS, body: { by: -10 } });
+  assert.deepEqual(back.json, { ok: true, position: 90 });
+  assert.deepEqual((await call("/api/speaker/seek", { profile: SIS, body: { by: 10 } })).json, { ok: true, position: 110 });
+  assert.deepEqual(seeks(ma), [{ queue_id: SPEAKER, position: 90 }, { queue_id: SPEAKER, position: 110 }]);
+});
+
+test("a step never leaves the story: it stops at the start and just before the end", async (t) => {
+  const { ma, call } = await serve(t);
+  ma.queue = storyQueue({ elapsed_time: 4 });
+  assert.equal((await call("/api/speaker/seek", { profile: SIS, body: { by: -10 } })).json.position, 0);
+  ma.queue = storyQueue({ elapsed_time: 596 });
+  assert.equal((await call("/api/speaker/seek", { profile: SIS, body: { by: 10 } })).json.position, 598);
+  // While it plays, the position is the snapshot plus the time since (the snapshot does not tick).
+  ma.queue = storyQueue({ state: "playing", elapsed_time: 100, elapsed_time_last_updated: Date.now() / 1000 - 30 });
+  const p = (await call("/api/speaker/seek", { profile: SIS, body: { by: -10 } })).json.position;
+  assert.ok(p >= 119 && p <= 122, `about 120, got ${p}`);
+});
+
+test("an audiobook steps too; a song, a station and silence do not, and MA is not asked", async (t) => {
+  const { ma, call } = await serve(t);
+  ma.queue = storyQueue({}, "audiobookshelf://audiobook/9");
+  assert.equal((await call("/api/speaker/seek", { profile: SIS, body: { by: -10 } })).json.ok, true);
+  const before = seeks(ma).length;
+  for (const q of [storyQueue({}, "qobuz://track/1"), storyQueue({}, "radiobrowser://radio/abc", null), undefined]) {
+    ma.queue = q;
+    const r = await call("/api/speaker/seek", { profile: SIS, body: { by: -10 } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.json, { ok: false });
+    if (q) assert.equal("seek" in (await call("/api/speaker/now", { profile: SIS })).json, false);
+  }
+  assert.equal(seeks(ma).length, before);
+});
+
+test("a step is ten seconds, nothing else; and his kiosk has no such key", async (t) => {
+  const { ma, call } = await serve(t);
+  ma.queue = storyQueue();
+  for (const by of [5, 600, "10", null]) assert.equal((await call("/api/speaker/seek", { profile: SIS, body: { by } })).status, 400);
+  assert.equal((await call("/api/speaker/seek", { body: { by: -10 } })).status, 403);
+  assert.deepEqual(seeks(ma), []);
+});

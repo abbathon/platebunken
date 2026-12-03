@@ -51,6 +51,8 @@ export interface NowPlaying {
   elapsed: number;
   duration: number | null;
   cover: Cover | null;
+  /** A podcast episode or an audiobook: she may step ten seconds in it (server/nowPlaying.ts). */
+  seek?: boolean;
 }
 
 /** Her school plan as the server keeps it (store/ukeplan.ts); null until a parent uploads one. */
@@ -186,6 +188,8 @@ export const play = (uri: string, step: number, from?: WallTrack) => post("/api/
 export const previous = () => post("/api/speaker/previous");
 export const playPause = () => post("/api/speaker/playpause");
 export const next = () => post("/api/speaker/next");
+/** Ten seconds back (-10) or forward (10) in a story. The server refuses anything else. */
+export const seek = (by: -10 | 10) => post("/api/speaker/seek", { by });
 export const volume = (step: number) => post("/api/speaker/volume", { step, steps: VOLUME_STEPS });
 export const pin = (uri: string) => post("/api/pin", { uri });
 /** Take a record down from her wall. Pinning it again hangs it back where it was, hearts and all. */

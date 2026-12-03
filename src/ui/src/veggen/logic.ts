@@ -664,3 +664,15 @@ export function hangBack(wall: readonly WallAlbum[], album: WallAlbum): WallAlbu
   const at = wall.findIndex((a) => { const [x, y] = key(a); return x > ar || (x === ar && y > ti); });
   return at < 0 ? [...wall, album] : [...wall.slice(0, at), album, ...wall.slice(at)];
 }
+
+/* ── ten seconds back in a story ───────────────────────────────────── */
+
+/**
+ * Where the clock stands after a step of `by` seconds in a story, so the page can show it
+ * before the speaker answers; null for anything that cannot be stepped in. The same limits as
+ * the server (nowPlaying.ts, seekPosition): never before the start, never past the end.
+ */
+export function stepIn(np: NowPlaying, elapsed: number, by: number): number | null {
+  if (np.state === "idle" || !np.seek || !np.duration) return null;
+  return Math.round(Math.max(0, Math.min(Math.max(0, np.duration - 2), elapsed + by)));
+}

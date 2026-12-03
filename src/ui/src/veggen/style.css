@@ -745,6 +745,10 @@ kbd {
 }
 .vg-sheet__play svg { width: 24px; height: 24px; fill: currentColor; }
 .vg-sheet__play:hover { background: color-mix(in oklab, var(--ink) 88%, var(--pal)); }
+/* Ten seconds back and forward, for stories: the arrow, the number in it, and its key under it. */
+.vg-seek { position: relative; }
+.vg-ten text { font: 700 8.6px/1 Lexend, sans-serif; text-anchor: middle; fill: currentColor; }
+.vg-seek kbd { position: absolute; right: -6px; bottom: -6px; min-width: 20px; height: 20px; padding: 0 4px; font-size: 13px; line-height: 20px; }
 /* What she can do with a record of her own, under its play button: quiet chips, one line. */
 .vg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
 .vg-act {
