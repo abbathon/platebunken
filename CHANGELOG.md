@@ -30,6 +30,11 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - A podcast episode plays after a server restart. The episodes she may play were known only
   from the last time her page asked for its shelves, and a restart forgot them: every press
   was refused until the page asked again. The shelves are now looked up before refusing.
+- A kiosk whose profile id has a capital letter reports the right profile. `pb profile` allows
+  `A–Z` in an id, but the kiosk's report script and the server's report parser took lowercase
+  only, so such a kiosk was filed under the default profile (the other child) in /admin, the
+  alarm's screen wake and the Device tab. Both now use the profile id's own pattern, and a test
+  holds them together. (Kiosk: applied with the Ansible role, not the image.)
 - A failed alarm greeting can no longer take the server down (it was not awaited, so a Music
   Assistant that was away became an unhandled rejection).
 
