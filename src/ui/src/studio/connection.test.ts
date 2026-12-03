@@ -64,8 +64,10 @@ function setup() {
   return { c, events, conn, last: () => FakeSocket.all[FakeSocket.all.length - 1] };
 }
 
-test("the backoff doubles from two seconds and stops at thirty", () => {
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 10, 50].map(backoffMs), [2000, 4000, 8000, 16000, 30000, 30000, 30000, 30000]);
+test("the backoff doubles from one second and stops at five", () => {
+  // The helper is on loopback and restarts in three seconds (its unit's RestartSec): a pad that
+  // stays dead for half a minute after that is a long time for a five-year-old.
+  assert.deepEqual([1, 2, 3, 4, 5, 10, 50].map(backoffMs), [1000, 2000, 4000, 5000, 5000, 5000, 5000]);
 });
 
 test("nothing connects until it is started, and nothing after it is stopped", () => {
@@ -84,17 +86,47 @@ test("a missing helper is retried with backoff, and a success resets it", () => 
   const { c, conn, last } = setup();
   conn.start();
   last().drop();
-  c.advance(1999);
+  c.advance(999);
   assert.equal(FakeSocket.all.length, 1);
   c.advance(1);
   assert.equal(FakeSocket.all.length, 2);
   last().drop();
-  c.advance(4000);
+  c.advance(2000);
   assert.equal(FakeSocket.all.length, 3);
   last().open();
   last().drop();
-  c.advance(2000);
+  c.advance(1000);
   assert.equal(FakeSocket.all.length, 4, "after an open, the next retry is the short one again");
+  conn.stop();
+});
+
+test("a helper that stays away is asked again every five seconds, never more seldom", () => {
+  const { c, conn, last } = setup();
+  conn.start();
+  for (let i = 0; i < 8; i++) { last().drop(); c.advance(5000); }
+  const n = FakeSocket.all.length;
+  last().drop();
+  c.advance(5000);
+  assert.equal(FakeSocket.all.length, n + 1);
+  conn.stop();
+});
+
+test("every raw message is handed on with its cable, for the parent's monitor", () => {
+  FakeSocket.all = [];
+  const raw: string[] = [];
+  const conn = studioConnection({
+    onEvent: () => {},
+    onRaw: (m, d) => raw.push(`${d?.id ?? "?"} ${m.status.toString(16)} ${m.data1} ${m.data2}`),
+    socket: (url) => new FakeSocket(url),
+    setTimeout: () => 0, clearTimeout: () => {},
+  });
+  conn.start();
+  const s = FakeSocket.all[0];
+  s.open();
+  s.send('{"devices":[{"index":0,"id":"JP1-0-1","card":"JP1","name":"JP-1"}]}');
+  s.send(new Uint8Array([0, 0xb0, 99, 3]).buffer);    // no knob, no button: still shown
+  s.send(new Uint8Array([4, 0x90, 60, 1]).buffer);    // a cable not in the list
+  assert.deepEqual(raw, ["JP1-0-1 b0 99 3", "? 90 60 1"]);
   conn.stop();
 });
 

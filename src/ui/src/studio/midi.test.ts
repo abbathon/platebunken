@@ -11,7 +11,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  PAD_MAP, MidiRouter, decodeDeviceList, decodeFrames, knobEvent, padOf, roleOf, type PadMap,
+  PAD_MAP, MidiRouter, decodeDeviceList, decodeFrames, knobEvent, padOf, roleOf, withKnobModes, type PadMap,
 } from "./midi.ts";
 
 const frame = (...b: number[]) => new Uint8Array(b);
@@ -36,7 +36,7 @@ test("a frame whose status byte is not a status byte is skipped", () => {
 test("the device list is read, and anything malformed is an empty list, not an exception", () => {
   assert.deepEqual(
     decodeDeviceList('{"devices":[{"index":0,"id":"JP1","name":"JAMJUM JP-1"},{"index":1,"id":"A50","name":"PSS-A50"}]}'),
-    [{ index: 0, id: "JP1", name: "JAMJUM JP-1" }, { index: 1, id: "A50", name: "PSS-A50" }],
+    [{ index: 0, id: "JP1", name: "JAMJUM JP-1", card: "JP1", port: "" }, { index: 1, id: "A50", name: "PSS-A50", card: "A50", port: "" }],
   );
   for (const bad of ["", "not json", "{}", '{"devices":7}', "null", '{"devices":[{"index":"x"}]}']) {
     assert.deepEqual(decodeDeviceList(bad), [], bad);
@@ -168,20 +168,93 @@ test("the JP-1 may report its maker's name, KUWEE", () => {
   assert.equal(roleOf("KUWEE"), "pads");
 });
 
-test("a hit echoed on a second port of the same pads is played once", () => {
+/** The helper's list for a pad controller with two USB MIDI cables, and a keyboard. */
+const TWO_CABLES = '{"devices":[' +
+  '{"index":0,"id":"JP1-0-0","card":"JP1","device":0,"subdevice":0,"name":"JP-1","port":"JP-1 MIDI 1"},' +
+  '{"index":1,"id":"JP1-0-1","card":"JP1","device":0,"subdevice":1,"name":"JP-1","port":"JP-1 MIDI 2"},' +
+  '{"index":2,"id":"A50-0-0","card":"A50","device":0,"subdevice":0,"name":"PSS-A50","port":""}]}';
+
+test("the device list says which card each cable belongs to", () => {
+  const list = decodeDeviceList(TWO_CABLES);
+  assert.deepEqual(list.map((d) => d.card), ["JP1", "JP1", "A50"]);
+  assert.equal(list[1].port, "JP-1 MIDI 2");
+  // An older helper sent no card: the id's "-device-subdevice" tail is taken off, and no more.
+  assert.equal(decodeDeviceList('{"devices":[{"index":0,"id":"JP1-0-2","name":"x"}]}')[0].card, "JP1");
+  assert.equal(decodeDeviceList('{"devices":[{"index":0,"id":"JP-1","name":"x"}]}')[0].card, "JP-1");
+});
+
+test("a hit echoed on a second cable of the same pads is played once", () => {
   const r = new MidiRouter();
-  r.devices([{ index: 0, id: "JP1", name: "JP-1" }, { index: 1, id: "JP1-1", name: "JP-1 (1)" }]);
+  r.devices(decodeDeviceList(TWO_CABLES));
   const hit = (device: number, at: number) => r.message({ device, status: 0x99, data1: 36, data2: 100 }, at);
   assert.equal(hit(0, 1000).length, 1);
-  assert.equal(hit(1, 1009).length, 0, "the same hit, 9 ms later on port 1");
-  assert.equal(hit(1, 1200).length, 1, "a real second hit, played from either port");
+  assert.equal(hit(1, 1009).length, 0, "the same hit, 9 ms later on cable 2");
+  assert.equal(hit(1, 1200).length, 1, "a real second hit, played from either cable");
   assert.equal(hit(0, 1201).length, 0);
 });
 
-test("the same pad hit fast on one port is two hits, and other pads are never echoes", () => {
+test("the same pad hit fast on one cable is two hits, and other pads are never echoes", () => {
   const r = new MidiRouter();
-  r.devices([{ index: 0, id: "JP1", name: "JP-1" }, { index: 1, id: "JP1-1", name: "JP-1 (1)" }]);
+  r.devices(decodeDeviceList(TWO_CABLES));
   assert.equal(r.message({ device: 0, status: 0x99, data1: 36, data2: 100 }, 0).length, 1);
   assert.equal(r.message({ device: 0, status: 0x99, data1: 36, data2: 100 }, 10).length, 1);
   assert.equal(r.message({ device: 1, status: 0x99, data1: 37, data2: 100 }, 12).length, 1);
+});
+
+test("two pad controllers are two cards: the same pad on both is two hits", () => {
+  const r = new MidiRouter();
+  // The second card's id ends in a number, as ALSA names a second card of the same kind.
+  r.devices(decodeDeviceList('{"devices":[' +
+    '{"index":0,"id":"JP1-0-0","card":"JP1","device":0,"subdevice":0,"name":"JP-1"},' +
+    '{"index":1,"id":"JP1_1-0-0","card":"JP1_1","device":0,"subdevice":0,"name":"JP-1"}]}'));
+  assert.equal(r.message({ device: 0, status: 0x99, data1: 36, data2: 100 }, 0).length, 1);
+  assert.equal(r.message({ device: 1, status: 0x99, data1: 36, data2: 100 }, 5).length, 1);
+});
+
+test("a knob or a key echoed on a second cable counts once", () => {
+  const twos = map({ knobs: { firstCC: 70, count: 8, mode: "twos" } });
+  const r = new MidiRouter(twos);
+  r.devices(decodeDeviceList(TWO_CABLES));
+  const turn = (device: number, at: number) => r.message({ device, status: 0xb0, data1: 70, data2: 1 }, at);
+  // A fast turn: the same step again and again on cable 1, each echoed on cable 2.
+  assert.deepEqual([turn(0, 0), turn(1, 9), turn(0, 12), turn(1, 21)].map((e) => e.length), [1, 0, 1, 0]);
+  const press = (device: number, at: number) => r.message({ device, status: 0xb0, data1: 22, data2: 127 }, at);
+  assert.deepEqual([press(0, 100), press(1, 109)].map((e) => e.length), [1, 0]);
+});
+
+test("each knob has its own encoding, and absolute is the default", () => {
+  const m = withKnobModes(PAD_MAP, ["absolute", "twos", "offset", "sign", "nonsense", undefined]);
+  assert.deepEqual(knobEvent(70, 64, m), { kind: "knob", index: 0, value: 64 / 127 });
+  assert.deepEqual(knobEvent(71, 127, m), { kind: "knob", index: 1, delta: -1 });   // two's complement
+  assert.deepEqual(knobEvent(71, 2, m), { kind: "knob", index: 1, delta: 2 });
+  assert.deepEqual(knobEvent(72, 63, m), { kind: "knob", index: 2, delta: -1 });    // binary offset
+  assert.deepEqual(knobEvent(72, 66, m), { kind: "knob", index: 2, delta: 2 });
+  assert.deepEqual(knobEvent(73, 65, m), { kind: "knob", index: 3, delta: -1 });    // sign bit
+  // Anything that is not an encoding, and every knob not named, is absolute: never a guess.
+  for (const cc of [74, 75, 76, 77]) assert.ok("value" in knobEvent(cc, 10, m)!, String(cc));
+  assert.deepEqual(PAD_MAP.knobs.modes, undefined, "the shared map is not changed");
+});
+
+test("a relative knob that reports no movement is nothing", () => {
+  const m = withKnobModes(PAD_MAP, ["offset", "twos"]);
+  assert.equal(knobEvent(70, 64, m), null);
+  assert.equal(knobEvent(71, 0, m), null);
+});
+
+test("the six keys are buttons: a short press and a long press, and never a note", () => {
+  const r = router();
+  assert.deepEqual(r.message({ device: 0, status: 0xb0, data1: PAD_MAP.buttons.short[0], data2: 127 }, 0),
+    [{ kind: "button", index: 0, long: false }]);
+  assert.deepEqual(r.message({ device: 0, status: 0xb0, data1: PAD_MAP.buttons.long[5], data2: 127 }, 100),
+    [{ kind: "button", index: 5, long: true }]);
+  assert.equal(PAD_MAP.buttons.short.length, 6);
+  assert.equal(PAD_MAP.buttons.long.length, 6);
+  // A release, if the JP-1 sends one (the JP-MINI does not), is not a second press.
+  assert.deepEqual(r.message({ device: 0, status: 0xb0, data1: PAD_MAP.buttons.short[0], data2: 0 }, 200), []);
+  // The keyboard's controllers are still nothing.
+  assert.deepEqual(r.message({ device: 1, status: 0xb0, data1: PAD_MAP.buttons.short[0], data2: 127 }, 300), []);
+});
+
+test("a controller that is neither a knob nor a button is nothing", () => {
+  assert.deepEqual(router().message({ device: 0, status: 0xb0, data1: 1, data2: 64 }, 0), []);
 });

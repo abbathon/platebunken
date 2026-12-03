@@ -4,7 +4,7 @@
  *
  * The same shape as visualiser.ts's link to platebunken-vis: loopback only, so on any machine
  * that is not the kiosk — or a kiosk with `kiosk_studio: false` — there is nothing there, and
- * this backs off to one quiet attempt every 30 s. It never shows an error: no helper is just
+ * this backs off to one quiet attempt every 5 s. It never shows an error: no helper is just
  * no instruments. Chromium still logs each failed attempt to the console; a page cannot stop that.
  *
  * It exists only while the studio setting is on: `start()` and `stop()` are called by
@@ -12,7 +12,9 @@
  *
  * The socket and the timers are injectable so connection.test.ts can drive it under node.
  */
-import { MidiRouter, decodeDeviceList, decodeFrames, roleOf, type PadMap, type StudioEvent } from "./midi.ts";
+import {
+  MidiRouter, decodeDeviceList, decodeFrames, roleOf, type MidiDevice, type PadMap, type RawMidi, type StudioEvent,
+} from "./midi.ts";
 
 export const HELPER_URL = "ws://127.0.0.1:8787";
 
@@ -30,6 +32,10 @@ export interface ConnectionOptions {
   onEvent: (e: StudioEvent) => void;
   /** What is plugged in, each time the helper's list changes, and [] when the helper goes. */
   onDevices?: (d: { pads: boolean; keys: boolean }) => void;
+  /** The helper's own list, cable by cable, and [] when it goes. For the parent's monitor. */
+  onDeviceList?: (list: MidiDevice[]) => void;
+  /** Every message as it arrived, before it means anything, with the cable it came from. */
+  onRaw?: (m: RawMidi, from: MidiDevice | undefined) => void;
   url?: string;
   map?: PadMap;
   socket?: (url: string) => SocketLike;
@@ -43,8 +49,12 @@ export interface StudioConnection {
   readonly open: boolean;
 }
 
-/** Retry n (1-based) waits 2^n seconds, capped at 30 s — the visualiser's backoff. */
-export const backoffMs = (attempt: number): number => Math.min(30_000, 1000 * 2 ** Math.min(attempt, 10));
+/**
+ * Retry n (1-based) waits 1, 2, 4 and then 5 seconds. The helper is on loopback, so asking is
+ * free, and its unit restarts it after 3 s: a cap of 30 s (the visualiser's) could leave the
+ * pads dead for half a minute after a restart that took three.
+ */
+export const backoffMs = (attempt: number): number => Math.min(5000, 500 * 2 ** Math.min(attempt, 10));
 
 export function studioConnection(opts: ConnectionOptions): StudioConnection {
   const url = opts.url ?? HELPER_URL;
@@ -56,6 +66,7 @@ export function studioConnection(opts: ConnectionOptions): StudioConnection {
   let active = false, isOpen = false;
   let ws: SocketLike | null = null;
   let retry = 0, timer = 0;
+  let byIndex = new Map<number, MidiDevice>();
 
   const emit = (events: StudioEvent[]) => { for (const e of events) opts.onEvent(e); };
 
@@ -72,18 +83,25 @@ export function studioConnection(opts: ConnectionOptions): StudioConnection {
     ws.onmessage = (e) => {
       if (typeof e.data === "string") {
         const list = decodeDeviceList(e.data);
+        byIndex = new Map(list.map((d) => [d.index, d]));
+        opts.onDeviceList?.(list);
         emit(router.devices(list));
         const roles = list.map((d) => roleOf(d.name, opts.map));
         opts.onDevices?.({ pads: roles.includes("pads"), keys: roles.includes("keys") });
       }
       else if (e.data instanceof ArrayBuffer) {
-        for (const m of decodeFrames(new Uint8Array(e.data))) emit(router.message(m));
+        for (const m of decodeFrames(new Uint8Array(e.data))) {
+          opts.onRaw?.(m, byIndex.get(m.device));
+          emit(router.message(m));
+        }
       }
     };
     ws.onclose = () => {
       ws = null;
       isOpen = false;
       emit(router.releaseAll());
+      byIndex = new Map();
+      opts.onDeviceList?.([]);
       opts.onDevices?.({ pads: false, keys: false });
       schedule();
     };
