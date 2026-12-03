@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.17] — 2026-12-03
+
 ### Added
 - A volume ceiling per room: `VOLUME_CEILING__<PROFILE ID>` in `.env` (optional). One
   `VOLUME_CEILING` served both children's rooms, and the same level is not the same loudness on
