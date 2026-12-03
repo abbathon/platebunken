@@ -18,7 +18,7 @@ import { withdraw } from "../store/crate.ts";
 import type { Profile } from "../store/profiles.ts";
 import { homeFor } from "./home.ts";
 import { body, json } from "./http.ts";
-import { seekPosition } from "./nowPlaying.ts";
+import type { SleepRunner } from "./sleepRunner.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean => route === "/api/unpin";
@@ -36,12 +36,13 @@ export interface HerCtx {
   ceiling: () => number;
   /** Music Assistant, or null when it is not configured or will not answer. Never throws. */
   ma: () => Promise<(Pick<MassClient, "command" | "queue"> & Partial<Pick<MassClient, "player">>) | null>;
+  /** The sleep timer's loop (sleepRunner.ts). */
+  sleep: SleepRunner;
 }
 
-const MINE = new Set(["POST /api/unpin", "POST /api/speaker/seek"]);
-
-/** One step in a story: `,` and `.` on her keyboard. */
-const SEEK_STEP_SEC = 10;
+const MINE = new Set([
+  "POST /api/unpin", "GET /api/speaker/sleep", "POST /api/speaker/sleep",
+]);
 
 /** true when the request was one of these routes and has been answered. */
 export async function handleHer(c: HerCtx): Promise<boolean> {
@@ -63,30 +64,19 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
   }
 
   /**
-   * Ten seconds back or forward in a podcast, a hørespill or an audiobook, and in nothing else
-   * (nowPlaying.ts `isStory`): a song is a thing you let run, and a station has no "back".
-   *
-   * One command, `player_queues/seek` with the queue and an absolute `position` in seconds,
-   * read from Music Assistant's own source for 2.9.9 and 2.10.15
-   * (controllers/player_queues: `seek(queue_id, position)`), which refuses a position past the
-   * item's duration. Absolute and not MA's relative `player_queues/skip`, because that one adds
-   * to the queue's `elapsed_time` snapshot, which does not tick (ma/types.ts): pressed twenty
-   * seconds after MA last reported, "ten back" would land thirty back.
+   * The sleep timer, "Siste plate" (sleepRunner.ts): the moon on her now sheet, and M. The
+   * page reads where the moon is and whether the wall should be dark; `on: true` makes what
+   * plays the last record, `on: false` takes that back or wakes a sleeping wall.
    */
-  if (route === "/api/speaker/seek") {
-    const by = (await body(req)).by;
-    if (by !== SEEK_STEP_SEC && by !== -SEEK_STEP_SEC) { json(res, 400, { ok: false, error: "by must be 10 or -10" }); return true; }
-    const out = c.player();
-    const client = out ? await c.ma() : null;
-    const position = client ? seekPosition(client.queue(out), Date.now() / 1000, by) : null;
-    if (!client || position === null) { json(res, 200, { ok: false }); return true; }
-    try {
-      await client.command("player_queues/seek", { queue_id: out, position });
-      json(res, 200, { ok: true, position });
-    } catch (e) {
-      console.error(`[speaker] seek: ${(e as Error).message}`);
-      json(res, 200, { ok: false });
-    }
+  if (route === "/api/speaker/sleep" && method === "GET") {
+    json(res, 200, c.sleep.view(profile.id));
+    return true;
+  }
+  if (route === "/api/speaker/sleep") {
+    const on = (await body(req)).on;
+    if (typeof on !== "boolean") { json(res, 400, { ok: false, error: "on must be a boolean" }); return true; }
+    if (on) await c.sleep.start(profile.id); else await c.sleep.cancel(profile.id);
+    json(res, 200, c.sleep.view(profile.id));
     return true;
   }
   return false;

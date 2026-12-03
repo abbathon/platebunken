@@ -34,6 +34,7 @@ const { block } = await import("../store/blocks.ts");
 const { createApp } = await import("./app.ts");
 const { forgetSearches } = await import("./openSearch.ts");
 const { config } = await import("./config.ts");
+const { createSleepRunner, maSleepRoom, FADE_MS, RADIO_MS } = await import("./sleepRunner.ts");
 
 const KID = config.profile.id;
 const SIS = "child_b";
@@ -84,7 +85,9 @@ async function serve(t: { after: (fn: () => void) => void }, deps: { speech?: Sp
   setProfileSettings(db, SIS, { playerId: SPEAKER });
   block(db, { kind: "artist", artist: "Artist5x", title: null, uri: null });
   const ma: FakeMa = { calls: [], answers: {} };
-  const server: Server = createServer(createApp(db, { ma: fakeMa(ma), ...deps } as never));
+  // The sleep timer's loop (sleepRunner.ts), on the same fake speaker; the tests tick it by hand.
+  const sleep = createSleepRunner(db, maSleepRoom(fakeMa(ma)));
+  const server: Server = createServer(createApp(db, { ma: fakeMa(ma), sleep, ...deps } as never));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -109,7 +112,7 @@ async function serve(t: { after: (fn: () => void) => void }, deps: { speech?: Sp
     return uri;
   };
   const wall = async () => ((await call("/api/crate", { profile: SIS })).json.slots as { album: { uri: string; tracks: { favouriteManual: boolean }[] } }[]);
-  return { db, ma, call, hang, wall };
+  return { db, ma, call, hang, wall, sleep };
 }
 
 /** His crate with one approved record, as the page gets it; for "nothing of his changed". */
@@ -227,4 +230,123 @@ test("a step is ten seconds, nothing else; and his kiosk has no such key", async
   for (const by of [5, 600, "10", null]) assert.equal((await call("/api/speaker/seek", { profile: SIS, body: { by } })).status, 400);
   assert.equal((await call("/api/speaker/seek", { body: { by: -10 } })).status, 403);
   assert.deepEqual(seeks(ma), []);
+});
+
+/* ── the sleep timer: Siste plate ───────────────────────────────────────── */
+
+const trackQueue = (index: number, elapsed: number, over: Partial<PlayerQueue> = {}, album = "qobuz://album/1"): PlayerQueue => ({
+  queue_id: SPEAKER, display_name: "", active: true, available: true, items: 3, state: "playing",
+  current_index: index, index_in_buffer: index, elapsed_time: elapsed, elapsed_time_last_updated: Date.now() / 1000,
+  current_item: { queue_item_id: `q${index}`, name: "x", media_item: {
+    item_id: `t${index}`, uri: `qobuz://track/${index}`, name: "Song", track_number: index + 1, duration: 200, metadata: {},
+    album: { item_id: "1", name: "Record", uri: album }, artists: [{ item_id: "a", name: "Singer" }],
+  } },
+  next_item: null, flow_mode: false, shuffle_enabled: false, repeat_mode: "off", ...over,
+});
+const cmds = (ma: FakeMa, cmd: string) => ma.calls.filter((c) => c.cmd === cmd).map((c) => c.args);
+const sleepOn = (call: Awaited<ReturnType<typeof serve>>["call"], on: boolean) => call("/api/speaker/sleep", { profile: SIS, body: { on } });
+
+test("Stopp etter denne plata: the moon sets with the record, the last two minutes fade, and the wall is left dark", async (t) => {
+  const { ma, call, sleep } = await serve(t);
+  ma.volume = 40;
+  ma.queue = trackQueue(0, 100);
+  const on = (await sleepOn(call, true)).json;
+  assert.deepEqual({ on: on.on, mode: on.mode, fading: on.fading, asleep: on.asleep }, { on: true, mode: "record", fading: false, asleep: false });
+  assert.equal(on.progress, 0);
+
+  // The second of three songs: the moon is on its way, and nothing touches the volume.
+  ma.queue = trackQueue(1, 100);
+  await sleep.tick();
+  const mid = (await call("/api/speaker/sleep", { profile: SIS })).json;
+  assert.ok(mid.progress > 0.3 && mid.progress < 0.7, `half way or so, got ${mid.progress}`);
+  assert.deepEqual(cmds(ma, "players/cmd/volume_set"), []);
+
+  // The last song with a minute left: half way down from her level.
+  ma.queue = trackQueue(2, 140);
+  await sleep.tick();
+  const vol = cmds(ma, "players/cmd/volume_set").at(-1)!;
+  assert.equal(vol.player_id, SPEAKER);
+  assert.ok(Number(vol.volume_level) >= 18 && Number(vol.volume_level) <= 23, `about 20 of her 40, got ${vol.volume_level}`);
+  assert.equal((await call("/api/speaker/sleep", { profile: SIS })).json.fading, true);
+
+  // The record ends by itself. Her own level is put back for tomorrow, and the wall sleeps.
+  ma.queue = trackQueue(2, 200, { state: "idle" });
+  await sleep.tick();
+  assert.equal(ma.volume, 40);
+  assert.deepEqual(cmds(ma, "players/cmd/pause"), [], "nothing to stop: a record ends when it ends");
+  const end = (await call("/api/speaker/sleep", { profile: SIS })).json;
+  assert.deepEqual({ on: end.on, asleep: end.asleep }, { on: false, asleep: true });
+});
+
+test("radio has no end: it stops after half an hour, fading over the last two minutes", async (t) => {
+  const { ma, call, sleep } = await serve(t);
+  ma.volume = 40;
+  ma.queue = storyQueue({ state: "playing" }, "radiobrowser://radio/p3", null);
+  const start = Date.now();
+  assert.equal((await sleepOn(call, true)).json.mode, "time");
+  await sleep.tick(start + RADIO_MS / 2);
+  const half = (await call("/api/speaker/sleep", { profile: SIS })).json;
+  assert.ok(half.progress > 0.45 && half.progress < 0.55);
+  assert.deepEqual(cmds(ma, "players/cmd/volume_set"), []);
+
+  await sleep.tick(start + RADIO_MS - FADE_MS / 2);
+  assert.ok(ma.volume! >= 18 && ma.volume! <= 23, `about 20, got ${ma.volume}`);
+  await sleep.tick(start + RADIO_MS + 1000);
+  assert.deepEqual(cmds(ma, "players/cmd/pause"), [{ player_id: SPEAKER }]);
+  const order = ma.calls.map((c) => c.cmd).filter((c) => c.startsWith("players/cmd/"));
+  assert.deepEqual(order.slice(-2), ["players/cmd/pause", "players/cmd/volume_set"], "silence first, then her level back");
+  assert.equal(ma.volume, 40);
+  assert.equal((await call("/api/speaker/sleep", { profile: SIS })).json.asleep, true);
+});
+
+test("M again takes it back, also in the middle of the fade: her volume returns at once", async (t) => {
+  const { ma, call, sleep } = await serve(t);
+  ma.volume = 40;
+  ma.queue = trackQueue(2, 150);
+  await sleepOn(call, true);
+  await sleep.tick();
+  assert.ok(ma.volume! < 40);
+  const off = (await sleepOn(call, false)).json;
+  assert.deepEqual({ on: off.on, asleep: off.asleep, fading: off.fading }, { on: false, asleep: false, fading: false });
+  assert.equal(ma.volume, 40);
+  await sleep.tick();
+  assert.equal(ma.volume, 40, "and it stays there");
+});
+
+test("she puts on another record: this one was not the last, and the timer is gone", async (t) => {
+  const { ma, call, sleep } = await serve(t);
+  ma.volume = 40;
+  ma.queue = trackQueue(2, 150);
+  await sleepOn(call, true);
+  await sleep.tick();
+  ma.queue = trackQueue(0, 5, {}, "qobuz://album/6");
+  await sleep.tick();
+  assert.equal(ma.volume, 40);
+  const v = (await call("/api/speaker/sleep", { profile: SIS })).json;
+  assert.deepEqual({ on: v.on, asleep: v.asleep }, { on: false, asleep: false });
+});
+
+test("the timer outlives a restart of the server, and a touch wakes a sleeping wall", async (t) => {
+  const { db, ma, call, sleep } = await serve(t);
+  ma.volume = 40;
+  ma.queue = trackQueue(0, 10);
+  await sleepOn(call, true);
+  const again = createSleepRunner(db, maSleepRoom(fakeMa(ma)));
+  assert.equal(again.view(SIS).on, true);
+  assert.equal(again.view(SIS).mode, "record");
+  // Asleep, then her key: the page posts on:false and the wall is hers again.
+  ma.queue = trackQueue(2, 200, { state: "idle" });
+  await sleep.tick();
+  assert.equal((await call("/api/speaker/sleep", { profile: SIS })).json.asleep, true);
+  assert.equal((await sleepOn(call, false)).json.asleep, false);
+});
+
+test("with nothing on there is nothing to stop; and his kiosk has no sleep timer", async (t) => {
+  const { ma, call } = await serve(t);
+  const none = (await sleepOn(call, true)).json;
+  assert.deepEqual({ on: none.on, asleep: none.asleep }, { on: false, asleep: false });
+  ma.queue = trackQueue(0, 10);
+  assert.equal((await call("/api/speaker/sleep", { body: { on: true } })).status, 403);
+  assert.equal((await call("/api/speaker/sleep")).status, 403);
+  assert.equal((await call("/api/speaker/sleep", { profile: SIS, body: { on: "yes" } })).status, 400);
 });
