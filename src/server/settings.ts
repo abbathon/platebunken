@@ -68,6 +68,19 @@ export const STUDIO_GAMES = [
 ] as const;
 export type StudioGame = (typeof STUDIO_GAMES)[number];
 
+/** The games that listen through the microphone. While one runs, the record waits (studio.ts). */
+export const STUDIO_MIC_GAMES: readonly StudioGame[] = ["gjok"];
+
+/**
+ * How one of the pad controller's endless knobs encodes a turn (src/ui/src/studio/midi.ts,
+ * `KnobMode`). Nobody has published what the JP-1 sends (docs/research/12-jp1-midi.md §3), so
+ * it is the parent's setting per knob, read off /admin's MIDI monitor once, and `absolute`
+ * until then. It is never guessed from the values as they arrive.
+ */
+export const STUDIO_KNOB_MODES = ["absolute", "twos", "offset", "sign"] as const;
+export type StudioKnobMode = (typeof STUDIO_KNOB_MODES)[number];
+export const STUDIO_KNOBS = 8;
+
 /** A Home Assistant light entity id. Stored, never committed: it names a room. */
 export const isLightEntity = (x: unknown): x is string => typeof x === "string" && /^light\.[a-z0-9_]{1,64}$/.test(x);
 
@@ -104,6 +117,13 @@ export interface StoredSettings {
   studioGames: StudioGame[];
   /** The room light some games may brighten and colour (HA), or null for none. */
   studioLight: string | null;
+  /**
+   * The studio's microphone: part of its name as the kiosk's browser lists it (/admin shows the
+   * list). Empty means "the plugged-in one": never the laptop's own (src/ui/src/studio/mic.ts).
+   */
+  studioMic: string;
+  /** Each knob's encoding, knob 1 first. Always STUDIO_KNOBS long. */
+  studioKnobs: StudioKnobMode[];
   sources: { listenbrainz: boolean; lastfm: boolean; deezer: boolean; charts: boolean };
   /** The MA player the crate plays to. Null means "whatever .env says". */
   playerId: string | null;
@@ -154,6 +174,8 @@ export const DEFAULTS: StoredSettings = {
   studioDuckPercent: 50,
   studioGames: [],
   studioLight: null,
+  studioMic: "",
+  studioKnobs: Array<StudioKnobMode>(STUDIO_KNOBS).fill("absolute"),
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   playerId: null,
   playerName: null,
@@ -199,6 +221,13 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
     studioGames: Array.isArray(s.studioGames)
       ? STUDIO_GAMES.filter((g) => (s.studioGames as unknown[]).includes(g)) : [],
     studioLight: isLightEntity(s.studioLight) ? s.studioLight : null,
+    // A name to look for, not markup: control characters go, and it is short.
+    studioMic: typeof s.studioMic === "string" ? s.studioMic.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 100) : "",
+    // Exactly eight, each a known encoding; anything else is absolute, which changes nothing.
+    studioKnobs: Array.from({ length: STUDIO_KNOBS }, (_, i) => {
+      const m = Array.isArray(s.studioKnobs) ? (s.studioKnobs as unknown[])[i] : undefined;
+      return (STUDIO_KNOB_MODES as readonly unknown[]).includes(m) ? m as StudioKnobMode : "absolute";
+    }),
     sources: {
       listenbrainz: bool(src.listenbrainz, true),
       lastfm: bool(src.lastfm, true),

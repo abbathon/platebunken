@@ -53,8 +53,12 @@ export interface GameHost {
   lightRestore(): void;
   /** Tell the server a game wants the record to wait for him (Plata venter), or not. */
   waitGame(on: boolean): void;
-  /** The microphone's loudness, frame by frame, until the returned stop is called. */
-  listen(onLevel: (rms: number) => void): Promise<(() => void) | null>;
+  /**
+   * The microphone's loudness, frame by frame, until the returned stop is called. The stop is
+   * there at once, before the microphone has opened, so a game that ends early still lets go
+   * of it; after the stop, `onLevel` is never called again. The record waits meanwhile.
+   */
+  listen(onLevel: (rms: number) => void): () => void;
   devices(): Devices;
   rand(): number;
 }
@@ -306,7 +310,6 @@ const gjok: GameDef = {
     const t = timers();
     const stage = svgEl(BIRD, "game-gjok");
     h.stage(stage);
-    let stopMic: (() => void) | null = null;
     let floor = 0.01, frames: number[] = [], listening = false, calls = 2;
     const sing = (n: number) => {
       listening = false;
@@ -317,7 +320,7 @@ const gjok: GameDef = {
       t.after(n * 2 * b * 1000 + 300, () => { delete stage.dataset.sings; frames = []; listening = true; });
       t.after(n * 2 * b * 1000 + 6000, () => { if (listening) sing(2); });
     };
-    void h.listen((rms) => {
+    const stopMic = h.listen((rms) => {
       if (!listening) { floor = floor * 0.95 + rms * 0.05; return; }
       frames.push(rms);
       const th = voiceThreshold(floor);
@@ -332,9 +335,9 @@ const gjok: GameDef = {
         h.bloom();
         sing(calls);
       }
-    }).then((s) => { stopMic = s; });
+    });
     sing(2);
-    return { stop() { t.clear(); stopMic?.(); h.stage(null); } };
+    return { stop() { t.clear(); stopMic(); h.stage(null); } };
   },
 };
 

@@ -379,6 +379,30 @@ test("clearing the studio is the parent's: no login, no clear", async (t) => {
   assert.equal((await fetch(`${base}/api/studio/admin`, { method: "DELETE" })).status, 401);
 });
 
+/* ── the studio's monitor, microphone and knobs ──────────────────────────── */
+
+test("the kiosk reports what its studio hears; only a logged-in parent reads it, and reading arms it", async (t) => {
+  const { call, base } = await serve(t);
+  const facts = { devices: [{ id: "JP1-0-0", name: "JP-1", port: "", role: "pads" }], mics: ["A mic"], mic: "A mic", audio: null };
+  const one = { at: 1, port: "JP1-0-0", bytes: [0x99, 36, 100] };
+  assert.equal((await fetch(`${base}/api/studio/admin/monitor`)).status, 401, "not without the login");
+  assert.equal((await call("/api/studio/monitor", { body: facts })).json.monitor, false, "the studio is off");
+  await call("/api/settings", { method: "PUT", body: { studioEnabled: true } });
+  assert.equal((await call("/api/studio/monitor", { body: { ...facts, messages: [one] } })).json.monitor, false, "nobody is looking yet");
+  const first = (await call("/api/studio/admin/monitor")).json;
+  assert.deepEqual(first.kiosk.mics, ["A mic"]);
+  assert.deepEqual(first.messages, [], "what came before the parent looked was not kept");
+  assert.equal((await call("/api/studio/monitor", { body: { ...facts, messages: [one] } })).json.monitor, true);
+  assert.deepEqual((await call("/api/studio/admin/monitor")).json.messages, [one]);
+});
+
+test("the microphone and the knobs are settings like the rest", async (t) => {
+  const { call } = await serve(t);
+  const r = (await call("/api/settings", { method: "PUT", body: { studioMic: "MIC VOX", studioKnobs: ["twos", "wild"] } })).json;
+  assert.equal(r.studioMic, "MIC VOX");
+  assert.deepEqual(r.studioKnobs, ["twos", ...Array(7).fill("absolute")]);
+});
+
 /* ── the studio games' switches (plan §9b) ───────────────────────────────── */
 
 test("the games are the parent's: only known games are stored, a light must be a light", async (t) => {

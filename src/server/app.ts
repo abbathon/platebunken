@@ -36,8 +36,9 @@ import { wireStats } from "./stats.ts";
 import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
 import { block, blockList, blocks, unblock } from "../store/blocks.ts";
-import { load, load as loadSettings, save, wireSettings } from "./settings.ts";
-import { createRecordGuard, type Pending } from "./studio.ts";
+import { STUDIO_MIC_GAMES, load, load as loadSettings, save, wireSettings } from "./settings.ts";
+import { createGameHold, createRecordGuard, type Pending } from "./studio.ts";
+import { createStudioMonitor } from "./studioMonitor.ts";
 import { policyFor } from "./gate.ts";
 import { bindingCookie, cookie as cookieOf, requestedProfile, type Surface } from "./profile.ts";
 import { wireDigest } from "./digest.ts";
@@ -88,7 +89,7 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
  * profile at all.
  */
 function surfaceOf(route: string): Surface | null {
-  if (route === "/api/studio/admin") return "parent";
+  if (route === "/api/studio/admin" || route.startsWith("/api/studio/admin/")) return "parent";
   if (route.startsWith("/api/studio/")) return "child";
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
@@ -136,10 +137,13 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const alarm = deps.alarm ?? createAlarmRunner(db, speech);
   const studioLight = deps.studioLight ?? createStudioLight(config.haLight);
   /**
-   * "Plata venter" (plan §9b): while that game runs, the record plays only while he plays —
-   * the guard pauses it whatever the parent's mode, for as long as the page keeps saying so.
+   * "Plata venter" (plan §9b), and any game that listens through the microphone: while one
+   * runs, the guard pauses the record whatever the parent's mode, for as long as the page keeps
+   * saying so (studio.ts, `createGameHold`).
    */
-  let waitGameUntil = 0;
+  const gameHold = createGameHold();
+  /** What the kiosk's studio hears, for /admin's monitor. In memory only. */
+  const studioMonitor = createStudioMonitor();
   /** "Premiere" never twice in a row: the server remembers when it last ran. */
   let lastPremiereAt = 0;
   const notePin = createPinGuard(config.notePin);
@@ -193,8 +197,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const recordGuard = createRecordGuard({
     settings: () => {
       const s = loadSettings(db);
-      const waiting = Date.now() < waitGameUntil;
-      return { enabled: s.studioEnabled, mode: waiting ? "pause" : s.studioRecordMode, duckPercent: s.studioDuckPercent };
+      return { enabled: s.studioEnabled, mode: gameHold.mode(s.studioRecordMode, Date.now()), duckPercent: s.studioDuckPercent };
     },
     target: speaker.target,
     player: speaker.playerNow,
@@ -976,8 +979,11 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        */
       if (route === "/api/studio/activity" && method === "POST") {
         const payload = await body(req);
-        if (payload.game === "venter" && loadSettings(db).studioGames.includes("venter")) waitGameUntil = Date.now() + 15_000;
-        if (payload.game === "none") waitGameUntil = 0;
+        // Only for a game the parent switched on: a page cannot pause the record by naming one.
+        const games = loadSettings(db).studioGames;
+        if ((payload.game === "venter" && games.includes("venter"))
+          || (payload.game === "mic" && games.some((g) => STUDIO_MIC_GAMES.includes(g)))) gameHold.claim(Date.now());
+        if (payload.game === "none") gameHold.release();
         if (speaker.canPlay()) recordGuard.activity(payload.playing === true);
         return json(res, 200, { ok: true });
       }
@@ -1059,6 +1065,18 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           return json(res, 200, { track: t, chop: t.chopId ? chopById(db, profileId, t.chopId) : null });
         }
       }
+      /*
+       * What the kiosk's studio hears (studioMonitor.ts). The kiosk reports its cables,
+       * microphones and latency, and raw MIDI only while /admin is asking.
+       */
+      if (route === "/api/studio/monitor" && method === "POST") {
+        if (!loadSettings(db).studioEnabled) return json(res, 200, { ok: false, monitor: false });
+        return json(res, 200, { ok: true, ...studioMonitor.report(await body(req, 32_768)) });
+      }
+      if (route === "/api/studio/admin/monitor" && method === "GET") {
+        return json(res, 200, studioMonitor.watch());
+      }
+
       // The parent's view of it, and the one way to clear it (/admin → Oppsett → Studio).
       if (route === "/api/studio/admin" && method === "GET") {
         return json(res, 200, studioCounts(db, profileId));

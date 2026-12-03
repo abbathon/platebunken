@@ -45,3 +45,30 @@ test("a stored value nobody offered falls back to the quiet choice", () => {
   assert.equal(s.studioRecordMode, "mix");
   assert.equal(s.studioDuckPercent, 50);
 });
+
+test("the microphone is found by itself and every knob is absolute until the parent says otherwise", () => {
+  const s = load(openStore(":memory:"));
+  assert.equal(s.studioMic, "");
+  assert.deepEqual(s.studioKnobs, Array(8).fill("absolute"));
+});
+
+test("a chosen microphone and each knob's encoding are stored and come back", () => {
+  const db = openStore(":memory:");
+  const s = save(db, { studioMic: "  MIC VOX ", studioKnobs: ["twos", "offset", "sign", "absolute"] });
+  assert.equal(s.studioMic, "MIC VOX");
+  assert.deepEqual(s.studioKnobs, ["twos", "offset", "sign", "absolute", "absolute", "absolute", "absolute", "absolute"]);
+});
+
+test("a bad stored microphone or knob encoding falls back to the defaults", () => {
+  const db = openStore(":memory:");
+  setSettings(db, { studioMic: 7, studioKnobs: ["guess", 3, "twos", ...Array(20).fill("offset")] });
+  const s = load(db);
+  assert.equal(s.studioMic, "");
+  assert.deepEqual(s.studioKnobs.slice(0, 3), ["absolute", "absolute", "twos"]);
+  assert.equal(s.studioKnobs.length, 8, "eight knobs, never more");
+  setSettings(db, { studioMic: "x".repeat(500), studioKnobs: "twos" });
+  assert.equal(load(db).studioMic.length, 100);
+  assert.deepEqual(load(db).studioKnobs, Array(8).fill("absolute"));
+  setSettings(db, { studioMic: "mic\u0000<script>" });
+  assert.equal(load(db).studioMic, "mic<script>", "control characters go; the page escapes the rest");
+});
