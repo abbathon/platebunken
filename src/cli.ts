@@ -43,6 +43,7 @@ import {
   createProfile, EXPLICIT_FILTERS, GATES, getProfile, listProfiles, setExplicitFilter, type ExplicitFilter, type Gate,
 } from "./store/profiles.ts";
 import { shelfCommand } from "./store/shelves.ts";
+import { chartCommand } from "./store/chart.ts";
 import { seedCrate, type SeedSource } from "./store/seed.ts";
 import { curate } from "./curate/worker.ts";
 import { config, maConfigured } from "./server/config.ts";
@@ -66,6 +67,10 @@ const USAGE = `platebunken maintenance
   pb profile <id> --shelf <radio|podcast|audiobook> [list | add <uri> | remove <uri>]
                              the stations, podcasts and books on her wall, as Music
                              Assistant uris (radiobrowser://radio/…, library://podcast/…)
+  pb profile <id> --chart [show | set <uri> | clear]
+                             the playlist behind "Topplista · Pop" on her wall, as a Music
+                             Assistant playlist uri (qobuz://playlist/<id>); with none, MA's
+                             Qobuz most-streamed row is used when MA has one (2.11)
   pb ma-check                ask Music Assistant, without a sound, whether a tap still works:
                              each profile's speaker exists, sampled records start at their
                              track. Run it after any MA or HA upgrade; exit 1 on a problem
@@ -270,6 +275,7 @@ function cmdProfile(): void {
     return i > 0 ? argv[i + 1] : undefined;
   };
   if (argv.includes("--shelf")) return cmdShelf(id, argv.slice(argv.indexOf("--shelf") + 1));
+  if (argv.includes("--chart")) return cmdShelf(id, argv.slice(argv.indexOf("--chart") + 1), chartCommand);
   const label = opt("--label");
   const gate = opt("--gate") as Gate | undefined;
   const explicit = opt("--explicit") as ExplicitFilter | undefined;
@@ -312,11 +318,12 @@ function cmdProfile(): void {
 /**
  * The listening shelves on her wall (store/shelves.ts). An adapter like the rest: the rules —
  * which profile may have shelves, what a uri looks like — live in `shelfCommand`, tested.
+ * `--chart` (store/chart.ts, `chartCommand`) is the same shape and comes through here too.
  */
-function cmdShelf(id: string | undefined, rest: string[]): void {
+function cmdShelf(id: string | undefined, rest: string[], command: typeof shelfCommand = shelfCommand): void {
   if (!id || id.startsWith("--")) die(`pb profile needs an id.\n\n${USAGE}`);
   const db = openStore(config.databasePath);
-  const out = shelfCommand(db, getProfile(db, id!), config.profile.id, rest);
+  const out = command(db, getProfile(db, id!), config.profile.id, rest);
   db.close();
   if (!out.ok) die(out.message);
   console.log(out.message);

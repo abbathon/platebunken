@@ -67,6 +67,7 @@ import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, set
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
 import { READ_GAP_MS, createReadLimiter, handleHer, isHerRoute } from "./herRoutes.ts";
+import { createChartSource, type ChartSource } from "./chart.ts";
 import { SEEK_STEP_SEC, seekStory } from "./storySeek.ts";
 import { createSleepRunner, maSleepRoom, type SleepRunner } from "./sleepRunner.ts";
 
@@ -150,6 +151,8 @@ export interface AppDeps {
   sayGapMs?: number;
   /** Her sleep timer's loop (sleepRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
   sleep?: SleepRunner;
+  /** The pop chart on her wall (chart.ts), kept between requests; the tests give it a clock. */
+  chart?: ChartSource;
   /** The last Music Assistant check (maContract.ts), for /metrics. */
   contract?: () => ContractReport | null;
 }
@@ -168,6 +171,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const alarm = deps.alarm ?? createAlarmRunner(db, speech, gate);
   const sleep = deps.sleep ?? createSleepRunner(db, maSleepRoom(maOrNull));
   const mayRead = createReadLimiter(deps.sayGapMs ?? READ_GAP_MS);
+  const chart = deps.chart ?? createChartSource();
   const notePin = createPinGuard(config.notePin);
   /*
    * The parent's login (adminSession.ts). The signing secret lives in the store, created on
@@ -329,7 +333,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
       if (await handleHer({
-        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep,
+        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart,
         speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
       })) return;
 

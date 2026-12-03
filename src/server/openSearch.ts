@@ -75,11 +75,11 @@ type Client = Pick<MassClient, "command">;
 
 /**
  * THE gate for a list of albums from Music Assistant, whatever asked for them (a search, an
- * artist's albums): no artwork is not shown, a release any copy in this list marked explicit is
+ * artist's albums, the chart on her wall): no artwork is not shown, a release any copy in this list marked explicit is
  * dropped in every copy, then her filter and the block list, one copy per release. What comes
  * out is remembered for this profile, so she can play or pin it; what does not is not.
  */
-function gateAlbums(
+export function gateAlbums(
   db: DatabaseSync, profileId: string, policy: GatePolicy, albums: readonly Album[],
   pinnedUris: ReadonlySet<string>, max: number,
 ): OpenSearchResult[] {
@@ -195,9 +195,15 @@ export function shownTitle(profileId: string, uri: string): string | null {
   return artistMemo.get(profileId)?.get(uri)?.name ?? null;
 }
 
-async function gateTracks(
-  db: DatabaseSync, client: Client, profileId: string, policy: GatePolicy,
+/**
+ * THE gate for a list of songs, whatever asked for them (a search, the chart on her wall).
+ * `albums` are the albums already in hand; with no client, an album that is neither there nor
+ * in the store is not looked up and its song is dropped.
+ */
+export async function gateTracks(
+  db: DatabaseSync, client: Client | null, profileId: string, policy: GatePolicy,
   tracks: readonly Track[], albums: readonly Album[], pinnedUris: ReadonlySet<string>,
+  limits: { max: number; considered: number } = { max: MAX_TRACKS, considered: TRACKS_CONSIDERED },
 ): Promise<OpenSearchTrack[]> {
   const blocks = blockList(db);
   const strictish = policy.explicitFilter !== "off";
@@ -212,11 +218,11 @@ async function gateTracks(
     : new Set<string>();
 
   // The song's own half of the gate, before MA is asked about any album.
-  const mine = tracks.slice(0, TRACKS_CONSIDERED * 2).filter((t) => {
+  const mine = tracks.slice(0, limits.considered * 2).filter((t) => {
     if (!t.uri || !t.album?.uri || markedSong.has(releaseKey(artistOf(t), t.name))) return false;
     const as = (t.artists?.length ? t.artists : [{ name: "" }]).map((a) => ({ artist: a.name, title: t.album!.name, explicit: t.metadata?.explicit ?? null }));
     return policy.filterSearch(as, blocks).length === as.length;
-  }).slice(0, TRACKS_CONSIDERED);
+  }).slice(0, limits.considered);
 
   // Each song's album, with its own marking and artwork.
   const found = new Map<string, AlbumInput | null>();
@@ -225,6 +231,7 @@ async function gateTracks(
     if (here) return void found.set(uri, fromMassAlbum(here));
     const stored = getAlbum(db, uri);
     if (stored) return void found.set(uri, stored);
+    if (!client) return void found.set(uri, null);
     try {
       const a = await client.command<Album | null>("music/item_by_uri", { uri });
       found.set(uri, a?.uri === uri ? fromMassAlbum(a) : null);
@@ -247,7 +254,7 @@ async function gateTracks(
     remember(profileId, a);
     keep(trackMemo, profileId, t.uri, { title: t.name, artist: artistOf(t) });
     out.push({ uri: t.uri, title: t.name, artist: artistOf(t) || "—", n: Number.isInteger(t.track_number) ? t.track_number! : null, album: wireAlbum(a, pinnedUris) });
-    if (out.length >= MAX_TRACKS) break;
+    if (out.length >= limits.max) break;
   }
   return out;
 }
