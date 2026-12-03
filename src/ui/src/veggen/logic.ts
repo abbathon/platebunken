@@ -639,3 +639,28 @@ export function alarmWhen(ringAt: number, now: Date): string {
 }
 
 export const ALARM_DAYS_WORDS: Readonly<Record<string, string>> = { hverdager: "hverdager", alle: "alle dager", helg: "i helgene" };
+
+/* ── taking a record down, and hanging it up again ─────────────────── */
+
+/** How long "Trykk Z for å henge den opp igjen" stands, and Z means that. */
+export const UNDO_MS = 8000;
+
+/**
+ * Her wall without one record, the record itself (to hang back), and where focus goes: the
+ * sleeve that slides into its place, else the one before it, else nothing (an empty wall).
+ */
+export function takeDown(wall: readonly WallAlbum[], uri: string): { wall: readonly WallAlbum[]; taken: WallAlbum | null; focus: string | null } {
+  const i = wall.findIndex((a) => a.uri === uri);
+  if (i < 0) return { wall, taken: null, focus: null };
+  const rest = wall.filter((_, k) => k !== i);
+  return { wall: rest, taken: wall[i], focus: (rest[i] ?? rest[i - 1])?.uri ?? null };
+}
+
+/** The wall with a record back where the server will put it: by artist, then title, case ignored. */
+export function hangBack(wall: readonly WallAlbum[], album: WallAlbum): WallAlbum[] {
+  if (wall.some((a) => a.uri === album.uri)) return [...wall];
+  const key = (a: WallAlbum) => [a.artist.toLowerCase(), a.title.toLowerCase()] as const;
+  const [ar, ti] = key(album);
+  const at = wall.findIndex((a) => { const [x, y] = key(a); return x > ar || (x === ar && y > ti); });
+  return at < 0 ? [...wall, album] : [...wall.slice(0, at), album, ...wall.slice(at)];
+}

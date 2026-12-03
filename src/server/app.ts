@@ -64,6 +64,7 @@ import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
 import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
+import { handleHer, isHerRoute } from "./herRoutes.ts";
 
 /**
  * A failure reaching Music Assistant is a 502 and a log line, never an exception that takes
@@ -89,7 +90,7 @@ function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
     || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/lyrics" || route.startsWith("/api/note") || route.startsWith("/api/spill")
-    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm")) return "child";
+    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
 }
@@ -308,6 +309,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        * Assistant is, so a refusal never depends on whether MA happens to answer.
        */
       const takenBy = (id: string) => ownerOf(assignments(db, config.profile.id, speaker.target()), id, profileId);
+
+      /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
+      if (await handleHer({ db, req, res, route, method, profile, player, ceiling, ma: maOrNull })) return;
 
       /* ── health ──────────────────────────────────────────────────────
        * Asks the app, not the port. A container whose socket is open but whose store will not

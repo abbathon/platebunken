@@ -606,3 +606,28 @@ test("the week prints each day's own homework, and the week's homework once", ()
   assert.deepEqual(homeworkDue(p, "2026-12-03"), []);
   assert.deepEqual(weeklyHomework(p, 49).map((h) => h.text), ["Øv på ukas ord"]);
 });
+
+/* ── taking a record down, and hanging it up again ────────────────────── */
+import { hangBack, takeDown, UNDO_MS } from "./logic.ts";
+
+test("a record taken down leaves the wall, and focus goes to the sleeve beside it", () => {
+  const wall = [record("a"), record("b"), record("c")];
+  const mid = takeDown(wall, "b");
+  assert.deepEqual(mid.wall.map((a) => a.uri), ["a", "c"]);
+  assert.equal(mid.taken?.uri, "b");
+  assert.equal(mid.focus, "c", "the one that slides into its place");
+  assert.equal(takeDown(wall, "c").focus, "b", "the last one: the sleeve before it");
+  assert.equal(takeDown([record("a")], "a").focus, null, "an empty wall: the page falls back to its ghost tile");
+  const none = takeDown(wall, "zz");
+  assert.equal(none.taken, null);
+  assert.equal(none.wall, wall, "not on the wall: nothing changes");
+});
+
+test("Z hangs it up where it was: the wall is in artist order, as the server sends it", () => {
+  const al = (uri: string, artist: string, title: string) => ({ ...record(uri), artist, title });
+  const wall = [al("1", "ABBA", "Arrival"), al("3", "Queen", "Jazz")];
+  assert.deepEqual(hangBack(wall, al("2", "kaizers orchestra", "Ompa")).map((a) => a.uri), ["1", "2", "3"]);
+  assert.deepEqual(hangBack(wall, al("0", "ABBA", "ABBA")).map((a) => a.uri), ["0", "1", "3"], "same artist: by title");
+  assert.deepEqual(hangBack(wall, wall[0]).map((a) => a.uri), ["1", "3"], "already there: not twice");
+  assert.equal(UNDO_MS, 8000);
+});

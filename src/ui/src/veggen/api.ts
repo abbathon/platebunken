@@ -188,6 +188,8 @@ export const playPause = () => post("/api/speaker/playpause");
 export const next = () => post("/api/speaker/next");
 export const volume = (step: number) => post("/api/speaker/volume", { step, steps: VOLUME_STEPS });
 export const pin = (uri: string) => post("/api/pin", { uri });
+/** Take a record down from her wall. Pinning it again hangs it back where it was, hearts and all. */
+export const unpin = (uri: string) => post("/api/unpin", { uri });
 /** Her heart on a song from her wall. The server refuses a record that is not on it. */
 export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
 /** An album she played, for the parent's weekly digest. Not sent for radio, podcasts or books. */

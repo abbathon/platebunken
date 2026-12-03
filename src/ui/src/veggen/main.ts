@@ -28,6 +28,7 @@ import { favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } 
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
+import { UNDO_MS, hangBack, takeDown } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
@@ -49,6 +50,7 @@ const I = {
   history: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.4 5H7a6 6 0 1 0 1.2-2.3L10 8.5H4v-6l2.8 2.8A8 8 0 0 1 12 4Zm-1 4h2v4.6l3.2 1.9-1 1.7L11 13.7z"/></svg>`,
   bell: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1.5 1.5 0 0 1 1.5 1.5v.6A6 6 0 0 1 18 11v4.2l1.7 2.3a.8.8 0 0 1-.6 1.3H4.9a.8.8 0 0 1-.6-1.3L6 15.2V11a6 6 0 0 1 4.5-5.9v-.6A1.5 1.5 0 0 1 12 3Zm-2.2 17h4.4a2.2 2.2 0 0 1-4.4 0Z"/></svg>`,
   sun: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17a5 5 0 0 1 10 0zM11 6h2v3h-2zM4.2 9.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 10.3l2.1-2.1 1.4 1.4-2.1 2.1zM2 17h3v2H2zM19 17h3v2h-3zM6 19h12v2H6z"/></svg>`,
+  down: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v2H5zM11 8h2v7.2l2.6-2.6 1.4 1.4-5 5-5-5 1.4-1.4 2.6 2.6z"/></svg>`,
   eq: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-eq"><rect x="4" y="8" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="14" rx="1"/><rect x="17" y="10" width="3" height="8" rx="1"/></svg>`,
 };
 
@@ -576,6 +578,55 @@ async function refreshShelves(): Promise<void> {
   renderLower();
 }
 
+// ── taking a record down, with a way back ────────────────────────────
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const onWall = (uri: string) => (state.wall ?? []).some((a) => a.uri === uri);
+const coverOf = (uri: string) => grid.querySelector<HTMLElement>(`[data-key="${CSS.escape(`a:${uri}`)}"]`);
+/** The record she just took down, while Z still hangs it up again (logic.ts, UNDO_MS). */
+let undo: { album: WallAlbum; until: number } | null = null;
+
+/**
+ * "Ta ned fra veggen", from the record's page or Backspace on its sleeve. The sleeve lifts off,
+ * one line says how to get it back, and Z does that for eight seconds. Nothing is asked first:
+ * the undo is the safety, not an "are you sure".
+ */
+function takeRecordDown(uri: string): void {
+  const t = takeDown(wallAlbums(), uri);
+  if (!t.taken || !onWall(uri)) return;
+  if (sheet) closeSheet();
+  undo = { album: t.taken, until: Date.now() + UNDO_MS };
+  const finish = () => {
+    // Z came first: the sleeve stays.
+    if (undo?.album.uri !== uri) return;
+    state.wall = (state.wall ?? []).filter((a) => a.uri !== uri);
+    state.pending = state.pending.filter((p) => p.album.uri !== uri);
+    renderWall();
+    renderLower();
+    focus((t.focus ? coverOf(t.focus) : null) ?? firstOnWall());
+  };
+  const tile = coverOf(uri);
+  if (tile && !still()) { tile.classList.add("is-leaving"); setTimeout(finish, 420); } else finish();
+  toastLine("Tatt ned. Trykk Z for å henge den opp igjen", UNDO_MS);
+  void api.unpin(uri);
+}
+
+/** Z: the record goes back where it hung, hearts and all (the server kept its place). */
+function hangUp(): void {
+  if (!undo || Date.now() > undo.until) return;
+  const { album } = undo;
+  undo = null;
+  document.querySelector(".vg-toast")?.remove();
+  state.wall = hangBack(state.wall ?? [], album);
+  state.fresh.add(album.uri);
+  renderWall();
+  renderLower();
+  focus(coverOf(album.uri));
+  void api.pin(album.uri).then((ok) => {
+    // Refused (a parent blocked it meanwhile): it quietly is not there, as for any pin.
+    if (!ok) { state.wall = (state.wall ?? []).filter((a) => a.uri !== album.uri); renderWall(); renderLower(); }
+  });
+}
+
 // ── spatial navigation ───────────────────────────────────────────────
 type Dir = "left" | "right" | "up" | "down";
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
@@ -797,12 +848,13 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
   if (t.dataset.wakeSrc !== undefined) return chooseWake({ source: t.dataset.wakeSrc || null });
   if (t.dataset.volBy) return setStep(Number(t.dataset.volBy));
+  if (t.dataset.takeDown) return takeRecordDown(t.dataset.takeDown);
   if (t.dataset.closeSheet !== undefined) return closeSheet();
   if (t.dataset.detail) { e.stopPropagation(); return openSheet({ kind: "detail", uri: t.dataset.detail }); }
   if (t.dataset.openNow !== undefined) return openSheet({ kind: "now" });
@@ -896,6 +948,13 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
   if (e.key === "h" || e.key === "H") { e.preventDefault(); openHistory(); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
+  // Backspace on a sleeve takes it down; Z hangs the last one up again while its line stands.
+  if (e.key === "Backspace") {
+    const key = (document.activeElement as HTMLElement | null)?.dataset.key;
+    if (key?.startsWith("a:")) { e.preventDefault(); takeRecordDown(key.slice(2)); }
+    return;
+  }
+  if (e.key === "z" || e.key === "Z") { e.preventDefault(); hangUp(); return; }
   if ((plan || wx || note) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
   if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
@@ -1220,6 +1279,14 @@ function trackList(a: WallAlbum): string {
       <span class="vg-track__n">${t.n}</span><span class="vg-track__t">${esc(t.title)}</span>${t.favouriteManual ? `<span class="vg-track__heart" aria-label="Mine sanger">${I.heart}</span>` : ""}<span class="vg-track__now" aria-hidden="true">${I.eq}</span></button></li>`).join("")}</ol>`;
 }
 
+/** What she can do with a record of her own, under its play button. Only for one on her wall. */
+function albumActions(a: WallAlbum): string {
+  if (!onWall(a.uri)) return "";
+  return `<div class="vg-acts">
+    <button class="vg-act" type="button" data-nav data-key="s:down" data-take-down="${esc(a.uri)}">${I.down}<span>Ta ned fra veggen</span><kbd>⌫</kbd></button>
+  </div>`;
+}
+
 /** The playing track, marked in an open album page, without redrawing it under her focus. */
 function markTracks(): void {
   const np = shown();
@@ -1304,6 +1371,7 @@ function renderSheet(): void {
           <h2 class="vg-sheet__h">${esc(a.title)}</h2>
           <p class="vg-sheet__sub">${esc(a.artist)}</p>
           <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(a.uri)}" data-sheet-first>${I.play}<span>${verb}</span></button></div>
+          ${albumActions(a)}
           ${trackList(a)}
         </div>`;
     } else {
@@ -1350,6 +1418,7 @@ function sheetKey(e: KeyboardEvent): void {
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
+  if (e.key === "Backspace" && sheet?.kind === "detail" && onWall(sheet.uri)) { e.preventDefault(); takeRecordDown(sheet.uri); return; }
   // Y, not T: T is the theme on the wall, and one key must not mean two things.
   if ((e.key === "y" || e.key === "Y") && sheet?.kind === "now") { e.preventDefault(); toggleLyrics(); return; }
   const cur = document.activeElement as HTMLElement | null;
@@ -1845,14 +1914,14 @@ spillHost.addEventListener("click", (e) => { spillClick(e); });
 spillHost.addEventListener("submit", (e) => spillSubmit(e));
 
 /** A line that says something and goes again, over the wall. */
-function toastLine(text: string): void {
+function toastLine(text: string, ms = toastMs(text)): void {
   document.querySelector(".vg-toast")?.remove();
   const t = document.createElement("div");
   t.className = "vg-toast";
   t.setAttribute("role", "status");
   t.textContent = text;
   vg().append(t);
-  setTimeout(() => t.remove(), toastMs(text));
+  setTimeout(() => t.remove(), ms);
 }
 
 // ── seasons: told, never asked ───────────────────────────────────────
