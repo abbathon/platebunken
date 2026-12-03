@@ -33,12 +33,14 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   - Øv og lek shows her stars the first time it opens (they are fetched at boot, and the hub
     redraws when they come), and a round that asked fewer than ten says so ("6 av 6 riktige").
   - Ctrl with +, − or the wheel no longer zooms the wall (Chromium remembers zoom per site, so
-    one stray combination resized her wall for good). Ctrl+0, which only puts it back, still works.
+    one stray combination would leave her wall the wrong size). Ctrl+0, which only puts it back,
+    still works.
   - The season card's "Ja takk" and "Nei" can be reached with the arrow keys.
   - A toast stays as long as it takes her to read it: six seconds at least, a second more per
     word past four, fifteen at most (it was four seconds for everything).
-  - Text she has to read is larger: at least 18 px for names, sentences and lists and 16 px for
-    the line under them (much was 13–15 px), 14 px for the small capital labels. A song, a story
+  - Text she has to read is larger: 18 px for names, sentences and lists and at least 16 px for
+    the line under them, for buttons and for chips (much was 13–15 px), 14 px for the small
+    capital labels. A song, a story
     or a wake-up source may take two lines rather than end in three dots, and on a 1366-wide
     screen the radio buttons are no longer squeezed off the edge by the rows beside them.
   - Opening a sheet or the search no longer runs two full-screen filters (a blur behind the
