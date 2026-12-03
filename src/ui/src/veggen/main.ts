@@ -649,8 +649,7 @@ function openPalette(): void {
         <kbd>Esc</kbd>
       </label>
       <div class="vg-pal__res" id="vg-res"></div>
-      <footer class="vg-pal__foot"><span><kbd>↑</kbd><kbd>↓</kbd> velg</span><span><kbd>Enter</kbd> spill</span>
-        <span><kbd>→</kbd> fest på veggen</span><span><kbd>Esc</kbd> lukk</span></footer>
+      <footer class="vg-pal__foot" id="vg-pal-foot"></footer>
     </div>`;
   const q = document.getElementById("vg-q") as HTMLInputElement;
   q.addEventListener("input", () => { state.q = q.value; queueSearch(); });
@@ -767,6 +766,11 @@ function renderResults(): void {
     }
   }
   keepFocus(res, () => { res.innerHTML = html; });
+  // The keys that mean something for the rows that are up: a suggestion is searched for, a result is played or pinned.
+  const foot = document.getElementById("vg-pal-foot");
+  if (foot) foot.innerHTML = `<span><kbd>↑</kbd><kbd>↓</kbd> velg</span>` + (q
+    ? `<span><kbd>Enter</kbd> spill</span><span><kbd>→</kbd> fest på veggen</span>`
+    : res.querySelector("[data-suggest]") ? `<span><kbd>Enter</kbd> søk etter det</span>` : "") + `<span><kbd>Esc</kbd> lukk</span>`;
 }
 
 function paletteKey(e: KeyboardEvent): void {
