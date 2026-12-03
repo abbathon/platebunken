@@ -24,13 +24,17 @@
 # frame=stalled is logged but never acted on: with the screen blanked by DPMS a healthy page
 # can stop getting frames too.
 #
+# A kiosk with no DevTools port (PORT = 0: kiosk_keyboard, or the port turned off) cannot ask
+# its page anything. There 1 logs page=unwatched, 2 never happens and a reload (0) becomes a
+# restart; the commands, the relogin (4) and the restart after an upgrade (3) need no port.
+#
 #   platebunken-freeze-watch.py            one round (what cron runs)
 #   platebunken-freeze-watch.py '<js>'     evaluate an expression in the page and print it
 #
 # Standard library only, plus gdb if it is installed (for backtraces in the evidence).
 import fcntl, json, os, shutil, signal, socket, struct, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
-PORT = {{ kiosk_remote_debugging_port }}
+PORT = {{ kiosk_debug_port }}
 LOG = "{{ kiosk_freeze_watch_log }}"
 LOG_MAX = 5_000_000
 EVIDENCE = "{{ kiosk_freeze_evidence_dir }}"
@@ -344,6 +348,7 @@ def browser_older_than_binary():
 # Textfile metrics for the lab monitor (prometheus-node-exporter, owned by the infra repo). Names
 # agreed with it 2026-11-29. Written every run, atomically, only if the collector's directory
 # exists. page_ok is the page probe alone: frame=stalled is normal behind a blanked screen.
+# page_ok=None (a kiosk with no DevTools port) leaves that series out: nobody looked.
 METRICS_DIR = "/var/lib/prometheus/node-exporter"
 PROFILE = (urllib.parse.parse_qs(urllib.parse.urlsplit("{{ kiosk_url }}").query).get("profile") or ["default"])[0]
 
@@ -387,9 +392,11 @@ def write_metrics(page_ok, freezes_total, pages=None):
         "# HELP platebunken_kiosk_heartbeat_timestamp_seconds Last run of the freeze watch.\n"
         "# TYPE platebunken_kiosk_heartbeat_timestamp_seconds gauge\n"
         f"platebunken_kiosk_heartbeat_timestamp_seconds {int(time.time())}\n"
-        "# HELP platebunken_kiosk_page_ok 1 if the kiosk page answered the DevTools probe.\n"
-        "# TYPE platebunken_kiosk_page_ok gauge\n"
-        f"platebunken_kiosk_page_ok {1 if page_ok else 0}\n"
+        + (
+            "# HELP platebunken_kiosk_page_ok 1 if the kiosk page answered the DevTools probe.\n"
+            "# TYPE platebunken_kiosk_page_ok gauge\n"
+            f"platebunken_kiosk_page_ok {1 if page_ok else 0}\n" if page_ok is not None else ""
+        ) +
         "# HELP platebunken_kiosk_freezes_total Freezes recovered by restarting Chromium.\n"
         "# TYPE platebunken_kiosk_freezes_total counter\n"
         f"platebunken_kiosk_freezes_total {freezes_total}\n"
@@ -425,6 +432,9 @@ def pending_command():
 
 def run_command(cmd):
     log(f"COMMAND: {cmd} (from the server)")
+    if cmd == "reload" and PORT <= 0:
+        log("COMMAND: reload: no DevTools port on this kiosk; restarting Chromium instead")
+        cmd = "restart"
     if cmd == "reload":
         # Back to the start page, not location.reload(): she may be inside Kor Arti' or Feide.
         # Navigation is deferred so the answer gets out before the page goes.
@@ -485,6 +495,8 @@ def logouts(value=None):
 
 def main():
     if len(sys.argv) > 1:
+        if PORT <= 0:
+            sys.exit("no DevTools port on this kiosk: the page cannot be asked anything")
         print(evaluate(sys.argv[1], timeout=15))
         return
     os.makedirs(STATE, exist_ok=True)
@@ -513,6 +525,17 @@ def main():
             log("RELOGGED: restarted LightDM, which logs the kiosk user straight back in")
         return
     logouts(0)
+
+    if PORT <= 0:
+        # Nobody can ask the page, so a freeze is neither seen nor healed here, and page_ok is
+        # left out of the metrics rather than claimed either way. The line still keeps the
+        # audio and process timeline.
+        log(f"page=unwatched {audio()} {usage()}")
+        write_metrics(None, freezes())
+        if time.localtime().tm_hour in UPGRADE_RESTART_HOURS and browser_older_than_binary():
+            restart_chromium()
+            log("UPGRADED: restarted Chromium onto the binary apt installed")
+        return
 
     frame = "-"
     try:

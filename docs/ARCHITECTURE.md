@@ -892,6 +892,12 @@ is still being built. Revisit only if that session proves to cost something meas
   Policies: `DeveloperToolsAvailability: 2`, `URLBlocklist: ["*"]` + `URLAllowlist`. While
   `kiosk_remote_debugging_port` is on (the freeze investigation) the policy is 1 instead,
   because at 2 the port answers "Target is not inspectable".
+  **A kiosk with a keyboard a child can reach sets `kiosk_keyboard: true`** (kiosk 2): the
+  policy stays at 2 and Chromium is started without the port. Chromium has no setting that
+  keeps the port and refuses F12 (`DeveloperToolsAvailability` governs both; the role's
+  defaults quote the policy text), and the page's own swallowing of the keys does not reach
+  another site the kiosk is allowed to open. That kiosk's freeze watch still runs, without the
+  page probe: no self-healing of a frozen page there, and the way home restarts Chromium.
 - **A frozen page heals itself.** `platebunken-freeze-watch.py` (root cron, every minute)
   probes the page over the loopback DevTools port. After three unanswered minutes in a row it
   saves evidence (per-thread kernel state, gdb backtraces, the journal) under

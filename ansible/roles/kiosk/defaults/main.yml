@@ -11,12 +11,44 @@ kiosk_suspend_seconds: 0
 # Chromium's DevTools protocol on 127.0.0.1 only, for inspecting a frozen page over SSH.
 # While on, the policy relaxes DeveloperToolsAvailability to 1 (see chromium-policy.json.j2),
 # so F12 works on the kiosk too. 0 turns both off — do that once the freeze is found.
+# Ignored on a kiosk with kiosk_keyboard (below), which never has the port.
 kiosk_remote_debugging_port: 9222
+
+# true on a kiosk whose keyboard a child can reach. Kiosk 1 has its keyboard and trackpad
+# disabled, so DevTools being allowed there (for the port above) was a price nobody could pay
+# in: no key opens it. Kiosk 2 has a keyboard, F12 opened DevTools, and from there the console
+# reaches everything the page can.
+#
+# Chromium cannot allow the one and refuse the other. Its policy list
+# (chromeenterprise.google/policies; the text below is from the list's source in Chromium,
+# components/policy/resources/templates/policy_definitions/Miscellaneous/, read 2026-12-03)
+# says of DeveloperToolsAvailability: "This policy affects Chrome DevTools, direct Chrome
+# DevTools Protocol (CDP) access (for instance, when launched with --remote-debugging-port or
+# --remote-debugging-pipe)", and: "RemoteDebuggingAllowed controls whether remote debugging can
+# start, while this policy restricts whether individual targets can be inspected even when
+# remote debugging is running." So at 2 the port opens and every page answers "Target is not
+# inspectable" (tasks/main.yml: seen on kiosk 1), and at 0 or 1 the keys work.
+#
+# So true means: DeveloperToolsAvailability 2 and NO debug port, whatever
+# kiosk_remote_debugging_port says. That kiosk gives up everything that asks the page over the
+# port:
+#   - a frozen page is neither seen nor healed, and platebunken_kiosk_page_ok is not written;
+#   - a window leak is not counted;
+#   - /admin's reload restarts Chromium instead;
+#   - the way home from another site (kiosk_extra_urls) restarts Chromium at kiosk_url, which
+#     takes a few seconds, instead of navigating.
+# The rest of the freeze watch needs no port and stays: the parent's other commands, the
+# alarm's screen wake, logging back in, and the restart after an upgrade.
+kiosk_keyboard: false
+
+# The port Chromium is actually started with. Derived; set the two above, never this.
+kiosk_debug_port: "{{ 0 if kiosk_keyboard | bool else kiosk_remote_debugging_port | int }}"
 
 # While the port is on, platebunken-freeze-watch.py logs once a minute whether the page still
 # answers on it, and what each Chromium process is using. After kiosk_freeze_recover_after
 # unanswered minutes in a row it saves evidence under kiosk_freeze_evidence_dir and restarts
-# Chromium (not the machine), so a freeze heals itself in about three minutes.
+# Chromium (not the machine), so a freeze heals itself in about three minutes. Without the
+# port the watch still runs, for everything else it does; it just cannot ask the page.
 kiosk_freeze_watch_log: /var/log/platebunken-freeze-watch.log
 kiosk_freeze_evidence_dir: /var/log/platebunken-freeze
 kiosk_freeze_recover_after: 3
