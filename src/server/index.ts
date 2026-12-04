@@ -32,6 +32,9 @@ import { validPin } from "./pinGuard.ts";
 import { config, listenbrainzTokens, maConfigured, roomCeilings } from "./config.ts";
 import { ceilingFor } from "./ceiling.ts";
 import { createApp } from "./app.ts";
+import { createAlbumLookup } from "./albumLookup.ts";
+import { createChartSource } from "./chart.ts";
+import { createPlaylistSource } from "./playlists.ts";
 import { createPlayGate } from "./playGate.ts";
 import { canPlay, closeMa, ma, restoreTarget, routeListensWith, target } from "./speaker.ts";
 import { assignments, ownerOf, profileOfQueue } from "./assignments.ts";
@@ -71,10 +74,17 @@ const sleep = createSleepRunner(db, maSleepRoom(async () => { try { return maCon
 let contract: ContractReport | null = null;
 const CONTRACT_EVERY_MS = 30 * 60_000;
 const CONTRACT_FIRST_MS = 60_000; // MA is often still connecting right after boot
-const server = createServer(createApp(db, { alarm, gate, sleep, contract: () => contract }));
+/**
+ * Her wall's lists (chart.ts, playlists.ts) and the album lookup they share (albumLookup.ts):
+ * made here so the routes and Home Assistant read the same kept copies.
+ */
+const albums = createAlbumLookup();
+const chart = createChartSource(undefined, undefined, albums);
+const playlists = createPlaylistSource(albums);
+const server = createServer(createApp(db, { alarm, gate, sleep, chart, playlists, albums, contract: () => contract }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 const ha = config.mqtt.host
-  ? startHaBridge(db, alarm, config.mqtt, VERSION, { sleep, coverBase: maConfigured() ? config.ma.baseUrl : null })
+  ? startHaBridge(db, alarm, config.mqtt, VERSION, { sleep, coverBase: maConfigured() ? config.ma.baseUrl : null, walls: { chart, playlists } })
   : null;
 
 /**
