@@ -39,11 +39,16 @@ import type { ListenShelves } from "./listenShelves.ts";
 import { announce, noteLevel, type SpeechVoice } from "./speech.ts";
 import { homeFor } from "./home.ts";
 import { body, json } from "./http.ts";
+import {
+  FROM_STARTER, STARTER_PICK, dismissStarter, markShopSeen, markStarterDone, onboarding, starterOffered,
+} from "../store/onboarding.ts";
+import { starterItems } from "./starter.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
-  route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/album-tracks" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
+  route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/album-tracks" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/")
+    || route === "/api/onboarding" || route === "/api/starter";
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -80,6 +85,8 @@ export interface HerCtx {
   albumTracks: AlbumTracks;
   /** Les opp's rate limit: true when this profile may be read to now (and marks that it was). */
   mayRead: () => boolean;
+  /** `/api/pin` for this profile (app.ts `pinRecord`): the starter pack pins through it. */
+  pin: (uri: string, from: unknown) => { status: number; body: Record<string, unknown> };
 }
 
 /** A limiter for Les opp, one per app: at most one reading per `gapMs` per profile. */
@@ -124,6 +131,7 @@ const MINE = new Set([
   "GET /api/wall-shelves", "POST /api/wall-shelves", "POST /api/wall-shelves/rename", "POST /api/wall-shelves/remove",
   "POST /api/wall-shelves/place", "GET /api/search/artist", "POST /api/speaker/say", "GET /api/speaker/say",
   "GET /api/chart", "GET /api/playlists", "GET /api/cards", "GET /api/found", "GET /api/top10", "POST /api/top10", "GET /api/album-tracks",
+  "GET /api/onboarding", "POST /api/onboarding", "GET /api/starter", "POST /api/starter",
 ]);
 
 /** true when the request was one of these routes and has been answered. */
@@ -176,6 +184,57 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     const out = setTop10(db, profile.id, (await body(req)).uris);
     if (!out.ok) { json(res, 400, { ok: false, error: out.error, uris: top10(db, profile.id) }); return true; }
     json(res, 200, { ok: true, uris: out.uris });
+    return true;
+  }
+
+  /**
+   * Her first visit to Platebutikken (store/onboarding.ts): whether the shop's round is still
+   * to be shown and whether the starter pack is on offer. From the store alone, never MA, so
+   * the wall can ask on every load. `{ shop: "seen" }` marks the round shown (or skipped),
+   * `{ starter: "later" }` is "Ikke nå" on the pack.
+   */
+  if (route === "/api/onboarding") {
+    if (method === "POST") {
+      const p = await body(req);
+      if (p.shop === "seen") markShopSeen(db, profile.id);
+      else if (p.starter === "later") dismissStarter(db, profile.id);
+      else { json(res, 400, { ok: false, error: "shop: seen or starter: later" }); return true; }
+    }
+    const o = onboarding(db, profile.id);
+    json(res, 200, { ok: true, shopSeen: !!o.shopSeen, starter: starterOffered(o, crateAlphabetical(db, profile.id).length) });
+    return true;
+  }
+
+  /**
+   * The starter pack (starter.ts): GET is what it shows her and how many she picks; POST takes
+   * them home, each through `/api/pin`'s own gate with the story "Startpakken". Only while it is
+   * offered (409 after), only records it shows her now (403 for anything else), and exactly
+   * `pick` of them, each once (400). Taken once, it is never offered again.
+   */
+  if (route === "/api/starter") {
+    const deps = { ma: c.ma, albums: c.albums, chart: c.chart, playlists: c.playlists };
+    const offered = () => starterOffered(onboarding(db, profile.id), crateAlphabetical(db, profile.id).length);
+    if (method === "GET") {
+      if (!offered()) { json(res, 200, { offer: false, pick: STARTER_PICK, items: [] }); return true; }
+      const items = await starterItems(db, profile, deps);
+      json(res, 200, { offer: items.length > 0, pick: Math.min(STARTER_PICK, items.length), items });
+      return true;
+    }
+    const uris = (await body(req)).uris;
+    if (!offered()) { json(res, 409, { ok: false, reason: "done" }); return true; }
+    if (!Array.isArray(uris) || !uris.every((u) => typeof u === "string" && u) || new Set(uris).size !== uris.length) {
+      json(res, 400, { ok: false, error: "uris: distinct album uris" });
+      return true;
+    }
+    const items = await starterItems(db, profile, deps);
+    const need = Math.min(STARTER_PICK, items.length);
+    if (!need || uris.length !== need) { json(res, 400, { ok: false, error: `choose ${need}` }); return true; }
+    const shown = new Set(items.map((a) => a.uri));
+    if (!uris.every((u) => shown.has(u))) { json(res, 403, { ok: false, error: "not in the starter pack" }); return true; }
+    const pinned: string[] = [];
+    for (const u of uris as string[]) if (c.pin(u, FROM_STARTER).status === 200) pinned.push(u);
+    if (pinned.length) markStarterDone(db, profile.id);
+    json(res, 200, { ok: pinned.length === need, pinned });
     return true;
   }
 

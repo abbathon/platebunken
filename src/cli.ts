@@ -43,6 +43,7 @@ import {
   createProfile, EXPLICIT_FILTERS, GATES, getProfile, listProfiles, setExplicitFilter, type ExplicitFilter, type Gate,
 } from "./store/profiles.ts";
 import { shelfCommand } from "./store/shelves.ts";
+import { starterCommand } from "./store/onboarding.ts";
 import { chartCommand } from "./store/chart.ts";
 import { playlistCommand } from "./store/playlists.ts";
 import { blockCommand } from "./store/blocks.ts";
@@ -81,6 +82,10 @@ const USAGE = `platebunken maintenance
   pb profile <id> --playlist name <uri> "<name>" | name <uri> --clear
                              give a playlist's row its own name on her wall (1–40
                              characters) instead of Qobuz's; --clear goes back to Qobuz's
+  pb profile <id> --starter [list | add <uri> | remove <uri> | clear]
+                             the records offered on her wall as "Velg 3 plater å starte
+                             med" (at most 16, Music Assistant album uris, qobuz://album/<id>);
+                             with none, Topplista's and her playlist rows' first LPs
   pb block [list | album <uri> | album "<artist>" "<title>"]
                              hide one record from both children everywhere (search,
                              Topplista, Spillelister, Mer fra, the wall), every copy of it;
@@ -293,6 +298,7 @@ function cmdProfile(): void {
   if (argv.includes("--shelf")) return cmdShelf(id, argv.slice(argv.indexOf("--shelf") + 1));
   if (argv.includes("--chart")) return cmdShelf(id, argv.slice(argv.indexOf("--chart") + 1), chartCommand);
   if (argv.includes("--playlist")) return cmdShelf(id, argv.slice(argv.indexOf("--playlist") + 1), playlistCommand);
+  if (argv.includes("--starter")) return cmdShelf(id, argv.slice(argv.indexOf("--starter") + 1), starterCommand);
   const label = opt("--label");
   const gate = opt("--gate") as Gate | undefined;
   const explicit = opt("--explicit") as ExplicitFilter | undefined;
