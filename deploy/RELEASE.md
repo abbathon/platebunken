@@ -6,6 +6,25 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased: v0.9.26
+
+Not tagged yet: do not deploy.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (the week
+  sensor's ranking, card sets, one HA state word) and her wall's page (a record's story line).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant:** nothing new is asked. Card sets kept from before are filtered on read, so
+  no cache has to be cleared.
+- **Home Assistant:** no new entity or topic. `sensor.<profile>_ukens_musikk`'s `most_played`
+  entries gain `minutes` and are ordered by it; `sensor.<wall>_min_topp_10` reads "Ingen ennå"
+  instead of unknown while her list is empty.
+- **After the deploy, without a sound:**
+  - `GET /api/cards` with her profile: Michael Jackson's set has one Thriller (hers, Thriller 25)
+    and no "Songs From The Motion Picture".
+  - in HA, Ukens musikk's `most_played` has `minutes`, and his list no longer starts with the
+    record pressed most.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.25`, `docker compose up -d`. Nothing is stored differently.
+
 ## v0.9.25
 
 Tagged 2026-12-04.

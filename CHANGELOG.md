@@ -5,6 +5,27 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.26] — 2026-12-04
+
+### Fixed
+- **Ukens musikk ranked records by presses.** A row in the play log is one press, and a
+  five-year-old can press a record twenty times in a minute, so "most played" put the record he
+  hammered first (190 "plays" in a week of 146 minutes). `most_played` is now ordered by the
+  minutes heard (the listen log, Music Assistant's instance uri matched to the store's), presses
+  breaking a tie; each entry carries `minutes` beside `plays`, and `plays` is documented as
+  presses.
+- **Samlekort: one Thriller, no soundtracks.** An anniversary reissue under a round number
+  ("Thriller 25", "Thriller 40") is the bare title's record when the set has the bare title, so
+  her own copy stands in for all three; a sequel ("Frozen 2") or a title that is a number ("25",
+  "1989") stays apart. A film's or a show's music ("… Songs From The Motion Picture",
+  "Original Motion Picture Soundtrack", "OST") is no longer one of an artist's albums for a set,
+  including in a set kept from before; it is still labelled LP on her sleeves.
+- **"Ny!" beside "På veggen din fra før".** A record pinned before there were stories now says
+  "På veggen din siden 30. november" (the pin's own day, the one "Ny!" reads); "fra før" only
+  when no day is known.
+- **Home Assistant "Min topp 10" read `unknown` while her list was empty**: its state is now
+  "Ingen ennå".
+
 ## [0.9.25] — 2026-12-04
 
 ### Added
