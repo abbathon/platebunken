@@ -1079,7 +1079,15 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        * The page says he is playing (at most every half second) or has stopped. The guard
        * decides whether that means anything — nothing at all unless the studio is on and the
        * mode is duck or pause — so this answers 200 either way, and the page never waits on it.
+       *
+       * The studio is his (the default profile's): the record guard acts on his speaker, the
+       * games read his settings. Every child route under /api/studio/ is a 404 for any other
+       * profile, so her kiosk can neither pause his record nor keep chops and tracks of its own.
+       * The parent's /api/studio/admin* is not a child route (surfaceOf) and is not affected.
        */
+      if (surface === "child" && route.startsWith("/api/studio/") && !isDefault) {
+        return json(res, 404, { ok: false, error: "no studio for this profile" });
+      }
       if (route === "/api/studio/activity" && method === "POST") {
         const payload = await body(req);
         // The decisions are studio.ts's (studioActivity): late claims from an ended run are

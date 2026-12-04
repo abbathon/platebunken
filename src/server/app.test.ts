@@ -410,8 +410,25 @@ test("a chop is sent as raw audio, kept for that child, and served back", async 
   assert.equal((await call("/api/studio/chop")).json.chop.id, chop.id);
   const back = new Uint8Array(await (await fetch(`${base}/api/studio/chop/${chop.id}.pcm`)).arrayBuffer());
   assert.deepEqual([...back], [...pcm]);
-  assert.equal((await call("/api/studio/chop", { profile: SIS })).json.chop, null, "not hers");
+  assert.equal((await call("/api/studio/chop", { profile: SIS })).status, 404, "the studio is not on her kiosk");
   assert.equal((await fetch(`${base}/api/studio/chop/${chop.id}.pcm`, { headers: { "x-platebunken-profile": SIS } })).status, 404);
+});
+
+test("the studio's routes are his: her kiosk gets 404 for every one, and the parent's stay the parent's", async (t) => {
+  const { call } = await serve(t);
+  for (const [path, body] of [
+    ["/api/studio/activity", { playing: true, game: "venter", run: "r1" }],
+    ["/api/studio/chop", undefined],
+    ["/api/studio/tracks", undefined],
+    ["/api/studio/tracks", { bpm: 100, lengthS: 2, events: [{ t: 0, k: "pad", b: 0, i: 0, v: 1 }] }],
+    ["/api/studio/light", { level: 1 }],
+    ["/api/studio/premiere", {}],
+    ["/api/studio/monitor", { devices: [], mics: [], mic: null, audio: null, messages: [] }],
+  ] as const) {
+    assert.equal((await call(path, { profile: SIS, body })).status, 404, `${path} is not hers`);
+  }
+  assert.equal((await call("/api/studio/activity", { body: { playing: false } })).status, 200, "his still answers");
+  assert.equal((await call("/api/studio/admin", { profile: SIS })).status, 200, "the parent's view is not a child's route");
 });
 
 test("a chop with slices outside its audio, or no rate, is refused", async (t) => {
