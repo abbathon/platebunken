@@ -99,6 +99,11 @@ export interface SleepRunner {
   /** The moon pressed again, or a key on a sleeping wall. Puts her volume back if it was fading. */
   cancel(profileId: string): Promise<void>;
   view(profileId: string): SleepView;
+  /**
+   * When a running timer stops, for the parent (haBridge.ts): known only for the half hour of a
+   * station or a book. A record ends when it ends, so null. Never sent to her page.
+   */
+  endsAt(profileId: string): number | null;
   tick(now?: number): Promise<void>;
 }
 
@@ -223,6 +228,10 @@ export function createSleepRunner(
       if (!t) return OFF;
       if (t.asleepAt !== null) return { on: false, mode: t.mode, progress: 1, fading: false, asleep: true };
       return { on: true, mode: t.mode, progress: t.progress, fading: t.fading, asleep: false };
+    },
+    endsAt(pid) {
+      const t = read(pid);
+      return t && t.asleepAt === null && t.mode === "time" ? t.endsAt : null;
     },
     async tick(now = Date.now()) {
       if (busy) return; // a slow MA must not stack ticks on top of each other
