@@ -35,12 +35,18 @@ import type { AlarmRunner, AlarmView } from "./alarmRunner.ts";
 import { ceilingFor } from "./ceiling.ts";
 import { config } from "./config.ts";
 import {
-  REVIEW_TOPIC, kioskFor, kioskState, parseSleepCommand, playedState, playedToday, profileComponents,
+  REVIEW_TOPIC, chartHaState, kioskFor, playlistsHaState, kioskState, parseSleepCommand, playedState, playedToday, profileComponents,
   reviewComponent, reviewState, roomState, topics,
 } from "./haEntities.ts";
 import { homeFor } from "./home.ts";
 import { machinesNow } from "./machine.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
+import { chartFor, type ChartSource } from "./chart.ts";
+import { playlistRowsFor, type PlaylistSource } from "./playlists.ts";
+import { policyFor } from "./gate.ts";
+import { chartPlaylist } from "../store/chart.ts";
+import { wallPlaylists } from "../store/playlists.ts";
+import { crateAlphabetical } from "../store/crate.ts";
 import { connectMqtt, topicMatches, type MqttClient } from "./mqtt.ts";
 
 export const STATUS_TOPIC = "platebunken/status";
@@ -66,7 +72,7 @@ export const hasSleepTimer = (p: Pick<Profile, "gate" | "text" | "search">): boo
  * The device-based discovery payload for one profile (HA docs: `dev`, `o` and `cmps` are required).
  * `sleep`: this profile's kiosk has the sleep timer.
  */
-export function discoveryPayload(profile: { id: string; label: string }, version: string, opts: { sleep?: boolean } = {}): Record<string, unknown> {
+export function discoveryPayload(profile: { id: string; label: string }, version: string, opts: { sleep?: boolean; lists?: boolean } = {}): Record<string, unknown> {
   const id = objectId(profile.id);
   const b = base(profile.id);
   const state = `${b}/state`;
@@ -89,7 +95,7 @@ export function discoveryPayload(profile: { id: string; label: string }, version
       c("phase", "sensor", "Tilstand", { state_topic: state, value_template: "{{ value_json.phase }}", device_class: "enum", options: PHASES }),
       c("next", "sensor", "Neste vekking", { state_topic: state, value_template: "{{ value_json.next or None }}", device_class: "timestamp" }),
       c("event", "event", "Vekking", { state_topic: `${b}/event`, event_types: [...EVENTS] }),
-      ...profileComponents(id, profile.id, { sleep: opts.sleep === true }),
+      ...profileComponents(id, profile.id, { sleep: opts.sleep === true, lists: opts.lists === true }),
     ]),
   };
 }
@@ -178,6 +184,27 @@ export interface HaHouse {
   sleep: SleepRunner;
   /** Music Assistant's address, for the cover HA fetches; null when MA is not configured. */
   coverBase: string | null;
+  /**
+   * The lists on her wall as the server keeps them (chart.ts, playlists.ts). Only ever peeked
+   * at: HA never makes Music Assistant be asked. Absent: no Topplista or Spillelister entities.
+   */
+  walls?: { chart: ChartSource; playlists: PlaylistSource };
+}
+
+/** How often the wall's lists are judged again for HA: they change a few times a day. */
+const LISTS_EVERY_MS = 60_000;
+
+/**
+ * Topplista and Spillelister for one wall, exactly as her page is shown them: the kept lists,
+ * through her gate, judged now. Reads the store and memory only.
+ */
+export async function wallListStates(db: DatabaseSync, p: Profile, walls: NonNullable<HaHouse["walls"]>): Promise<{ chart: string; playlists: string }> {
+  const policy = policyFor(p.gate, p.explicitFilter);
+  const pinned = new Set(crateAlphabetical(db, p.id).map((a) => a.uri));
+  const chart = await chartFor(db, p.id, policy, walls.chart.peek(chartPlaylist(db, p.id)), pinned);
+  const uris = wallPlaylists(db, p.id);
+  const rows = await playlistRowsFor(db, p.id, policy, uris, walls.playlists.peek(uris), pinned);
+  return { chart: chartHaState(chart), playlists: playlistsHaState(rows) };
 }
 
 export interface HaBridge {
@@ -195,6 +222,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
   const log = (l: string) => console.log(`[ha] ${l}`);
   const profiles = () => listProfiles(db);
   const healthConfig = `${cfg.prefix}/device/${HEALTH_ID}/config`;
+  const listsAt = new Map<string, number>();
 
   /** Retained, and only when it is not what the broker already has from us. */
   function put(topic: string, payload: string): void {
@@ -205,6 +233,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
 
   function announce(): void {
     sent.clear(); // everything goes again, discovery first, so HA has it right after a restart
+    listsAt.clear();
     if (lastHealth) mqtt.publish(HEALTH_TOPIC, lastHealth, true);
     sync();
   }
@@ -218,12 +247,17 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     put(t.played, playedState(played));
     // Only a real address: HA would try to fetch anything else.
     if (played.last?.cover) put(t.cover, played.last.cover);
+    if (house.walls && hasSleepTimer(p) && !(now - (listsAt.get(p.id) ?? -Infinity) < LISTS_EVERY_MS)) {
+      listsAt.set(p.id, now);
+      void wallListStates(db, p, house.walls).then((s) => { if (!mqtt.connected) return; put(t.chart, s.chart); put(t.playlists, s.playlists); })
+        .catch((e) => log(`${p.id} lists: ${(e as Error).message}`));
+    }
   }
 
   function sync(now = Date.now()): void {
     if (!mqtt.connected) return;
     const all = profiles();
-    for (const p of all) put(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version, { sleep: hasSleepTimer(p) })));
+    for (const p of all) put(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version, { sleep: hasSleepTimer(p), lists: hasSleepTimer(p) && !!house.walls })));
     put(healthConfig, JSON.stringify(healthDiscoveryPayload(version)));
     for (const p of all) {
       put(`${base(p.id)}/state`, statePayload(alarmParent(db, p.id), alarm.view(p.id)));

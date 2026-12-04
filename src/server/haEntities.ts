@@ -22,6 +22,14 @@
  *   sensor         Sist spilt                 "Title — Artist", with today's records as attributes
  *   sensor         Spilt i dag                how many records today (Oslo's day)
  *   image          Sist spilt omslag          the cover, fetched by HA from Music Assistant
+ *   sensor         Topplista                  "Title — Artist" of the first place on her chart,
+ *                                             the places (10 at most) as attributes
+ *   sensor         Spillelister               how many playlist rows her wall draws, each row's
+ *                                             name, uri and first albums as attributes
+ *                                             (These two only for a wall, as the sleep timer.
+ *                                             Both are what her page is shown, through her
+ *                                             gate, read from the server's kept lists: HA never
+ *                                             makes Music Assistant be asked anything.)
  *
  * On the server's device: sensor "Venter på godkjenning", the review queue (one queue for the
  * household, so one sensor).
@@ -54,6 +62,8 @@ export const topics = (profileId: string) => {
     played: `${root}/played/state`,
     cover: `${root}/played/cover`,
     sleepSet: `${root}/sleep/set`,
+    chart: `${root}/chart/state`,
+    playlists: `${root}/playlists/state`,
   };
 };
 
@@ -73,7 +83,7 @@ type Component = readonly [string, Record<string, unknown>];
  * The components added to a profile's device. `id` is the device's object id (haBridge.ts);
  * `sleep` is whether this profile's kiosk has the sleep timer at all.
  */
-export function profileComponents(id: string, profileId: string, opts: { sleep: boolean }): Component[] {
+export function profileComponents(id: string, profileId: string, opts: { sleep: boolean; lists?: boolean }): Component[] {
   const t = topics(profileId);
   const c = (key: string, platform: string, name: string, rest: Record<string, unknown>): Component =>
     [`${id}_${key}`, { p: platform, name, unique_id: `${id}_${key}`, ...rest }];
@@ -110,6 +120,10 @@ export function profileComponents(id: string, profileId: string, opts: { sleep: 
     c("played", "sensor", "Sist spilt", { state_topic: t.played, value_template: "{{ value_json.last }}", json_attributes_topic: t.played, icon: "mdi:album" }),
     c("played_today", "sensor", "Spilt i dag", { state_topic: t.played, value_template: "{{ value_json.count }}", unit_of_measurement: "plater", state_class: "measurement", icon: "mdi:counter" }),
     c("cover", "image", "Sist spilt omslag", { url_topic: t.cover }),
+    ...(opts.lists ? [
+      c("chart", "sensor", "Topplista", { state_topic: t.chart, value_template: "{{ value_json.top }}", json_attributes_topic: t.chart, icon: "mdi:trophy-outline" }),
+      c("playlists", "sensor", "Spillelister", { state_topic: t.playlists, value_template: "{{ value_json.count }}", json_attributes_topic: t.playlists, icon: "mdi:playlist-music" }),
+    ] : []),
   ];
 }
 
@@ -235,4 +249,29 @@ export function parseSleepCommand(topic: string, payload: string): SleepCommand 
   const m = /^platebunken\/([^/]+)\/sleep\/set\/(start|cancel)$/.exec(topic);
   if (!m || payload.trim() !== "PRESS") return null;
   return { profileId: m[1], action: m[2] as "start" | "cancel" };
+}
+
+/** Places on Topplista and albums per playlist row that ride along as attributes: well under HA's 16 KB. */
+export const HA_CHART_MAX = 10;
+export const HA_ROW_ALBUMS = 8;
+/** A title or a name in the attributes: 60 characters, so eight full rows stay near 10 KB. */
+const short = (v: string, n = 60) => (v.length > n ? `${v.slice(0, n - 1)}…` : v);
+const named = (title: string, artist: string) => {
+  const n = [title, artist].filter(Boolean).join(" — ");
+  return n.length > STATE_MAX ? `${n.slice(0, STATE_MAX - 1)}…` : n;
+};
+
+/** Topplista as her wall shows it: the first place's record, and every place. Empty: unknown. */
+export function chartHaState(entries: readonly { place: number; album: { title: string; artist: string } }[]): string {
+  const items = entries.slice(0, HA_CHART_MAX).map((e) => ({ place: e.place, title: short(e.album.title), artist: short(e.album.artist) }));
+  return JSON.stringify({ top: items.length ? named(items[0].title, items[0].artist) : null, items });
+}
+
+/** The playlist rows her wall draws (a row with no albums is not drawn), and their first albums. */
+export function playlistsHaState(rows: readonly { uri: string; name: string; items: readonly { title: string; artist: string }[] }[]): string {
+  const drawn = rows.filter((r) => r.name && r.items.length);
+  return JSON.stringify({
+    count: drawn.length,
+    rows: drawn.map((r) => ({ name: short(r.name), uri: r.uri, albums: r.items.slice(0, HA_ROW_ALBUMS).map((a) => ({ title: short(a.title), artist: short(a.artist) })) })),
+  });
 }
