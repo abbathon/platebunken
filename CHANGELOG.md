@@ -5,7 +5,7 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
-## [0.9.21] — unreleased
+## [0.9.21] — 2026-12-04
 
 ### Added
 - **Row names for Spillelister.** A parent can give a playlist's row its own name on her wall:
