@@ -6,6 +6,51 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased: v0.9.20
+
+Not tagged.
+
+- **Routine: yes**, by the rule (no compose, `.env` or schema change). One thing to say in the
+  request: the server uses `music/item_by_uri` for a playlist uri (its name), where it used it
+  for albums before. It is a read; let the owner decide.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none (her playlists
+  are a `profile_setting` row, `wall.playlists`, like the chart's playlist).
+- **Music Assistant:** read-only commands only, for her kiosk only, and nothing until a parent
+  adds a playlist. Never `play_media` from any of this.
+  - per playlist, at most once every three hours (every ten minutes after a failure):
+    `music/item_by_uri` with the playlist's uri (its name) and
+    `music/playlists/playlist_tracks` (`item_id`, `provider_instance_id_or_domain`; the first
+    48 songs are used).
+  - per album not already kept: `music/item_by_uri` with the album's uri, at most 32 per
+    playlist. Albums are kept a day and shared with Topplista and "Mer fra", so a refresh with
+    nothing new on the playlists is two commands per playlist; the first one after the deploy
+    with 8 playlists is at most 16 + 256 lookups, once.
+  - everything above runs one command at a time: one playlist after another, one album after
+    another. A timeout stops the refresh and the next lookup waits for MA's late answer, so a
+    hung MA holds at most one of these. The play lane is not touched.
+  - "Mer fra" on a record's page: `music/item_by_uri` for that album (usually already kept) and
+    `music/artists/artist_albums`, which search already sends, only when she presses it.
+- **What changes on the broker** (retained, published only on change; no new subscription):
+  - `homeassistant/device/platebunken_<wall profile>/config`: two more components (30 for a
+    wall). Her brother's device is unchanged.
+  - new state topics: `platebunken/<wall profile>/chart/state` and
+    `platebunken/<wall profile>/playlists/state` (under `platebunken/#`, as 0.9.19 asked).
+- **New entities** (wall only): `sensor.<wall slug>_topplista` (Topplista),
+  `sensor.<wall slug>_spillelister` (Spillelister). They read the server's kept lists and never
+  ask MA: empty until her wall has loaded its lists after the restart.
+- **After the deploy, without a sound:**
+  - `GET /api/playlists` with her profile answers 200 `{"rows":[]}` (no playlists yet); with her
+    brother's, 403. `GET /api/chart` as before.
+  - in HA → MQTT, her device has Topplista and Spillelister; his does not.
+- **To add playlists (the parent, any time after the deploy, no restart):**
+  `docker compose exec platebunken pb profile <her profile id> --playlist add qobuz://playlist/<id>`
+  (the uri as for `--chart`, docs/research/20-qobuz-charts.md). `--playlist list` shows the
+  order; `--playlist move <uri> 1` puts one on top; `--playlist remove <uri>` and
+  `--playlist clear` take them away. Her wall shows a new playlist at its next refresh (ten
+  minutes) or reload.
+- **Rollback:** the previous tag. The `wall.playlists` setting stays and is ignored; the two
+  retained topics stay on the broker and harm nothing.
+
 ## v0.9.19
 
 Tagged 2026-12-04.

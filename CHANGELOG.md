@@ -5,6 +5,43 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.20] — unreleased
+
+### Added
+- **Spillelister** on her wall (Veggen), her kiosk only (her brother's answers 403): the
+  playlists a parent chose, each a row of album sleeves under Topplista, headed with the
+  playlist's name as Music Assistant has it. A row is the playlist's albums, once each, in the
+  order the playlist first reaches them, at most 24; no place numbers. Enter plays a record
+  from the top, F hangs it on her wall, I opens its page (which can hang it up too), O reads the
+  title. Every album passes her explicit filter and the block list exactly as a song on
+  Topplista does (the song and its album; every artist on the song), and she can play and pin
+  exactly what a row showed. A playlist that fails, or has nothing she may see, is not drawn.
+  - `pb profile <id> --playlist add qobuz://playlist/<id>` (also `list`, `remove <uri>`,
+    `move <uri> <position>`, `clear`). At most 8, a wall's profile only (the approval profile is
+    refused, as for `--chart`). Kept as a `profile_setting` row: no migration.
+  - Each playlist is kept three hours (ten minutes after a failure; its last good copy while
+    Music Assistant cannot give a new one). Playlists are refreshed one after another, never
+    side by side.
+  - Albums are asked of Music Assistant through one shared lookup (`src/server/albumLookup.ts`),
+    kept a day and asked one at a time, shared by Topplista, Spillelister and "Mer fra". An
+    album on Topplista and on two playlists is asked for once. When Music Assistant times out,
+    the refresh stops there and waits for MA's answer before it asks anything else.
+- **Mer fra `<artist>`** on a record's page: the artist's other records in the search
+  palette, through her gate, for any record she may see (her wall, Topplista, a playlist row,
+  what she played). Esc goes back to the wall. `GET /api/search/artist?album=<uri>`.
+- In Home Assistant, on a wall's device: **Topplista** (the first place as "title — artist",
+  the places as attributes, at most 10) and **Spillelister** (how many rows her wall draws; each
+  row's name, uri and first 8 albums as attributes). Both are what her page is shown, read from
+  the server's kept lists: Home Assistant never makes Music Assistant be asked anything, and
+  before the wall has loaded its lists they are empty.
+
+### Changed
+- Topplista from a playlist asks for its albums one at a time through the shared lookup (was
+  six at a time, every three hours).
+
+### Not done, on purpose
+- /admin does not list a wall's playlists yet: `pb profile <id> --playlist list` does.
+
 ## [0.9.19] — 2026-12-04
 
 ### Added
