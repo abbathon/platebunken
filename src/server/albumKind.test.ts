@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { albumKind, isCompilationTitle, kindFromTracks, kindFromType, kindOf, useKeptTypes } from "./albumKind.ts";
-import { titleKey } from "./cards.ts";
+import { anniversaryBase, isSoundtrackTitle, titleKey } from "./cards.ts";
 import type { Album } from "../ma/types.ts";
 
 test("MA's type when it says something: album LP, single, EP, compilation Samling, live and soundtrack LP", () => {
@@ -95,6 +95,18 @@ test("editions are one record: Super Deluxe, Anniversary, Remastered, Expanded; 
   assert.equal(titleKey("Off the Wall (Expanded Edition)"), titleKey("Off the Wall"));
   assert.equal(titleKey("Dangerous - Special Edition"), titleKey("Dangerous"));
   assert.equal(titleKey("Abbey Road (Remastered 2009)"), titleKey("Abbey Road"));
+  // An anniversary number folds only into a title the same set has, and only a round one.
+  const keys = new Set(["thriller", "1989", "21", "frozen"].map(titleKey));
+  assert.equal(anniversaryBase(titleKey("Thriller 40"), keys), titleKey("Thriller"));
+  assert.equal(anniversaryBase(titleKey("Thriller 25"), keys), titleKey("Thriller"));
+  assert.equal(anniversaryBase(titleKey("Thriller"), keys), titleKey("Thriller"));
+  assert.equal(anniversaryBase(titleKey("Frozen 2"), keys), titleKey("Frozen 2"), "a sequel is not an anniversary");
+  assert.equal(anniversaryBase(titleKey("25"), keys), titleKey("25"));
+  assert.equal(anniversaryBase(titleKey("Bad 25"), keys), titleKey("Bad 25"), "no Bad in the set: left alone");
+  for (const t of ["Michael: Songs From The Motion Picture", "Frozen (Original Motion Picture Soundtrack)", "Trolls Soundtrack", "Music from the Film", "The Lion King OST"])
+    assert.equal(isSoundtrackTitle(t), true, t);
+  for (const t of ["Thriller", "Music", "Motion", "Original Pirate Material", "Picture Book"])
+    assert.equal(isSoundtrackTitle(t), false, t);
   assert.equal(titleKey("Rumours 2004 Remaster"), titleKey("Rumours"));
   assert.equal(titleKey("Thriller 40th Anniversary Super Deluxe Edition"), titleKey("Thriller"));
   // "Thriller 25" is its own release under its own title (the 2008 reissue): not "Thriller".
