@@ -741,3 +741,51 @@ test("Topplista: the row is redrawn only when the list itself changed", () => {
   assert.notEqual(chartShape(chartTiles(a, [])), chartShape(chartTiles([topSong(2), topAlbum(1)], [])));
   assert.equal(chartShape([]), "");
 });
+
+/* ── Spillelister ─────────────────────────────────────────────────── */
+import { moreFromName, playlistShape, playlistShelves } from "./logic.ts";
+import type { PlaylistRow, SearchAlbum } from "./api.ts";
+
+const plAlbum = (n: number, pinned = false): SearchAlbum => ({ uri: `q://album/${n}`, artist: `Artist ${n}`, title: `Plate ${n}`, year: null, cover: null, pinned });
+const plRow = (id: number, name: string, ...albums: SearchAlbum[]): PlaylistRow => ({ uri: `q://playlist/${id}`, name, items: albums });
+
+test("Spillelister: no answer, nothing chosen, or an answer that is not a list draws no row", () => {
+  assert.deepEqual(playlistShelves(null, []), []);
+  assert.deepEqual(playlistShelves([], []), []);
+  assert.deepEqual(playlistShelves({ nope: true } as never, []), []);
+});
+
+test("Spillelister: a row per playlist in the server's order, its albums once each; an empty or nameless row is not drawn", () => {
+  const s = playlistShelves([
+    plRow(1, "Rolig", plAlbum(1), plAlbum(2), plAlbum(1)),
+    plRow(2, "", plAlbum(3)),
+    plRow(3, "Tom"),
+    plRow(4, " Dans ", plAlbum(2), { uri: "", title: "x" } as never, null as never, plAlbum(4)),
+    plRow(1, "Rolig igjen", plAlbum(9)),
+  ], []);
+  assert.deepEqual(s.map((r) => [r.name, r.tiles.map((t) => t.album.uri)]), [
+    ["Rolig", ["q://album/1", "q://album/2"]], ["Dans", ["q://album/2", "q://album/4"]],
+  ]);
+  // The same record on two rows has two keys, so focus finds the one she stood on.
+  assert.notEqual(s[0].tiles[1].key, s[1].tiles[0].key);
+});
+
+test("Spillelister: at most 24 sleeves, and on her wall by the server's word or a pin a moment ago", () => {
+  const many = plRow(1, "Mange", ...Array.from({ length: 30 }, (_, i) => plAlbum(i)));
+  assert.equal(playlistShelves([many], [])[0].tiles.length, 24);
+  const wall = [{ uri: "q://album/2", artist: "A", title: "T", year: null, cover: null }];
+  assert.deepEqual(playlistShelves([plRow(1, "R", plAlbum(1), plAlbum(2), plAlbum(3, true))], wall)[0].tiles.map((t) => t.pinned), [false, true, true]);
+});
+
+test("Spillelister: redrawn only when a list changed, not when a pin did", () => {
+  const a = playlistShelves([plRow(1, "R", plAlbum(1), plAlbum(2))], []);
+  assert.equal(playlistShape(a), playlistShape(playlistShelves([plRow(1, "R", plAlbum(1, true), plAlbum(2))], [])));
+  assert.notEqual(playlistShape(a), playlistShape(playlistShelves([plRow(1, "R", plAlbum(2), plAlbum(1))], [])));
+  assert.notEqual(playlistShape(a), playlistShape(playlistShelves([plRow(1, "Ny", plAlbum(1), plAlbum(2))], [])));
+  assert.equal(playlistShape([]), "");
+});
+
+test("Mer fra: offered for a real artist only", () => {
+  assert.equal(moreFromName("Artist 1"), "Artist 1");
+  for (const no of ["", "  ", "—", "[unknown]", null, undefined]) assert.equal(moreFromName(no), null, String(no));
+});

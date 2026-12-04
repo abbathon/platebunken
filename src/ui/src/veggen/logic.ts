@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { ChartItem, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
+import type { ChartItem, PlaylistRow, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
 import { IDLE } from "./api.ts";
 
 /**
@@ -768,3 +768,49 @@ export function chartTiles(items: readonly ChartItem[] | null, wall: readonly Wa
 
 /** What the row looks like, for "did the list change?": it is never reordered under her. */
 export const chartShape = (tiles: readonly ChartTile[]): string => tiles.map((t) => `${t.place}:${t.key}`).join("|");
+
+/* ── Spillelister ─────────────────────────────────────────────────── */
+
+/**
+ * The playlist rows under Topplista (server/playlists.ts): a row per playlist, headed with its
+ * name, a sleeve per album and nothing else (no places: a playlist is not a ranking). A row
+ * with no name or no albums is not drawn; an album is on a row once. Enter plays it from the
+ * top, F hangs it on her wall.
+ */
+export const PLAYLIST_SHOWN = 24;
+export interface PlaylistTile {
+  key: string;
+  album: SearchAlbum;
+  /** On her wall: by the server's word, or pinned a moment ago. */
+  pinned: boolean;
+}
+export interface PlaylistShelf { uri: string; name: string; tiles: PlaylistTile[] }
+
+export function playlistShelves(rows: readonly PlaylistRow[] | null, wall: readonly WallAlbum[], max = PLAYLIST_SHOWN): PlaylistShelf[] {
+  if (!Array.isArray(rows)) return [];
+  const out: PlaylistShelf[] = [];
+  for (const r of rows) {
+    if (!r?.uri || typeof r.name !== "string" || !r.name.trim() || !Array.isArray(r.items)) continue;
+    if (out.some((x) => x.uri === r.uri)) continue;
+    const seen = new Set<string>();
+    const tiles: PlaylistTile[] = [];
+    for (const a of r.items) {
+      if (tiles.length >= max) break;
+      if (!a?.uri || !a.title || seen.has(a.uri)) continue;
+      seen.add(a.uri);
+      tiles.push({ key: `pl:${r.uri}:${a.uri}`, album: a, pinned: a.pinned || wall.some((w) => w.uri === a.uri) });
+    }
+    if (tiles.length) out.push({ uri: r.uri, name: r.name.trim(), tiles });
+  }
+  return out;
+}
+
+/** What the rows look like, for "did a list change?": a row is never reordered under her. */
+export const playlistShape = (shelves: readonly PlaylistShelf[]): string =>
+  shelves.map((s) => `${s.uri}=${s.name}:${s.tiles.map((t) => t.album.uri).join(",")}`).join("|");
+
+/** "Mer fra <artist>": offered for a record with a real artist name only. */
+export const moreFromName = (artist: string | null | undefined): string | null => {
+  const a = (artist ?? "").trim();
+  return a && a !== "—" && !/^\[unknown\]$/i.test(a) ? a : null;
+};

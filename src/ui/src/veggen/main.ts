@@ -33,6 +33,7 @@ import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from 
 import { UNDO_MS, hangBack, stepIn, takeDown } from "./logic.ts";
 import { ownRows, shelfOf } from "./logic.ts";
 import { chartShape, chartTiles, type ChartTile } from "./logic.ts";
+import { moreFromName, playlistShape, playlistShelves, type PlaylistShelf, type PlaylistTile } from "./logic.ts";
 import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logic.ts";
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
@@ -92,13 +93,15 @@ const state = {
   tracks: [] as api.SearchTrack[],
   artists: [] as api.SearchArtist[],
   /** Enter on an artist: the palette shows that artist's albums until she types or presses Esc. */
-  artistView: null as { uri: string; name: string; albums: SearchAlbum[]; loading: boolean } | null,
+  artistView: null as { uri: string; name: string; albums: SearchAlbum[]; loading: boolean; from?: string } | null,
   searching: false,
   /** Her own shelves under the wall (store/wallShelves.ts). */
   own: [] as api.OwnShelf[],
   ownMax: 4,
   /** "Topplista · Pop" as the server last gave it (server/chart.ts). Empty: no row. */
   chart: [] as api.ChartItem[],
+  /** "Spillelister" as the server last gave them (server/playlists.ts). A row with nothing: not drawn. */
+  playlists: [] as api.PlaylistRow[],
   /** Where focus was before the palette opened, by key. */
   returnTo: null as string | null,
 };
@@ -404,7 +407,7 @@ function pinTop(t: ChartTile | undefined): void {
 
 /** The list changes a few times a day at most, and never under her: see recentChanged. */
 let topStale = false;
-const inTop = () => !!(document.activeElement as HTMLElement | null)?.closest(".vg-sec--chart");
+const inTop = () => !!(document.activeElement as HTMLElement | null)?.closest(".vg-sec--chart:not(.vg-sec--pl)");
 async function refreshChart(): Promise<void> {
   const c = await api.chart();
   if (!c) return; // unreachable: the row she has stays
@@ -412,6 +415,53 @@ async function refreshChart(): Promise<void> {
   state.chart = c;
   if (chartShape(chartTiles(c, wallAlbums())) === before) return;
   if (inTop()) topStale = true; else renderLower();
+}
+
+/**
+ * "Spillelister": a row per playlist a parent chose (server/playlists.ts), headed with the
+ * playlist's name, a sleeve per album as in Topplista but with no place on it: a playlist is
+ * not a ranking. Enter plays the record from the top, F hangs it on her wall, I is its page,
+ * O reads it. A row with nothing on it is not drawn.
+ */
+let plShelves: PlaylistShelf[] = [];
+const plTile = (uri: string): PlaylistTile | undefined => {
+  for (const s of plShelves) { const t = s.tiles.find((x) => x.album.uri === uri); if (t) return t; }
+  return undefined;
+};
+function playlistRows(): string {
+  plShelves = playlistShelves(state.playlists, wallAlbums());
+  return plShelves.map((s, si) => `<div class="vg-lower__row"><section class="vg-sec vg-sec--chart vg-sec--pl" data-section="pl:${esc(s.uri)}" aria-labelledby="vg-h-pl-${si}">
+    <div class="vg-chart__head"><h2 class="vg-h" id="vg-h-pl-${si}">${esc(s.name)}</h2></div>
+    <div class="vg-charts">${s.tiles.map((t) => {
+      // Her wall's own copy when it hangs there: that one has the track list for its page.
+      byUri.set(t.album.uri, { kind: "album", album: albumOnWall(wallAlbums(), t.album) });
+      return `<button class="vg-chart" type="button" data-nav data-key="${esc(t.key)}" data-pl="${esc(t.album.uri)}" data-play="${esc(t.album.uri)}"
+          aria-label="${esc(t.album.title)} – ${esc(t.album.artist)}${t.pinned ? ". På veggen" : ""}"${isPlaying(t.album.uri) ? " data-playing" : ""}>
+        <span class="vg-chart__art">${art(t.album.cover, t.album.title, "small")}${t.pinned ? `<span class="vg-chart__on" aria-hidden="true">${I.check}</span>` : ""}</span>
+        <span class="vg-chart__name" data-detail="${esc(t.album.uri)}">${esc(t.album.title)}</span>
+        <span class="vg-chart__by">${esc(t.album.artist)}</span></button>`;
+    }).join("")}</div></section></div>`).join("");
+}
+
+/** F on a sleeve in a playlist row, or the button on its page: the record goes on her wall. */
+function pinRowAlbum(t: { album: SearchAlbum; pinned: boolean } | undefined): void {
+  if (!t) return;
+  if (t.pinned) { toastLine("Den henger på veggen"); return; }
+  pin(t.album);
+  renderLower();
+  toastLine("Festet på veggen");
+}
+
+/** The lists change a few times a day at most, and never under her: see recentChanged. */
+let plStale = false;
+const inPl = () => !!(document.activeElement as HTMLElement | null)?.closest(".vg-sec--pl");
+async function refreshPlaylists(): Promise<void> {
+  const rows = await api.playlists();
+  if (!rows) return; // unreachable: the rows she has stay
+  const before = playlistShape(plShelves);
+  state.playlists = rows;
+  if (playlistShape(playlistShelves(rows, wallAlbums())) === before) return;
+  if (inPl()) plStale = true; else renderLower();
 }
 
 /**
@@ -521,7 +571,7 @@ function renderLower(): void {
     lower.innerHTML = ownTiles() + row(doorTile(), songsTile()) +
       row(recentTile(), radio.length ? `<section class="vg-sec vg-sec--radio" data-section="radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
-      row(chartRow()) +
+      row(chartRow()) + playlistRows() +
       (listening.length ? `<section class="vg-sec vg-sec--listen" data-section="listen" aria-labelledby="vg-h-listen">
         <h2 class="vg-h" id="vg-h-listen">${podcast.length && audiobook.length ? "Hørespill, podkast og bøker" : podcast.length ? "Hørespill og podkast" : "Lydbøker"}</h2>
         <div class="vg-listens">${listening.map(listenTile).join("")}</div></section>` : "");
@@ -529,6 +579,7 @@ function renderLower(): void {
   lower.hidden = false;
   recentStale = false;
   topStale = false;
+  plStale = false;
 }
 
 /**
@@ -541,7 +592,7 @@ function recentChanged(): void {
   if (recentRecords(historyItems).map((a) => a.uri).join("|") === recentShape) return;
   if (inRecent()) recentStale = true; else renderLower();
 }
-home.addEventListener("focusin", () => { if ((recentStale && !inRecent()) || (topStale && !inTop())) renderLower(); });
+home.addEventListener("focusin", () => { if ((recentStale && !inRecent()) || (topStale && !inTop()) || (plStale && !inPl())) renderLower(); });
 
 // ── now playing ──────────────────────────────────────────────────────
 const shown = (): NowPlaying => (state.hope && Date.now() < state.hope.until ? state.hope.np : state.np);
@@ -1099,6 +1150,27 @@ function playSearchTrack(uri: string): void {
   closePalette();
 }
 
+/**
+ * "Mer fra <artist>" on a record's page: the palette opens on that record's artist and their
+ * albums, through her gate (server: /api/search/artist?album=). Typing searches as usual; Esc
+ * goes back to the wall.
+ */
+function openMoreFrom(albumUri: string, name: string): void {
+  closeSheet();
+  openPalette();
+  const view: NonNullable<typeof state.artistView> = { uri: "", name, albums: [], loading: true, from: albumUri };
+  state.artistView = view;
+  renderResults();
+  void api.albumArtist(albumUri).then(({ artist, albums }) => {
+    if (state.artistView !== view) return;
+    if (artist) { view.uri = artist.uri; view.name = artist.name; }
+    view.albums = albums;
+    view.loading = false;
+    renderResults();
+    if (state.open && albums.length) focus(document.querySelector<HTMLElement>("#vg-res .vg-row__main"));
+  });
+}
+
 /** Enter on an artist: the palette lists that artist's albums. Esc, or typing, brings the search back. */
 function openArtist(uri: string): void {
   const a = state.artists.find((x) => x.uri === uri);
@@ -1119,6 +1191,8 @@ function openArtist(uri: string): void {
 function closeArtist(): void {
   const was = state.artistView;
   if (!was) return;
+  // Opened from a record's page: Esc leaves as it came, back to the wall.
+  if (was.from) { state.artistView = null; closePalette(); return; }
   state.artistView = null;
   renderResults();
   focus(document.querySelector<HTMLElement>(`#vg-res [data-key="${CSS.escape(`ar:${was.uri}`)}"]`) ?? document.getElementById("vg-q"));
@@ -1130,13 +1204,13 @@ function renderResults(): void {
   const q = state.q.trim();
   const mine = [...state.shelves.radio, ...state.shelves.podcast, ...state.shelves.audiobook].filter((it) => matchesShelf(q, it));
   let html = "";
-  if (!q) {
-    html = `<p class="vg-pal__hint">Skriv navnet på en sang, en artist, et album, en radiokanal eller en bok.</p>` + suggestions();
-  } else if (state.artistView) {
+  if (state.artistView) {
     // One artist's albums, each one an album row like any other.
     const v = state.artistView;
-    html = `<h3 class="vg-pal__h">Album av ${esc(v.name)}</h3>` + (v.albums.length ? v.albums.map(albumRow).join("")
+    html = `<h3 class="vg-pal__h">${v.from ? "Mer fra" : "Album av"} ${esc(v.name)}</h3>` + (v.albums.length ? v.albums.map(albumRow).join("")
       : `<p class="vg-pal__hint${v.loading ? " vg-pal__hint--busy" : ""}">${v.loading ? `Leter etter album av ${esc(v.name)} …` : `Fant ingen album av ${esc(v.name)}.`}</p>`);
+  } else if (!q) {
+    html = `<p class="vg-pal__hint">Skriv navnet på en sang, en artist, et album, en radiokanal eller en bok.</p>` + suggestions();
   } else {
     const songs = state.tracks.map((t) => `<div class="vg-row">
       <button class="vg-row__main" type="button" data-key="t:${esc(t.uri)}" data-song-play="${esc(t.uri)}">
@@ -1167,10 +1241,10 @@ function renderResults(): void {
   keepFocus(res, () => { res.innerHTML = html; });
   // The keys that mean something for the rows that are up: a suggestion is searched for, a result is played or pinned.
   const foot = document.getElementById("vg-pal-foot");
-  if (foot) foot.innerHTML = `<span><kbd>↑</kbd><kbd>↓</kbd> velg</span>` + (q
+  if (foot) foot.innerHTML = `<span><kbd>↑</kbd><kbd>↓</kbd> velg</span>` + (q || state.artistView
     ? `<span><kbd>Enter</kbd> spill</span><span><kbd>→</kbd> fest på veggen</span>${canRead ? `<span><kbd>O</kbd> les opp</span>` : ""}`
     : res.querySelector("[data-suggest]") ? `<span><kbd>Enter</kbd> søk etter det</span>` : "")
-    + `<span><kbd>Esc</kbd> ${state.artistView ? "tilbake til søket" : "lukk"}</span>`;
+    + `<span><kbd>Esc</kbd> ${state.artistView && !state.artistView.from ? "tilbake til søket" : "lukk"}</span>`;
 }
 
 function paletteKey(e: KeyboardEvent): void {
@@ -1199,7 +1273,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from]");
   if (!t) return;
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
@@ -1249,8 +1323,10 @@ app.addEventListener("click", (e) => {
     return;
   }
   if (t.dataset.top !== undefined) return playTop(Number(t.dataset.top));
+  if (t.dataset.moreFrom) return openMoreFrom(t.dataset.moreFrom, t.dataset.moreName ?? "");
   if (t.dataset.pinTop) {
-    pinTop(topTiles.find((x) => x.album.uri === t.dataset.pinTop));
+    const top = topTiles.find((x) => x.album.uri === t.dataset.pinTop);
+    if (top) pinTop(top); else pinRowAlbum(plTile(t.dataset.pinTop));
     if (sheet?.kind === "detail") { renderSheet(); sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus(); }
     return;
   }
@@ -1326,8 +1402,9 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "z" || e.key === "Z") { e.preventDefault(); hangUp(); return; }
   // F on a place in Topplista hangs that record on her wall.
   if (e.key === "f" || e.key === "F") {
-    const i = (document.activeElement as HTMLElement | null)?.dataset.top;
-    if (i !== undefined) { e.preventDefault(); pinTop(topTiles[Number(i)]); }
+    const d = (document.activeElement as HTMLElement | null)?.dataset;
+    if (d?.top !== undefined) { e.preventDefault(); pinTop(topTiles[Number(d.top)]); }
+    else if (d?.pl) { e.preventDefault(); pinRowAlbum(plTile(d.pl)); }
     return;
   }
   if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
@@ -1663,7 +1740,7 @@ function trackList(a: WallAlbum): string {
 function albumActions(a: WallAlbum): string {
   // A record from Topplista that is not on her wall yet: its page can hang it up.
   if (!onWall(a.uri)) {
-    return topTiles.some((t) => t.album.uri === a.uri && !t.pinned)
+    return topTiles.some((t) => t.album.uri === a.uri && !t.pinned) || plShelves.some((s) => s.tiles.some((t) => t.album.uri === a.uri && !t.pinned))
       ? `<div class="vg-acts"><button class="vg-act" type="button" data-nav data-key="s:pin" data-pin-top="${esc(a.uri)}">${I.plus}<span>Fest på veggen</span></button></div>` : "";
   }
   const on = shelfOf(state.own, a.uri);
@@ -1674,6 +1751,15 @@ function albumActions(a: WallAlbum): string {
     <button class="vg-act" type="button" data-nav data-key="s:send" data-send="${esc(a.uri)}">${I.send}<span>Send til lillebror</span></button>
     <button class="vg-act" type="button" data-nav data-key="s:down" data-take-down="${esc(a.uri)}">${I.down}<span>Ta ned fra veggen</span><kbd>⌫</kbd></button>
   </div>`;
+}
+
+/**
+ * "Mer fra <artist>": the artist's other records, in the search palette, through her gate. On
+ * any record's page (her wall, Topplista, a playlist row, what she played).
+ */
+function moreFromButton(a: WallAlbum): string {
+  const name = moreFromName(a.artist);
+  return name ? `<div class="vg-acts"><button class="vg-act" type="button" data-nav data-key="s:more" data-more-from="${esc(a.uri)}" data-more-name="${esc(name)}">${I.search}<span>Mer fra ${esc(name)}</span></button></div>` : "";
 }
 
 /**
@@ -1780,6 +1866,7 @@ function renderSheet(): void {
           <p class="vg-sheet__sub">${esc(a.artist)}</p>
           <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(a.uri)}" data-sheet-first>${I.play}<span>${verb}</span></button>${readButton()}</div>
           ${albumActions(a)}
+          ${moreFromButton(a)}
           ${trackList(a)}
         </div>`;
     } else {
@@ -2679,6 +2766,8 @@ void (async () => {
   // Often, though the list changes rarely: asking is also what lets her play it after a restart.
   void refreshChart();
   setInterval(() => { if (!document.hidden) void refreshChart(); }, 10 * 60_000);
+  void refreshPlaylists();
+  setInterval(() => { if (!document.hidden) void refreshPlaylists(); }, 10 * 60_000);
   void refreshPlan();
   void refreshStars();
   void refreshNote();
