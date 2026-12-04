@@ -55,6 +55,8 @@ export interface ShopHost {
   moreFrom(album: SearchAlbum): Promise<{ name: string; albums: SearchAlbum[] } | null>;
   /** Called after cards change, so the record page and the wall can redraw what they show of them. */
   cardsChanged(): void;
+  /** The shop has just opened (her first visit's round starts here, forste.ts). */
+  opened?(): void;
 }
 
 const rm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -295,6 +297,7 @@ export function openShop(opts: { artist?: string; albums?: SearchAlbum[]; uri?: 
     shop.animate([{ opacity: 0, transform: "scale(1.03)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" });
     shop.querySelector(".bk-sign")?.animate([{ opacity: 0.1 }, { opacity: 1, offset: 0.12 }, { opacity: 0.3, offset: 0.2 }, { opacity: 1, offset: 0.32 }, { opacity: 1 }], { duration: 900 });
   }
+  host.opened?.();
 }
 
 /** The lists changed under an open shop (refreshed every few minutes): redraw, keeping her place. */
@@ -593,6 +596,59 @@ async function takeHome(): Promise<void> {
   host.backToWall(a.uri);
   await wait(650);
   afterLanding(a, before);
+}
+
+/**
+ * The starter pack's records (forste.ts), already pinned by the server: they hang on her wall
+ * and fly there from where she chose them, one after the other, each landing with its spark.
+ * `from`: where each sleeve was on screen (null: it just appears).
+ */
+export async function landBatch(list: { album: SearchAlbum; rect: DOMRect | null }[], from: string): Promise<void> {
+  if (!list.length) return;
+  busy = true;
+  closeDetail(false);
+  toastsEl().querySelector(".bk-back")?.remove();
+  for (const x of list) host.hang(x.album, from);
+  show(null);
+  shopEl().hidden = true;
+  const first = host.coverOf(list[0].album.uri);
+  first?.scrollIntoView({ block: "center", behavior: "auto" });
+  const flights = list.map(async (x, i) => {
+    const target = host.coverOf(x.album.uri);
+    if (!target) return;
+    if (!x.rect || rm()) { if (i === 0) S.land(); return; }
+    target.classList.add("bk-incoming");
+    await wait(120 + i * 320);
+    const dst = target.getBoundingClientRect(), src = x.rect;
+    const fly = h(`<div class="bk-fly" aria-hidden="true">${art(x.album.cover, x.album.title, true)}</div>`);
+    Object.assign(fly.style, { left: `${dst.left}px`, top: `${dst.top}px`, width: `${dst.width}px`, height: `${dst.height}px` });
+    document.body.append(fly);
+    const sx = src.width / dst.width, sy = src.height / dst.height;
+    const x0 = src.left - dst.left, y0 = src.top - dst.top;
+    S.whoosh();
+    await fly.animate([
+      { transform: `translate(${x0}px, ${y0}px) scale(${sx}, ${sy})`, boxShadow: "0 30px 60px -20px rgb(0 0 0 / .6)" },
+      { transform: `translate(${x0}px, ${y0 - 50}px) scale(${sx * 1.08}, ${sy * 1.08}) rotate(${i % 2 ? 4 : -4}deg)`, offset: 0.2 },
+      { transform: `translate(${x0 * 0.4}px, ${Math.min(y0, 0) * 0.5 - 120}px) scale(${((sx + 1) / 2) * 1.08}) rotate(${i % 2 ? 8 : -8}deg)`, offset: 0.6 },
+      { transform: "translate(0, -12px) scale(1.04) rotate(1deg)", offset: 0.88 },
+      { transform: "none", boxShadow: "0 2px 3px rgb(0 0 0 / .2)" },
+    ], { duration: 1050, easing: "cubic-bezier(.45,0,.2,1)", fill: "forwards" }).finished;
+    fly.remove();
+    target.classList.remove("bk-incoming");
+    target.classList.add("bk-landed");
+    setTimeout(() => target.classList.remove("bk-landed"), 600);
+    burst(target);
+    S.land();
+    bump();
+  });
+  await Promise.all(flights);
+  bump();
+  host.backToWall(list[0].album.uri);
+  busy = false;
+  toast(`${list.length === 1 ? "En plate" : `${list.length} plater`} fra Startpakken henger på veggen din!`);
+  S.sparkle(12);
+  backPill();
+  void refreshCards();
 }
 
 function bump(): void {

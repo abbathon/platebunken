@@ -1106,3 +1106,28 @@ export const rankOnWall = (list: readonly string[], wall: readonly WallAlbum[]):
 export const HOLD_MS = 800;
 export const TAP_MS = 220;
 export const holdProgress = (ms: number): number => Math.max(0, Math.min(1, (ms - TAP_MS) / (HOLD_MS - TAP_MS)));
+
+// ── the starter pack (forste.ts, 0.9.25) ─────────────────────────────
+/**
+ * Enter (or a tap) on a record in the pack: chosen if it was not and there is room, unchosen if
+ * it was. null: all `max` are chosen already, and this one is not one of them (a gentle no).
+ */
+export function pickToggle(chosen: readonly string[], uri: string, max: number): string[] | null {
+  if (chosen.includes(uri)) return chosen.filter((u) => u !== uri);
+  if (chosen.length >= max) return null;
+  return [...chosen, uri];
+}
+
+/**
+ * An arrow in the pack's grid of `n` sleeves, `cols` wide: the sleeve it lands on, the same
+ * one at an edge, or null for down from the last row (to the buttons under the grid).
+ */
+export function starterGridMove(at: number, n: number, cols: number, dir: "left" | "right" | "up" | "down"): number | null {
+  const c = Math.max(1, cols);
+  if (dir === "left") return at % c === 0 ? at : at - 1;
+  if (dir === "right") return at % c === c - 1 || at + 1 >= n ? at : at + 1;
+  if (dir === "up") return at - c >= 0 ? at - c : at;
+  if (at + c < n) return at + c;
+  // A short last row: down from above it lands on its last sleeve.
+  return Math.floor(at / c) < Math.floor((n - 1) / c) ? n - 1 : null;
+}

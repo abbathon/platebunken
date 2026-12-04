@@ -335,3 +335,30 @@ export const say = (what: { uri: string; track?: number } | { game: string; leve
 export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
 /** An album she played, for the parent's weekly digest. Not sent for radio, podcasts or books. */
 export const played = (uri: string) => post("/api/played", { uri, track: 1 });
+
+/**
+ * Her first visit to Platebutikken (0.9.25, server store/onboarding.ts): whether the shop's
+ * round is still to be shown, and whether the starter pack is on offer. null = unreachable:
+ * then nothing is offered (a round shown twice is worse than one not shown today).
+ */
+export interface Onboarding { shopSeen: boolean; starter: boolean }
+export const onboarding = () => get<Onboarding | null>("/api/onboarding", null);
+export const shopSeen = () => post("/api/onboarding", { shop: "seen" });
+export const starterLater = () => post("/api/onboarding", { starter: "later" });
+
+/** The starter pack: what it shows her and how many she picks. null = unreachable. */
+export interface Starter { offer: boolean; pick: number; items: SearchAlbum[] }
+export const starter = () => get<Starter | null>("/api/starter", null);
+/** Take the chosen records home: the uris the server pinned (each through /api/pin's gate), or null. */
+export async function starterTake(uris: string[]): Promise<string[] | null> {
+  try {
+    const r = await fetch("/api/starter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uris }) });
+    if (!r.ok) { console.warn(`[veggen] /api/starter: ${r.status}`); return null; }
+    const b = (await r.json()) as { pinned?: unknown };
+    return Array.isArray(b.pinned) ? b.pinned.filter((u): u is string => typeof u === "string") : null;
+  } catch (e) {
+    console.warn(`[veggen] /api/starter: ${(e as Error).message}`);
+    return null;
+  }
+}
+export const FROM_STARTER = "Startpakken";

@@ -1,0 +1,221 @@
+/* Her first visit to Platebutikken (0.9.25, forste.ts): the invitation on her wall, the shop's
+   round, and the starter pack. The shop's own room: dark and warm, neon, cover light. */
+
+@property --p { syntax: "<number>"; inherits: true; initial-value: 0; }
+
+.fs-neon {
+  color: #ffe9f3;
+  text-shadow: 0 0 3px #fff, 0 0 10px #ff4f9a, 0 0 22px #ff4f9a, 0 0 44px rgb(255 79 154 / .6);
+}
+
+/* ── the invitation ──────────────────────────────────────────────── */
+.vg-top .bk-door.is-invite { animation: fs-door 2.4s ease-in-out infinite; }
+@keyframes fs-door {
+  0%, 100% { box-shadow: 0 2px 4px rgb(20 10 30 / .25), 0 14px 26px -12px rgb(60 20 70 / .55), 0 0 0 0 rgb(255 79 154 / .55); }
+  50% { box-shadow: 0 2px 4px rgb(20 10 30 / .25), 0 14px 26px -12px rgb(60 20 70 / .55), 0 0 0 12px rgb(255 79 154 / 0); }
+}
+.vg-top .bk-door.is-invite:focus { animation: none; }
+
+.fs-invite {
+  position: absolute; z-index: 40; top: 132px; right: clamp(24px, 4vw, 64px);
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; align-items: center; column-gap: 26px; row-gap: 14px;
+  width: 630px; padding: 26px 30px 24px 26px; border-radius: 26px; text-align: left;
+  background:
+    radial-gradient(70% 90% at 15% 0%, rgb(255 79 154 / .28), transparent 70%),
+    radial-gradient(60% 80% at 100% 100%, rgb(255 182 72 / .2), transparent 70%),
+    linear-gradient(170deg, #2a1a33, #160e1c);
+  color: #fff5ea; --kbd: rgb(255 255 255 / .16);
+  box-shadow: 0 2px 0 rgb(255 255 255 / .08) inset, 0 0 0 1px rgb(255 120 180 / .25), 0 30px 60px -22px rgb(40 10 40 / .7);
+  animation: fs-invite-in .7s cubic-bezier(.2, 1.3, .4, 1) .4s both, fs-bob 4.5s ease-in-out 1.2s infinite;
+  transition: transform .2s, top .5s cubic-bezier(.2, .8, .2, 1);
+}
+/* The season's line ("Det er jul.") sits where the invitation does, for its twenty seconds. */
+:root:has(.vg-season:not(.is-leaving)) .fs-invite { top: 216px; }
+.fs-invite:hover { transform: translateY(-2px); }
+.fs-invite:focus { outline: none; box-shadow: 0 0 0 4px var(--gap-ring, var(--wall)), 0 0 0 8px var(--ring), 0 30px 60px -22px rgb(40 10 40 / .7); }
+@keyframes fs-invite-in { from { opacity: 0; translate: 0 -18px; scale: .94; } }
+@keyframes fs-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+/* The arrow points up at the shop's door, which sits at the header's right end. */
+.fs-invite__arrow {
+  position: absolute; top: -15px; right: 102px; width: 30px; height: 30px; rotate: 45deg; border-radius: 5px 0 0 0;
+  background: #2a1a33; box-shadow: -1px -1px 0 rgb(255 120 180 / .3);
+}
+.fs-invite__new {
+  position: absolute; top: -20px; left: -18px; width: 74px; height: 74px; display: grid; place-items: center; rotate: -12deg;
+  background: #ffd43b; color: #b3123f; font: 800 20px/1 Lexend, sans-serif;
+  clip-path: polygon(50% 0, 61% 14%, 79% 7%, 82% 25%, 100% 29%, 91% 45%, 100% 61%, 84% 69%, 85% 88%, 67% 86%, 57% 100%, 45% 88%, 28% 96%, 23% 79%, 5% 76%, 11% 59%, 0 45%, 14% 33%, 10% 15%, 29% 15%, 38% 1%);
+  filter: drop-shadow(0 3px 3px rgb(0 0 0 / .3));
+  animation: ny-wiggle 3.2s ease-in-out 1.6s infinite;
+}
+.fs-invite__fan { grid-row: 1 / 3; position: relative; width: 176px; height: 128px; }
+.fs-invite__fan i { position: absolute; top: 10px; width: 108px; height: 108px; border-radius: 4px; overflow: hidden; box-shadow: 0 10px 20px -6px rgb(0 0 0 / .7); }
+.fs-invite__fan i:nth-child(1) { left: 0; z-index: 3; rotate: -7deg; }
+.fs-invite__fan i:nth-child(2) { left: 34px; z-index: 2; rotate: 4deg; filter: brightness(.8); }
+.fs-invite__fan i:nth-child(3) { left: 66px; z-index: 1; rotate: 13deg; filter: brightness(.6); }
+.fs-invite__fan .vg-sleeve { font-size: 12px; }
+.fs-invite__txt { display: grid; gap: 8px; }
+.fs-invite__txt b { font: 800 31px/1.1 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
+.fs-invite__txt small { font: 400 18px/1.35 Lexend, sans-serif; color: #d9c5d2; }
+.fs-invite__key { justify-self: start; display: inline-flex; align-items: center; gap: 10px; padding: 9px 16px 9px 18px; border-radius: 999px; background: linear-gradient(180deg, #ff5ea4, #e81f74); font: 700 18px/1 Lexend, sans-serif; box-shadow: 0 10px 22px -10px rgb(255 50 130 / .9); --kbd: rgb(255 255 255 / .25); }
+.fs-invite__key kbd { font-size: 18px; }
+
+/* ── the round ───────────────────────────────────────────────────── */
+.fs-guide { position: absolute; inset: 0; z-index: 400; pointer-events: none; }
+.fs-spot {
+  position: fixed; pointer-events: none; opacity: 0;
+  box-shadow: 0 0 0 200vmax rgb(10 5 14 / .66), 0 0 0 3px #ffb648, 0 0 30px 6px rgb(255 182 72 / .45);
+  transition: left .55s cubic-bezier(.2, .8, .2, 1), top .55s cubic-bezier(.2, .8, .2, 1), width .55s cubic-bezier(.2, .8, .2, 1), height .55s cubic-bezier(.2, .8, .2, 1), border-radius .4s, opacity .3s;
+}
+.fs-coach {
+  position: fixed; width: 500px; padding: 26px 28px 22px; border-radius: 24px; pointer-events: auto;
+  background: radial-gradient(90% 70% at 0% 0%, rgb(255 79 154 / .22), transparent 70%), linear-gradient(170deg, #2c1c36, #1a111f);
+  color: #fff5ea; box-shadow: 0 0 0 1px rgb(255 120 180 / .3), 0 30px 70px -20px rgb(0 0 0 / .85);
+  transition: left .55s cubic-bezier(.2, .8, .2, 1), top .55s cubic-bezier(.2, .8, .2, 1);
+  --kbd: rgb(255 255 255 / .14);
+}
+.fs-coach__n { margin: 0; font: 700 13px/1 Lexend, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #ffb648; }
+.fs-coach__h { margin: 10px 0 0; font: 800 38px/1.05 Lexend, sans-serif; letter-spacing: -.025em; }
+.fs-coach__t { margin: 12px 0 0; font: 400 20px/1.42 Lexend, sans-serif; color: #e8d8e2; text-wrap: pretty; }
+.fs-coach__keys { display: flex; align-items: center; gap: 8px; margin: 18px 0 0; font: 600 17px/1 Lexend, sans-serif; color: #d9c5d2; }
+.fs-coach__keys kbd { min-width: 2.4em; padding: .4em .6em; font-size: 22px; background: rgb(255 255 255 / .1); box-shadow: inset 0 -3px 0 rgb(0 0 0 / .35), 0 0 0 1px rgb(255 255 255 / .12); animation: fs-key 1.6s ease-in-out infinite; }
+.fs-coach__keys kbd:nth-of-type(2) { animation-delay: .8s; }
+@keyframes fs-key { 0%, 70%, 100% { translate: 0 0; box-shadow: inset 0 -3px 0 rgb(0 0 0 / .35), 0 0 0 1px rgb(255 255 255 / .12); } 80% { translate: 0 2px; box-shadow: inset 0 -1px 0 rgb(0 0 0 / .35), 0 0 0 1px #ffb648, 0 0 14px rgb(255 182 72 / .6); } }
+.fs-coach__foot { display: flex; align-items: center; gap: 10px; margin-top: 22px; }
+.fs-dots { display: flex; gap: 7px; margin-right: auto; }
+.fs-dots i { width: 9px; height: 9px; border-radius: 50%; background: rgb(255 255 255 / .2); transition: background .3s, width .3s; }
+.fs-dots i.done { background: rgb(255 182 72 / .6); }
+.fs-dots i.on { width: 26px; border-radius: 5px; background: #ffb648; }
+.fs-skip, .fs-next { white-space: nowrap; flex: none; display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px 0 16px; border-radius: 999px; font: 600 16px/1 Lexend, sans-serif; color: #fff5ea; }
+.fs-skip { background: transparent; color: #c9b6c4; }
+.fs-skip:hover { color: #fff5ea; }
+.fs-next { background: linear-gradient(180deg, #ff5ea4, #e81f74); font-weight: 800; box-shadow: 0 10px 22px -10px rgb(255 50 130 / .9); --kbd: rgb(255 255 255 / .22); }
+.fs-next:hover { filter: brightness(1.07); }
+
+/* While the round is up the shop shows, but only the arrows act. */
+.bk-shop.is-guided .bk-actions, .bk-shop.is-guided .bk-shop__end, .bk-shop.is-guided .bk-sleeve.is-focus { pointer-events: none; }
+.bk-shop.is-guided .bk-hint { opacity: 0; }
+/* "Ta med hjem", shown: the ring fills as if held, again and again. */
+.bk-take.fs-demo-take .bk-take__ring { opacity: 1; filter: drop-shadow(0 0 8px #ffd23a); animation: fs-fill 2.4s cubic-bezier(.4, 0, .6, 1) infinite; }
+.bk-take.fs-demo-take { animation: fs-press 2.4s ease-in-out infinite; }
+@keyframes fs-fill { 0%, 8% { --p: 0; } 70% { --p: 1; } 88% { --p: 1; opacity: 1; } 100% { --p: 1; opacity: 0; } }
+@keyframes fs-press { 0%, 6%, 90%, 100% { transform: none; } 12%, 70% { transform: scale(.97); } 78% { transform: scale(1.05); } }
+
+/* Samlekort, shown: a card whose discs fill one by one. */
+.fs-democard { width: 150px; margin: 16px 0 0; rotate: -3deg; }
+.fs-democard .bk-card { --c: #ff5ea4; --c2: #3a1530; --glow: #ff8fc0; }
+.fs-democard .bk-card__art { overflow: hidden; }
+.fs-democard .fs-pip { animation: fs-pip 3s ease-in-out infinite; }
+.fs-democard .fs-pip + .fs-pip { animation-delay: .7s; }
+@keyframes fs-pip {
+  0%, 25% { background: radial-gradient(circle, transparent 18%, rgb(255 255 255 / .16) 20%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .25); }
+  35%, 90% { background: radial-gradient(circle, var(--c2) 16%, #ffd84a 19%, #ffd84a 30%, #15111a 33%, #2c2433 62%, #15111a 66%); box-shadow: 0 0 0 1px rgb(255 255 255 / .5), 0 0 6px var(--glow); }
+}
+/* Samlekort's step: the card beside its key. */
+.fs-coach[data-side="kort"] .fs-democard { float: left; margin: 18px 22px 0 0; }
+.fs-coach[data-side="kort"] .fs-coach__keys { padding-top: 70px; }
+.fs-coach[data-side="kort"] .fs-coach__foot { clear: both; }
+
+/* ── the starter pack ────────────────────────────────────────────── */
+.fs-pack {
+  position: fixed; inset: 0; z-index: 130; overflow: hidden;
+  display: grid; grid-template-rows: auto 1fr auto; justify-items: center;
+  background:
+    radial-gradient(55% 45% at 50% 0%, rgb(255 79 154 / .2), transparent 70%),
+    radial-gradient(40% 50% at 100% 100%, rgb(255 140 60 / .12), transparent 70%),
+    linear-gradient(180deg, #1c1322 0%, #140d19 60%, #0f0a13 100%);
+  color: #fff5ea; --kbd: rgb(255 255 255 / .13);
+}
+.fs-pack__light {
+  position: absolute; left: 50%; top: -80px; width: 1400px; height: 760px; translate: -50% 0; pointer-events: none;
+  background: conic-gradient(from 160deg at 50% 0%, transparent 0deg, rgb(255 143 192 / .13) 12deg, rgb(255 236 200 / .1) 20deg, rgb(255 143 192 / .13) 28deg, transparent 40deg);
+  filter: blur(12px); mix-blend-mode: screen;
+}
+.fs-pack__top { position: relative; display: grid; justify-items: center; gap: 8px; padding: 44px 0 10px; text-align: center; }
+.fs-pack__over { margin: 0; font: 800 30px/1 Lexend, sans-serif; letter-spacing: -.02em; }
+.fs-pack__h { margin: 6px 0 0; font: 800 58px/1.02 Lexend, sans-serif; letter-spacing: -.035em; }
+.fs-pack__sub { margin: 0; font: 400 21px/1.3 Lexend, sans-serif; color: #c9b6c4; }
+.fs-pack__grid {
+  position: relative; align-self: center; display: grid; grid-template-columns: repeat(6, 222px); gap: 30px 34px; padding: 10px 0 0;
+}
+.fs-pack--one .fs-pack__grid { grid-template-columns: repeat(auto-fit, 252px); }
+.fs-pick {
+  position: relative; display: grid; gap: 4px; text-align: left; color: #fff5ea; border-radius: 10px;
+  animation: fs-pick-in .55s cubic-bezier(.2, 1.3, .4, 1) var(--d) both;
+}
+@keyframes fs-pick-in { from { opacity: 0; translate: 0 26px; scale: .92; } }
+.fs-pick__art {
+  position: relative; display: block; aspect-ratio: 1; border-radius: 6px; overflow: visible;
+  box-shadow: 0 24px 40px -22px rgb(0 0 0 / .9), 0 0 0 1px rgb(255 255 255 / .06);
+  filter: brightness(.86); transition: transform .35s cubic-bezier(.2, .9, .3, 1.3), box-shadow .3s, filter .3s;
+}
+.fs-pick__art > .vg-img, .fs-pick__art > .vg-sleeve { border-radius: 6px; }
+.fs-pick__t { margin-top: 10px; font: 700 17px/1.2 Lexend, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-pick__a { font: 400 15px/1.2 Lexend, sans-serif; color: #c9b6c4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-pick:hover .fs-pick__art { filter: none; }
+.fs-pick:focus { outline: none; }
+.fs-pick:focus .fs-pick__art { filter: none; transform: translateY(-6px) scale(1.04); box-shadow: 0 0 0 4px #140d19, 0 0 0 8px #ffb648, 0 30px 46px -22px rgb(0 0 0 / .95); }
+.fs-pick.is-on .fs-pick__art { filter: none; transform: translateY(-12px) rotate(-2deg) scale(1.04); box-shadow: 0 0 0 5px #ff4f9a, 0 0 50px -6px rgb(255 79 154 / .8), 0 34px 50px -24px rgb(0 0 0 / .95); }
+.fs-pick.is-on:focus .fs-pick__art { box-shadow: 0 0 0 5px #ff4f9a, 0 0 0 10px #ffb648, 0 0 50px -6px rgb(255 79 154 / .8); }
+.fs-pick.is-dim .fs-pick__art { filter: brightness(.42) saturate(.6); }
+.fs-pick.is-dim .fs-pick__t, .fs-pick.is-dim .fs-pick__a { opacity: .45; }
+.fs-pick__no {
+  position: absolute; top: -16px; right: -16px; z-index: 2; width: 54px; height: 54px; display: grid; place-items: center; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff8fc0, #ff3d8b 60%, #c4155f); color: #fff; font: 800 26px/1 Lexend, sans-serif;
+  box-shadow: 0 0 0 3px #140d19, 0 8px 18px rgb(0 0 0 / .5), 0 0 22px rgb(255 80 150 / .6);
+  scale: 0; transition: scale .35s cubic-bezier(.2, 1.6, .4, 1);
+}
+.fs-pick.is-on .fs-pick__no { scale: 1; }
+
+.fs-pack__bar {
+  position: relative; display: flex; align-items: center; gap: 28px; width: 100%; padding: 22px 64px 34px;
+  background: linear-gradient(180deg, transparent, rgb(0 0 0 / .35));
+}
+.fs-later { display: inline-flex; align-items: center; gap: 10px; height: 54px; padding: 0 14px 0 20px; border-radius: 999px; background: rgb(255 255 255 / .08); color: #c9b6c4; font: 600 17px/1 Lexend, sans-serif; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1); }
+.fs-later:hover, .fs-later:focus-visible { color: #fff5ea; background: rgb(255 255 255 / .14); }
+.fs-later:focus-visible { outline: none; box-shadow: 0 0 0 3px #140d19, 0 0 0 6px #ffb648; }
+.fs-slots { display: flex; gap: 14px; margin-left: auto; }
+.fs-slots i {
+  width: 78px; height: 78px; display: grid; place-items: center; border-radius: 8px; overflow: hidden;
+  background: rgb(255 255 255 / .04); box-shadow: inset 0 0 0 2px rgb(255 255 255 / .16); font: 700 22px/1 Lexend, sans-serif; font-style: normal; color: rgb(255 255 255 / .3);
+  border: 2px dashed transparent;
+}
+.fs-slots i.is-on { box-shadow: 0 0 0 2px #ff4f9a, 0 10px 20px -8px rgb(0 0 0 / .8); animation: fs-slot .45s cubic-bezier(.2, 1.5, .4, 1); }
+@keyframes fs-slot { from { scale: .6; } }
+.fs-count { min-width: 270px; margin: 0; font: 500 21px/1.2 Lexend, sans-serif; color: #c9b6c4; }
+.fs-count b { color: #fff5ea; font-weight: 800; }
+.fs-take {
+  display: inline-flex; align-items: center; gap: 14px; height: 74px; padding: 0 34px; border-radius: 999px; margin-right: auto;
+  background: linear-gradient(180deg, #ff5ea4, #e81f74); color: #fff; font: 800 25px/1 Lexend, sans-serif; letter-spacing: -.01em;
+  box-shadow: 0 2px 0 rgb(255 255 255 / .3) inset, 0 14px 30px -10px rgb(255 50 130 / .8);
+  transition: filter .25s, opacity .25s, transform .2s;
+}
+.fs-take:disabled { opacity: .35; filter: saturate(.3); box-shadow: none; }
+.fs-take.is-ready { animation: fs-ready 1.8s ease-in-out infinite; }
+.fs-take:focus-visible { outline: none; box-shadow: 0 0 0 3px #140d19, 0 0 0 7px #ffd0e3, 0 14px 30px -10px rgb(255 50 130 / .8); }
+@keyframes fs-ready { 0%, 100% { transform: none; } 50% { transform: scale(1.04); } }
+.fs-pack.is-sending .fs-take { opacity: .6; }
+
+/* ── the pack's tile on her wall ─────────────────────────────────── */
+.fs-tile {
+  position: relative; width: var(--s); aspect-ratio: 1; border-radius: 6px; overflow: hidden;
+  display: grid; grid-template-rows: 1fr auto; padding: 14px; text-align: left; color: #fff5ea;
+  background: radial-gradient(90% 70% at 50% 0%, rgb(255 79 154 / .35), transparent 70%), linear-gradient(170deg, #2a1a33, #140d19);
+  box-shadow: 0 0 0 1px rgb(255 120 180 / .3), 0 18px 30px -14px rgb(40 10 40 / .7);
+  transition: transform .2s;
+}
+.fs-tile:hover { transform: translateY(-3px); }
+.fs-tile:focus { outline: none; transform: translateY(-6px) scale(1.04); z-index: 2; box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring), 0 24px 36px -14px rgb(40 10 40 / .7); }
+.fs-tile__fan { position: relative; }
+.fs-tile__fan i { position: absolute; top: 4px; width: 46%; aspect-ratio: 1; border-radius: 3px; overflow: hidden; box-shadow: 0 8px 14px -4px rgb(0 0 0 / .7); }
+.fs-tile__fan i:nth-child(1) { left: 6%; rotate: -8deg; z-index: 3; }
+.fs-tile__fan i:nth-child(2) { left: 27%; rotate: 2deg; z-index: 2; }
+.fs-tile__fan i:nth-child(3) { left: 48%; rotate: 11deg; z-index: 1; }
+.fs-tile__fan .vg-sleeve { font-size: 9px; }
+.fs-tile__txt { display: grid; gap: 4px; }
+.fs-tile__txt small { font: 700 12px/1 Lexend, sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #ff8fc0; }
+.fs-tile__txt b { font: 800 19px/1.12 Lexend, sans-serif; letter-spacing: -.01em; }
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-invite, .fs-invite__new, .vg-top .bk-door.is-invite, .fs-pick, .fs-take.is-ready, .fs-coach__keys kbd, .bk-take.fs-demo-take { animation: none; }
+  .bk-take.fs-demo-take .bk-take__ring { animation: none; --p: .7; }
+}
