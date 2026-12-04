@@ -202,6 +202,28 @@ export interface ChartItem {
 /** null = unreachable, which is not "no list": the caller keeps what it had. */
 export const chart = async () => (await get<{ items?: ChartItem[] } | null>("/api/chart", null))?.items ?? null;
 
+/**
+ * "Spillelister" (server/playlists.ts): a row per playlist a parent chose, named by Music
+ * Assistant, its albums already through the gate. A row with no albums is not drawn.
+ */
+export interface PlaylistRow { uri: string; name: string; items: SearchAlbum[] }
+/** null = unreachable, which is not "no playlists": the caller keeps what it had. */
+export const playlists = async () => (await get<{ rows?: PlaylistRow[] } | null>("/api/playlists", null))?.rows ?? null;
+
+/**
+ * "Mer fra <artist>" on a record's page: that record's artist, and their albums through the
+ * gate. artist null: there is nobody to show (not a record she may see, or a blocked artist).
+ */
+export async function albumArtist(albumUri: string): Promise<{ artist: { uri: string; name: string } | null; albums: SearchAlbum[] }> {
+  try {
+    const r = await fetch(`/api/search/artist?album=${encodeURIComponent(albumUri)}`, { cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    return { artist: j?.artist?.uri && j.artist.name ? j.artist : null, albums: Array.isArray(j?.results) ? j.results : [] };
+  } catch {
+    return { artist: null, albums: [] };
+  }
+}
+
 export const IDLE: NowPlaying = { state: "idle", uri: null, title: "", sub: "", track: null, elapsed: 0, duration: null, cover: null };
 /** What plays. null = no answer, which is not "idle": the caller keeps the last one (logic.ts, nowAfterPoll). */
 export const nowPlaying = () => get<NowPlaying | null>("/api/speaker/now", null);
