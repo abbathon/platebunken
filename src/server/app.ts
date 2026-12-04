@@ -39,7 +39,7 @@ import { SKIPPED } from "./latestWins.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
 import { block, blockList, blocks, unblock } from "../store/blocks.ts";
 import { STUDIO_MIC_GAMES, load, load as loadSettings, save, wireSettings } from "./settings.ts";
-import { createGameHold, createRecordGuard, type Pending } from "./studio.ts";
+import { createGameHold, createRecordGuard, studioActivity, type Pending } from "./studio.ts";
 import { createStudioMonitor } from "./studioMonitor.ts";
 import { policyFor } from "./gate.ts";
 import { bindingCookie, cookie as cookieOf, requestedProfile, type Surface } from "./profile.ts";
@@ -1082,20 +1082,14 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        */
       if (route === "/api/studio/activity" && method === "POST") {
         const payload = await body(req);
-        // Only for a game the parent switched on: a page cannot pause the record by naming one.
-        const games = loadSettings(db).studioGames;
-        if (payload.game === "venter" && games.includes("venter")) gameHold.claim("wait", Date.now());
-        else if (payload.game === "mic" && games.some((g) => STUDIO_MIC_GAMES.includes(g))) gameHold.claim("quiet", Date.now());
-        if (payload.game === "none") {
-          // The game is over: whatever it did to the record is undone now, under the parent's mode.
-          gameHold.release();
-          if (speaker.canPlay()) recordGuard.reset();
-          return json(res, 200, { ok: true });
-        }
-        // A game's heartbeat names the game and says nothing about his hands: it renews the
-        // claim above and is not a report that he stopped.
-        const heartbeat = payload.playing === undefined && typeof payload.game === "string";
-        if (speaker.canPlay() && !heartbeat) recordGuard.activity(payload.playing === true);
+        // The decisions are studio.ts's (studioActivity): late claims from an ended run are
+        // dropped, only a game the parent switched on may claim, a claim that changes the mode
+        // makes the guard look again, and a heartbeat is not a report.
+        const s = loadSettings(db);
+        studioActivity(payload, {
+          hold: gameHold, guard: recordGuard, games: s.studioGames, micGames: STUDIO_MIC_GAMES,
+          canPlay: speaker.canPlay(), parents: s.studioRecordMode, now: Date.now(),
+        });
         return json(res, 200, { ok: true });
       }
 

@@ -112,39 +112,57 @@ export function openMic(deps: MicDeps, deviceId: string, onLevel: (rms: number) 
 /** How often a game renews its claim on the record. Shorter than the server's hold (studio.ts, GAME_HOLD_MS) and its idle timeout. */
 export const MIC_HOLD_MS = 2000;
 
-export interface MicHoldDeps {
-  send(body: { playing: boolean; game: "mic" | "none" }): void;
+/** What a game's claim on the record says to the server (POST /api/studio/activity). */
+export interface ClaimBody { playing?: boolean; game: "mic" | "venter" | "none"; run: string }
+
+export interface GameClaimDeps {
+  send(body: ClaimBody): void;
+  /** A fresh id for one run of a game. */
+  newRun?: () => string;
   setInterval?: (fn: () => void, ms: number) => unknown;
   clearInterval?: (id: unknown) => void;
 }
 
+const randomRun = (): string =>
+  globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
 /**
- * The record waits while a game listens. Chromium's echo cancellation does not hear the record
- * (squeezelite plays it outside the browser, research note 15 §3), so to the microphone a
- * playing record is someone singing. The server is told a microphone game is on, again every
- * MIC_HOLD_MS for as long as it is, and pauses the record as it does for "Plata venter"; when
- * the game ends it is told so and the record carries on. A page that dies simply stops saying
- * so, and the server's own timeout puts the record back.
+ * A game's claim on the record, renewed every MIC_HOLD_MS for as long as the game runs.
+ *
+ *   mic     the record waits while a game listens. Chromium's echo cancellation does not hear
+ *           the record (squeezelite plays it outside the browser, research note 15 §3), so to
+ *           the microphone a playing record is someone singing. He counts as playing throughout.
+ *   venter  "Plata venter": the record plays while he plays and waits when he stops. The start
+ *           says whether he is playing now; the heartbeat says nothing about him.
+ *
+ * Every run of a game has its own id, sent with each claim and with its end. The requests are
+ * fire-and-forget, so a heartbeat sent just before the end can arrive after it; the server drops
+ * anything from a run it has seen end (studio.ts, `createGameHold`). A page that dies simply
+ * stops saying so, and the server's own timeout puts the record back.
  */
-export function micHold(deps: MicHoldDeps) {
+export function gameClaim(game: "mic" | "venter", deps: GameClaimDeps) {
   const every = deps.setInterval ?? ((fn, ms) => setInterval(fn, ms));
   const clear = deps.clearInterval ?? ((id) => clearInterval(id as ReturnType<typeof setInterval>));
-  let timer: unknown = null, on = false;
-  const say = () => deps.send({ playing: true, game: "mic" });
+  const newRun = deps.newRun ?? randomRun;
+  let timer: unknown = null, run: string | null = null;
+  const beat = (r: string) => deps.send(game === "mic" ? { playing: true, game, run: r } : { game, run: r });
   return {
-    get on() { return on; },
-    start() {
-      if (on) return;
-      on = true;
-      say();
-      timer = every(say, MIC_HOLD_MS);
+    get on() { return run !== null; },
+    /** The run in force, or null. */
+    get run() { return run; },
+    start(playing = true) {
+      if (run !== null) return;
+      const r = (run = newRun());
+      deps.send({ playing: game === "mic" ? true : playing, game, run: r });
+      timer = every(() => beat(r), MIC_HOLD_MS);
     },
     stop() {
-      if (!on) return;
-      on = false;
+      if (run === null) return;
+      const r = run;
+      run = null;
       clear(timer);
       timer = null;
-      deps.send({ playing: false, game: "none" });
+      deps.send({ playing: false, game: "none", run: r });
     },
   };
 }
