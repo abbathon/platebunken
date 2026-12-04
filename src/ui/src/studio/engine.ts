@@ -52,7 +52,13 @@ export class StudioEngine {
   readonly #echoWet: GainNode;
   readonly #echoFeedback: GainNode;
   readonly #noise: AudioBuffer;
+  /** His own held keys. */
   readonly #pool = new VoicePool<HeldVoice>(MAX_KEY_VOICES);
+  /**
+   * Keys a track or a game plays. Apart from his, so that a track playing the note he holds
+   * does not cut his off, and so that a track's chord never counts as him holding something.
+   */
+  readonly #played = new VoicePool<HeldVoice>(MAX_KEY_VOICES);
   readonly #knobs: number[] = KNOBS.map((k) => k.initial);
   #sounding = 0;
   #detune = 0;
@@ -118,7 +124,7 @@ export class StudioEngine {
   }
 
   /** True while anything is sounding or held — what counts as "he is playing". */
-  get busy(): boolean { return this.#pool.size > 0 || this.#sounding > 0; }
+  get busy(): boolean { return this.#pool.size > 0 || this.#played.size > 0 || this.#sounding > 0; }
   get held(): boolean { return this.#pool.size > 0; }
 
   play(e: StudioEvent): void {
@@ -142,14 +148,15 @@ export class StudioEngine {
     hit(this.#voiceKit(), this.#inst, Math.max(this.ctx.currentTime, when ?? 0), velocityGain(velocity));
   }
 
-  keyOn(note: number, velocity: number, when?: number): void {
+  /** A key down: his own (`his`, the default), or one a track or a game plays (`played`). */
+  keyOn(note: number, velocity: number, when?: number, from: "his" | "played" = "his"): void {
     const t = Math.max(this.ctx.currentTime, when ?? 0);
     const voice = this.#keys.start(this.#voiceKit(), this.#inst, note, velocityGain(velocity), t);
-    this.#pool.add(note, voice)?.voice.stop(t);
+    (from === "his" ? this.#pool : this.#played).add(note, voice)?.voice.stop(t);
   }
 
-  keyOff(note: number, when?: number): void {
-    this.#pool.remove(note)?.stop(Math.max(this.ctx.currentTime, when ?? 0));
+  keyOff(note: number, when?: number, from: "his" | "played" = "his"): void {
+    (from === "his" ? this.#pool : this.#played).remove(note)?.stop(Math.max(this.ctx.currentTime, when ?? 0));
   }
 
   /** The kit on a bank now. */
@@ -174,10 +181,13 @@ export class StudioEngine {
     this.#keys = keys;
   }
 
-  /** Let go of every held key. For a lost connection or the studio being turned off. */
-  allOff(): void {
+  /**
+   * Let go of every held key, for a lost connection or the studio being turned off; or, with
+   * "played", only of the keys a track or a game held (a track stopped while he holds a chord).
+   */
+  allOff(only?: "played"): void {
     const t = this.ctx.currentTime;
-    for (const v of this.#pool.clear()) v.stop(t);
+    for (const v of [...(only ? [] : this.#pool.clear()), ...this.#played.clear()]) v.stop(t);
   }
 
   knob(e: Extract<StudioEvent, { kind: "knob" }>): void {
