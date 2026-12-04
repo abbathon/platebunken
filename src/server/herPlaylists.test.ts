@@ -31,7 +31,7 @@ const crateStore = await import("../store/crate.ts");
 const { createProfile } = await import("../store/profiles.ts");
 const { block } = await import("../store/blocks.ts");
 const { setChartPlaylist } = await import("../store/chart.ts");
-const { setWallPlaylists } = await import("../store/playlists.ts");
+const { setWallPlaylists, setPlaylistLabel } = await import("../store/playlists.ts");
 const { createApp } = await import("./app.ts");
 const { forgetSearches } = await import("./openSearch.ts");
 const { createChartSource, CHART_TTL_MS } = await import("./chart.ts");
@@ -159,6 +159,17 @@ test("a row per playlist, in the parent's order, named by MA: albums once each, 
   // Album 3 is on both playlists and was asked for once.
   assert.equal(asked("music/item_by_uri", "qobuz://album/3").length, 1);
   assert.equal(asked("player_queues/play_media").length, 0, "only read-only commands");
+});
+
+test("a row a parent named is headed with that name, the others with MA's, and the uri is unchanged", async (t) => {
+  const { db, call } = await serve(t);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/202", "qobuz://playlist/101"]);
+  setPlaylistLabel(db, SIS, "qobuz://playlist/101", "Rolige sanger");
+  const r = await call("/api/playlists", { profile: SIS });
+  assert.deepEqual(shape(r), [["Lista Tox", "3,8"], ["Rolige sanger", "1,3,4"]]);
+  assert.deepEqual(rows(r).map((x) => x.uri), ["qobuz://playlist/202", "qobuz://playlist/101"]);
+  setPlaylistLabel(db, SIS, "qobuz://playlist/101", null);
+  assert.deepEqual(shape(await call("/api/playlists", { profile: SIS })).map((x) => x[0]), ["Lista Tox", "Lista Enx"]);
 });
 
 test("she may play and pin exactly what a row showed, and nothing else", async (t) => {

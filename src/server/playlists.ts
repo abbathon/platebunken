@@ -29,6 +29,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import type { Album, Track } from "../ma/types.ts";
 import { playlistRef } from "../store/chart.ts";
+import { playlistLabels } from "../store/playlists.ts";
 import { MaTrouble, type AlbumLookup } from "./albumLookup.ts";
 import type { GatePolicy } from "./gate.ts";
 import { gateTracks, type OpenSearchResult } from "./openSearch.ts";
@@ -47,7 +48,7 @@ export const ALBUMS_ASKED = 32;
 /** One playlist as MA gave it, before anyone's filter. Never sent to a page. */
 export interface PlaylistList { name: string; tracks: Track[]; albums: Album[] }
 
-/** A row as the page gets it. */
+/** A row as the page gets it. `name` is the parent's name for the row when there is one, else MA's. */
 export interface PlaylistRow { uri: string; name: string; items: OpenSearchResult[] }
 
 async function fetchPlaylist(client: Client, albums: AlbumLookup, uri: string): Promise<PlaylistList | null> {
@@ -126,6 +127,7 @@ export function createPlaylistSource(albums: AlbumLookup, opts: { ttlMs?: number
 /**
  * What this profile is shown of each playlist: its albums in playlist order, once each, through
  * her gate. A playlist with nothing (never given, failed, all filtered) is an empty row.
+ * Headed with the name a parent gave the row (`pb profile <id> --playlist name`), else MA's.
  * Asks MA nothing: every album was looked up when the playlist was.
  */
 export async function playlistRowsFor(
@@ -133,6 +135,7 @@ export async function playlistRowsFor(
   pinnedUris: ReadonlySet<string>,
 ): Promise<PlaylistRow[]> {
   const out: PlaylistRow[] = [];
+  const labels = playlistLabels(db, profileId);
   for (let i = 0; i < uris.length; i++) {
     const l = lists[i];
     const items: OpenSearchResult[] = [];
@@ -146,7 +149,7 @@ export async function playlistRowsFor(
         if (items.length >= ROW_ALBUMS) break;
       }
     }
-    out.push({ uri: uris[i], name: l?.name ?? "", items });
+    out.push({ uri: uris[i], name: (l && labels.get(uris[i])) || (l?.name ?? ""), items });
   }
   return out;
 }

@@ -238,7 +238,7 @@ import { HA_CHART_MAX, HA_ROW_ALBUMS, chartHaState, playlistsHaState } from "./h
 import { wallListStates } from "./haBridge.ts";
 import { createProfile, getProfile } from "../store/profiles.ts";
 import { block } from "../store/blocks.ts";
-import { setWallPlaylists } from "../store/playlists.ts";
+import { setPlaylistLabel, setWallPlaylists } from "../store/playlists.ts";
 import { forgetSearches } from "./openSearch.ts";
 import type { Album, Track } from "../ma/types.ts";
 
@@ -298,4 +298,8 @@ test("the wall's lists for HA: what her page is shown, through her gate, from th
   const s = await wallListStates(db, getProfile(db, "kid_b")!, walls as never);
   assert.deepEqual(JSON.parse(s.chart), { top: "Title1x — Artist1x", items: [{ place: 1, title: "Title1x", artist: "Artist1x" }] });
   assert.deepEqual(JSON.parse(s.playlists), { count: 1, rows: [{ name: "Rolig", uri: "qobuz://playlist/1", albums: [{ title: "Title1x", artist: "Artist1x" }, { title: "Title4x", artist: "Artist4x" }] }] });
+  // A row a parent named is that name in HA too, as on her wall.
+  setPlaylistLabel(db, "kid_b", "qobuz://playlist/1", "Kveldsmusikk");
+  const named = await wallListStates(db, getProfile(db, "kid_b")!, walls as never);
+  assert.equal(JSON.parse(named.playlists).rows[0].name, "Kveldsmusikk");
 });

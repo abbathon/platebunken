@@ -76,6 +76,9 @@ const USAGE = `platebunken maintenance
                              the playlists drawn as rows of sleeves under Topplista on her
                              wall ("Spillelister"), at most 8, as Music Assistant playlist
                              uris (qobuz://playlist/<id>); position 1 is the top row
+  pb profile <id> --playlist name <uri> "<name>" | name <uri> --clear
+                             give a playlist's row its own name on her wall (1–40
+                             characters) instead of Qobuz's; --clear goes back to Qobuz's
   pb ma-check                ask Music Assistant, without a sound, whether a tap still works:
                              each profile's speaker exists, sampled records start at their
                              track. Run it after any MA or HA upgrade; exit 1 on a problem
