@@ -65,6 +65,18 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   when he stopped. Now it plays while he plays and waits when he stops (2.5 s after his last hit),
   from the start of the game until his first hit, and carries on by itself when the game ends or
   the page goes away.
+- A microphone game started just after he had played left the record playing into the
+  microphone (or only ducked); Plata venter started under the parent's pause kept the record
+  paused while he played. A game's claim now makes the record guard act on the new mode at once.
+- A heartbeat that arrived after a game had ended could pause the record again for up to 15 s.
+  Each game run has an id, and the server drops anything from a run that is over.
+- His chop on bank 2 could be replaced by the fun sounds when they finished loading after it.
+- Tone.js's own AudioContext, made when it is first loaded, kept an idle output stream open.
+- The microphone games were never offered when the browser had not yet named its inputs: the
+  studio now opens the microphone once, lets go of it, and lists the inputs again.
+- The studio's routes answered any profile; they are now his alone (404 for any other).
+- A chop made just after the record had been paused could start with a click of old audio.
+- A track playing the note he held cut his note off, and a stopped track let go of his chord.
 
 ## [0.9.25] — 2026-12-04
 
