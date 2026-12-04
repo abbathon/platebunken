@@ -5,6 +5,48 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.24] — 2026-12-04
+
+### Changed
+- **A record's sleeve shows its songs instead of starting track 1.** On her wall, her own
+  shelves, Nylig spilt and Min topp 10, a tap, a click or Enter opens the record's page: "Spill
+  hele platen" (focused, key P) on top and the songs under it in a list that scrolls inside the
+  page; a song plays the record from that song. The page keeps its other ways to play and its
+  actions (shelves, top 10, send, take down, Mer fra), now under the sleeve. P on a sleeve
+  plays the whole record without opening it; Min topp 10's hint says "Enter sangene · P spill".
+  Radio, podcasts, books and Mine sanger are unchanged (a tap plays).
+- **Platebutikken:** a tap of Enter, a tap on the sleeve in front or the new "Sangene" button
+  opens the record's page over the shop, with "Ta med hjem" (or "På veggen din"); Esc goes back
+  to the shop at the same place. P (or "Spill") plays it. Holding F, Enter or Space still takes
+  it home. The hint reads "Enter vis sangene · P spill · hold F for å ta med hjem".
+- **The footer's now-playing bar (and N)** opens the playing record on its songs, the current
+  one highlighted, in focus and scrolled into view, even when the words were left on (Y shows
+  them). A station, podcast or book opens what is playing now, as before; the bar's buttons
+  (play/pause, next, heart, volume) still do their own thing.
+- **Samlekort sets are LPs only.** MA 2.10 lists every album of an artist as "unknown", so
+  singles and compilations ("Number Ones", "The Essential …") counted as albums. Each release in
+  the artist's list (one per title, at most 24 per artist) is now asked for whole
+  (`music/item_by_uri`, through the album lookup's lane, kept a day) and only "album" stays; one
+  MA cannot classify is left out. Her own singles, EPs and compilations by the artist are shown
+  on the card's page apart, "Også i samlingen din", and are not counted: "2 av 12 LP".
+
+### Added
+- **Record labels: Singel, EP, LP, Samling.** MA's `album_type` from a full lookup when it says
+  something (album, live and soundtrack → LP; single; EP; compilation → Samling), else the track
+  count (1–3 Singel, 4–6 EP, 7+ LP), else no label (`src/server/albumKind.ts`). A `kind` field
+  on the albums of `/api/crate`, `/api/chart`, `/api/playlists`, `/api/cards`, search and Mer fra;
+  no Music Assistant command is sent for a label. Chips on her sleeves (corner tag), Min topp 10
+  (beside the artist), the shop (beside the year), the record page ("LP · 2016 · 19 sanger") and
+  the card page; none on the binder's card faces.
+- **`GET /api/album-tracks?uri=`** (her profile; 403 for her brother's kiosk): a record's songs
+  for its page. Her wall's records from the store; a record her gate showed her (shop, Topplista,
+  a playlist row, a card, Mer fra) from MA (`music/albums/album_tracks`, through the lookup's
+  lane, kept a day, an explicit song left out under her filter); anything else `tracks: null`
+  and MA is not asked.
+- **Home Assistant:** each record in Topplista `items[]`, Spillelister `rows[].albums[]` and Min
+  topp 10 `items[]` carries `kind` ("single" | "ep" | "lp" | "samling" | null), from kept data
+  only. Samlekort's `total` counts LPs.
+
 ## [0.9.23] — 2026-12-04
 
 ### Fixed

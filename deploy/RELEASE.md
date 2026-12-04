@@ -6,6 +6,36 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased: v0.9.24
+
+Not tagged yet: do not deploy.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (one new read
+  route for her profile, a `kind` field on album answers and HA list attributes, LP-only card
+  sets) and her wall's page.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant:** no new kind of command (`music/item_by_uri` and
+  `music/albums/album_tracks` are both already used), all read-only and through the album
+  lookup's one lane, never two at once from this:
+  - Samlekort: per artist, at most 24 more `item_by_uri` (one per release title) on top of the
+    2 commands it already sent, each answer kept a day and shared with the rows. A cold wall of
+    40 artists is at most about 1040 one-at-a-time reads, spread over the page's polls (3
+    artists per request); cards show "pending" longer on the first load after the deploy.
+  - A record's page: one `album_tracks` when she opens a record that is not on her wall, kept a
+    day. Nothing for labels: they come from kept answers and track counts.
+- **Home Assistant:** no new entity or topic. The Topplista, Spillelister and Min topp 10
+  attributes gain `kind` per record; Samlekort's `total` now counts LPs only, so a card's numbers
+  may drop on dashboards. Sizes stay within the tested limits.
+- **After the deploy, without a sound:**
+  - `GET /api/crate` for her profile: albums carry `kind`.
+  - `GET /api/album-tracks?uri=<a record on her wall>` with her profile: its songs; with her
+    brother's profile: 403. A uri she was never shown: `{"tracks":null,...}`.
+  - `GET /api/cards` after a few refreshes: sets without singles or compilations; `extras` lists
+    her own non-LPs.
+  - kiosk-2 reloads with the new page: a sleeve opens its page with the songs and nothing starts;
+    the footer bar opens the playing record with its song highlighted.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.23`, `docker compose up -d`. Nothing stored changed.
+
 ## v0.9.23
 
 Tagged 2026-12-04.
