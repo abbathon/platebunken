@@ -8,7 +8,10 @@ import assert from "node:assert/strict";
 import { openStore } from "./db.ts";
 import { ensureProfile } from "./crate.ts";
 import { createProfile, getProfile, setProfileSettings } from "./profiles.ts";
-import { MAX_WALL_PLAYLISTS, playlistCommand, setWallPlaylists, wallPlaylists } from "./playlists.ts";
+import {
+  MAX_LABEL, MAX_WALL_PLAYLISTS, cleanLabel, playlistCommand, playlistLabels, setPlaylistLabel, setWallPlaylists, wallPlaylistEntries, wallPlaylists,
+} from "./playlists.ts";
+import { profileSettings } from "./profiles.ts";
 import { load, save } from "../server/settings.ts";
 
 const KID = "child_a";
@@ -88,4 +91,62 @@ test("the settings route cannot write the playlists", () => {
   setWallPlaylists(db, SIS, ["qobuz://playlist/1"]);
   save(db, { ...load(db, SIS), "wall.playlists": ["qobuz://playlist/666"] } as never, SIS);
   assert.deepEqual(wallPlaylists(db, SIS), ["qobuz://playlist/1"]);
+});
+
+test("a row name: trimmed, 1-40 characters, no control characters", () => {
+  assert.deepEqual(cleanLabel("  Rolige sanger "), { ok: true, label: "Rolige sanger" });
+  assert.deepEqual(cleanLabel("Æøå 🎵"), { ok: true, label: "Æøå 🎵" });
+  assert.equal(cleanLabel("x".repeat(MAX_LABEL)).ok, true);
+  assert.equal(cleanLabel("😀".repeat(MAX_LABEL)).ok, true, "counted in characters, not UTF-16 units");
+  for (const bad of ["", "   ", "x".repeat(MAX_LABEL + 1), "Rolige\nsanger", "Rolige\tsanger", "a\u0000b", "a\u007fb"]) {
+    assert.equal(cleanLabel(bad).ok, false, JSON.stringify(bad));
+  }
+});
+
+test("the 0.9.20 format (a plain list of uris) still loads, and a list with no names is still written that way", () => {
+  const db = store();
+  setProfileSettings(db, SIS, { "wall.playlists": ["qobuz://playlist/1", "qobuz://playlist/2"] });
+  assert.deepEqual(wallPlaylistEntries(db, SIS), [{ uri: "qobuz://playlist/1", label: null }, { uri: "qobuz://playlist/2", label: null }]);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/2", "qobuz://playlist/1"]);
+  assert.deepEqual(profileSettings(db, SIS)["wall.playlists"], ["qobuz://playlist/2", "qobuz://playlist/1"]);
+});
+
+test("a named row is kept as {uri, name}, keeps its name through a move, and loses it when removed", () => {
+  const db = store();
+  setWallPlaylists(db, SIS, ["qobuz://playlist/1", "qobuz://playlist/2"]);
+  setPlaylistLabel(db, SIS, "qobuz://playlist/2", "  Rolige sanger ");
+  assert.deepEqual(profileSettings(db, SIS)["wall.playlists"], ["qobuz://playlist/1", { uri: "qobuz://playlist/2", name: "Rolige sanger" }]);
+  assert.deepEqual(wallPlaylists(db, SIS), ["qobuz://playlist/1", "qobuz://playlist/2"]);
+  assert.deepEqual([...playlistLabels(db, SIS)], [["qobuz://playlist/2", "Rolige sanger"]]);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/2", "qobuz://playlist/1"]);
+  assert.equal(playlistLabels(db, SIS).get("qobuz://playlist/2"), "Rolige sanger");
+  setWallPlaylists(db, SIS, ["qobuz://playlist/1"]);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/1", "qobuz://playlist/2"]);
+  assert.equal(playlistLabels(db, SIS).size, 0, "removed and added again: Qobuz's name");
+  assert.throws(() => setPlaylistLabel(db, SIS, "qobuz://playlist/9", "x"), /not on/);
+  assert.throws(() => setPlaylistLabel(db, SIS, "qobuz://playlist/1", "x".repeat(41)), /at most/);
+  // A name stored by hand that would not pass is not shown: the row falls back to Qobuz's name.
+  setProfileSettings(db, SIS, { "wall.playlists": [{ uri: "qobuz://playlist/1", name: "a\nb" }, { uri: "qobuz://album/1", name: "x" }, { name: "x" }, null] });
+  assert.deepEqual(wallPlaylistEntries(db, SIS), [{ uri: "qobuz://playlist/1", label: null }]);
+});
+
+test("pb profile --playlist name: set, list, clear, and refused with a reason", () => {
+  const db = store();
+  const run = (...a: string[]) => playlistCommand(db, getProfile(db, SIS), KID, a);
+  run("add", "qobuz://playlist/1");
+  run("add", "qobuz://playlist/2");
+  const named = run("name", "qobuz://playlist/2", "Rolige sanger");
+  assert.equal(named.ok, true);
+  assert.match(named.message, /1\. qobuz:\/\/playlist\/1\n {2}2\. "Rolige sanger" {2}qobuz:\/\/playlist\/2/);
+  assert.match(run("list").message, /"Rolige sanger" {2}qobuz:\/\/playlist\/2/);
+  // Without quotes the rest of the line is still the whole name.
+  assert.equal(run("name", "qobuz://playlist/1", "Dans", "i", "stua").ok, true);
+  assert.equal(playlistLabels(db, SIS).get("qobuz://playlist/1"), "Dans i stua");
+  assert.equal(run("name", "qobuz://playlist/2", "--clear").ok, true);
+  assert.equal(playlistLabels(db, SIS).has("qobuz://playlist/2"), false);
+  for (const bad of [["name", "qobuz://playlist/1"], ["name", "qobuz://playlist/9", "x"], ["name"], ["name", "qobuz://album/1", "x"],
+    ["name", "qobuz://playlist/1", "x".repeat(41)], ["name", "qobuz://playlist/1", "   "]]) {
+    assert.equal(run(...bad).ok, false, bad.join(" "));
+  }
+  assert.equal(playlistLabels(db, SIS).get("qobuz://playlist/1"), "Dans i stua", "a refused name changed nothing");
 });
