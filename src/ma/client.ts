@@ -2,6 +2,26 @@ import type { Album, Player, PlayerQueue, ServerInfo, Track } from "./types.ts";
 import { CLIENT_MIN_SERVER_SCHEMA } from "./types.ts";
 
 /**
+ * MA did not answer in time. Not a refusal: the command may still be carried out once MA wakes
+ * up, so it must never be retried or followed by a fallback — on 2026-12-03 a hung MA turned
+ * every tap into four play commands, and the backlog flipped through forty records at once.
+ */
+export class MaTimeout extends Error {
+  /**
+   * Settles when MA does finally answer the command (or gives it up, or the connection drops),
+   * capped at `lateReplyCapMs`. MA keeps working on a command after we stop waiting: on
+   * 2026-12-03 every play_media sat 30 s on a stuck playback lock and then went ahead anyway.
+   * Whoever owns a lane of commands waits on this before sending the next one, so a hung MA
+   * never holds more than one of them.
+   */
+  readonly answered: Promise<void>;
+  constructor(message: string, answered: Promise<void> = Promise.resolve()) {
+    super(message);
+    this.answered = answered;
+  }
+}
+
+/**
  * Music Assistant WebSocket client.
  *
  * Protocol (music_assistant/controllers/webserver/websocket_client.py):
@@ -49,6 +69,8 @@ export interface MassClientOptions {
   onQueueUpdate?: (queue: PlayerQueue) => void;
   onConnectionChange?: (connected: boolean) => void;
   commandTimeoutMs?: number;
+  /** How long a timed-out command is still listened for (MaTimeout.answered). */
+  lateReplyCapMs?: number;
 }
 
 /** The item id at the end of an MA uri: `qobuz://track/77785727` → `77785727`. */
@@ -66,10 +88,10 @@ export class MassClient {
   #info: ServerInfo | null = null;
   #closing = false;
   #backoff = 1000;
-  readonly #opts: Required<Pick<MassClientOptions, "commandTimeoutMs">> & MassClientOptions;
+  readonly #opts: Required<Pick<MassClientOptions, "commandTimeoutMs" | "lateReplyCapMs">> & MassClientOptions;
 
   constructor(opts: MassClientOptions) {
-    this.#opts = { commandTimeoutMs: 15_000, ...opts };
+    this.#opts = { commandTimeoutMs: 15_000, lateReplyCapMs: 45_000, ...opts };
   }
 
   get info(): ServerInfo | null { return this.#info; }
@@ -225,8 +247,14 @@ export class MassClient {
     const message_id = `m${++this.#seq}`;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.#pending.delete(message_id);
-        reject(new Error(`Timed out: ${command}`));
+        // Stop waiting, keep listening: MA's late reply, the connection closing or the cap
+        // settles `answered`; the late result itself is ignored.
+        let settle!: () => void;
+        const answered = new Promise<void>((r) => { settle = r; });
+        const done = () => { this.#pending.delete(message_id); clearTimeout(cap); settle(); };
+        const cap = setTimeout(done, this.#opts.lateReplyCapMs);
+        this.#pending.set(message_id, { resolve: done, reject: done, timer: cap });
+        reject(new MaTimeout(`Timed out: ${command}`, answered));
       }, this.#opts.commandTimeoutMs);
       this.#pending.set(message_id, { resolve: resolve as (v: unknown) => void, reject, timer });
       ws.send(JSON.stringify({ command, message_id, args }));
@@ -267,15 +295,22 @@ export class MassClient {
       await this.command("players/cmd/ungroup", { player_id: playerId }).catch(() => {});
     }
     const startId = startItem ? itemIdOf(startItem) : null;
+    // Every play_media, first try or after an ungroup: a timeout is slow, not refused, so it is
+    // never retried, and it is held until MA has really finished with it, so the caller's lane
+    // cannot pile a second play into a hung MA (2026-12-03).
     const play = (from: string | null) =>
       this.command("player_queues/play_media", {
         queue_id: playerId, media: albumUri, option: "replace",
         ...(from ? { start_item: from } : {}),
+      }).catch(async (e: unknown) => {
+        if (e instanceof MaTimeout) await e.answered;
+        throw e;
       });
     const attempt = async (from: string | null) => {
       try {
         await play(from);
       } catch (e) {
+        if (e instanceof MaTimeout) throw e;
         // "player_synced_cannot_play" and friends: ungroup, then one more attempt.
         await this.command("players/cmd/ungroup", { player_id: playerId }).catch(() => {});
         await play(from);
@@ -285,6 +320,7 @@ export class MassClient {
     try {
       await attempt(startId);
     } catch (e) {
+      if (e instanceof MaTimeout) throw e;   // slow, not refused: the start track may yet play
       console.warn(`[ma] start at ${startItem} refused (${(e as Error).message}); from the top instead`);
       await attempt(null);
       if (startIndex !== undefined && Number.isFinite(startIndex) && startIndex > 0) {
@@ -302,6 +338,12 @@ export class MassClient {
     return this.command("players/cmd/volume_set", { player_id: playerId, volume_level: Math.round(level) });
   }
   pause(playerId: string) { return this.command("players/cmd/pause", { player_id: playerId }); }
+  /**
+   * Play, never a toggle: nothing when it already plays, unpause when paused, and otherwise MA
+   * resumes the queue where it was parked (players `cmd_play`, read in 2.9.9 and 2.10.15).
+   */
+  play(playerId: string) { return this.command("players/cmd/play", { player_id: playerId }); }
+  stop(playerId: string) { return this.command("players/cmd/stop", { player_id: playerId }); }
   playPause(playerId: string) { return this.command("players/cmd/play_pause", { player_id: playerId }); }
   next(playerId: string) { return this.command("players/cmd/next", { player_id: playerId }); }
   previous(playerId: string) { return this.command("players/cmd/previous", { player_id: playerId }); }

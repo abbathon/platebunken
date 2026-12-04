@@ -9,6 +9,27 @@
     <property name="dpms-on-ac-off" type="int" value="0"/>
     <property name="lock-screen-suspend-hibernate" type="bool" value="false"/>
     <property name="logind-handle-lid-switch" type="bool" value="false"/>
+    <!-- A short press of the power button does nothing. On 2026-12-03 one press logged the
+         session out and left the laptop on the login screen for 25 minutes (LightDM logs in by
+         itself only at boot). A child's hand finds that button. That is power-button-action 0:
+         xfpm's own answer to the key is "nothing".
+
+         Holding it down powers off cleanly, and that is logind's (roles/base:
+         HandlePowerKey=ignore, HandlePowerKeyLongPress=poweroff). So logind must be allowed to
+         see the key: logind-handle-power-key is TRUE. It was false, and false makes xfpm take a
+         block inhibitor lock on handle-power-key (xfpm-manager.c,
+         xfpm_manager_get_systemd_events; same in 4.18, 4.20 and master). logind then refuses
+         every power-key action, the long press too (logind-action.c, manager_handle_action,
+         called for the long press from logind-button.c). PowerKeyIgnoreInhibited does not get
+         round it: logind.conf(5) says the handle-* locks "are always honored, irrespective of
+         this setting". Read in the sources 2026-12-03 (systemd v252 and v257), not seen on the
+         kiosk. Check there after the role has run and the session has restarted: the list of
+         inhibitor locks (systemd-inhibit with its list option; the command is written out in
+         deploy/RELEASE.md, an XML comment cannot hold its two hyphens) must show no
+         xfce4-power-manager line whose What includes handle-power-key.
+         tests/test_power_key.py holds the three settings together. -->
+    <property name="power-button-action" type="uint" value="0"/>
+    <property name="logind-handle-power-key" type="bool" value="true"/>
     <property name="show-tray-icon" type="bool" value="false"/>
   </property>
 </channel>

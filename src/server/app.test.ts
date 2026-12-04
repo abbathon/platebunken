@@ -35,6 +35,7 @@ const { createApp } = await import("./app.ts");
 const { wireCrate } = await import("./crate.ts");
 const { wireSettings } = await import("./settings.ts");
 const { config } = await import("./config.ts");
+const { forgetMachines } = await import("./machine.ts");
 
 const KID = config.profile.id;
 const SIS = "child_b";
@@ -65,10 +66,13 @@ async function serve(t: { after: (fn: () => void) => void }) {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const call = async (path: string, opts: { method?: string; body?: unknown; profile?: string; cookie?: string } = {}) => {
+  const call = async (path: string, opts: { method?: string; body?: unknown; profile?: string; cookie?: string; pin?: string | null } = {}) => {
     const headers: Record<string, string> = {};
-    // The parent's routes take the login (adminSession.ts); the header PIN stands in for it.
-    if (path.startsWith("/api/review") || path === "/api/profiles" || path.startsWith("/api/studio/admin")) headers["x-platebunken-pin"] = PIN;
+    // The parent's routes take the login (adminSession.ts); the header PIN stands in for it
+    // unless a test says otherwise (pin: null sends none).
+    const parent = path.startsWith("/api/review") || path === "/api/profiles" || path.startsWith("/api/blocks") || path.startsWith("/api/studio/admin");
+    const pin = opts.pin !== undefined ? opts.pin : parent ? PIN : null;
+    if (pin !== null) headers["x-platebunken-pin"] = pin;
     if (opts.body !== undefined) headers["content-type"] = "application/json";
     if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
     if (opts.cookie) headers.cookie = opts.cookie;
@@ -96,8 +100,16 @@ test("his progress bar and her now-playing bar have separate routes", async (t) 
   // Both were once written as GET /api/speaker/now; the first handler swallowed the second, and
   // his playing row lost its bar. With MA not configured, his is a null position, hers is idle.
   const { call } = await serve(t);
-  assert.deepEqual((await call("/api/speaker/position")).json, { position: null });
+  assert.equal((await call("/api/speaker/position")).json.position, null);
   assert.equal((await call("/api/speaker/now")).json.state, "idle");
+});
+
+test("his position answer also carries the speaker's level and whether his alarm rings", async (t) => {
+  // The page asks one thing every two seconds; the blocks and the alarm ride along with it.
+  const { call } = await serve(t);
+  assert.deepEqual((await call("/api/speaker/position")).json, { position: null, volume: null, alarm: false });
+  const cfg = (await call("/api/speaker/config")).json;
+  assert.equal(cfg.level, null, "no Music Assistant: no level known, and the page starts from VOLUME_START");
 });
 
 test("the page itself, served without ?profile=, sets no cookie", async (t) => {
@@ -194,6 +206,30 @@ test("her speaker refuses an explicit record before it would touch a room", asyn
   assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: album(2, false).uri, step: 1, steps: 5 } })).status, 503);
 });
 
+test("his speaker refuses a record that is not in his crate, withdrawn or blocked, before it would touch a room", async (t) => {
+  const { db, call } = await serve(t);
+  const play = (uri: string) => call("/api/speaker/play", { body: { uri, step: 1, steps: 7 } });
+  // In his crate: the gate passes, and it gets as far as "no speaker" (MA is not configured here).
+  assert.equal((await play(album(1, true).uri)).status, 503);
+  assert.equal((await play(album(2, false).uri)).status, 403, "never approved for him");
+  crateStore.withdraw(db, KID, album(1, true).uri);
+  assert.equal((await play(album(1, true).uri)).status, 403, "withdrawn while his page still held it");
+  crateStore.restore(db, KID, album(1, true).uri);
+  assert.equal((await play(album(1, true).uri)).status, 503);
+  await call("/api/blocks", { body: { kind: "artist", artist: "Artist 1" } });
+  assert.equal((await play(album(1, true).uri)).status, 403, "blocked while his page still held it");
+});
+
+test("his alarm takes only a record from his crate", async (t) => {
+  const { call } = await serve(t);
+  const put = (source: string) => call("/api/alarm/choice", { method: "PUT", body: { source } });
+  assert.equal((await put(album(2, false).uri)).status, 403);
+  assert.equal((await put("library://radio/2")).status, 403);
+  const ok = await put(album(1, true).uri);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.json.choice.source, album(1, true).uri);
+});
+
 /* ── the block list ───────────────────────────────────────────────────── */
 
 test("a block hides the artist from both children, and an unblock puts everything back", async (t) => {
@@ -223,6 +259,33 @@ test("a blocked album cannot be approved, and leaves the review queue", async (t
   assert.equal((await call("/api/review")).json.pending.length, 0);
   const r = await call("/api/review/decide", { body: { uri: album(3, true).uri, decision: "approved" } });
   assert.equal(r.json.ok, false);
+});
+
+test("the block list is the parent's: without the login nothing is read, added or removed", async (t) => {
+  // Her kiosk has a keyboard and sits on the same LAN as this route. Unblocking was one POST.
+  const { call } = await serve(t);
+  await call("/api/blocks", { body: { kind: "artist", artist: "Artist 2" } });
+  const [b] = (await call("/api/blocks")).json.blocks as { kind: string; key: string }[];
+  assert.equal((await call("/api/blocks", { pin: null })).status, 401);
+  assert.equal((await call("/api/blocks", { pin: null, profile: SIS })).status, 401, "her kiosk's binding is not a login");
+  assert.equal((await call("/api/blocks", { pin: null, body: { kind: "artist", artist: "Artist 1" } })).status, 401);
+  assert.equal((await call("/api/blocks/remove", { pin: null, body: { kind: b!.kind, key: b!.key } })).status, 401);
+  assert.equal((await call("/api/blocks/remove", { pin: "00000000", body: { kind: b!.kind, key: b!.key } })).status, 401);
+  assert.deepEqual((await call("/api/blocks")).json.blocks.map((x: { key: string }) => x.key), [b!.key], "still exactly the one block");
+});
+
+test("the kiosks' reports are read with the parent's login; a kiosk still posts its own without one", async (t) => {
+  // The answer names each kiosk's child (the profile label), so it is not for the LAN at large.
+  const { call } = await serve(t);
+  forgetMachines();
+  t.after(forgetMachines);
+  const post = await call("/api/device/report", { body: { kiosk: "kiosk-2", profile: SIS, system: { uptimeSec: 60 } } });
+  assert.deepEqual(post.json, { ok: true }, "the laptop's timer has no login and needs none");
+  const open = await call("/api/device/report");
+  assert.equal(open.status, 401);
+  assert.equal(open.text.includes("child B"), false, "no label leaves without the login");
+  const mine = await call("/api/device/report", { pin: PIN });
+  assert.equal(mine.json.machines[0].profileLabel, "child B");
 });
 
 test("a malformed block is a 400", async (t) => {

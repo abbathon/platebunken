@@ -66,6 +66,546 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   from the start of the game until his first hit, and carries on by itself when the game ends or
   the page goes away.
 
+## [0.9.25] — 2026-12-04
+
+### Added
+- **Platebutikken's first visit.** Until she has been in, her wall shows "Platebutikken har
+  åpnet!" under the shop's door (which pulses), with "Trykk B"; a tap works too. The first time
+  the shop opens, a round of four steps lights one part of it at a time: flip the records (← →
+  or a swipe; the step moves on once she has tried), change crates (↑ ↓), hold to take home
+  (shown on the button, not done), Samlekort (a card filling). Neste is Enter or a tap; Esc skips.
+  Seen once per profile, kept on the server (profile_setting `wall.onboarding`), not per browser.
+- **Startpakken: "Velg 3 plater å starte med".** After the round, and on her wall as a tile while
+  she owns fewer than five records: up to twelve big sleeves, Enter or a tap chooses (numbered
+  1–3), a fourth is a gentle no, "Ta med hjem" at three. The three fly to her wall one after the
+  other. The server pins each through `/api/pin`'s own gate (explicit filter, block list) with
+  the story "Startpakken", and only records the pack showed her. Taken once, or put away twice
+  ("Ikke nå", Esc), it is not offered again. Routes `GET/POST /api/onboarding`,
+  `GET/POST /api/starter`, her profile only (403 for her brother's kiosk).
+- **`pb profile <id> --starter [list | add <uri> | remove <uri> | clear]`**: the parent's
+  shortlist for the pack (profile_setting `wall.starter`, at most 16 album uris). With none, the
+  pack is Topplista's first LPs and then her playlist rows', each once, never what she owns.
+- **Home Assistant: "Ukens musikk"** on every profile's device: records played this ISO week
+  (Monday 00:00 in Oslo, across the clock changes) as the state; plays, the five most played,
+  minutes heard (the listen log) and, for a wall, what she took home (with where from), new
+  cards and her top-10 number 1 and whether it changed, as attributes; last week's finished
+  summary as `last_week`, so Monday morning shows the week that ended. From the store only,
+  worked out at most once a minute, published retained on change.
+- **Home Assistant: "Radio"**, a select on her wall's device: her radio shelf's stations in her
+  wall's order, and "Av". A station plays on her own speaker through the play gate, at her room's
+  current level under its ceiling, in the play lane, as a tap on her wall does; "Av" pauses her
+  speaker only while one of her stations is what plays. The state is the station playing, else
+  "Av". The options follow `pb profile --shelf radio add|remove`.
+
+### Changed
+- **Compilations MA calls an album are Samling.** Qobuz through MA's full lookup calls "The
+  Essential Michael Jackson" and "Number Ones" albums. A title rule on top of MA's type
+  (greatest/biggest hits, best of, the essential(s), number ones, #1s, collection, anthology,
+  "Hits" at the end, "Singles" as the title) makes such an LP Samling everywhere, and keeps it out
+  of a card's set. Only an LP is overruled; a single keeps its label.
+- **Editions are one record in a card's set.** "Super Deluxe Edition", "25th Anniversary",
+  "Remastered 2009", "Expanded", "Special Edition" and the like are folded away, in brackets,
+  after a dash or in the title, so "Thriller 25 Super Deluxe Edition" is her "Thriller 25" and
+  "Bad 25th Anniversary" is "Bad". Her own copy stands in, else the shortest title. A bare number
+  stays: "Thriller 25" (the 2008 reissue) is not "Thriller".
+
+## [0.9.24] — 2026-12-04
+
+### Changed
+- **A record's sleeve shows its songs instead of starting track 1.** On her wall, her own
+  shelves, Nylig spilt and Min topp 10, a tap, a click or Enter opens the record's page: "Spill
+  hele platen" (focused, key P) on top and the songs under it in a list that scrolls inside the
+  page; a song plays the record from that song. The page keeps its other ways to play and its
+  actions (shelves, top 10, send, take down, Mer fra), now under the sleeve. P on a sleeve
+  plays the whole record without opening it; Min topp 10's hint says "Enter sangene · P spill".
+  Radio, podcasts, books and Mine sanger are unchanged (a tap plays).
+- **Platebutikken:** a tap of Enter, a tap on the sleeve in front or the new "Sangene" button
+  opens the record's page over the shop, with "Ta med hjem" (or "På veggen din"); Esc goes back
+  to the shop at the same place. P (or "Spill") plays it. Holding F, Enter or Space still takes
+  it home. The hint reads "Enter vis sangene · P spill · hold F for å ta med hjem".
+- **The footer's now-playing bar (and N)** opens the playing record on its songs, the current
+  one highlighted, in focus and scrolled into view, even when the words were left on (Y shows
+  them). A station, podcast or book opens what is playing now, as before; the bar's buttons
+  (play/pause, next, heart, volume) still do their own thing.
+- **Samlekort sets are LPs only.** MA 2.10 lists every album of an artist as "unknown", so
+  singles and compilations ("Number Ones", "The Essential …") counted as albums. Each release in
+  the artist's list (one per title, at most 24 per artist) is now asked for whole
+  (`music/item_by_uri`, through the album lookup's lane, kept a day) and only "album" stays; one
+  MA cannot classify is left out. Her own singles, EPs and compilations by the artist are shown
+  on the card's page apart, "Også i samlingen din", and are not counted: "2 av 12 LP".
+
+### Added
+- **Record labels: Singel, EP, LP, Samling.** MA's `album_type` from a full lookup when it says
+  something (album, live and soundtrack → LP; single; EP; compilation → Samling), else the track
+  count (1–3 Singel, 4–6 EP, 7+ LP), else no label (`src/server/albumKind.ts`). A `kind` field
+  on the albums of `/api/crate`, `/api/chart`, `/api/playlists`, `/api/cards`, search and Mer fra;
+  no Music Assistant command is sent for a label. Chips on her sleeves (corner tag), Min topp 10
+  (beside the artist), the shop (beside the year), the record page ("LP · 2016 · 19 sanger") and
+  the card page; none on the binder's card faces.
+- **`GET /api/album-tracks?uri=`** (her profile; 403 for her brother's kiosk): a record's songs
+  for its page. Her wall's records from the store; a record her gate showed her (shop, Topplista,
+  a playlist row, a card, Mer fra) from MA (`music/albums/album_tracks`, through the lookup's
+  lane, kept a day, an explicit song left out under her filter); anything else `tracks: null`
+  and MA is not asked.
+- **Home Assistant:** each record in Topplista `items[]`, Spillelister `rows[].albums[]` and Min
+  topp 10 `items[]` carries `kind` ("single" | "ep" | "lp" | "samling" | null), from kept data
+  only. Samlekort's `total` counts LPs.
+
+## [0.9.23] — 2026-12-04
+
+### Fixed
+- **Samlekort, Mer fra and the rows missed records pinned before Music Assistant named its
+  instances.** The store keeps some uris by domain (`qobuz://album/…`) while MA answers with the
+  instance (`qobuz--<x>://album/…`); the shared album lookup compared them exactly, called it
+  "not found" and kept that for 3 hours, so such a record's card had no set ("1 av ?"). The
+  lookup now compares them as one record (`sameUri`, as playback already did).
+
+## [0.9.22] — 2026-12-04
+
+### Added
+- **Platebutikken** (B on her wall, her kiosk only): a record shop, the approved prototype made
+  real. Topplista (its places, "Nr. 1 på Topplista") and each playlist row (under the parent's
+  row name) are crates down the side; "Mer av <artist>" (A) opens a crate of that artist.
+  ← → browse, ↑ ↓ change crate, a tap of Enter plays (as on her wall), K Samlekort, Esc/H/B
+  home; the mouse, the wheel and a swipe work on the rack. The shop remembers its crate and
+  place (in the browser). Data is the existing `/api/chart` and `/api/playlists`, gated as before.
+- **Ta med hjem**: hold F, Enter or Space (or the button) for 0.8 s and the record goes on her
+  wall through `/api/pin` (same gate, same admit rules). Only after the server's yes does the
+  sleeve fly onto the wall, the wall make room, a short synthesised thump and chime sound and a
+  "Ny!" sticker go on; a refusal is a soft "no" and nothing moves. A record she owns says "På
+  veggen din". After landing, B or "Tilbake til butikken" returns to the same crate and place.
+  `prefers-reduced-motion`: a cut instead of a flight.
+- **"Ny!" and the story.** A record pinned in the last 7 days wears "Ny!" on her wall; its page
+  says "Funnet 4. desember i <crate>" ("på Topplista", "i kassa med <artist>", "Funnet i søk",
+  "På veggen din fra før"). `/api/pin` takes an optional `from` (a string of at most 40
+  characters with no control characters, else 400 and nothing is pinned). Kept in a
+  `profile_setting` row (`wall.found`: uri → time and place), at most 400, pruned to her wall and
+  when she takes a record down. `GET /api/found`, her profile only (403 otherwise); the pin's own
+  `approved_at` when there is no story.
+- **Samlekort** (K): every artist with a record on her wall is a card, "Nr. N" in the order she
+  got them, framed in a saturated colour from the cover (brown and olive kept quiet), with
+  "2 av 9 plater" and discs; a full set turns gold. A binder of six cards a page (the page turns
+  at the edge, PageUp/PageDown too); a card's page shows the set, hers in colour with a ✓, the
+  rest grey with "Finn meg!" (Enter finds it in the shop in a "Mer av" crate; F "Finn flere").
+  Taking a record home fills its card with a sparkle and a "Nytt samlekort!" line.
+  `GET /api/cards`, her profile only (403 otherwise): a set is the artist's **albums** only
+  (MA's `album_type` "album", or unclassified; no singles, EPs, compilations, live records,
+  soundtracks), through her gate (explicit filter in every copy, block list with album blocks,
+  no artwork), one per title, at most 12, her own records by the artist always in it.
+- **Min topp 10**: her own chart, a row under Mine sanger with big place badges. R on a record
+  puts it in at the bottom, again moves it up; in the row Shift+← → move it, X/Delete/Backspace
+  take it out (Z puts it back), a drag reorders. A new number 1 says "Ny nummer 1!" with a short
+  sound. The shop says "Nr. 3 på din topp 10" on a record she owns. Kept in a `profile_setting`
+  row (`wall.top10`), only records on her wall, at most 10, pruned when one comes down.
+  `GET/POST /api/top10`, her profile only.
+- In Home Assistant, on the wall's device: **Samlekort** (`sensor.<wall slug>_samlekort`: the
+  number of cards; attributes `cards` [{nr, artist, owned, total, full}] at most 40, names at
+  most 40 characters, `full_sets`, `newest` {artist, at}) and **Min topp 10**
+  (`sensor.<wall slug>_min_topp_10`: her number 1 as "Title — Artist"; attributes `items`
+  [{place, title, artist}]). From her wall and the kept card sets only: HA never makes Music
+  Assistant be asked. Retained, on change, at most once a minute, like Topplista.
+
+### Changed
+- **Her wall is hers**: Topplista and the playlist rows moved off the wall into Platebutikken.
+  The header has "Du eier N plater", Samlekort (K) and Platebutikken (B); the search button
+  says just "Søk" to make room. "Finn mer å feste" is "Finn flere plater i Platebutikken" and
+  opens the shop (still a tile, or a small button when the last row is full).
+- **K** is Samlekort. The clock sheet is still the clock button (and the alarm's).
+- A record pinned a moment ago hangs in its alphabetical place at once.
+- The album lookup's one lane (`albumLookup.ts`) also carries Samlekort's
+  `music/artists/artist_albums`, so it never sits in MA beside a lookup.
+
+## [0.9.21] — 2026-12-04
+
+### Added
+- **Row names for Spillelister.** A parent can give a playlist's row its own name on her wall:
+  `pb profile <id> --playlist name <uri> "<name>"` (1–40 characters, trimmed, no control
+  characters); `--playlist name <uri> --clear` goes back to Qobuz's name. `--playlist list`
+  shows the name and the uri. `/api/playlists` and the Home Assistant Spillelister sensor use
+  the name. Kept in the same `wall.playlists` setting, a named row as `{uri, name}`; a list
+  with no names is written exactly as 0.9.20 wrote it, and 0.9.20's lists load as they are.
+- **`pb block album <uri>`** hides one record from both children everywhere the block list is
+  read (search, Topplista, Spillelister, Mer fra, her wall, the play gate), every copy of it
+  (matched by artist and title, as /admin's album block). The uri is looked up in the store,
+  else asked of Music Assistant (`music/item_by_uri`, read-only). `pb block album "<artist>"
+  "<title>"` works without MA; `pb block list` lists the block list; `pb unblock album <uri>`
+  (or by artist and title) is the undo. Until now an album could only be blocked from /admin's
+  Uke page, which lists only what she pinned or played, so a cover on a row she never touched
+  could not be reached.
+- **A heart in the now-playing bar** while a song from her wall plays: the same as J or the
+  heart on the now-playing page (aria-pressed). Not drawn when nothing plays, or for something
+  that cannot take a heart.
+
+### Changed
+- **Mine sanger** comes first under her wall, before Øv og lek and her own shelves.
+- **"Finn mer å feste"** is no longer a tile alone on a row of its own: when her wall's last
+  row is full, it is a small button at the wall's end; where the last row has room it is the
+  tile as before.
+
+## [0.9.20] — 2026-12-04
+
+### Added
+- **Spillelister** on her wall (Veggen), her kiosk only (her brother's answers 403): the
+  playlists a parent chose, each a row of album sleeves under Topplista, headed with the
+  playlist's name as Music Assistant has it. A row is the playlist's albums, once each, in the
+  order the playlist first reaches them, at most 24; no place numbers. Enter plays a record
+  from the top, F hangs it on her wall, I opens its page (which can hang it up too), O reads the
+  title. Every album passes her explicit filter and the block list exactly as a song on
+  Topplista does (the song and its album; every artist on the song), and she can play and pin
+  exactly what a row showed. A playlist that fails, or has nothing she may see, is not drawn.
+  - `pb profile <id> --playlist add qobuz://playlist/<id>` (also `list`, `remove <uri>`,
+    `move <uri> <position>`, `clear`). At most 8, a wall's profile only (the approval profile is
+    refused, as for `--chart`). Kept as a `profile_setting` row: no migration.
+  - Each playlist is kept three hours (ten minutes after a failure; its last good copy while
+    Music Assistant cannot give a new one). Playlists are refreshed one after another, never
+    side by side.
+  - Albums are asked of Music Assistant through one shared lookup (`src/server/albumLookup.ts`),
+    kept a day and asked one at a time, shared by Topplista, Spillelister and "Mer fra". An
+    album on Topplista and on two playlists is asked for once. When Music Assistant times out,
+    the refresh stops there and waits for MA's answer before it asks anything else.
+- **Mer fra `<artist>`** on a record's page: the artist's other records in the search
+  palette, through her gate, for any record she may see (her wall, Topplista, a playlist row,
+  what she played). Esc goes back to the wall. `GET /api/search/artist?album=<uri>`.
+- In Home Assistant, on a wall's device: **Topplista** (the first place as "title — artist",
+  the places as attributes, at most 10) and **Spillelister** (how many rows her wall draws; each
+  row's name, uri and first 8 albums as attributes). Both are what her page is shown, read from
+  the server's kept lists: Home Assistant never makes Music Assistant be asked anything, and
+  before the wall has loaded its lists they are empty.
+
+### Changed
+- Topplista from a playlist asks for its albums one at a time through the shared lookup (was
+  six at a time, every three hours).
+
+### Not done, on purpose
+- /admin does not list a wall's playlists yet: `pb profile <id> --playlist list` does.
+
+## [0.9.19] — 2026-12-04
+
+### Added
+- More of Platebunken in Home Assistant, over the MQTT bridge that carries the alarm clock
+  (`src/server/haEntities.ts`). Nothing new to configure; without `MQTT_HOST` nothing happens.
+  - On each profile's device: **Maks volum** (the room's volume ceiling, read-only), **Sist
+    spilt** ("title — artist", with today's records as attributes, at most 12, each once, newest
+    first; "today" is Oslo's day), **Spilt i dag** (how many), **Sist spilt omslag** (an image:
+    Home Assistant fetches the cover from Music Assistant), and the kiosk's health as diagnostic
+    entities: reporting or not, battery, on the charger, charging, battery health, last report,
+    last update, updates waiting, reboot needed, last freeze and freezes in seven days.
+  - A kiosk that has not reported for 45 minutes is shown as off, and its battery, charger and
+    update numbers become unknown instead of staying at their last value. When it last
+    reported, updated and froze stay.
+  - On a wall's device (the profile whose kiosk has the moon): **Sovetimer** (av / siste plate /
+    tid / dempes / sover), **Sovetimer slutter** (a time, for a station or a book; a record ends
+    when it ends) and two buttons, **Start sovetimer** and **Avbryt sovetimer**. They do what
+    the moon on her wall does and nothing else: with nothing on, start does nothing.
+  - On the server's device: **Venter på godkjenning**, the number of records in the review
+    queue (flagged ones as an attribute).
+  - Everything is published retained and only when it changes. Discovery too, so a profile
+    added with `pb profile` shows up in Home Assistant without a restart.
+
+### Not done, on purpose
+- The volume ceiling cannot be set from Home Assistant. It is set in `.env` from a measurement
+  at the pillow, and /admin cannot change it either.
+- The sleep timer takes no number of minutes: the server's timer has none to set.
+- The server's device has no link to /admin: the server is not told its own address.
+
+## [0.9.18] — 2026-12-03
+
+### Added
+- **Topplista · Pop** on her wall (Veggen), her kiosk only (her brother's answers 403): a row
+  of ten sleeves, each with its place number on it. Enter plays (a record from the top; a song's
+  record from that song), F hangs the record on her wall, I opens its page (which can hang it
+  up too), O reads the title. Just the list: nothing says what is new or which way anything
+  moved. Every entry passes her explicit filter and the block list like a search result, and
+  she can play and pin exactly what the row showed.
+  - Where the list comes from (docs/research/20-qobuz-charts.md): Music Assistant has no Qobuz
+    chart to ask for. On MA 2.10 the list is a playlist a parent chooses,
+    `pb profile <id> --chart set qobuz://playlist/<id>` (`show`, `clear`); its first songs, in
+    its order. With no playlist, MA 2.11's Qobuz "most streamed" albums are used, the pop ones;
+    on MA 2.10 that list does not exist.
+  - With no list, or with Music Assistant away and none kept, the row is not drawn. The list
+    is kept three hours, and for as long as Music Assistant cannot give a new one.
+
+## [0.9.17] — 2026-12-03
+
+### Added
+- A volume ceiling per room: `VOLUME_CEILING__<PROFILE ID>` in `.env` (optional). One
+  `VOLUME_CEILING` served both children's rooms, and the same level is not the same loudness on
+  two speakers. A room with its own variable stops at it everywhere a level is set: the volume
+  blocks, the start of a record, the parent's volume from the phone, notes read aloud, the
+  alarm's fade and greeting, and the number the page shows. Not set: `VOLUME_CEILING`, as
+  before. A value that is not a whole number, or a variable two profile ids map to, never makes
+  a room louder than `VOLUME_CEILING`; the boot log says so. Set in `.env` and not on a settings
+  screen, like `VOLUME_CEILING`: it comes from a measurement at the pillow.
+- Her wall (Veggen), for a seven-year-old who is learning to read and drives it from the keyboard:
+  - Tab and Shift+Tab jump between the wall's sections (her records, Øv og lek, Mine sanger,
+    Nylig spilt, Radio, the stories), round and round, and each section remembers where she
+    was in it. The arrows still move to the nearest thing, across sections too.
+  - "Nylig spilt": her last six records as small sleeves beside the radio, from her history;
+    Enter plays. It never reorders under her: while she stands in the row it keeps its order.
+  - The search palette helps a weak speller. With an empty field it lists her last eight
+    searches and the artists on her wall as rows to arrow to; Enter searches for one. The
+    searches are kept on the kiosk only (localStorage), and only those that led somewhere
+    (she played or pinned a result). After playing from the palette the field starts empty.
+  - The words to the song in the listening scene: Y there shows two big lines under the record
+    and the scene stays (every other key still brings the wall back).
+
+- More she can do on her wall (Veggen), each of it for her kiosk only (her brother's answers 403):
+  - **Siste plate, a sleep timer.** M, or the moon on the now sheet: "Stopp etter denne plata".
+    The record plays to its end, the volume eases down over the last two minutes, nothing
+    comes after it, and the wall goes dark and still until she touches it. A station, a
+    podcast or a book stops after half an hour instead ("Stopp om en halv time"). While it
+    runs a small moon crosses the top edge and the wall dims a little; there is no countdown
+    and no pop-up (research 16 §3). M again takes it back. It runs on the server, so a
+    reloaded page or a restarted server changes nothing. Putting on another record turns it
+    off: that one was not the last.
+  - **Take a record down, with a way back.** "Ta ned fra veggen" on a record's page, or
+    Backspace on its sleeve. One line says "Tatt ned. Trykk Z for å henge den opp igjen" for
+    eight seconds, and Z does. Her hearts on its songs survive, and it stays in "Hva spilte
+    jeg?".
+  - **Ten seconds back and forward in a story** (podcasts, hørespill, audiobooks; not songs,
+    not radio): `,` and `.`, and two buttons in the dock and the now sheet.
+  - **Search by song and by artist.** The palette shows Sanger, Artister and Album. Enter on
+    a song plays its album from that song; Enter on an artist lists that artist's albums. A
+    song is shown only when neither it nor its album is explicit (for her filter) or blocked,
+    and a blocked artist is not offered.
+  - **Les opp.** O reads the title she stands on (a record, a song, a station, a story, a
+    search result) or the game question that is up, on her own speaker, over the music. Needs
+    the voice her notes already use (`HA_TTS_VOICE` and friends); without it nothing offers
+    to read. The words are always the server's own; at most one reading every three seconds.
+  - **Send til lillebror.** A button on a record's page puts the record in the parent's
+    review queue for her brother ("Sendt. En voksen ser på den først"). Three a day ("Du har
+    sendt tre i dag"). Nothing reaches his crate without the parent's ✓, as before; /admin
+    shows where the card came from.
+  - **Her own shelves.** Up to four rows under the wall that she names herself
+    ("Dansemusikk", "Rolig"). A record's page has a chip per shelf and "Ny hylle"; the pen
+    beside a shelf's name renames it or takes the shelf away (its records stay on the wall).
+    A name is letters, digits and a little punctuation, at most 24 characters. **Store v8**
+    (two new tables; see deploy/RELEASE.md).
+
+### Changed
+- Her wall (Veggen):
+  - The words to a song have the whole now sheet when they are shown: the line being sung
+    large (about 57 px on the 1366-wide kiosk, 86 px at 1080p), the next line dimmed under it,
+    two lines on screen (research 17 §7). Lines are lit by their own timing only; no word is
+    ever lit on a guess. Words without timing are shown whole, large, and ↑ ↓ read on through
+    them (they could not be scrolled from the keyboard before).
+  - The words have their own key, Y. T meant the theme on the wall and the words in the now
+    sheet. Y on the wall opens the now sheet with the words showing.
+  - Every search hint shows S. They showed `/`, which is Shift+7 on a Norwegian keyboard; `/`
+    still works.
+  - The device no longer asks her about the season. The card said "Vil du ha jul på veggen?"
+    with Ja takk and Nei; it now says "Det er jul. Jul-veggen ligger under Tema T", takes no
+    focus, and fades after twenty seconds. T while it is up opens the picker on that season.
+  - The games door is drawn asleep from 19:00 to 07:00 (a moon, "Våkner klokka 7"), the hours
+    the code already kept. It used to look awake and say so only when pressed.
+  - J on a song that cannot take a heart says what to do ("Fest plata på veggen først, så kan
+    du gi hjerter"; on radio and stories, "Hjerter er for sanger fra platene dine"). It did
+    nothing.
+  - The week view prints each day's homework, and the week's own homework once under the
+    week. It printed the word "Lekse" alone.
+  - "Hva spilte jeg?" opens at once with what the wall already has and fills when the server
+    answers; a failed fetch keeps the list instead of emptying it.
+  - "Våkne til" offers her stations, the records her hearted songs are on and the last six she
+    played, not every pinned album. What she already chose is always in the row.
+  - An open now sheet, clock or history no longer keeps the wall awake: after the idle minute
+    it closes and the wall rests (the listening scene with a record on, where the words carry
+    on if they were up). Her day and a record's page still hold it, and so does the now sheet
+    while it shows words without timing, which can be read nowhere else.
+  - Three headings that asked her something now say it: "Du våkner av" (was "Hva vekker
+    deg?"), "Fargen på veggen" (was "Hvilken farge skal veggen ha?") and, in the games,
+    "Velg trinnet du vil øve på." (was "Hvilket trinn vil du øve på?").
+  - The rows under her records are laid out in twos (Øv og lek and Mine sanger; Nylig spilt
+    and Radio; the stories across). With every row filled the radio was pushed off a
+    1366-wide screen. A long one-word title wraps instead of being cut ("Hakkebakk").
+
+### Fixed
+- Kiosk: the record visualiser/tape helper and the studio's MIDI helper answer only the kiosk's
+  own page. Both also took `Origin: null`, which a file:// page, a data: URL or a sandboxed
+  iframe sends, and kiosk-2 opens outside sites (`kiosk_extra_urls`). (Kiosk: applied with the
+  Ansible role, not the image.)
+- A hung Music Assistant never holds more than one of his play commands at a time. MA's log for
+  2026-12-03 showed every play_media waiting 30 s on a stuck playback lock and then going ahead
+  anyway, while we gave up after 15 s; the next tap was then sent into MA on top of the last, and
+  up to three piled up (until Qobuz refused a sixth concurrent stream). A timed-out play now holds
+  his lane until MA really answers (at most 45 s), and the newest tap waits for it. Replaying
+  that afternoon's 79 taps: 26 commands with up to 3 inside MA before, 16 with never more than 1
+  now (`src/server/playBacklog.test.ts`).
+  The cost, only while MA hangs: the play request and the alarm's fallback greeting answer up to
+  60 s after the tap instead of 15 s; the alarm no longer greets over a record that starts late.
+- The block list takes the parent's login. `/api/blocks` (read, add) and `/api/blocks/remove`
+  answered anyone on the LAN, so a block could be taken off again from her kiosk's keyboard.
+  They now take the /admin login (or NOTE_PIN in `x-platebunken-pin`), like `/api/review/*`.
+- `GET /api/device/report` takes the parent's login too: it names each kiosk's child. The
+  kiosk's own report (`POST`) is unchanged and needs none.
+- Her alarm plays only what her play button would. What wakes her was stored as sent
+  (`PUT /api/alarm/choice` took any uri) and played without the gate: an explicit or blocked
+  record, or a station on no shelf, would ring. The choice is now refused (403) unless she may
+  play it, and asked again as it rings: what was blocked or taken off her shelf since gets
+  the spoken "God morgen!" instead. One check for all three (`src/server/playGate.ts`).
+- Her alarm rings on her own speaker when the default profile has none chosen. It asked
+  whether *his* speaker could play and rang silently otherwise.
+- A podcast episode plays after a server restart. The episodes she may play were known only
+  from the last time her page asked for its shelves, and a restart forgot them: every press
+  was refused until the page asked again. The shelves are now looked up before refusing.
+- A kiosk whose profile id has a capital letter reports the right profile. `pb profile` allows
+  `A–Z` in an id, but the kiosk's report script and the server's report parser took lowercase
+  only, so such a kiosk was filed under the default profile (the other child) in /admin, the
+  alarm's screen wake and the Device tab. Both now use the profile id's own pattern, and a test
+  holds them together. (Kiosk: applied with the Ansible role, not the image.)
+- Kiosk: DevTools are not reachable from a kiosk with a keyboard. While the debug port is on,
+  Chromium's policy has to allow DevTools, which was accepted for kiosk-1 (no keyboard); on
+  kiosk-2, F12 opened them. New per-host `kiosk_keyboard: true` sets
+  `DeveloperToolsAvailability` to 2 and starts Chromium without the debug port: Chromium's
+  policy list says the one policy governs both the keys and the port, so the port cannot be
+  kept. On that kiosk a frozen page is no longer noticed or restarted by itself, /admin's
+  reload restarts Chromium, and Shift+Esc / Home come home by restarting Chromium (a few
+  seconds). The freeze watch now runs with or without the port, so the parent's commands, the
+  alarm's screen wake and the relogin keep working there. `host_vars/second-kiosk.example.yml`
+  shows it, with `korarti=1` and `kiosk_extra_urls` as kiosk-2 uses them. (Kiosk: applied
+  with the Ansible role, not the image; kiosk-1's policy and launcher render byte for byte as
+  before.)
+- A failed alarm greeting can no longer take the server down (it was not awaited, so a Music
+  Assistant that was away became an unhandled rejection).
+- Her wall (Veggen), from a review of what a seven-year-old with a keyboard can do to it:
+  - A record's page keeps its track list. Searching for a record already on her wall replaced
+    the wall's copy with the search result, which has no tracks, and a fresh pin's page stayed
+    empty after its tracks had arrived. The wall's copy now wins, and the open page redraws.
+  - One failed request no longer blanks things. Her radio and story rows used to vanish for five
+    minutes, and the dock said "Stille" (closing the now sheet, and leaving Space dead) after a
+    single dropped poll. The last answer stands; only 30 s without any answer turns the dock idle.
+  - The parent's note is never read to an empty or sleeping room. The wall waking by itself (the
+    alarm's dawn and morning scene, a page reload) counted as her; now only a key, a press, the
+    wheel or a pointer that really moved does, and never while the alarm rings.
+  - A held key acts once: holding Space no longer floods play/pause, holding J no longer flips
+    her heart back and forth, and the Enter still held from a wrong answer no longer skips
+    "Riktig svar er …". Arrows, volume and typing still repeat.
+  - A record she pinned stays on the wall while it waits for its tracks (it used to come down
+    after two minutes and return after the half-hourly sweep). Let go after two hours.
+  - Øv og lek shows her stars the first time it opens (they are fetched at boot, and the hub
+    redraws when they come), and a round that asked fewer than ten says so ("6 av 6 riktige").
+  - Ctrl with +, − or the wheel no longer zooms the wall (Chromium remembers zoom per site, so
+    one stray combination would leave her wall the wrong size). Ctrl+0, which only puts it back,
+    still works.
+  - The season card's "Ja takk" and "Nei" can be reached with the arrow keys.
+  - A toast stays as long as it takes her to read it: six seconds at least, a second more per
+    word past four, fifteen at most (it was four seconds for everything).
+  - Text she has to read is larger: 18 px for names, sentences and lists and at least 16 px for
+    the line under them, for buttons and for chips (much was 13–15 px), 14 px for the small
+    capital labels. A song, a story
+    or a wake-up source may take two lines rather than end in three dots, and on a 1366-wide
+    screen the radio buttons are no longer squeezed off the edge by the rows beside them.
+  - Opening a sheet or the search no longer runs two full-screen filters (a blur behind the
+    scrim, a desaturation of the wall) over a wall that is always moving. The scrim is a slightly
+    deeper plain veil instead, which looks close and costs an old laptop almost nothing.
+- His crate (kiosk-1), from a review of what the page believes against what the speaker does:
+  - The page shows what is playing, whoever started it. It knew only what had been pressed on
+    it: after a Chromium restart, a reload from /admin, his alarm, or a parent starting a
+    record, sound played with the now-playing bar idle and Pause dead. The speaker is now asked
+    every two seconds whether or not the page holds a record, and a record from his crate is
+    adopted (never anything that is not in his crate). (`src/ui/src/playback.ts`)
+  - A record that ends by itself ends on screen: back to the crate, that sleeve selected.
+    "Nothing playing" used to only remove the progress bar. A record he paused stays paused,
+    also after Music Assistant lets go of a queue that has been paused for 30 s.
+  - Back and forward act only on the sleeve that is playing. With one record playing and
+    another open, forward skipped the playing one and marked the open one as playing.
+  - Play carries on only the record he paused, and only if the speaker is still on it; in
+    every other case it starts the record at his track. It was a play/pause toggle, which
+    resumed whatever queue Music Assistant last held. Pause and play are now two commands
+    (`players/cmd/pause`, `players/cmd/play`), so a belief that is a moment old cannot turn a
+    Pause into a play. New routes `POST /api/speaker/pause` and `/api/speaker/resume`; `play`
+    takes `resume: true` and answers `resumed`. Her wall keeps `/api/speaker/playpause`.
+  - Forward on the last track stops the speaker. Music Assistant's own `next` does nothing
+    there (read in its source, 2.9.9 to 2.10.15), so the page went back to the crate while the
+    sound carried on with every control dead. The end is decided from MA's queue, not the
+    page's list; `POST /api/speaker/next` with `atEnd: "stop"` answers `ended`.
+    (`src/server/transport.ts`)
+  - A record of several discs lights the right row. The list keeps the first of each track
+    number (disc 1), MA's queue has every disc, and the row was found by number: disc 2's
+    first track lit row 1. The row is found by the track's uri; a track that is not on the
+    list lights none. A track is started by its place on the list, not its number minus one.
+    The position answer carries `discNumber`, `queueIndex` and `queueItems`.
+  - Back draws what Music Assistant does: it starts the track over once it is five seconds in,
+    and only steps back before that. The light used to step back every time.
+  - Back, forward, pause and play go through the same latest-wins lane as play: while Music
+    Assistant hangs, one command is in it and only the newest of his other taps is sent.
+  - The approval gate holds where the sound starts. A record withdrawn or blocked while his
+    page still held it played from the open sleeve or the now-playing bar (and was then
+    refused by the play log), and `PUT /api/alarm/choice` took any uri for him.
+    `/api/speaker/play` now asks the play gate for every profile: for him, in his crate now
+    (the play log's own question) and not blocked. Refused: 403. His wall is redrawn when the
+    crate changes, an open sleeve that is no longer his closes, and the frame is never left
+    past the end of a crate that shrank.
+  - A play is written to the play log once the server has taken it, not when he pressed. A
+    press the server refused or never heard was silent in the room and a play in his charts.
+  - The volume blocks show what the room does. They started from VOLUME_START on every load,
+    so after a reload "−" could make it louder. `/api/speaker/config` carries the speaker's
+    `level` and the position answer its `volume`; the page turns it into blocks (the inverse
+    of `levelFor`), at boot and whenever it changes (the parent's phone, the alarm).
+  - A page loaded while the server was away recovers by itself. The speaker's config and the
+    settings were asked for once; missed, every press was silent until the next restart. They
+    are asked for again every ten seconds until they arrive, and a press made meanwhile is
+    sent anyway. Every request the page makes gives up after 8 s, so a server that takes the
+    connection and says nothing shows the sleepy state, not a blank page.
+  - A page that breaks while drawing shows the sleepy state and reloads itself (after 2 s,
+    then 10 s, 1 min, 5 min while it keeps failing). It used to stay empty for good.
+    (`src/ui/src/recover.ts`)
+  - His alarm can be stopped from his screen: while a wake-up record sounds, any press stops
+    it as the wall's Stop does (`POST /api/alarm/stop`), and does nothing else. Volume is the
+    exception: it works as always, and a volume press ends the alarm's fade at that level.
+    The fade set the level again every five seconds for as long as it rang, so turning it
+    down was undone; it also stops by itself once it is up. (Her alarm's fade gets the same.)
+  - A press counts when the finger goes down. Controls acted on `click`, and a button redrawn
+    between down and up (the track changed, a poll) lost the press. Enter and Space work as
+    before; a finger on the track list still acts on the click, so the list can be dragged.
+  - The track list can be paged. The two small chevrons above and below it looked like
+    controls and did nothing, and with a trackpad the tracks past the fold could not be
+    reached. They are two 76 px buttons beside the list now; a press moves it by the rows
+    that fit, less one. The number line also stays inside its column: the like buttons at the
+    end of the rows sat under the shelf rail at 1366 px, where a press on "like" hit a shelf.
+    The titles are shorter for it.
+  - The development pill ("12 in the crate", a theme button) is no longer drawn on the kiosk.
+  - The visualiser's frame loop rests while nothing sounds, instead of clearing a full-screen
+    canvas sixty times a second through every silent hour.
+- Kiosk: the freeze watch no longer calls a page healthy because it answers. A DevTools error
+  reply was read as "no problem", zeroed the strikes and wrote `page_ok 1`. An error reply, no
+  value, another origin (Chromium's own error page, left there when the server was away at
+  load) or the kiosk's page with an empty stage is now a strike and `page_ok 0`; three in a
+  row restart Chromium. A kiosk with `kiosk_extra_urls` is not struck for being on another
+  site. (Kiosk: applied with the Ansible role, not the image.)
+- Kiosk: holding the power button can power off again. `logind-handle-power-key=false` made
+  xfce4-power-manager hold an inhibitor lock on the power key, and logind refuses the long
+  press while it is held (read in both sources; `PowerKeyIgnoreInhibited` does not override
+  that lock). The setting is now true, with xfpm's own action still "nothing", so a short
+  press does nothing and logind's long press (5 s) powers off. Not yet seen on the kiosk:
+  `deploy/RELEASE.md` has the check. (Kiosk: applied with the Ansible role, not the image.)
+
+## [0.9.16] — 2026-12-03
+
+### Added
+- A silent check of Music Assistant, at boot (after a minute) and every 30 minutes: does each
+  profile's speaker still exist, and do sampled records (each provider in each crate) still
+  start at their stored track? Problems go to the log (`[ma-check] PROBLEM …`), to `/metrics`
+  (`platebunken_ma_contract_ok`, `…_problems`) and to Home Assistant as a new "Platebunken"
+  device with a "Musikk-sjekk" problem sensor. `pb ma-check` runs it on demand (exit 1 on a
+  problem), for right after an MA or HA upgrade. Both MA 2.10 failures (2026-12-01/02) would
+  have shown here before a child pressed a record.
+
+## [0.9.15] — 2026-12-03
+
+### Fixed
+- A slow Music Assistant no longer turns his taps into a pile of records. On 2026-12-03 MA hung
+  for most of an hour; every tap was sent as up to four play commands (a timeout was treated as a
+  refusal: ungroup and retry, then "from the top instead"), and when MA woke up it carried them
+  all out, flipping through about forty records in two seconds. Now a timeout is passed on as a
+  timeout and nothing is retried, and per speaker only one play waits on MA at a time: taps made
+  meanwhile replace each other, and only the newest is sent.
+- A kiosk that ends up on the login screen logs itself back in. A short press of the power
+  button had logged the desktop out, Chromium went with it, and the laptop sat on the login
+  screen (LightDM logs in by itself only at boot; the alert called it a frozen page). The freeze
+  watch now restarts LightDM after 2 minutes on the login screen (`kiosk_relogin_after`). And
+  the power button needs holding down: a short press does nothing, a long press is a clean
+  power-off. (Kiosk: applied with the Ansible role, not the image.)
+
 ## [0.9.14] — 2026-12-02
 
 ### Fixed

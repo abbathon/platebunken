@@ -6,13 +6,16 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased (the studio, branch `feature/studio-create`; not tagged, do not deploy)
+## Unreleased (the studio, branch `fix/studio-review`; not tagged, do not deploy)
 
-Notes for whoever writes this release's entry. The server part is routine; the kiosk part is not.
+Notes for whoever writes this release's entry. **Routine: no** — it has a schema migration, and
+the kiosk part needs the owner's go.
 
-- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** v8 (`studio_chop`,
-  `studio_track`), from the studio work already on the branch; the review fixes add none. Two new
-  settings (`studioMic`, `studioKnobs`) live in the existing settings rows.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration: yes, v9** (`studio_chop`,
+  `studio_track`; additive, two new tables). v8 is main's `wall_shelf`, already live since 0.9.24;
+  the studio's tables were renumbered from v8 to v9 when main was merged in. A dev database that
+  ran this branch before the merge (at its old v8) must be deleted or reseeded. Two new settings
+  (`studioMic`, `studioKnobs`) live in the existing settings rows.
 - **New routes:** `POST /api/studio/monitor` (the kiosk's report) and
   `GET /api/studio/admin/monitor` (the parent's login). In memory only.
 - **Kiosk (Ansible, owner's go, `--check --diff` first), only on the kiosk that gets the studio:**
@@ -28,6 +31,396 @@ Notes for whoever writes this release's entry. The server part is routine; the k
   4. `kiosk_audio_buffer_size` stays unset until the latency has been measured.
 - **Rollback (kiosk):** `kiosk_studio: false` and apply `--tags audio,kiosk`: the helper and the
   WirePlumber drop-in are removed. `audio_stack: alsa` undoes the PipeWire switch as before.
+
+## v0.9.25
+
+Tagged 2026-12-04.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (two read/write
+  routes for her profile, a CLI option, two HA entities, a title rule for record labels) and her
+  wall's page. Everything new is kept in `profile_setting` rows that already exist as a table:
+  `wall.onboarding`, `wall.starter` (her profile) and `ha.week` (each profile).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant:** no new kind of command. The starter pack reads what Topplista and her rows
+  already keep, or with a parent's shortlist one `music/item_by_uri` per record through the album
+  lookup's lane (kept a day). HA's Radio uses her play path (`players/cmd/volume_set`, then
+  `player_queues/play_media` for the station, or `players/cmd/pause` for "Av"), and names its
+  options from her shelf's last resolution (`music/item_by_uri` per station, at most once a
+  minute, only after the shelf changed). Ukens musikk reads the store only.
+- **Home Assistant / the broker** (retained, published on change):
+  - new entities (the device's name is the profile's label; likely ids):
+    - every profile: sensor **Ukens musikk**, `sensor.<profile slug>_ukens_musikk`
+      (state topic `platebunken/<profile>/week/state`, about 1–8 KB);
+    - her wall: select **Radio**, `select.<wall slug>_radio`
+      (state topic `platebunken/<profile>/radio/state`, options her stations and "Av").
+  - **new subscription: `platebunken/+/radio/set`** (payload: the option's text exactly). If the
+    broker limits `platebunken-mqtt` by topic it needs read on it (it already has
+    `platebunken/#` if set up as for v0.9.19); with a narrower list the boot log says
+    `[mqtt] the broker refused a subscription` and Radio does nothing.
+  - **Choosing a station in HA plays music in her room.** Do not test Radio as a check.
+- **For the parent (optional):** `pb profile <wall id> --starter add qobuz://album/<id>` to choose
+  the pack's records (up to 16); with none it offers Topplista's and her rows' first LPs.
+- **After the deploy, without a sound:**
+  - `GET /api/onboarding` with her profile: `{"ok":true,"shopSeen":false,"starter":true}` (until
+    she has been in the shop); with her brother's: 403.
+  - `GET /api/starter` with her profile: `offer` true and up to 12 records, none on her wall,
+    none explicit. Do not POST it: that pins records to her wall.
+  - in HA → MQTT, both devices have Ukens musikk with a number and `last_week`; her device has
+    Radio with her stations and "Av", showing "Av" while nothing of the radio plays.
+  - `GET /api/cards`: no "Essential" or "Number Ones" in a set, no Super Deluxe twin of a
+    record she owns.
+  - kiosk-2 reloads: the invitation stands under Platebutikken. Do not press B on her behalf:
+    the round is hers once.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.24`, `docker compose up -d`. The new `profile_setting` rows
+  and retained topics stay and harm nothing; the two HA entities then show as unavailable.
+
+## v0.9.24
+
+Tagged 2026-12-04.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (one new read
+  route for her profile, a `kind` field on album answers and HA list attributes, LP-only card
+  sets) and her wall's page.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant:** no new kind of command (`music/item_by_uri` and
+  `music/albums/album_tracks` are both already used), all read-only and through the album
+  lookup's one lane, never two at once from this:
+  - Samlekort: per artist, at most 24 more `item_by_uri` (one per release title) on top of the
+    2 commands it already sent, each answer kept a day and shared with the rows. A cold wall of
+    40 artists is at most about 1040 one-at-a-time reads, spread over the page's polls (3
+    artists per request); cards show "pending" longer on the first load after the deploy.
+  - A record's page: one `album_tracks` when she opens a record that is not on her wall, kept a
+    day. Nothing for labels: they come from kept answers and track counts.
+- **Home Assistant:** no new entity or topic. The Topplista, Spillelister and Min topp 10
+  attributes gain `kind` per record; Samlekort's `total` now counts LPs only, so a card's numbers
+  may drop on dashboards. Sizes stay within the tested limits.
+- **After the deploy, without a sound:**
+  - `GET /api/crate` for her profile: albums carry `kind`.
+  - `GET /api/album-tracks?uri=<a record on her wall>` with her profile: its songs; with her
+    brother's profile: 403. A uri she was never shown: `{"tracks":null,...}`.
+  - `GET /api/cards` after a few refreshes: sets without singles or compilations; `extras` lists
+    her own non-LPs.
+  - kiosk-2 reloads with the new page: a sleeve opens its page with the songs and nothing starts;
+    the footer bar opens the playing record with its song highlighted.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.23`, `docker compose up -d`. Nothing stored changed.
+
+## v0.9.23
+
+Tagged 2026-12-04.
+
+- **Routine: yes.** No compose, `.env` or schema change, no new MA command or HA entity: one
+  comparison in the shared album lookup (`src/server/albumLookup.ts`).
+- **After the deploy, without a sound:** `GET /api/cards` for her profile: a card for a record
+  pinned with a domain uri (`qobuz://album/…`) gets a set and a `total` within a few refreshes
+  (the old "not found" was in memory only and goes with the restart).
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.22`, `docker compose up -d`. Nothing to clear.
+
+## v0.9.22
+
+Tagged 2026-12-04.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (three new
+  read routes for her profile, an optional field on `/api/pin`, two HA sensors) and her wall's
+  page.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none. Stories and her
+  top 10 live in two new `profile_setting` rows (`wall.found`, `wall.top10`), written only by
+  `/api/pin`, `/api/unpin` and `/api/top10`, and unreachable from the settings routes.
+- **Music Assistant, new read-only commands:** `music/artists/artist_albums` (Samlekort's sets),
+  plus `music/item_by_uri` for the artist of a record on her wall (usually already kept by the
+  shared album lookup). Both through the album lookup's one lane: never two commands in MA at
+  once from this. A set is kept a day ("MA does not know" 3 h, "MA could not be asked" 5 min).
+  Rate: at most 3 artists started per `/api/cards` request, in the background (a request never
+  waits on MA); the page asks again every 12 s while sets are pending, at most 30 times, and
+  otherwise every 15 minutes. A cold wall of N artists costs at most 2N commands, spread over
+  about N/3 requests; after that about 2N a day. Home Assistant never causes a command.
+- **Home Assistant:** two new entities on the wall's device, found by discovery after the
+  restart: `sensor.<wall slug>_samlekort` (state = cards) and `sensor.<wall slug>_min_topp_10`
+  (state = her number 1). New retained topics `platebunken/<id>/cards/state` and
+  `.../top10/state`. Topplista and Spillelister are unchanged (still computed from the kept
+  lists): a dashboard card that shows them keeps working, though the rows are no longer on her
+  wall but in the shop.
+- **After the deploy, without a sound:**
+  - `GET /api/cards`, `/api/found` and `/api/top10` with her profile answer 200; with her
+    brother's, 403.
+  - `GET /api/chart` and `/api/playlists` answer as before (the shop's crates).
+  - her wall (kiosk-2) reloads with the new page: no Topplista or playlist rows on the wall;
+    "Du eier N plater", Samlekort and Platebutikken in the header; "Min topp 10" under Mine
+    sanger (empty: one line saying R).
+  - in HA, the wall's device shows Samlekort (the number of artists on her wall) and Min topp 10
+    (unknown until she ranks something). Samlekort's totals fill in as she opens the binder.
+- **Rollback:** the previous tag. The two new `profile_setting` rows are ignored by 0.9.21; a
+  pin's `from` is ignored too. The two HA entities stay in HA as unavailable until removed.
+
+## v0.9.21
+
+Tagged 2026-12-04.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (one new CLI
+  verb, row names in an existing setting) and her wall's page.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none. Row names live
+  in the existing `wall.playlists` `profile_setting` row; album blocks in the existing `block`
+  table (kind `album`, as /admin has always written).
+- **Music Assistant:** nothing new from the server. `pb block album <uri>` asks
+  `music/item_by_uri` (read-only) once, and only when the parent runs it with a uri that is not
+  in the store.
+- **Home Assistant:** no new entity or topic. A named row's `name` attribute on the Spillelister
+  sensor is the parent's name instead of Qobuz's.
+- **After the deploy, without a sound:**
+  - `GET /api/playlists` with her profile answers 200 with the same rows and names as before
+    (no row has a name yet); with her brother's, 403.
+  - `docker compose exec platebunken pb profile <her profile id> --playlist list` lists the same
+    playlists as before, unchanged.
+  - `docker compose exec platebunken pb block list` lists the block list (/admin's blocks).
+  - her wall (kiosk-2) reloads with the new page: Mine sanger first under the wall.
+- **For the parent, any time after the deploy, no restart:**
+  - a row name: `pb profile <her profile id> --playlist name qobuz://playlist/<id> "Rolige sanger"`;
+    back to Qobuz's: `... --playlist name qobuz://playlist/<id> --clear`. Her wall shows it at
+    its next playlist refresh (ten minutes) or reload.
+  - hide one record whose cover is not for her: open it on Qobuz or in MA, take its uri, and
+    `docker compose exec platebunken pb block album qobuz://album/<id>`. It is gone from every
+    row, search and Mer fra on the next load, for both children; the artist's other records
+    stay. `pb unblock album qobuz://album/<id>` undoes it; it also shows in /admin → Uke if she
+    played it.
+- **Rollback:** the previous tag. Caveat: 0.9.20 does not read a named row (`{uri, name}`) and
+  would leave that playlist off her wall until it is added again. Before rolling back, run
+  `--playlist name <uri> --clear` for each named row (or re-add them after). Album blocks are
+  read by 0.9.20 as they are.
+
+## v0.9.20
+
+Tagged 2026-12-04.
+
+- **Routine: yes**, by the rule (no compose, `.env` or schema change). One thing to say in the
+  request: the server uses `music/item_by_uri` for a playlist uri (its name), where it used it
+  for albums before. It is a read; let the owner decide.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none (her playlists
+  are a `profile_setting` row, `wall.playlists`, like the chart's playlist).
+- **Music Assistant:** read-only commands only, for her kiosk only, and nothing until a parent
+  adds a playlist. Never `play_media` from any of this.
+  - per playlist, at most once every three hours (every ten minutes after a failure):
+    `music/item_by_uri` with the playlist's uri (its name) and
+    `music/playlists/playlist_tracks` (`item_id`, `provider_instance_id_or_domain`; the first
+    48 songs are used).
+  - per album not already kept: `music/item_by_uri` with the album's uri, at most 32 per
+    playlist. Albums are kept a day and shared with Topplista and "Mer fra", so a refresh with
+    nothing new on the playlists is two commands per playlist; the first one after the deploy
+    with 8 playlists is at most 16 + 256 lookups, once.
+  - everything above runs one command at a time: one playlist after another, one album after
+    another. A timeout stops the refresh and the next lookup waits for MA's late answer, so a
+    hung MA holds at most one of these. The play lane is not touched.
+  - "Mer fra" on a record's page: `music/item_by_uri` for that album (usually already kept) and
+    `music/artists/artist_albums`, which search already sends, only when she presses it.
+- **What changes on the broker** (retained, published only on change; no new subscription):
+  - `homeassistant/device/platebunken_<wall profile>/config`: two more components (30 for a
+    wall). Her brother's device is unchanged.
+  - new state topics: `platebunken/<wall profile>/chart/state` and
+    `platebunken/<wall profile>/playlists/state` (under `platebunken/#`, as 0.9.19 asked).
+- **New entities** (wall only): `sensor.<wall slug>_topplista` (Topplista),
+  `sensor.<wall slug>_spillelister` (Spillelister). They read the server's kept lists and never
+  ask MA: empty until her wall has loaded its lists after the restart.
+- **After the deploy, without a sound:**
+  - `GET /api/playlists` with her profile answers 200 `{"rows":[]}` (no playlists yet); with her
+    brother's, 403. `GET /api/chart` as before.
+  - in HA → MQTT, her device has Topplista and Spillelister; his does not.
+- **To add playlists (the parent, any time after the deploy, no restart):**
+  `docker compose exec platebunken pb profile <her profile id> --playlist add qobuz://playlist/<id>`
+  (the uri as for `--chart`, docs/research/20-qobuz-charts.md). `--playlist list` shows the
+  order; `--playlist move <uri> 1` puts one on top; `--playlist remove <uri>` and
+  `--playlist clear` take them away. Her wall shows a new playlist at its next refresh (ten
+  minutes) or reload.
+- **Rollback:** the previous tag. The `wall.playlists` setting stays and is ignored; the two
+  retained topics stay on the broker and harm nothing.
+
+## v0.9.19
+
+Tagged 2026-12-04.
+
+- **Routine: yes**, by the rule (no compose, `.env` or schema change). Two things to say in the
+  request, both about Home Assistant's broker and neither about the server's host:
+  - the server publishes to, and subscribes on, MQTT topics it did not use before (below). If
+    the broker limits `platebunken-mqtt` by topic, it needs read and write on `platebunken/#`
+    (today it needs at least `platebunken/+/alarm/#` and `platebunken/status`). With a narrower
+    list the new entities stay unknown and the boot log says
+    `[mqtt] the broker refused a subscription (check the user's ACL)`; the alarm clock is not
+    affected.
+  - Home Assistant fetches the cover image itself, from Music Assistant, at the address the
+    server uses (`MA_HOST`:`MA_PORT`). If that name does not resolve from Home Assistant, the
+    image entity stays empty and everything else works.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none (everything is
+  read from tables and settings that exist; the kiosk reports are in memory, as before).
+- **Music Assistant:** no new command. The two sleep-timer buttons call what the moon on her
+  wall calls (`players/cmd/volume_set` and `players/cmd/pause` at the end of a running timer,
+  as today). Nothing in this release can start playback.
+- **What changes on the broker** (all retained, published only on change):
+  - `homeassistant/device/platebunken_<profile>/config`: the same topic, more components (9
+    before; now 24, and 28 for a wall). `homeassistant/device/platebunken_server/config`: one
+    more component. The existing entities keep their `unique_id`, so nothing is renamed.
+  - new state topics: `platebunken/<profile>/room/state`, `platebunken/<profile>/kiosk/state`,
+    `platebunken/<profile>/played/state`, `platebunken/<profile>/played/cover` (a URL, only
+    once something has been played) and `platebunken/server/review`.
+  - new subscription: `platebunken/+/sleep/set/+` (`start` and `cancel`, payload `PRESS`),
+    acted on only for a profile whose kiosk has the sleep timer.
+- **New entities** (names; Home Assistant makes the entity id from the device's name and these):
+  - per profile: sensor Maks volum, Sist spilt, Spilt i dag; image Sist spilt omslag;
+    binary_sensor Kiosk, Kiosk strøm, Kiosk lader, Kiosk trenger omstart; sensor Kiosk batteri,
+    Kiosk batterihelse, Kiosk sist meldt, Kiosk sist oppdatert, Kiosk ventende oppdateringer,
+    Kiosk siste frys, Kiosk frys siste 7 dager.
+  - for a wall also: sensor Sovetimer, Sovetimer slutter; button Start sovetimer, Avbryt
+    sovetimer.
+  - on the server's device: sensor Venter på godkjenning.
+- **After the deploy, without a sound** (do not press Start sovetimer while a child listens:
+  it makes the record that is on the last one):
+  - the boot log says `ha  the alarm, rooms and kiosks over MQTT` (the words changed), then
+    `[mqtt] connected to …`, and no `refused a subscription`.
+  - in HA → MQTT, each profile's device has the new entities; `Venter på godkjenning` shows
+    the number the boot log's `… in the review queue` and `/metrics` say; `Maks volum` shows each room's ceiling.
+  - the kiosk entities are unknown until each kiosk's next report, at most 15 minutes. After
+    that `Kiosk` is on and `Kiosk sist meldt` is recent.
+  - `Sist spilt` shows the last record from the play log at once (no play needed), and the
+    image shows its cover. An empty image with a filled `Sist spilt`: see the second point at
+    the top.
+- **Rollback:** the previous tag. The retained messages on the new topics stay on the broker
+  and harm nothing; the new entities then show as unavailable or stale and can be deleted in
+  Home Assistant. To clear a topic, publish an empty retained message to it.
+
+## v0.9.18
+
+Tagged 2026-12-03.
+
+- **Routine: yes**, by the rule (no compose, `.env` or schema change), with one thing to know:
+  the server sends two Music Assistant commands it did not send before (below). Both are
+  reads. Say so in the request and let the owner decide.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none (the parent's
+  choice of playlist is a `profile_setting` row, like the listening shelves).
+- **Music Assistant:** two new commands, for her kiosk only, at most once every three hours
+  (every ten minutes while MA gives no list):
+  - `music/recommendations/items` (`provider: "qobuz"`, `item_id: "most_streamed"`). On MA
+    2.10.x Qobuz has no such row and MA answers an empty list: her wall then shows no
+    Topplista row, which is correct. From MA 2.11 it answers Qobuz's most-streamed albums.
+  - `music/playlists/playlist_tracks` (`item_id`, `provider_instance_id_or_domain`), only when
+    a parent has chosen a playlist, followed by `music/item_by_uri` for each song's album (at
+    most 40).
+  Both were read from MA's source at 2.10.15 and 2.11.0b14, not run against the household's
+  server. The MA user needs the scope it has (`library.read`).
+- **After the deploy, without a sound** (docs/research/20-qobuz-charts.md §7): `GET /api/chart`
+  for her profile answers 200 with `{"items":[…]}`; for her brother's, 403. On MA 2.10 with no
+  playlist chosen, `items` is empty and that is the expected result.
+- **To make the row appear on MA 2.10 (the parent, optional, any time after the deploy):**
+  `docker compose exec platebunken pb profile <her profile id> --chart set qobuz://playlist/<id>`.
+  No restart. `--chart clear` takes it away again.
+
+## v0.9.17
+
+Tagged 2026-12-03.
+
+- **Routine: no.** This release migrates the store. **Compose changes:** none.
+- **Schema migration: yes, store v7 → v8** (her own shelves: two new tables, `wall_shelf` and
+  `wall_shelf_album`). Additive, in one transaction, applied when the new image first opens the
+  store; no existing table or row is touched (`src/store/wallShelves.test.ts` builds a v7 file
+  and checks every table row for row).
+  - Before `up -d`: `docker compose exec platebunken pb backup /data/backup-pre-v8.sqlite`, then
+    copy the file off the host.
+  - After: the boot log should show no `Migration 8 failed`; `GET /healthz` answers `ok`.
+  - Rollback: put the previous tag back in `.env` and run `up -d`. The old image opens a v8
+    store and ignores the two new tables, so no restore is needed unless data is damaged. Her
+    shelves are then not shown, and are back with the new image.
+- **Image contents:** the runtime stage now also copies two files of the page's source,
+  `src/ui/src/veggen/spill/engine.ts` and `games.ts` (the server makes a game question again
+  from its seed to read it aloud). No new dependency. Nothing to do on the host.
+- **Music Assistant:** three commands the server did not send before, all for her kiosk only:
+  `player_queues/seek` (queue_id, position), `music/artists/artist_albums` (item_id,
+  provider_instance_id_or_domain) and `music/search` now with `media_types` album, track and
+  artist. Read from MA's source at 2.9.9 and 2.10.15, not run against the household's server:
+  after the deploy, on kiosk-2, check that `,` steps back in a podcast, that a search shows
+  Sanger and Artister, and that Enter on an artist lists albums. The MA user needs the scopes
+  it has (`library.read`, `queues.control`).
+- **Speech:** "Les opp" uses the keys her notes already use (`HA_URL`, `PLATEBUNKEN_HA_TOKEN`,
+  `HA_TTS_VOICE`); no new key. Without them the page offers no reading.
+- **`.env` keys:** one new, optional: `VOLUME_CEILING__<PROFILE ID>` (the profile id upper-cased,
+  `-` written `_`), a volume ceiling for that profile's room. Not set: the room keeps
+  `VOLUME_CEILING` and nothing changes. Setting it is the parent's call after measuring that
+  room, and makes the deploy **not routine** (an `.env` change). After a deploy with it set,
+  the boot log says `ceiling  <profile>: <n>/100 in its own room`; a `! VOLUME_CEILING__…` line
+  means the value was not used as written.
+- **What changes for callers:** `/api/blocks`, `/api/blocks/remove` and `GET /api/device/report`
+  now answer 401 without the parent's login (the /admin cookie, or `NOTE_PIN` in
+  `x-platebunken-pin`). /admin already sends the cookie. The kiosks' `POST /api/device/report`
+  and `GET /api/device/command` are unchanged. A monitor that reads `GET /api/device/report`
+  needs the header; `/metrics` and `/healthz` are unchanged.
+- **Kiosk (not the image), an Ansible run from the Platebunken repo, announced to the infra
+  session first:**
+  - both kiosks: the report script now sends a capitalised profile id whole (no effect on a
+    lowercase id), and the freeze watch is installed whether or not the debug port is on.
+  - kiosk-2 only, and only once its `host_vars` gets `kiosk_keyboard: true` (see
+    `ansible/host_vars/second-kiosk.example.yml`; the file itself is gitignored): Chromium's
+    `DeveloperToolsAvailability` becomes 2 and the debug port goes away. Consequences on
+    kiosk-2: `platebunken_kiosk_page_ok` is no longer written (the heartbeat still is), so an
+    alert on that series must not treat "absent" as frozen; a frozen page there is not healed
+    by itself; Shift+Esc / Home and /admin's reload restart Chromium. Needs a Chromium
+    restart on the kiosk to take effect (the restart command from /admin, or a reboot).
+  - kiosk-1: its Chromium policy and launcher render byte for byte as before; its freeze watch
+    is the new file and does what it did (its port is on).
+- **Also in this release, his crate (kiosk-1 review; CHANGELOG, Fixed):** image only, no
+  `.env` key, no compose change, no migration, so still routine.
+  - New routes: `POST /api/speaker/pause`, `POST /api/speaker/resume`. Changed answers, all
+    additions: `GET /api/speaker/position` now also has `volume` and `alarm` (and
+    `discNumber`, `queueIndex`, `queueItems` inside `position`); `GET /api/speaker/config` has
+    `level`; `POST /api/speaker/play` answers `resumed` beside `level`; `POST
+    /api/speaker/next` answers `ended` (and `skipped` on any transport route when a newer tap
+    replaced it).
+  - `POST /api/speaker/play` and `PUT /api/alarm/choice` now answer 403 for the approval
+    profile when the uri is not in his crate or is blocked. Anything that started records on
+    his speaker through these routes with uris outside his crate (a script, an automation)
+    stops working; Home Assistant playing to the speaker through Music Assistant is not
+    affected.
+  - New commands to Music Assistant: `players/cmd/play` and `players/cmd/stop` (both present
+    in MA 2.9.9 through 2.10.15, checked in its source). After the deploy, on kiosk-1 with a
+    record on: Pause, wait a minute, Play (carries on); forward on the last track (sound
+    stops, crate comes back); reload the page from /admin while a record plays (the
+    now-playing bar shows it within a few seconds, and the volume blocks match the room).
+  - The kiosk loads the new page at its next reload: queue "reload" for kiosk-1 from /admin
+    after the deploy.
+- **Kiosk-1 (not the image), the same Ansible run as above:**
+  - the freeze watch treats a page that answers but is not the crate as a strike (CHANGELOG).
+    `platebunken_kiosk_page_ok` can now be 0 for an error page or an empty stage, not only for
+    a frozen page; three such minutes restart Chromium and count in
+    `platebunken_kiosk_freezes_total`, with a `RECOVERED: ... answered but was not the crate`
+    line in the watch log.
+  - `xfce4-power-manager.xml`: `logind-handle-power-key` becomes true (it was false, which
+    made xfpm block logind's long press). It takes effect when the kiosk session starts again:
+    reboot the laptop after the run (or restart LightDM). Then check on the kiosk:
+    `systemd-inhibit --list` must show no `xfce4-power-manager` line whose "What" includes
+    `handle-power-key`; a short press of the power button must do nothing; and holding it
+    must power the laptop off cleanly (`journalctl -b -1 -u systemd-logind` then shows "Power
+    key pressed long" or a normal shutdown). logind's long press is 5 s; if the laptop's
+    firmware cuts the power first (about 4 s on many machines), the cut is hard and nothing
+    in software can change that. That has to be tried once, by the parent, on the machine.
+- **Rollback:** the previous tag. For the kiosk, remove `kiosk_keyboard` from the host's vars
+  and run the role again.
+
+## v0.9.16
+
+- **Tag:** `v0.9.16`. CI builds `ghcr.io/abbathon/platebunken:0.9.16` from it; set `PLATEBUNKEN_TAG=0.9.16`. Deploy only after that build is green.
+- **Routine:** yes. **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.
+- **What changes:** a silent MA check every 30 minutes (CHANGELOG). Expect in the log, about a
+  minute after boot: `[ma-check] ok: MA <version>, 2 speakers, <n> records`. A new HA device,
+  "Platebunken", appears with one diagnostic sensor, "Musikk-sjekk" (problem: off).
+- **After any Music Assistant or Home Assistant upgrade** (from now on, not only this release):
+  `docker compose exec -T platebunken pb ma-check`. Exit 0 and `ok` means a tap works; any
+  `PROBLEM` line says what to fix (usually: choose the speaker again in /admin).
+- **Rollback:** the previous tag (0.9.15).
+
+## v0.9.15
+
+- **Tag:** `v0.9.15`. CI builds `ghcr.io/abbathon/platebunken:0.9.15` from it; set `PLATEBUNKEN_TAG=0.9.15`. Deploy only after that build is green.
+- **Routine:** yes. **Compose changes:** none. **Schema migration:** no. **`.env` keys:** none.
+- **What changes:** a hung Music Assistant no longer builds a backlog of play commands: a timeout
+  is not retried, and only the newest tap per speaker is sent (CHANGELOG, Fixed). Incident
+  2026-12-03, ~16:37–18:01 CET: MA timed out on `player_queues/play_media` 111 times; the cause on
+  the MA side is not known yet.
+- **Kiosk (not the image):** the kiosk role's relogin and power-button change goes out by an
+  Ansible run on kiosk-1 from the Platebunken repo, announced to the infra session first.
+- **Rollback:** the previous tag.
 
 ## v0.9.14
 

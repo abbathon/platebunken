@@ -21,8 +21,20 @@ export interface WallAlbum {
   title: string;
   year: number | null;
   cover: Cover | null;
-  /** The number line, for the album's own page. Search results have none yet. */
+  /** The number line, for the album's own page. Search results have none yet (albumTracks). */
   tracks?: WallTrack[];
+  /** Singel, EP, LP or Samling (server/albumKind.ts); null or absent: no label. */
+  kind?: RecordKind | null;
+}
+
+export type RecordKind = "single" | "ep" | "lp" | "samling";
+
+/**
+ * A record's songs for its page, when it is not on her wall (server/albumTracks.ts). null:
+ * not one she was shown, or MA could not say: the page shows no list, and no error.
+ */
+export async function albumTracks(uri: string): Promise<{ tracks: WallTrack[] | null; kind: RecordKind | null } | null> {
+  return get<{ tracks: WallTrack[] | null; kind: RecordKind | null } | null>(`/api/album-tracks?uri=${encodeURIComponent(uri)}`, null);
 }
 
 export interface SearchAlbum extends WallAlbum { pinned: boolean }
@@ -51,6 +63,8 @@ export interface NowPlaying {
   elapsed: number;
   duration: number | null;
   cover: Cover | null;
+  /** A podcast episode or an audiobook: she may step ten seconds in it (server/nowPlaying.ts). */
+  seek?: boolean;
 }
 
 /** Her school plan as the server keeps it (store/ukeplan.ts); null until a parent uploads one. */
@@ -65,8 +79,8 @@ export interface Ukeplan {
 }
 export const ukeplan = () => get<Ukeplan | null>("/api/ukeplan", null);
 
-/** Her best stars per "game:level", and a finished round reported (store/practice.ts). */
-export const spill = async () => (await get<{ stars: Record<string, number> }>("/api/spill", { stars: {} })).stars;
+/** Her best stars per "game:level", and a finished round reported (store/practice.ts). null = unreachable. */
+export const spill = async () => (await get<{ stars?: Record<string, number> } | null>("/api/spill", null))?.stars ?? null;
 export async function spillRound(r: { game: string; subject: string; level: number; right: number; asked: number; seconds: number }): Promise<Record<string, number> | null> {
   try {
     const res = await fetch("/api/spill/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r) });
@@ -87,7 +101,8 @@ export interface HistoryItem {
   album: string; artist: string; albumTitle: string; cover: Cover | null;
   n: number | null; title: string; uri: string | null; at: string;
 }
-export const history = async () => (await get<{ items: HistoryItem[] }>("/api/history", { items: [] })).items;
+/** null = unreachable, which is not "nothing played": the caller keeps what it had. */
+export const history = async () => (await get<{ items: HistoryItem[] } | null>("/api/history", null))?.items ?? null;
 
 /** The words to what plays now (server/lyrics.ts); t is seconds into the song, null for plain lyrics. */
 export interface Lyrics { uri: string; synced: boolean; lines: { t: number | null; text: string }[] }
@@ -158,23 +173,86 @@ export async function wall(): Promise<WallAlbum[] | null> {
   return c ? (c.slots ?? []).map((s) => s.album) : null;
 }
 
-export const shelves = () =>
-  get<Shelves>("/api/listen-shelves", { radio: [], podcast: [], audiobook: [] });
+/** Her stations and stories. null = unreachable, which is not the same as none: the caller keeps what it had. */
+export const shelves = () => get<Shelves | null>("/api/listen-shelves", null);
 
-export async function search(q: string, signal?: AbortSignal): Promise<SearchAlbum[]> {
+/** A song in her search: Enter plays its album from this song. */
+export interface SearchTrack { uri: string; title: string; artist: string; n: number | null; album: SearchAlbum }
+export interface SearchArtist { uri: string; name: string; cover: Cover | null }
+export interface SearchAnswer { albums: SearchAlbum[]; tracks: SearchTrack[]; artists: SearchArtist[] }
+
+/** Her search: albums, songs and artists, already through the gate (server/openSearch.ts). */
+export async function search(q: string, signal?: AbortSignal): Promise<SearchAnswer> {
   try {
     const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { cache: "no-store", signal });
+    const j = r.ok ? await r.json() : null;
+    return { albums: j?.results ?? [], tracks: j?.tracks ?? [], artists: j?.artists ?? [] };
+  } catch {
+    return { albums: [], tracks: [], artists: [] };
+  }
+}
+
+/** The albums of an artist her search showed. Empty for anything else. */
+export async function artistAlbums(uri: string): Promise<SearchAlbum[]> {
+  try {
+    const r = await fetch(`/api/search/artist?uri=${encodeURIComponent(uri)}`, { cache: "no-store" });
     return r.ok ? ((await r.json()).results ?? []) : [];
   } catch {
     return [];
   }
 }
 
+/**
+ * "Topplista · Pop" (server/chart.ts): a ranked list, already through the gate. An entry is an
+ * album, or a song (`track`) whose album Enter plays from that song.
+ */
+export interface ChartItem {
+  place: number;
+  album: SearchAlbum;
+  track: { uri: string; title: string; artist: string; n: number | null } | null;
+}
+/** null = unreachable, which is not "no list": the caller keeps what it had. */
+export const chart = async () => (await get<{ items?: ChartItem[] } | null>("/api/chart", null))?.items ?? null;
+
+/**
+ * "Spillelister" (server/playlists.ts): a row per playlist a parent chose, named by Music
+ * Assistant, its albums already through the gate. A row with no albums is not drawn.
+ */
+export interface PlaylistRow { uri: string; name: string; items: SearchAlbum[] }
+/** null = unreachable, which is not "no playlists": the caller keeps what it had. */
+export const playlists = async () => (await get<{ rows?: PlaylistRow[] } | null>("/api/playlists", null))?.rows ?? null;
+
+/**
+ * "Mer fra <artist>" on a record's page: that record's artist, and their albums through the
+ * gate. artist null: there is nobody to show (not a record she may see, or a blocked artist).
+ */
+export async function albumArtist(albumUri: string): Promise<{ artist: { uri: string; name: string } | null; albums: SearchAlbum[] }> {
+  try {
+    const r = await fetch(`/api/search/artist?album=${encodeURIComponent(albumUri)}`, { cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    return { artist: j?.artist?.uri && j.artist.name ? j.artist : null, albums: Array.isArray(j?.results) ? j.results : [] };
+  } catch {
+    return { artist: null, albums: [] };
+  }
+}
+
 export const IDLE: NowPlaying = { state: "idle", uri: null, title: "", sub: "", track: null, elapsed: 0, duration: null, cover: null };
-export const nowPlaying = () => get<NowPlaying>("/api/speaker/now", IDLE);
+/** What plays. null = no answer, which is not "idle": the caller keeps the last one (logic.ts, nowAfterPoll). */
+export const nowPlaying = () => get<NowPlaying | null>("/api/speaker/now", null);
 
 export const speakerConfig = () =>
   get<{ configured: boolean; ceiling: number; start: number } | null>("/api/speaker/config", null);
+
+/** The sleep timer (server/sleepRunner.ts): where the moon is, and whether the wall sleeps. */
+export interface Sleep { on: boolean; mode: "record" | "time" | null; progress: number; fading: boolean; asleep: boolean }
+/** null = no answer: the caller keeps what it had. */
+export const sleep = () => get<Sleep | null>("/api/speaker/sleep", null);
+export async function sleepSet(on: boolean): Promise<Sleep | null> {
+  try {
+    const r = await fetch("/api/speaker/sleep", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on }) });
+    return r.ok ? ((await r.json()) as Sleep) : null;
+  } catch { return null; }
+}
 
 export const VOLUME_STEPS = 7;
 export const play = (uri: string, step: number, from?: WallTrack) => post("/api/speaker/play", {
@@ -184,9 +262,103 @@ export const play = (uri: string, step: number, from?: WallTrack) => post("/api/
 export const previous = () => post("/api/speaker/previous");
 export const playPause = () => post("/api/speaker/playpause");
 export const next = () => post("/api/speaker/next");
+/** Ten seconds back (-10) or forward (10) in a story. The server refuses anything else. */
+export const seek = (by: -10 | 10) => post("/api/speaker/seek", { by });
 export const volume = (step: number) => post("/api/speaker/volume", { step, steps: VOLUME_STEPS });
-export const pin = (uri: string) => post("/api/pin", { uri });
+/**
+ * Hang a record on her wall. `from` is where she found it (a crate's name, or FROM_SEARCH), at
+ * most 40 characters; the server keeps it as the record's story (server store/found.ts).
+ */
+export const pin = (uri: string, from?: string) => post("/api/pin", from ? { uri, from: from.slice(0, 40) } : { uri });
+export const FROM_SEARCH = "søk";
+
+/** Where and when each record on her wall was found. `known` false: from before there were stories. */
+export interface Found { at: string; from: string | null; known: boolean }
+/** null = unreachable: the caller keeps what it had. */
+export const found = async () => (await get<{ items?: Record<string, Found> } | null>("/api/found", null))?.items ?? null;
+
+/** Samlekort (server/cards.ts): an artist on her wall, and the set to collect. */
+export interface CardAlbum extends SearchAlbum { owned: boolean }
+export interface Card { nr: number; artist: string; at: string; owned: string[]; set: CardAlbum[]; extras?: CardAlbum[]; total: number | null; have: number; full: boolean }
+/** null = unreachable. `pending`: sets the server is still finding; ask again in a while. */
+export const cards = () => get<{ cards: Card[]; pending: number } | null>("/api/cards", null);
+
+/** "Min topp 10": her own chart, place 1 first. null = unreachable. */
+export const top10 = async () => (await get<{ uris?: string[] } | null>("/api/top10", null))?.uris ?? null;
+export async function setTop10(uris: string[]): Promise<string[] | null> {
+  try {
+    const r = await fetch("/api/top10", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uris }) });
+    const j = (await r.json().catch(() => null)) as { uris?: string[] } | null;
+    return Array.isArray(j?.uris) ? j!.uris! : null;
+  } catch { return null; }
+}
+/** Take a record down from her wall. Pinning it again hangs it back where it was, hearts and all. */
+export const unpin = (uri: string) => post("/api/unpin", { uri });
+/**
+ * Send a record to her brother's review queue, where a parent decides. "cap": she has sent
+ * three today. "has": it is on his crate already. "no": refused or unreachable, said to nobody.
+ */
+export async function sendToBrother(uri: string): Promise<"ok" | "cap" | "has" | "no"> {
+  try {
+    const r = await fetch("/api/send-to-brother", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri }) });
+    const j = (await r.json().catch(() => null)) as { ok?: boolean; reason?: string } | null;
+    return j?.ok ? "ok" : j?.reason === "cap" ? "cap" : j?.reason === "has" ? "has" : "no";
+  } catch { return "no"; }
+}
+/** Her own shelves under the wall (server store/wallShelves.ts). Every answer is all of them. */
+export interface OwnShelf { id: number; name: string; albums: string[] }
+export interface OwnShelves { shelves: OwnShelf[]; max: number; ok?: boolean; reason?: string; id?: number }
+export const ownShelves = () => get<OwnShelves | null>("/api/wall-shelves", null);
+/** null = unreachable. A refusal still carries the shelves, with ok false and maybe a reason ("name", "full"). */
+async function shelfPost(path: string, body: Record<string, unknown>): Promise<OwnShelves | null> {
+  try {
+    const r = await fetch(`/api/wall-shelves${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = (await r.json().catch(() => null)) as OwnShelves | null;
+    return j && Array.isArray(j.shelves) ? j : null;
+  } catch { return null; }
+}
+export const shelfCreate = (name: string) => shelfPost("", { name });
+export const shelfRename = (id: number, name: string) => shelfPost("/rename", { id, name });
+export const shelfRemove = (id: number) => shelfPost("/remove", { id });
+export const shelfPlace = (uri: string, shelf: number | null) => shelfPost("/place", { uri, shelf });
+
+/** Whether Les opp can be heard at all (a voice and a speaker are set up). */
+export const canSay = async () => (await get<{ ok?: boolean } | null>("/api/speaker/say", null))?.ok === true;
+/**
+ * Les opp: the server says what it holds for this uri (and track), or makes the game question
+ * again from its seed. No words are sent from here.
+ */
+export const say = (what: { uri: string; track?: number } | { game: string; level: number; seed: number; i: number }, step: number) =>
+  post("/api/speaker/say", { ...what, step, steps: VOLUME_STEPS });
+
 /** Her heart on a song from her wall. The server refuses a record that is not on it. */
 export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
 /** An album she played, for the parent's weekly digest. Not sent for radio, podcasts or books. */
 export const played = (uri: string) => post("/api/played", { uri, track: 1 });
+
+/**
+ * Her first visit to Platebutikken (0.9.25, server store/onboarding.ts): whether the shop's
+ * round is still to be shown, and whether the starter pack is on offer. null = unreachable:
+ * then nothing is offered (a round shown twice is worse than one not shown today).
+ */
+export interface Onboarding { shopSeen: boolean; starter: boolean }
+export const onboarding = () => get<Onboarding | null>("/api/onboarding", null);
+export const shopSeen = () => post("/api/onboarding", { shop: "seen" });
+export const starterLater = () => post("/api/onboarding", { starter: "later" });
+
+/** The starter pack: what it shows her and how many she picks. null = unreachable. */
+export interface Starter { offer: boolean; pick: number; items: SearchAlbum[] }
+export const starter = () => get<Starter | null>("/api/starter", null);
+/** Take the chosen records home: the uris the server pinned (each through /api/pin's gate), or null. */
+export async function starterTake(uris: string[]): Promise<string[] | null> {
+  try {
+    const r = await fetch("/api/starter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uris }) });
+    if (!r.ok) { console.warn(`[veggen] /api/starter: ${r.status}`); return null; }
+    const b = (await r.json()) as { pinned?: unknown };
+    return Array.isArray(b.pinned) ? b.pinned.filter((u): u is string => typeof u === "string") : null;
+  } catch (e) {
+    console.warn(`[veggen] /api/starter: ${(e as Error).message}`);
+    return null;
+  }
+}
+export const FROM_STARTER = "Startpakken";

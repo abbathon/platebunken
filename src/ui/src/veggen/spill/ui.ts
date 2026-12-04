@@ -10,7 +10,7 @@
  * Keys: arrows move · Enter chooses or answers · 1–4 pick a choice · Backspace undoes in an
  * order question · Esc goes back. The trackpad works for all of it.
  */
-import { check, rng, ROUND, type Game, type Question } from "./engine.ts";
+import { check, roundLine, roundQuestions, starsFor, type Game, type Question } from "./engine.ts";
 import { GAMES, SUBJECT_NAME } from "./games.ts";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -19,8 +19,8 @@ const LEVEL_KEY = "veggen.spill.level.";
 type Screen =
   | { at: "hub" }
   | { at: "levels"; game: Game }
-  | { at: "play"; game: Game; level: number; qs: Question[]; i: number; right: number; started: number; picked: string[]; answered: null | { ok: boolean } }
-  | { at: "done"; game: Game; level: number; right: number; seconds: number; stars: number };
+  | { at: "play"; game: Game; level: number; seed: number; qs: Question[]; i: number; right: number; started: number; picked: string[]; answered: null | { ok: boolean } }
+  | { at: "done"; game: Game; level: number; right: number; asked: number; seconds: number; stars: number };
 
 export interface SpillHost {
   root: HTMLElement;
@@ -28,6 +28,8 @@ export interface SpillHost {
   /** Report a finished round; resolves to her stars afterwards. */
   report: (r: { game: string; subject: string; level: number; right: number; asked: number; seconds: number }) => Promise<Record<string, number> | null>;
   close: () => void;
+  /** Les opp: have the question read aloud. The server makes it again from these; no words are sent. */
+  say?: (q: { game: string; level: number; seed: number; i: number }) => void;
   /** Moves focus the way the wall does: to the nearest control that way. */
   nearest: (dir: "left" | "right" | "up" | "down", scope: ParentNode, from: HTMLElement) => HTMLElement | null;
 }
@@ -51,18 +53,26 @@ export function closeSpill(): void {
   host = null;
 }
 
+/**
+ * Her stars came from the server, or changed, while a screen that shows them is up: draw them,
+ * and leave her on the card she was on. Never in a round, where a redraw would empty her answer.
+ */
+export function spillStarsChanged(): void {
+  if (!host || (screen.at !== "hub" && screen.at !== "levels")) return;
+  const on = (document.activeElement as HTMLElement | null)?.dataset;
+  const where = on?.spGame ? `[data-sp-game="${CSS.escape(on.spGame)}"]` : on?.spLevel ? `[data-sp-level="${CSS.escape(on.spLevel)}"]` : null;
+  draw();
+  if (where) host.root.querySelector<HTMLElement>(where)?.focus();
+}
+
 function seed(): number { return (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0; }
 
 function start(game: Game, level: number): void {
   try { localStorage.setItem(LEVEL_KEY + game.id, String(level)); } catch { /* remembered for this visit */ }
-  const r = rng(seed());
-  // Ten questions, none the same as the one before it.
-  const qs: Question[] = [];
-  for (let k = 0; qs.length < ROUND && k < ROUND * 6; k++) {
-    const q = game.make(level, r);
-    if (!qs.some((p) => p.prompt === q.prompt && JSON.stringify(p) === JSON.stringify(q))) qs.push(q);
-  }
-  screen = { at: "play", game, level, qs, i: 0, right: 0, started: Date.now(), picked: [], answered: null };
+  // Ten questions, none the same as the one before it, from one seed (engine.ts).
+  const sd = seed();
+  const qs = roundQuestions(game, level, sd);
+  screen = { at: "play", game, level, seed: sd, qs, i: 0, right: 0, started: Date.now(), picked: [], answered: null };
   draw();
 }
 
@@ -85,9 +95,7 @@ function next(): void {
   }
   const s = screen;
   const seconds = Math.round((Date.now() - s.started) / 1000);
-  const ratio = s.right / s.qs.length;
-  const stars = ratio >= 1 ? 3 : ratio >= 0.8 ? 2 : ratio >= 0.6 ? 1 : 0;
-  screen = { at: "done", game: s.game, level: s.level, right: s.right, seconds, stars };
+  screen = { at: "done", game: s.game, level: s.level, right: s.right, asked: s.qs.length, seconds, stars: starsFor(s.right, s.qs.length) };
   draw();
   void host?.report({ game: s.game.id, subject: s.game.subject, level: s.level, right: s.right, asked: s.qs.length, seconds });
 }
@@ -111,7 +119,7 @@ function draw(): void {
   } else if (screen.at === "levels") {
     const g = screen.game, cur = levelOf(g);
     html = `<header class="sp-head"><p class="sp-kicker">${esc(SUBJECT_NAME[g.subject])}</p><h2 class="sp-h">${esc(g.name)}</h2><p class="sp-sub">${esc(g.about)}</p></header>
-      <p class="sp-ask">Hvilket trinn vil du øve på?</p>
+      <p class="sp-ask">Velg trinnet du vil øve på.</p>
       <div class="sp-levels">${g.levels.map((l) => `<button class="sp-level" type="button" data-sp-nav data-sp-level="${l}"${l === cur ? " data-sp-first" : ""}>
         <b>${l}.</b><small>trinn</small>${starRow(stars[`${g.id}:${l}`] ?? 0)}</button>`).join("")}</div>`;
   } else if (screen.at === "play") {
@@ -124,6 +132,7 @@ function draw(): void {
       <div class="sp-q${a ? (a.ok ? " is-right" : " is-wrong") : ""}">
         ${q.visual ? `<div class="sp-visual">${q.visual}</div>` : ""}
         <p class="sp-prompt">${esc(q.prompt)}</p>
+        ${host.say ? `<button class="sp-say" type="button" data-sp-nav data-sp-say aria-label="Les opp spørsmålet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h3.2L11 5.6v12.8l-4.8-3.9H3zM14.2 8.4a5 5 0 0 1 0 7.2l-1.4-1.4a3 3 0 0 0 0-4.4zM17 5.6a9 9 0 0 1 0 12.8l-1.4-1.4a7 7 0 0 0 0-10z"/></svg>Les opp<kbd>${q.kind === "type" ? "↑" : "O"}</kbd></button>` : ""}
         ${q.kind === "type" ? `<form class="sp-type" data-sp-form><input class="sp-input" id="sp-input" autocomplete="off" spellcheck="false" inputmode="${/^-?[\d.,]+$/.test(q.answer) ? "decimal" : "text"}"${a ? " disabled" : ""} aria-label="Svar">${q.unit ? `<span class="sp-unit">${esc(q.unit)}</span>` : ""}<button class="sp-go" type="submit"${a ? " disabled" : ""}>Svar</button></form>` : ""}
         ${q.kind === "choose" ? `<div class="sp-choices">${q.choices.map((c, k) => `<button class="sp-choice${a && k === q.answer ? " is-answer" : ""}" type="button" data-sp-nav data-sp-choice="${k}"${k === 0 ? " data-sp-first" : ""}${a ? " disabled" : ""}><kbd>${k + 1}</kbd>${esc(c)}</button>`).join("")}</div>` : ""}
         ${q.kind === "order" ? `<div class="sp-order"><div class="sp-picked" aria-live="polite">${sc.picked.map((p) => `<span>${esc(p.replace(/\u200b/g, ""))}</span>`).join("") || `<span class="sp-picked__empty">Trykk i riktig rekkefølge</span>`}</div>
@@ -136,7 +145,7 @@ function draw(): void {
     const s = screen;
     const words = s.stars === 3 ? "Alle riktige!" : s.stars === 2 ? "Så bra!" : s.stars === 1 ? "Godt øvd!" : "Du øvde. Prøv igjen når du vil.";
     html = `<div class="sp-done">${starRow(s.stars)}<h2 class="sp-h">${esc(words)}</h2>
-      <p class="sp-sub">${s.right} av ${ROUND} riktige · ${Math.max(1, Math.round(s.seconds / 60))} min</p>
+      <p class="sp-sub">${esc(roundLine(s.right, s.asked, s.seconds))}</p>
       <div class="sp-done__btns">
         <button class="sp-go" type="button" data-sp-nav data-sp-again data-sp-first>Spill igjen</button>
         <button class="sp-go sp-go--quiet" type="button" data-sp-nav data-sp-levels>Bytt trinn</button>
@@ -159,8 +168,9 @@ function draw(): void {
 // ── input ───────────────────────────────────────────────────────────
 export function spillClick(e: MouseEvent): boolean {
   if (!host) return false;
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-sp-game],[data-sp-level],[data-sp-choice],[data-sp-item],[data-sp-next],[data-sp-again],[data-sp-levels],[data-sp-hub],[data-sp-back]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-sp-game],[data-sp-level],[data-sp-choice],[data-sp-item],[data-sp-next],[data-sp-again],[data-sp-levels],[data-sp-hub],[data-sp-back],[data-sp-say]");
   if (!t) return true;
+  if (t.dataset.spSay !== undefined) { spillSay(); return true; }
   if (t.dataset.spBack !== undefined) { back(); return true; }
   if (t.dataset.spGame) { const g = GAMES.find((x) => x.id === t.dataset.spGame)!; lastGame = g.id; screen = { at: "levels", game: g }; draw(); return true; }
   if (t.dataset.spLevel && screen.at === "levels") { start(screen.game, Number(t.dataset.spLevel)); return true; }
@@ -177,6 +187,12 @@ export function spillSubmit(e: Event): void {
   e.preventDefault();
   const input = host?.root.querySelector<HTMLInputElement>("#sp-input");
   if (input && input.value.trim()) answer(input.value);
+}
+
+/** O, or the Les opp button: the question that is up, read aloud. Nothing outside a round. */
+export function spillSay(): void {
+  if (screen.at !== "play" || !host?.say) return;
+  host.say({ game: screen.game.id, level: screen.level, seed: screen.seed, i: screen.i });
 }
 
 function pickItem(k: number): void {
@@ -206,8 +222,15 @@ export function spillKey(e: KeyboardEvent): void {
   if (e.key === "Escape") { e.preventDefault(); back(); return; }
   if (screen.at === "play") {
     const q = screen.qs[screen.i];
-    if (screen.answered && !screen.answered.ok && e.key === "Enter") { e.preventDefault(); next(); return; }
-    if (act?.id === "sp-input") return; // typing; Enter submits the form
+    // The right answer stays until she presses Enter anew: the Enter still held from answering is not that.
+    if (screen.answered && !screen.answered.ok && e.key === "Enter") { e.preventDefault(); if (!e.repeat) next(); return; }
+    // Typing: Enter submits the form. ↑ steps up to Les opp, since O is a letter here.
+    if (act?.id === "sp-input") {
+      if (e.key === "ArrowUp") { e.preventDefault(); root.querySelector<HTMLElement>("[data-sp-say]")?.focus(); }
+      return;
+    }
+    if (act?.dataset.spSay !== undefined && e.key === "ArrowDown" && q.kind === "type") { e.preventDefault(); root.querySelector<HTMLElement>("#sp-input")?.focus(); return; }
+    if ((e.key === "o" || e.key === "O") && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); spillSay(); return; }
     if (!screen.answered && /^[1-9]$/.test(e.key)) {
       const k = Number(e.key) - 1;
       if (q.kind === "choose" && k < q.choices.length) { e.preventDefault(); answer(k); return; }

@@ -13,8 +13,10 @@
  * is built, by Vite, because a browser cannot do the same.)
  */
 import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
+import { createSleepRunner, maSleepRoom, SLEEP_TICK_MS } from "./sleepRunner.ts";
 import { createSpeech } from "./speech.ts";
 import { startHaBridge } from "./haBridge.ts";
+import { checkMaContract, contractInput, type ContractReport } from "./maContract.ts";
 import { VERSION } from "./metrics.ts";
 import { createServer } from "node:http";
 import { lookup } from "node:dns/promises";
@@ -27,9 +29,20 @@ import { BACKUP_HOUR, existingBackups, backupDir, runBackup } from "./backup.ts"
 import { enabledSources } from "../curate/worker.ts";
 import { sweepTracks } from "./tracks.ts";
 import { validPin } from "./pinGuard.ts";
-import { config, listenbrainzTokens } from "./config.ts";
+import { config, listenbrainzTokens, maConfigured, roomCeilings } from "./config.ts";
+import { ceilingFor } from "./ceiling.ts";
 import { createApp } from "./app.ts";
-import { canPlay, closeMa, ma, restoreTarget, routeListensWith, target } from "./speaker.ts";
+import { createAlbumLookup } from "./albumLookup.ts";
+import { createCardSets } from "./cards.ts";
+import { createChartSource } from "./chart.ts";
+import { createPlaylistSource } from "./playlists.ts";
+import { createPlayGate } from "./playGate.ts";
+import { canPlay, closeMa, ma, pause, play, playable, queueNow, restoreTarget, routeListensWith, target, volumeNow } from "./speaker.ts";
+import type { RadioRoom } from "./haRadio.ts";
+import type { ListenItem } from "./listenShelves.ts";
+import { nowFrom } from "./nowPlaying.ts";
+import { getProfile } from "../store/profiles.ts";
+import { shelves as chosenShelves } from "../store/shelves.ts";
 import { assignments, ownerOf, profileOfQueue } from "./assignments.ts";
 import { recordListen } from "../store/stats.ts";
 import { load as loadSettings, save as saveSettings } from "./settings.ts";
@@ -58,10 +71,63 @@ routeListensWith({
 });
 
 /** The alarm clock (plan §6): one loop for every profile, ticking every few seconds. */
-const alarm = createAlarmRunner(db, createSpeech(config.haSpeech));
-const server = createServer(createApp(db, { alarm }));
+/** What a profile may start (playGate.ts): one, shared by the routes and the alarm. */
+const gate = createPlayGate(db, async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } });
+const alarm = createAlarmRunner(db, createSpeech(config.haSpeech), gate);
+/** Her sleep timer (sleepRunner.ts): one loop, like the alarm's, so a reloaded page changes nothing. */
+const sleep = createSleepRunner(db, maSleepRoom(async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } }));
+/** The last silent check of Music Assistant (maContract.ts), for /metrics and HA. */
+let contract: ContractReport | null = null;
+const CONTRACT_EVERY_MS = 30 * 60_000;
+const CONTRACT_FIRST_MS = 60_000; // MA is often still connecting right after boot
+/**
+ * Her wall's lists (chart.ts, playlists.ts) and the album lookup they share (albumLookup.ts):
+ * made here so the routes and Home Assistant read the same kept copies.
+ */
+const albums = createAlbumLookup();
+const chart = createChartSource(undefined, undefined, albums);
+const playlists = createPlaylistSource(albums);
+/** Samlekort's sets (cards.ts), through the same lane; HA only peeks at them. */
+const cards = createCardSets(albums);
+const server = createServer(createApp(db, { alarm, gate, sleep, chart, playlists, albums, cards, contract: () => contract }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
-const ha = config.mqtt.host ? startHaBridge(db, alarm, config.mqtt, VERSION) : null;
+/**
+ * "Radio" in HA (haRadio.ts): her wall's play path, the one `/api/speaker/play` takes for a
+ * station: the play gate, her own speaker, her room's ceiling, the play lane. The level is the
+ * room's as MA last reported it (never above the ceiling), else VOLUME_START.
+ */
+const maOrNull = async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } };
+const playerOf = (pid: string) => (pid === config.profile.id ? target() : loadSettings(db, pid).playerId ?? "");
+const radioRoom: RadioRoom = {
+  playerOf,
+  async mayStart(pid, uri) { const p = getProfile(db, pid); return !!p && gate.mayStart(p, uri); },
+  playable: (player) => playable(maConfigured(), player),
+  async play(pid, player, uri) {
+    const ceiling = ceilingFor(db, pid);
+    const v = volumeNow(player);
+    const level = v !== null && v > 0 ? Math.min(v, ceiling) : null;
+    // As blocks of the ceiling, so speaker.ts clamps it exactly as it clamps her wall's step.
+    await play({ uri, step: level ?? undefined, steps: level === null ? undefined : ceiling }, player, ceiling);
+  },
+  async pause(player) { await pause(player); },
+  now(player) { const n = nowFrom(queueNow(player), Date.now() / 1000); return { state: n.state, uri: n.uri }; },
+};
+/** Her radio shelf as MA named it; a changed shelf is named again in the background, once a minute at most. */
+const radioAsked = new Map<string, number>();
+const radioStations = (pid: string): ListenItem[] | null => {
+  const chosen = chosenShelves(db, pid);
+  if (!gate.shelves.isOf(pid, chosen) && Date.now() - (radioAsked.get(pid) ?? 0) > 60_000) {
+    radioAsked.set(pid, Date.now());
+    void maOrNull().then((c) => (c ? gate.shelves.get(pid, c, chosen) : null)).then(() => ha?.sync()).catch(() => {});
+  }
+  return gate.shelves.last(pid)?.radio ?? null;
+};
+const ha = config.mqtt.host
+  ? startHaBridge(db, alarm, config.mqtt, VERSION, {
+    sleep, coverBase: maConfigured() ? config.ma.baseUrl : null, walls: { chart, playlists, cards },
+    radio: { room: radioRoom, stations: (pid) => radioStations(pid) },
+  })
+  : null;
 
 /**
  * What is true at boot, said once, where an operator will see it.
@@ -80,7 +146,7 @@ function announce(): void {
   console.log(`  notes    ${validPin(config.notePin) ? "writing takes NOTE_PIN" : "cannot be written (NOTE_PIN is not set, or not 6-12 digits)"}`);
   console.log(`  speech   ${config.haSpeech ? "notes read aloud by Home Assistant's Piper" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_TTS_VOICE)"}`);
   console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_WEATHER_ENTITY)"}`);
-  console.log(`  ha       ${config.mqtt.host ? `the alarm over MQTT${config.mqtt.username ? "" : " (no MQTT_USER: the broker will likely refuse)"}` : "off (MQTT_HOST)"}`);
+  console.log(`  ha       ${config.mqtt.host ? `the alarm, rooms and kiosks over MQTT${config.mqtt.username ? "" : " (no MQTT_USER: the broker will likely refuse)"}` : "off (MQTT_HOST)"}`);
   console.log(`  crate    ${c.inCrate} albums, ${c.waitingToRelease} waiting to release, ${c.pending} in the review queue`);
   if (c.inCrate === 0) {
     console.warn(`  ! the crate is EMPTY. Nothing has been approved and released yet — run \`pb seed --write\`.`);
@@ -130,7 +196,7 @@ function announce(): void {
     // actually be used, and printing the env var here made the boot log disagree with the
     // settings screen — on a deployment where the env var is empty by design, it printed
     // nothing at all and looked like a missing value.
-    console.log(`  speaker  ${target()} via ${config.ma.baseUrl}, ceiling ${config.volume.ceiling}/100`);
+    console.log(`  speaker  ${target()} via ${config.ma.baseUrl}, ceiling ${ceilingFor(db)}/100`);
   } else if (!config.ma.host || !config.ma.token) {
     console.warn(`  ! no MA_HOST or MA_TOKEN: the crate will run SILENT.`);
   } else {
@@ -157,6 +223,16 @@ function announce(): void {
       console.warn(`  ! ${a.profileId} shares ${a.playerId} with ${first.profileId}; its listens there are not tracked. Pick another speaker.`);
     }
   }
+  /**
+   * A room with its own ceiling (VOLUME_CEILING__<ID>, config.ts) is said, and so is every
+   * doubt about one: a typo here is a child's room at the wrong loudness, and nothing else
+   * would show it.
+   */
+  const rooms = roomCeilings(config.volume.ceiling, config.volume.roomCeilings, listProfiles(db).map((p) => p.id));
+  for (const [id, c] of rooms.ceilings) {
+    if (c !== config.volume.ceiling) console.log(`  ceiling  ${id}: ${c}/100 in its own room (VOLUME_CEILING is ${config.volume.ceiling})`);
+  }
+  for (const w of rooms.warnings) console.warn(`  ! ${w}`);
   if (!process.env.VOLUME_CEILING) {
     console.warn(`  ! VOLUME_CEILING is not set; defaulting to ${config.volume.ceiling}. It is a hearing-safety`);
     console.warn(`    limit and must come from an SPL measurement at the pillow, not from this default.`);
@@ -315,6 +391,27 @@ function wake(): void {
   backup();
 }
 
+/**
+ * Ask Music Assistant, without a sound, whether a tap would still work (maContract.ts): each
+ * profile's speaker exists, and sampled records start at their stored track. Problems go to
+ * the log every time (so they cannot scroll away unnoticed), to /metrics, and to HA's
+ * "Musikk-sjekk" sensor. Written after MA 2.10 broke both walls silently (2026-12-02).
+ */
+async function checkContract(): Promise<void> {
+  if (!config.ma.host || !config.ma.token) return;
+  let r: ContractReport;
+  try {
+    r = await checkMaContract(await ma(), contractInput(db));
+  } catch (e) {
+    r = { at: Date.now(), maVersion: null, ok: false, problems: [`MA unreachable: ${(e as Error).message}`], checked: { players: 0, albums: 0 } };
+  }
+  const was = contract;
+  contract = r;
+  if (!r.ok) for (const p of r.problems) console.warn(`[ma-check] PROBLEM ${p}`);
+  else if (!was?.ok) console.log(`[ma-check] ok: MA ${r.maVersion}, ${r.checked.players} speakers, ${r.checked.albums} records`);
+  ha?.health(r);
+}
+
 server.listen(config.port, config.host, () => {
   announce();
   void checkMaReachable();
@@ -322,6 +419,9 @@ server.listen(config.port, config.host, () => {
   wake();
   setInterval(wake, CHECK_INTERVAL_MS).unref();
   setInterval(() => void alarm.tick().then(() => ha?.sync()), ALARM_TICK_MS).unref();
+  setInterval(() => void sleep.tick(), SLEEP_TICK_MS).unref();
+  setTimeout(() => void checkContract(), CONTRACT_FIRST_MS).unref();
+  setInterval(() => void checkContract(), CONTRACT_EVERY_MS).unref();
 });
 
 /**

@@ -207,7 +207,7 @@ async def serve(reader, writer):
     headers = {k.strip().lower(): v.strip() for k, _, v in
                (line.partition(":") for line in head.split("\r\n")[1:] if ":" in line)}
     key = headers.get("sec-websocket-key")
-    if not key or headers.get("origin") not in (ORIGIN, "null"):
+    if not key or headers.get("origin") != ORIGIN:
         writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
         writer.close()
         return

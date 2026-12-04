@@ -10,7 +10,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { levelFor } from "./speaker.ts";
+import { levelFor, startLevel } from "./speaker.ts";
+import { config } from "./config.ts";
 
 const CEILING = 50;
 
@@ -64,4 +65,18 @@ test("the mapping never exceeds the ceiling at any step or block count", () => {
       }
     }
   }
+});
+
+/* ── the level a record starts at, in a room with its own ceiling ─────── */
+
+test("a record starts at the pressed block under the room's ceiling, not under the shared one", () => {
+  assert.equal(startLevel(7, 7, 30), 30);
+  assert.equal(startLevel(99, 7, 30), 30);
+  assert.equal(startLevel(7, 7, 30) <= 30 && startLevel(3, 7, 30) === 13, true);
+});
+
+test("with no block given a record starts at VOLUME_START, but never above the room's ceiling", () => {
+  assert.equal(startLevel(undefined, undefined, 100), config.volume.start);
+  assert.equal(startLevel(undefined, undefined, 5), Math.min(5, config.volume.start));
+  assert.equal(startLevel(undefined, undefined, 0), 0, "a room turned all the way down stays silent");
 });

@@ -38,11 +38,16 @@
 import { MassClient } from "./ma/client.ts";
 import type { Track } from "./ma/types.ts";
 import { backupTo, openStore } from "./store/db.ts";
-import { counts, crate } from "./store/crate.ts";
+import { counts, crate, getAlbum } from "./store/crate.ts";
 import {
   createProfile, EXPLICIT_FILTERS, GATES, getProfile, listProfiles, setExplicitFilter, type ExplicitFilter, type Gate,
 } from "./store/profiles.ts";
 import { shelfCommand } from "./store/shelves.ts";
+import { starterCommand } from "./store/onboarding.ts";
+import { chartCommand } from "./store/chart.ts";
+import { playlistCommand } from "./store/playlists.ts";
+import { blockCommand } from "./store/blocks.ts";
+import type { Album } from "./ma/types.ts";
 import { seedCrate, type SeedSource } from "./store/seed.ts";
 import { curate } from "./curate/worker.ts";
 import { config, maConfigured } from "./server/config.ts";
@@ -51,6 +56,7 @@ import { pdfText } from "./ukeplan/pdftext.ts";
 import { parseUkeplan } from "./ukeplan/parse.ts";
 import { saveUkeplan } from "./store/ukeplan.ts";
 import { load as loadSettings } from "./server/settings.ts";
+import { checkMaContract, contractInput } from "./server/maContract.ts";
 
 const USAGE = `platebunken maintenance
 
@@ -65,6 +71,30 @@ const USAGE = `platebunken maintenance
   pb profile <id> --shelf <radio|podcast|audiobook> [list | add <uri> | remove <uri>]
                              the stations, podcasts and books on her wall, as Music
                              Assistant uris (radiobrowser://radio/…, library://podcast/…)
+  pb profile <id> --chart [show | set <uri> | clear]
+                             the playlist behind "Topplista · Pop" on her wall, as a Music
+                             Assistant playlist uri (qobuz://playlist/<id>); with none, MA's
+                             Qobuz most-streamed row is used when MA has one (2.11)
+  pb profile <id> --playlist [list | add <uri> | remove <uri> | move <uri> <pos> | clear]
+                             the playlists drawn as rows of sleeves under Topplista on her
+                             wall ("Spillelister"), at most 8, as Music Assistant playlist
+                             uris (qobuz://playlist/<id>); position 1 is the top row
+  pb profile <id> --playlist name <uri> "<name>" | name <uri> --clear
+                             give a playlist's row its own name on her wall (1–40
+                             characters) instead of Qobuz's; --clear goes back to Qobuz's
+  pb profile <id> --starter [list | add <uri> | remove <uri> | clear]
+                             the records offered on her wall as "Velg 3 plater å starte
+                             med" (at most 16, Music Assistant album uris, qobuz://album/<id>);
+                             with none, Topplista's and her playlist rows' first LPs
+  pb block [list | album <uri> | album "<artist>" "<title>"]
+                             hide one record from both children everywhere (search,
+                             Topplista, Spillelister, Mer fra, the wall), every copy of it;
+                             the uri (qobuz://album/<id>) is looked up in the store, else MA
+  pb unblock album <uri> | album "<artist>" "<title>"
+                             the undo
+  pb ma-check                ask Music Assistant, without a sound, whether a tap still works:
+                             each profile's speaker exists, sampled records start at their
+                             track. Run it after any MA or HA upgrade; exit 1 on a problem
   pb ukeplan <file.pdf> [--profile <id> --write]
                              read the school's ukeplan and show what was found; with
                              --write, keep it for that profile's wall (or upload it at
@@ -266,6 +296,9 @@ function cmdProfile(): void {
     return i > 0 ? argv[i + 1] : undefined;
   };
   if (argv.includes("--shelf")) return cmdShelf(id, argv.slice(argv.indexOf("--shelf") + 1));
+  if (argv.includes("--chart")) return cmdShelf(id, argv.slice(argv.indexOf("--chart") + 1), chartCommand);
+  if (argv.includes("--playlist")) return cmdShelf(id, argv.slice(argv.indexOf("--playlist") + 1), playlistCommand);
+  if (argv.includes("--starter")) return cmdShelf(id, argv.slice(argv.indexOf("--starter") + 1), starterCommand);
   const label = opt("--label");
   const gate = opt("--gate") as Gate | undefined;
   const explicit = opt("--explicit") as ExplicitFilter | undefined;
@@ -308,11 +341,13 @@ function cmdProfile(): void {
 /**
  * The listening shelves on her wall (store/shelves.ts). An adapter like the rest: the rules —
  * which profile may have shelves, what a uri looks like — live in `shelfCommand`, tested.
+ * `--chart` (store/chart.ts, `chartCommand`) and `--playlist` (store/playlists.ts,
+ * `playlistCommand`) are the same shape and come through here too.
  */
-function cmdShelf(id: string | undefined, rest: string[]): void {
+function cmdShelf(id: string | undefined, rest: string[], command: typeof shelfCommand = shelfCommand): void {
   if (!id || id.startsWith("--")) die(`pb profile needs an id.\n\n${USAGE}`);
   const db = openStore(config.databasePath);
-  const out = shelfCommand(db, getProfile(db, id!), config.profile.id, rest);
+  const out = command(db, getProfile(db, id!), config.profile.id, rest);
   db.close();
   if (!out.ok) die(out.message);
   console.log(out.message);
@@ -349,6 +384,40 @@ async function cmdUkeplan(): Promise<void> {
   console.log(`\nKept for ${id}: weeks ${kept.weeks.join(", ")}.`);
 }
 
+/**
+ * The block list (store/blocks.ts) for one record, from a shell: the cover the parent saw on a
+ * row she was never going to play, which /admin's Uke page cannot reach. An adapter: the name
+ * comes from the store, else from MA (read-only `music/item_by_uri`), asked only when needed.
+ */
+async function cmdBlock(verb: "block" | "unblock"): Promise<void> {
+  const db = openStore(config.databasePath);
+  let client: MassClient | null = null;
+  const out = await blockCommand(db, verb, argv.slice(1), async (uri) => {
+    const kept = getAlbum(db, uri);
+    if (kept) return { artist: kept.artist, title: kept.title };
+    client ??= await connect();
+    const a = await client.command<Album | null>("music/item_by_uri", { uri });
+    return a?.uri === uri && a.name ? { artist: a.artists?.[0]?.name ?? "", title: a.name } : null;
+  });
+  (client as MassClient | null)?.close();
+  db.close();
+  if (!out.ok) die(out.message);
+  console.log(out.message);
+}
+
+/** The server's own Music Assistant check (maContract.ts), on demand. */
+async function cmdMaCheck(): Promise<void> {
+  const db = openStore(config.databasePath);
+  const client = await connect();
+  const r = await checkMaContract(client, contractInput(db));
+  db.close();
+  client.close();
+  console.log(`MA ${r.maVersion ?? "?"}: ${r.checked.players} speakers, ${r.checked.albums} records checked`);
+  for (const p of r.problems) console.log(`  PROBLEM ${p}`);
+  console.log(r.ok ? "ok" : `${r.problems.length} problem(s)`);
+  process.exit(r.ok ? 0 : 1);
+}
+
 switch (verb) {
   case "profiles":
     cmdProfiles();
@@ -364,6 +433,13 @@ switch (verb) {
     break;
   case "backup":
     cmdBackup();
+    break;
+  case "block":
+  case "unblock":
+    await cmdBlock(verb);
+    break;
+  case "ma-check":
+    await cmdMaCheck();
     break;
   case "ukeplan":
     await cmdUkeplan();

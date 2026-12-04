@@ -21,6 +21,7 @@ import {
 import { blockList } from "../store/blocks.ts";
 import { coverPath } from "../ma/images.ts";
 import { wireBillboard } from "./stats.ts";
+import { kindOf, type AlbumKind } from "./albumKind.ts";
 
 /**
  * One page of the crate is nine sleeves, and both shelves show at most one page. A shelf you
@@ -61,6 +62,8 @@ export interface WireAlbum {
   /** null means MA knows of no artwork: the page draws a procedural sleeve, not a hole. */
   cover: { sm: string; lg: string } | null;
   tracks: WireTrack[];
+  /** Singel, EP, LP or Samling (albumKind.ts): MA's kept type, else the number line's length. */
+  kind: AlbumKind | null;
 }
 
 export interface WireSlot {
@@ -104,6 +107,7 @@ const wire = (a: StoredAlbum, tracks: WireTrack[]): WireAlbum => ({
   explicit: a.explicit,
   cover: cover(a.coverProxyId),
   tracks,
+  kind: kindOf(a.uri, undefined, tracks.length, a.title),
 });
 
 export function wireCrate(db: DatabaseSync, profileId: string): WireCrate {

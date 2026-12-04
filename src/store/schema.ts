@@ -349,7 +349,46 @@ export const MIGRATIONS: readonly string[] = [
     SELECT RAISE(ABORT, 'open gate: this album is explicit for this profile''s filter');
   END;
   `,
+
   /* v8 ─────────────────────────────────────────────────────────────────── */ `
+  -- Her own shelves (plan section 2, Veggen idea 4): rows she names herself under her wall,
+  -- "Dansemusikk", "Rolig". Additive only: two new tables, and no existing row is touched.
+  --
+  -- Tables and not profile_setting rows, because a name she typed and which records are on
+  -- which shelf are hers the way a pin is hers: they are backed up and restored with the
+  -- crate, and the foreign keys below keep a shelf from pointing at an album or a profile
+  -- that does not exist.
+  --
+  -- id is small and per profile (1, 2, 3...), so it can go in a URL and a data attribute
+  -- without escaping. The cap on how many she may have is in store/wallShelves.ts, not here:
+  -- it is a parent's number, and raising it should not need a migration.
+  CREATE TABLE wall_shelf (
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    id         INTEGER NOT NULL,
+    name       TEXT NOT NULL,       -- validated on the way in (shelfName); escaped on the way out
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, id)
+  ) STRICT;
+
+  -- Which shelf a record is on. One row per record per profile: a record is on one shelf or
+  -- on none, so moving it is an update and nothing is ever on two.
+  --
+  -- This is not the wall. A record taken down keeps its row and is simply not shown
+  -- (wallShelves joins the wall), so hanging it up again puts it back on its shelf. Deleted
+  -- with its shelf; a preference, like a heart, and unlike a crate position.
+  CREATE TABLE wall_shelf_album (
+    profile_id TEXT NOT NULL,
+    shelf_id   INTEGER NOT NULL,
+    uri        TEXT NOT NULL REFERENCES album(uri),
+    placed_at  TEXT NOT NULL,
+    PRIMARY KEY (profile_id, uri),
+    FOREIGN KEY (profile_id, shelf_id) REFERENCES wall_shelf(profile_id, id) ON DELETE CASCADE
+  ) STRICT;
+
+  CREATE INDEX wall_shelf_album_shelf ON wall_shelf_album(profile_id, shelf_id);
+  `,
+
+  /* v9 ─────────────────────────────────────────────────────────────────── */ `
   -- The studio makes music (plan §9). A chop is the last seconds of a record he was playing,
   -- cut into sixteen pad sounds: the audio is raw mono s16 at its own rate, the cuts are JSON.
   -- It never leaves this server. The newest chop is the one on his bank 2; older ones are kept

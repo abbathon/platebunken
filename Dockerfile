@@ -78,6 +78,10 @@ COPY src/server ./src/server
 COPY src/curate ./src/curate
 COPY src/ukeplan ./src/ukeplan
 COPY src/alarm ./src/alarm
+# The games' pure parts (no DOM): the server makes a question again from its seed to read it
+# aloud (src/server/gameQuestion.ts). Two files of the page's source, and nothing else of it.
+COPY src/ui/src/veggen/spill/engine.ts ./src/ui/src/veggen/spill/engine.ts
+COPY src/ui/src/veggen/spill/games.ts ./src/ui/src/veggen/spill/games.ts
 COPY src/cli.ts ./src/cli.ts
 COPY --from=build /app/dist/public ./dist/public
 
