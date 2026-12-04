@@ -286,6 +286,7 @@ test("a record's songs for its page: hers from the store, one she was shown from
   await call("/api/cards", { profile: SIS });
   await cards.idle();
   await call("/api/cards", { profile: SIS });
+  await cards.idle();
   // Hers: the stored number line, and MA is not asked.
   const before = ma.calls.length;
   const mine = await call(`/api/album-tracks?uri=${encodeURIComponent("qobuz://album/w1")}`, { profile: SIS });
