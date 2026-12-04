@@ -187,8 +187,8 @@ function hostFor(ui: GameUi): GameHost | null {
       echo({ kind: "pad", bank, index, velocity }, when);
     },
     key(note, velocity, on, when) {
-      if (on) e.keyOn(note, velocity, when);
-      else e.keyOff(note, when);
+      if (on) e.keyOn(note, velocity, when, "played");
+      else e.keyOff(note, when, "played");
       echo({ kind: "key", note, velocity, on }, when);
     },
     addLayer: (hits) => m.addHits(hits),

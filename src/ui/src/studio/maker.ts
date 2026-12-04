@@ -239,10 +239,10 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
         if (e.b === 1) engine.padWith(t.kit2, e.i, e.v, when);
         else engine.pad(e.b, e.i, e.v, when);
         setTimeout(() => echo({ kind: "pad", bank: e.b, index: e.i, velocity: e.v }), Math.max(0, (when - ctx.currentTime) * 1000));
-      } else if (e.on) engine.keyOn(e.n, e.v, when);
-      else engine.keyOff(e.n, when);
+      } else if (e.on) engine.keyOn(e.n, e.v, when, "played");
+      else engine.keyOff(e.n, when, "played");
     },
-    allOff: () => engine.allOff(),
+    allOff: () => engine.allOff("played"),
     changed: () => { v.playing = player.playing; changed(); },
   });
   const stopPlayback = () => player.stop();
