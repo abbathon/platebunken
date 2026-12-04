@@ -170,6 +170,9 @@ export function studioActivity(
   const before = x.hold.mode(x.parents, x.now);
   if (p.game === "venter" && x.games.includes("venter")) x.hold.claim("wait", x.now);
   else if (p.game === "mic" && x.games.some((g) => x.micGames.includes(g))) x.hold.claim("quiet", x.now);
+  // A game that plays his record itself (a loop of the tape) is the record for the run: the
+  // speaker waits, so he never hears it twice, and gets it back when the run ends.
+  else if (p.game === "record" && x.games.length > 0) x.hold.claim("quiet", x.now);
   if (x.canPlay && x.hold.mode(x.parents, x.now) !== before) x.guard.reevaluate();
   const heartbeat = p.playing === undefined && typeof p.game === "string";
   if (x.canPlay && !heartbeat) x.guard.activity(p.playing === true);
