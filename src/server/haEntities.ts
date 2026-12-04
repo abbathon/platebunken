@@ -318,8 +318,10 @@ export function cardsHaState(cards: readonly { nr: number; artist: string; at: s
   });
 }
 
-/** "Min topp 10": her number 1 as Title — Artist (unknown when the list is empty), and every place. */
+/** The state while her list is empty: HA would show a null as "unknown", which reads as a fault. */
+export const TOP10_EMPTY = "Ingen ennå";
+/** "Min topp 10": her number 1 as Title — Artist ("Ingen ennå" when the list is empty), and every place. */
 export function top10HaState(items: readonly { title: string; artist: string; kind?: string | null }[]): string {
   const list = items.slice(0, 10).map((a, i) => ({ place: i + 1, title: short(a.title), artist: short(a.artist), kind: a.kind ?? null }));
-  return JSON.stringify({ top: list.length ? named(list[0].title, list[0].artist) : null, items: list });
+  return JSON.stringify({ top: list.length ? named(list[0].title, list[0].artist) : TOP10_EMPTY, items: list });
 }
