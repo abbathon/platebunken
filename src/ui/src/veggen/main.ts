@@ -15,7 +15,10 @@
 // keyboard and no hint shows it) · T picks a theme · Y shows the words to the song · Esc goes
 // back · + and − set the volume · M makes what plays the last record (the sleep timer) · O reads
 // the title she stands on aloud · , and . step ten seconds in a story · Backspace takes a
-// record down and Z hangs it up again. The mouse works too, but nothing needs it.
+// record down and Z hangs it up again · B opens Platebutikken (butikk.ts) and K the Samlekort
+// binder · R puts the record she stands on in "Min topp 10" (again: one place up); in that row
+// Shift+← → move it and Delete or X takes it out (Z puts it back). The mouse works too, but
+// nothing needs it.
 //
 // The wall is never quite still (2026-11-29, the parent's ask): the theme's light drifts over
 // the paint, the sun crosses the room and the sleeves' shadows turn with it (style.css). After a
@@ -38,6 +41,10 @@ import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logi
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
+import { CARDS_ICON, SHOP_ICON, backToShop, cardFor, cardHtml, countHtml, initShop, openCards, openShop, openToastCard, paintCard, refreshCards, shopKey, shopListsChanged, shopOpen } from "./butikk.ts";
+import * as BS from "./butikkSound.ts";
+import { TOP_MAX, isNy, ownedOn, rankBack, rankMove, rankOnWall, rankOut, rankUp, storyLine, cardCount, type CrateItem } from "./logic.ts";
+import "./butikk.css";
 import { closeSpill, openSpill, spillClick, spillKey, spillOpen, spillStarsChanged, spillSubmit } from "./spill/ui.ts";
 
 // ── icons: drawn, one weight ─────────────────────────────────────────
@@ -62,6 +69,9 @@ const I = {
   shelf: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h3v12H5zM10 6h3v10h-3zM15.2 5.3l2.9-.8 2.9 10.7-2.9.8zM3 18h18v2H3z"/></svg>`,
   pen: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15.2 4.6 4.2 4.2L8.7 19.5 4 20l.5-4.7zM16.6 3.2l1.3-1.3a1.5 1.5 0 0 1 2.1 0l2.1 2.1a1.5 1.5 0 0 1 0 2.1l-1.3 1.3z"/></svg>`,
   send: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3 10l11 2-11 2z"/></svg>`,
+  podium: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h6v15H9zM3 11h5v10H3zM16 14h5v7h-5z"/></svg>`,
+  bag: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V7a5 5 0 0 1 10 0v1h2.2a1 1 0 0 1 1 .9l1 11a1 1 0 0 1-1 1.1H3.8a1 1 0 0 1-1-1.1l1-11a1 1 0 0 1 1-.9Zm2 0h6V7a3 3 0 0 0-6 0Z"/></svg>`,
+  disc: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20Zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z"/></svg>`,
   down: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v2H5zM11 8h2v7.2l2.6-2.6 1.4 1.4-5 5-5-5 1.4-1.4 2.6 2.6z"/></svg>`,
   eq: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-eq"><rect x="4" y="8" width="3" height="10" rx="1"/><rect x="10.5" y="4" width="3" height="14" rx="1"/><rect x="17" y="10" width="3" height="8" rx="1"/></svg>`,
 };
@@ -102,6 +112,10 @@ const state = {
   chart: [] as api.ChartItem[],
   /** "Spillelister" as the server last gave them (server/playlists.ts). A row with nothing: not drawn. */
   playlists: [] as api.PlaylistRow[],
+  /** Where and when each record on her wall was found ("Ny!" and its story; store/found.ts). */
+  found: {} as Record<string, api.Found>,
+  /** "Min topp 10", place 1 first (store/top10.ts). */
+  top10: [] as string[],
   /** Where focus was before the palette opened, by key. */
   returnTo: null as string | null,
 };
@@ -183,7 +197,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <canvas class="vg-silk" id="vg-silk" aria-hidden="true"></canvas>
   <div class="vg-home" id="vg-home">
     <header class="vg-top">
-      <h1 class="vg-title" id="vg-title">Veggen min</h1>
+      <div class="vg-titlebox"><h1 class="vg-title" id="vg-title">Veggen min</h1><span class="bk-count" data-count></span></div>
       <button class="vg-today" type="button" data-nav data-key="today" data-open-day hidden>
         <span class="vg-today__dot" aria-hidden="true"></span><span data-today-line></span><kbd>D</kbd>
       </button>
@@ -199,8 +213,10 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
           <span class="vg-tema-btn__dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Tema</span><kbd>T</kbd>
         </button>
         <button class="vg-find" type="button" data-nav data-key="find" data-open-search>
-          ${I.search}<span>Søk etter musikk, radio og bøker</span><kbd>S</kbd>
+          ${I.search}<span>Søk</span><kbd>S</kbd>
         </button>
+        <button class="vg-find bk-cardsbtn" type="button" data-nav data-key="cards" data-open-cards>${CARDS_ICON}<span>Samlekort</span><kbd>K</kbd></button>
+        <button class="bk-door" type="button" data-nav data-key="shop" data-open-shop><span class="bk-door__mark">${SHOP_ICON}</span><span>Platebutikken</span><kbd>B</kbd></button>
       </div>
     </header>
     <main class="vg-wall" id="vg-wall">
@@ -214,6 +230,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <div id="vg-tema-host"></div>
   <div id="vg-sheet-host"></div>
   <div id="vg-spill-host"></div>
+  <div id="vg-shop-host"></div>
   <div class="vg-dusk" id="vg-dusk" aria-hidden="true"><i class="vg-dusk__veil"></i><i class="vg-dusk__moon" id="vg-moon" hidden></i></div>
   <div class="vg-dawn" id="vg-dawn" aria-hidden="true" hidden><i class="vg-dawn__veil"></i><i class="vg-dawn__glow"></i></div>
   <div id="vg-wake-host"></div>
@@ -241,8 +258,10 @@ const isPlaying = (uri: string) => playingUri() === uri && shown().state !== "id
 
 function wallAlbums(): WallAlbum[] {
   const on = state.wall ?? [];
-  const have = new Set(on.map((a) => a.uri));
-  return [...on, ...state.pending.filter((p) => !have.has(p.album.uri)).map((p) => p.album)];
+  // A pin a moment old hangs where the store will put it (alphabetical), so nothing jumps when it answers.
+  let out: WallAlbum[] = [...on];
+  for (const p of state.pending) out = hangBack(out, p.album);
+  return out;
 }
 
 function coverTile(a: WallAlbum): string {
@@ -251,6 +270,7 @@ function coverTile(a: WallAlbum): string {
   return `<button class="vg-cover${fresh ? " is-fresh" : ""}" type="button" data-nav data-key="a:${esc(a.uri)}" data-play="${esc(a.uri)}"
       aria-label="${esc(a.title)} – ${esc(a.artist)}"${isPlaying(a.uri) ? " data-playing" : ""}>
     ${art(a.cover, a.title)}
+    ${isNy(state.found[a.uri], new Date()) ? `<span class="bk-ny" aria-label="Ny">Ny!</span>` : ""}
     <span class="vg-cover__cap" data-detail="${esc(a.uri)}"><b>${esc(a.title)}</b><small>${esc(a.artist)}</small></span>
     <span class="vg-cover__now" aria-hidden="true">${I.eq}</span>
   </button>`;
@@ -268,15 +288,21 @@ function renderWall(): void {
   keepFocus(grid, () => {
     grid.innerHTML = albums.map(coverTile).join("") +
       (tile
-        ? `<button class="vg-ghost" type="button" data-nav data-key="ghost" data-open-search>${I.plus}<span>Finn mer å feste</span></button>`
-        : `<button class="vg-ghost vg-ghost--pill" type="button" data-nav data-key="ghost" data-open-search>${I.plus}<span>Finn mer å feste</span></button>`) +
+        ? `<button class="vg-ghost bk-ghost" type="button" data-nav data-key="ghost" data-open-shop>${SHOP_ICON}<span>Finn flere plater i Platebutikken</span></button>`
+        : `<button class="vg-ghost vg-ghost--pill bk-ghost" type="button" data-nav data-key="ghost" data-open-shop>${SHOP_ICON}<span>Finn flere plater i Platebutikken</span><kbd>B</kbd></button>`) +
       (state.wall && !albums.length
-        ? `<p class="vg-empty">Veggen er tom ennå. Søk etter noe du liker, og fest det her.</p>`
+        ? `<p class="vg-empty">Veggen er tom ennå. Gå i Platebutikken og ta med deg noe du liker hjem.</p>`
         : "");
   });
   // Under the palette the hanging motion would play where she cannot see it: keep it for
   // the redraw when the palette closes.
   if (!state.open) state.fresh.clear();
+  paintCount();
+}
+
+/** "Du eier N plater", in the header (and the shop's). */
+function paintCount(): void {
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-count]"))) el.innerHTML = countHtml();
 }
 addEventListener("resize", () => { if (columnsNow() !== wallColumns) renderWall(); });
 
@@ -377,101 +403,58 @@ function recentTile(): string {
 }
 
 /**
- * "Topplista · Pop": the server's list (server/chart.ts), a sleeve per place with its number
- * on it. Enter plays (a record from the top, a song's record from that song), F hangs the
- * record on her wall, I is its page, O reads it. Just the list: nothing says what is new or
- * which way anything moved. With no list there is no row.
+ * "Topplista · Pop" (server/chart.ts) and the playlist rows lived on her wall until 0.9.22;
+ * they are crates in Platebutikken now (butikk.ts). The tiles are still made here, from the
+ * same answers, so a record's page knows what it was shown and the shop has its crates.
  */
 let topTiles: ChartTile[] = [];
-function chartRow(): string {
-  topTiles = chartTiles(state.chart, wallAlbums());
-  if (!topTiles.length) return "";
-  return `<section class="vg-sec vg-sec--chart" data-section="top" aria-labelledby="vg-h-top">
-    <div class="vg-chart__head"><h2 class="vg-h" id="vg-h-top">Topplista · Pop</h2>
-      <p class="vg-chart__hint"><kbd>Enter</kbd> spill<span aria-hidden="true"> · </span><kbd>F</kbd> fest på veggen</p></div>
-    <div class="vg-charts">${topTiles.map((t, i) => {
-      // Her wall's own copy when it hangs there: that one has the track list for its page.
-      byUri.set(t.album.uri, { kind: "album", album: albumOnWall(wallAlbums(), t.album) });
-      return `<button class="vg-chart" type="button" data-nav data-key="${esc(t.key)}" data-top="${i}" data-play="${esc(t.album.uri)}"
-          aria-label="Nummer ${t.place}: ${esc(t.title)} – ${esc(t.sub)}${t.pinned ? ". På veggen" : ""}"${!t.from && isPlaying(t.album.uri) ? " data-playing" : ""}>
-        <span class="vg-chart__art">${art(t.album.cover, t.album.title, "small")}<span class="vg-chart__n" aria-hidden="true">${t.place}</span>${t.pinned ? `<span class="vg-chart__on" aria-hidden="true">${I.check}</span>` : ""}</span>
-        <span class="vg-chart__name" data-detail="${esc(t.album.uri)}">${esc(t.title)}</span>
-        <span class="vg-chart__by">${esc(t.sub)}</span></button>`;
-    }).join("")}</div></section>`;
-}
-
 /** Enter on a place: the record from the top, or the song's record from that song. */
 function playTop(i: number): void {
   const t = topTiles[i];
   if (t) play(t.album.uri, t.from);
 }
 
-/** F on a place, or the button on its page: the record goes on her wall, as from search. */
+/** The button on a chart record's page: the record goes on her wall, as from the shop. */
 function pinTop(t: ChartTile | undefined): void {
   if (!t) return;
   if (t.pinned) { toastLine("Den henger på veggen"); return; }
-  pin(t.album);
+  pin(t.album, "Topplista");
   renderLower();
   toastLine("Festet på veggen");
 }
 
-/** The list changes a few times a day at most, and never under her: see recentChanged. */
-let topStale = false;
-const inTop = () => !!(document.activeElement as HTMLElement | null)?.closest(".vg-sec--chart:not(.vg-sec--pl)");
+/** The list changes a few times a day at most; an open shop keeps her place when it does. */
 async function refreshChart(): Promise<void> {
   const c = await api.chart();
-  if (!c) return; // unreachable: the row she has stays
+  if (!c) return; // unreachable: the crate she has stays
   const before = chartShape(topTiles);
   state.chart = c;
-  if (chartShape(chartTiles(c, wallAlbums())) === before) return;
-  if (inTop()) topStale = true; else renderLower();
+  topTiles = chartTiles(c, wallAlbums());
+  if (chartShape(topTiles) !== before) shopListsChanged();
 }
 
-/**
- * "Spillelister": a row per playlist a parent chose (server/playlists.ts), headed with the
- * playlist's name, a sleeve per album as in Topplista but with no place on it: a playlist is
- * not a ranking. Enter plays the record from the top, F hangs it on her wall, I is its page,
- * O reads it. A row with nothing on it is not drawn.
- */
+/** "Spillelister" (server/playlists.ts): a crate each in the shop, under the parent's name for the row. */
 let plShelves: PlaylistShelf[] = [];
 const plTile = (uri: string): PlaylistTile | undefined => {
-  for (const s of plShelves) { const t = s.tiles.find((x) => x.album.uri === uri); if (t) return t; }
+  for (const sh of plShelves) { const t = sh.tiles.find((x) => x.album.uri === uri); if (t) return t; }
   return undefined;
 };
-function playlistRows(): string {
-  plShelves = playlistShelves(state.playlists, wallAlbums());
-  return plShelves.map((s, si) => `<div class="vg-lower__row"><section class="vg-sec vg-sec--chart vg-sec--pl" data-section="pl:${esc(s.uri)}" aria-labelledby="vg-h-pl-${si}">
-    <div class="vg-chart__head"><h2 class="vg-h" id="vg-h-pl-${si}">${esc(s.name)}</h2></div>
-    <div class="vg-charts">${s.tiles.map((t) => {
-      // Her wall's own copy when it hangs there: that one has the track list for its page.
-      byUri.set(t.album.uri, { kind: "album", album: albumOnWall(wallAlbums(), t.album) });
-      return `<button class="vg-chart" type="button" data-nav data-key="${esc(t.key)}" data-pl="${esc(t.album.uri)}" data-play="${esc(t.album.uri)}"
-          aria-label="${esc(t.album.title)} – ${esc(t.album.artist)}${t.pinned ? ". På veggen" : ""}"${isPlaying(t.album.uri) ? " data-playing" : ""}>
-        <span class="vg-chart__art">${art(t.album.cover, t.album.title, "small")}${t.pinned ? `<span class="vg-chart__on" aria-hidden="true">${I.check}</span>` : ""}</span>
-        <span class="vg-chart__name" data-detail="${esc(t.album.uri)}">${esc(t.album.title)}</span>
-        <span class="vg-chart__by">${esc(t.album.artist)}</span></button>`;
-    }).join("")}</div></section></div>`).join("");
-}
-
-/** F on a sleeve in a playlist row, or the button on its page: the record goes on her wall. */
+/** The button on a playlist record's page: the record goes on her wall. */
 function pinRowAlbum(t: { album: SearchAlbum; pinned: boolean } | undefined): void {
   if (!t) return;
   if (t.pinned) { toastLine("Den henger på veggen"); return; }
-  pin(t.album);
+  pin(t.album, plShelves.find((sh) => sh.tiles.some((x) => x.album.uri === t.album.uri))?.name);
   renderLower();
   toastLine("Festet på veggen");
 }
 
-/** The lists change a few times a day at most, and never under her: see recentChanged. */
-let plStale = false;
-const inPl = () => !!(document.activeElement as HTMLElement | null)?.closest(".vg-sec--pl");
 async function refreshPlaylists(): Promise<void> {
   const rows = await api.playlists();
-  if (!rows) return; // unreachable: the rows she has stay
+  if (!rows) return; // unreachable: the crates she has stay
   const before = playlistShape(plShelves);
   state.playlists = rows;
-  if (playlistShape(playlistShelves(rows, wallAlbums())) === before) return;
-  if (inPl()) plStale = true; else renderLower();
+  plShelves = playlistShelves(rows, wallAlbums());
+  if (playlistShape(plShelves) !== before) shopListsChanged();
 }
 
 /**
@@ -570,6 +553,147 @@ async function openDoor(): Promise<void> {
   location.assign(KORARTI);
 }
 
+// ── Min topp 10: her own chart (store/top10.ts) ──────────────────────
+let topStale10 = false;
+const inTop10 = () => !!(document.activeElement as HTMLElement | null)?.closest(".vg-sec--top10");
+/** The record she just took out of her list, while Z still puts it back. */
+let topUndo: { uri: string; place: number; until: number } | null = null;
+const topPlace = (uri: string): number | null => { const i = state.top10.indexOf(uri); return i < 0 ? null : i + 1; };
+
+function topAlbums(): WallAlbum[] {
+  const w = wallAlbums();
+  return state.top10.map((u) => w.find((a) => a.uri === u)).filter((a): a is WallAlbum => !!a);
+}
+
+/**
+ * "Min topp 10": up to ten of her records, number 1 her favourite, each with a big place on it
+ * like Topplista's in the shop. Enter plays, R moves a record up, Shift+← → move it, X or Delete
+ * take it out. With nothing on it, one line says how a record gets there.
+ */
+function top10Tile(): string {
+  const list = topAlbums();
+  return `<section class="vg-sec vg-sec--top10" data-section="top10" aria-labelledby="vg-h-top10">
+    <div class="vg-top10__head"><h2 class="vg-h" id="vg-h-top10">Min topp 10</h2>${list.length
+      ? `<p class="vg-top10__hint"><kbd>R</kbd>flytt opp · <kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd>flytt · <kbd>X</kbd>ta ut</p>` : ""}</div>
+    ${list.length ? `<div class="vg-top10s" data-top10-row>${list.map((a, i) => {
+      byUri.set(a.uri, { kind: "album", album: a });
+      return `<button class="vg-top10" type="button" data-nav data-key="t10:${esc(a.uri)}" data-play="${esc(a.uri)}" data-top10="${esc(a.uri)}"
+          aria-label="Nummer ${i + 1}: ${esc(a.title)} – ${esc(a.artist)}"${isPlaying(a.uri) ? " data-playing" : ""}>
+        <span class="vg-top10__art">${art(a.cover, a.title, "small")}<span class="vg-top10__n" aria-hidden="true">${i + 1}</span></span>
+        <span class="vg-top10__name" data-detail="${esc(a.uri)}">${esc(a.title)}</span><span class="vg-top10__by">${esc(a.artist)}</span></button>`;
+    }).join("")}</div>`
+      : `<p class="vg-top10__empty">Hvilke plater er best? Trykk <kbd>R</kbd> på en plate for å sette den på din topp 10.</p>`}
+  </section>`;
+}
+
+/** Her list changed here: drawn at once, celebrated when number 1 is new, kept by the server a moment later. */
+function setTop(list: string[], focusUri?: string): void {
+  const was1 = state.top10[0];
+  state.top10 = list.slice(0, TOP_MAX);
+  const inRow = inTop10();
+  renderLower();
+  if (focusUri && inRow) focus(lower.querySelector<HTMLElement>(`[data-key="${CSS.escape(`t10:${focusUri}`)}"]`));
+  if (state.top10[0] && state.top10[0] !== was1) newNumberOne();
+  if (sheet?.kind === "detail") renderSheet();
+  void api.setTop10(state.top10).then((kept) => {
+    if (kept && kept.join("|") !== state.top10.join("|")) { state.top10 = kept; renderLower(); }
+  });
+}
+
+function newNumberOne(): void {
+  BS.wake();
+  BS.crown();
+  lower.querySelector(".vg-top10:first-child .vg-top10__n")?.classList.add("is-crowned");
+  document.querySelector(".vg-ny-one")?.remove();
+  const el = document.createElement("div");
+  el.className = "vg-ny-one";
+  el.setAttribute("role", "status");
+  el.textContent = "Ny nummer 1!";
+  vg().append(el);
+  setTimeout(() => el.remove(), 1900);
+}
+
+/** R: into her list at the bottom, or one place up. */
+function rank(uri: string): void {
+  if (!wallAlbums().some((a) => a.uri === uri)) return;
+  const r = rankUp(state.top10, uri);
+  if (r.full) { toastLine("Topp 10 er full. Ta ut en plate først med X"); return; }
+  if (r.list.join("|") === state.top10.join("|")) { toastLine("Den er nummer 1 på din topp 10!"); return; }
+  setTop(r.list, uri);
+  const p = r.list.indexOf(uri) + 1;
+  if (p !== 1) toastLine(`Nr. ${p} på din topp 10`);
+}
+
+function moveTop(uri: string, by: number): void {
+  const l = rankMove(state.top10, uri, by);
+  if (l.join("|") !== state.top10.join("|")) setTop(l, uri);
+}
+
+function removeTop(uri: string): void {
+  const place = state.top10.indexOf(uri);
+  if (place < 0) return;
+  const next = state.top10[place + 1] ?? state.top10[place - 1];
+  topUndo = { uri, place, until: Date.now() + UNDO_MS };
+  setTop(rankOut(state.top10, uri));
+  focus((next ? lower.querySelector<HTMLElement>(`[data-key="${CSS.escape(`t10:${next}`)}"]`) : null) ?? coverOf(uri) ?? firstOnWall());
+  toastLine("Tatt ut av topp 10. Trykk Z for å sette den tilbake", UNDO_MS);
+}
+
+function putTopBack(): boolean {
+  if (!topUndo || Date.now() > topUndo.until) return false;
+  const { uri, place } = topUndo;
+  topUndo = null;
+  document.querySelector(".vg-toast")?.remove();
+  setTop(rankBack(state.top10, uri, place));
+  focus(lower.querySelector<HTMLElement>(`[data-key="${CSS.escape(`t10:${uri}`)}"]`));
+  return true;
+}
+
+async function refreshTop10(): Promise<void> {
+  const t = await api.top10();
+  if (!t || t.join("|") === state.top10.join("|")) return;
+  state.top10 = t;
+  if (inTop10()) topStale10 = true; else renderLower();
+}
+
+/** A drag in the row (a finger or the mouse): the record goes where it is let go. */
+{
+  let drag: { uri: string; el: HTMLElement; x: number; moved: boolean; id: number } | null = null;
+  const slotAt = (x: number) => {
+    const tiles = Array.from(lower.querySelectorAll<HTMLElement>(".vg-top10"));
+    let i = tiles.findIndex((t) => { const r = t.getBoundingClientRect(); return x < r.left + r.width / 2; });
+    if (i < 0) i = tiles.length;
+    return { tiles, i };
+  };
+  lower.addEventListener("pointerdown", (e) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>(".vg-top10");
+    if (!el || e.button !== 0) return;
+    drag = { uri: el.dataset.top10!, el, x: e.clientX, moved: false, id: e.pointerId };
+  });
+  lower.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved && Math.abs(e.clientX - drag.x) < 12) return;
+    if (!drag.moved) { drag.moved = true; drag.el.classList.add("is-dragging"); drag.el.setPointerCapture(e.pointerId); }
+    const { tiles, i } = slotAt(e.clientX);
+    tiles.forEach((t, j) => t.classList.toggle("is-drop-before", j === i && t !== drag!.el));
+  });
+  const end = (e: PointerEvent) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    d.el.classList.remove("is-dragging");
+    if (!d.moved) return;
+    const { tiles, i } = slotAt(e.clientX);
+    tiles.forEach((t) => t.classList.remove("is-drop-before"));
+    const from = state.top10.indexOf(d.uri);
+    const to = i > from ? i - 1 : i;
+    // The click that ends a drag does not also play the record.
+    addEventListener("click", (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });
+    if (to !== from) moveTop(d.uri, to - from);
+  };
+  lower.addEventListener("pointerup", end);
+  lower.addEventListener("pointercancel", (e) => { if (drag && e.pointerId === drag.id) { drag.el.classList.remove("is-dragging"); drag = null; } });
+}
+
 /** The rows a parent filled. A row with nothing in it is not drawn at all — never an empty box. */
 function renderLower(): void {
   const { radio, podcast, audiobook } = state.shelves;
@@ -579,18 +703,16 @@ function renderLower(): void {
   const row = (...secs: string[]) => { const on = secs.filter(Boolean); return on.length ? `<div class="vg-lower__row">${on.join("")}</div>` : ""; };
   keepFocus(lower, () => {
     // Mine sanger first, straight under her wall, where she sees the hearts she gave.
-    lower.innerHTML = row(songsTile(), doorTile()) + ownTiles() +
+    lower.innerHTML = row(songsTile(), doorTile()) + row(top10Tile()) + ownTiles() +
       row(recentTile(), radio.length ? `<section class="vg-sec vg-sec--radio" data-section="radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
-      row(chartRow()) + playlistRows() +
       (listening.length ? `<section class="vg-sec vg-sec--listen" data-section="listen" aria-labelledby="vg-h-listen">
         <h2 class="vg-h" id="vg-h-listen">${podcast.length && audiobook.length ? "Hørespill, podkast og bøker" : podcast.length ? "Hørespill og podkast" : "Lydbøker"}</h2>
         <div class="vg-listens">${listening.map(listenTile).join("")}</div></section>` : "");
   });
   lower.hidden = false;
   recentStale = false;
-  topStale = false;
-  plStale = false;
+  topStale10 = false;
 }
 
 /**
@@ -603,7 +725,7 @@ function recentChanged(): void {
   if (recentRecords(historyItems).map((a) => a.uri).join("|") === recentShape) return;
   if (inRecent()) recentStale = true; else renderLower();
 }
-home.addEventListener("focusin", () => { if ((recentStale && !inRecent()) || (topStale && !inTop()) || (plStale && !inPl())) renderLower(); });
+home.addEventListener("focusin", () => { if ((recentStale && !inRecent()) || (topStale10 && !inTop10())) renderLower(); });
 
 // ── now playing ──────────────────────────────────────────────────────
 const shown = (): NowPlaying => (state.hope && Date.now() < state.hope.until ? state.hope.np : state.np);
@@ -781,14 +903,15 @@ document.addEventListener("pointerdown", (e) => {
   track.addEventListener("pointercancel", up);
 });
 
-/** Pinning from the palette: on the wall at once, and in the store a moment later. */
-function pin(r: SearchAlbum): void {
+/** Pinning from the palette (or a record's page): on the wall at once, and in the store a moment later. */
+function pin(r: SearchAlbum, from?: string): void {
   if (r.pinned) return;
   r.pinned = true;
   state.pending.push({ album: r, at: Date.now() });
   state.fresh.add(r.uri);
+  state.found[r.uri] = { at: new Date().toISOString(), from: from ?? null, known: true };
   renderWall();
-  void api.pin(r.uri).then((ok) => {
+  void api.pin(r.uri, from).then((ok) => {
     if (!ok) {
       // Refused or lost: it quietly is not there. She is never told why.
       r.pinned = false;
@@ -800,6 +923,31 @@ function pin(r: SearchAlbum): void {
     }
     for (const wait of [1500, 5000, 15000]) setTimeout(() => void refreshWall(), wait);
   });
+}
+
+/** "Ny!" and the stories, from the server (store/found.ts). The wall redraws only if a sticker changed. */
+async function refreshFound(): Promise<void> {
+  const f = await api.found();
+  if (!f) return;
+  const now = new Date();
+  const ny = (m: Record<string, api.Found>) => Object.keys(m).filter((u) => isNy(m[u], now)).sort().join("|");
+  // A pin a moment old keeps its local story until the server has it.
+  const merged = { ...f };
+  for (const p of state.pending) if (!merged[p.album.uri] && state.found[p.album.uri]) merged[p.album.uri] = state.found[p.album.uri];
+  const changed = ny(merged) !== ny(state.found);
+  state.found = merged;
+  if (changed) renderWall();
+}
+
+/** Platebutikken's host (butikk.ts): what the shop may ask of her wall. */
+function hangFromShop(a: SearchAlbum, from: string): void {
+  a.pinned = true;
+  byUri.set(a.uri, { kind: "album", album: a });
+  state.pending.push({ album: a, at: Date.now() });
+  state.found[a.uri] = { at: new Date().toISOString(), from, known: true };
+  renderWall();
+  renderLower();
+  for (const w of [1500, 5000, 15000]) setTimeout(() => { void refreshWall(); void refreshFound(); }, w);
 }
 
 async function refreshWall(): Promise<void> {
@@ -849,6 +997,8 @@ function takeRecordDown(uri: string): void {
     if (undo?.album.uri !== uri) return;
     state.wall = (state.wall ?? []).filter((a) => a.uri !== uri);
     state.pending = state.pending.filter((p) => p.album.uri !== uri);
+    state.top10 = rankOut(state.top10, uri);
+    delete state.found[uri];
     renderWall();
     renderLower();
     focus((t.focus ? coverOf(t.focus) : null) ?? firstOnWall());
@@ -1287,8 +1437,12 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank]");
   if (!t) return;
+  if (t.dataset.openShop !== undefined) return goShop(() => openShop());
+  if (t.dataset.openCards !== undefined) return goShop(() => openCards());
+  if (t.dataset.card) { const a = t.dataset.card; return goShop(() => openCards(a, true)); }
+  if (t.dataset.rank) return rank(t.dataset.rank);
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
   if (t.dataset.wakeSrc !== undefined) return chooseWake({ source: t.dataset.wakeSrc || null });
@@ -1333,7 +1487,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.artist) return openArtist(t.dataset.artist);
   if (t.dataset.pin) {
     const r = [...state.results, ...(state.artistView?.albums ?? [])].find((x) => x.uri === t.dataset.pin);
-    if (r) { keepSearch(state.q); pin(r); renderResults(); }
+    if (r) { keepSearch(state.q); pin(r, api.FROM_SEARCH); renderResults(); }
     return;
   }
   if (t.dataset.top !== undefined) return playTop(Number(t.dataset.top));
@@ -1384,6 +1538,7 @@ document.addEventListener("keydown", (e) => {
   herInput();
   if (alarmKey(e)) return;
   if (spillOpen()) return spillKey(e);
+  if (shopOpen()) return shopKey(e);
   if (state.open) return paletteKey(e);
   if (temaOpen) return temaKey(e);
   if (sheet) return sheetKey(e);
@@ -1403,24 +1558,31 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openSheet({ kind: "now" }); return; }
-  if (e.key === "k" || e.key === "K") { e.preventDefault(); openSheet({ kind: "clock" }); return; }
+  // K: Samlekort (the card just filled, if its line is still up). B: Platebutikken.
+  if (e.key === "k" || e.key === "K") { e.preventDefault(); goShop(() => { if (!openToastCard()) openCards(); }); return; }
+  if (e.key === "b" || e.key === "B") { e.preventDefault(); goShop(() => backToShop()); return; }
+  if (e.key === "r" || e.key === "R") {
+    const uri = (document.activeElement as HTMLElement | null)?.dataset.play;
+    if (uri && onWall(uri)) { e.preventDefault(); rank(uri); }
+    return;
+  }
+  // In "Min topp 10": Shift+← → move the record, X or Delete take it out.
+  {
+    const t10 = (document.activeElement as HTMLElement | null)?.dataset.top10;
+    if (t10 && e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); moveTop(t10, e.key === "ArrowLeft" ? -1 : 1); return; }
+    if (t10 && (e.key === "x" || e.key === "X" || e.key === "Delete")) { e.preventDefault(); removeTop(t10); return; }
+  }
   if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
   if (e.key === "h" || e.key === "H") { e.preventDefault(); openHistory(); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
   // Backspace on a sleeve takes it down; Z hangs the last one up again while its line stands.
   if (e.key === "Backspace") {
     const key = (document.activeElement as HTMLElement | null)?.dataset.key;
+    if (key?.startsWith("t10:")) { e.preventDefault(); removeTop(key.slice(4)); return; }
     if (key?.startsWith("a:")) { e.preventDefault(); takeRecordDown(key.slice(2)); }
     return;
   }
-  if (e.key === "z" || e.key === "Z") { e.preventDefault(); hangUp(); return; }
-  // F on a place in Topplista hangs that record on her wall.
-  if (e.key === "f" || e.key === "F") {
-    const d = (document.activeElement as HTMLElement | null)?.dataset;
-    if (d?.top !== undefined) { e.preventDefault(); pinTop(topTiles[Number(d.top)]); }
-    else if (d?.pl) { e.preventDefault(); pinRowAlbum(plTile(d.pl)); }
-    return;
-  }
+  if (e.key === "z" || e.key === "Z") { e.preventDefault(); if (!putTopBack()) hangUp(); return; }
   if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
   if (e.key === "o" || e.key === "O") { e.preventDefault(); readAloud(); return; }
   if ((plan || wx || note) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
@@ -1609,7 +1771,7 @@ const restPin = new URLSearchParams(location.search).get("hvile");
 
 function checkRest(): void {
   if (restPin === "drift" || restPin === "lytt") return setRest(restPin);
-  const busy = restBusy({ palette: state.open, tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
+  const busy = restBusy({ palette: state.open || shopOpen(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
   setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
 }
 
@@ -1757,14 +1919,35 @@ function albumActions(a: WallAlbum): string {
     return topTiles.some((t) => t.album.uri === a.uri && !t.pinned) || plShelves.some((s) => s.tiles.some((t) => t.album.uri === a.uri && !t.pinned))
       ? `<div class="vg-acts"><button class="vg-act" type="button" data-nav data-key="s:pin" data-pin-top="${esc(a.uri)}">${I.plus}<span>Fest på veggen</span></button></div>` : "";
   }
+  const place = topPlace(a.uri);
+  const topBtn = `<button class="vg-act vg-act--top" type="button" data-nav data-key="s:rank" data-rank="${esc(a.uri)}">${I.podium}<span>${place
+    ? place === 1 ? "Nummer <b>1</b> på din topp 10" : `Nr. <b>${place}</b> på din topp 10 · flytt opp` : "Sett på min topp 10"}</span><kbd>R</kbd></button>`;
   const on = shelfOf(state.own, a.uri);
   const chips = state.own.map((s) => `<button class="vg-act" type="button" data-nav data-key="s:shelf:${s.id}" data-shelf-place="${s.id}" aria-pressed="${s.id === on}">${s.id === on ? I.check : I.shelf}<span>${esc(s.name)}</span></button>`).join("")
     + (state.own.length < state.ownMax ? `<button class="vg-act" type="button" data-nav data-key="s:newshelf" data-shelf-new>${I.plus}<span>Ny hylle</span></button>` : "");
   return `<div class="vg-acts vg-acts--shelves" role="group" aria-label="Hylle"><span class="vg-acts__h">Hylle</span>${chips}</div>
   <div class="vg-acts">
+    ${topBtn}
     <button class="vg-act" type="button" data-nav data-key="s:send" data-send="${esc(a.uri)}">${I.send}<span>Send til lillebror</span></button>
     <button class="vg-act" type="button" data-nav data-key="s:down" data-take-down="${esc(a.uri)}">${I.down}<span>Ta ned fra veggen</span><kbd>⌫</kbd></button>
   </div>`;
+}
+
+/**
+ * Where she found a record, and its artist's card: on its page, under the title. The card
+ * opens the binder at that artist (K).
+ */
+function storyBlock(a: WallAlbum): string {
+  const st = storyLine(state.found[a.uri]);
+  const c = cardFor(a.artist);
+  const total = c ? c.total ?? c.set.length : 0;
+  return `<p class="bk-story${st.found ? "" : " bk-story--old"}">${st.found ? I.bag : I.disc}<span>${esc(st.text)}</span></p>
+    ${c ? `<button class="bk-minicard" type="button" data-nav data-key="s:card" data-card="${esc(c.artist)}">
+      <span class="bk-minicard__art" data-minicard>${cardHtml(c, true)}</span>
+      <span class="bk-minicard__txt"><small>Samlekort nr. ${c.nr}</small><b>${esc(c.artist)}</b>
+        <span class="bk-prog"><i style="width:${total ? (c.have / total) * 100 : 100}%"></i></span>
+        <small>${esc(cardCount(c))}</small></span>
+      <kbd>K</kbd></button>` : ""}`;
 }
 
 /**
@@ -1873,11 +2056,13 @@ function renderSheet(): void {
     if (it.kind === "album") {
       const a = it.album;
       const n = a.tracks?.length ?? 0;
-      body = `<div class="vg-sheet__art">${art(a.cover, a.title)}</div>
+      const mine = onWall(a.uri);
+      body = `<div class="vg-sheet__art">${art(a.cover, a.title)}${mine && isNy(state.found[a.uri], new Date()) ? `<span class="bk-ny bk-ny--big" aria-label="Ny">Ny!</span>` : ""}</div>
         <div class="vg-sheet__main">
           <p class="vg-sheet__kind">Album${a.year ? ` · ${a.year}` : ""}${n ? ` · ${n} spor` : ""}</p>
           <h2 class="vg-sheet__h">${esc(a.title)}</h2>
           <p class="vg-sheet__sub">${esc(a.artist)}</p>
+          ${mine ? storyBlock(a) : ""}
           <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(a.uri)}" data-sheet-first>${I.play}<span>${verb}</span></button>${readButton()}</div>
           ${albumActions(a)}
           ${moreFromButton(a)}
@@ -1906,6 +2091,8 @@ function renderSheet(): void {
   });
   paintVolume();
   markTracks();
+  const mini = sheetHost.querySelector<HTMLElement>("[data-card]");
+  if (mini) { const c = cardFor(mini.dataset.card!); if (c) void paintCard(mini, c); }
   if (sheet.kind === "clock") applyKlokke(klokke);
   lyrShape = "";
   paintLyrics();
@@ -1931,7 +2118,7 @@ function sheetKey(e: KeyboardEvent): void {
     if (sheet.view === want) closeSheet(); else { sheet = { kind: "day", view: want }; renderSheet(); sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus(); }
     return;
   }
-  if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "k" || e.key === "K") && sheet?.kind === "clock") || ((e.key === "h" || e.key === "H") && sheet?.kind === "history")) {
+  if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "h" || e.key === "H") && sheet?.kind === "history")) {
     e.preventDefault(); closeSheet(); return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1943,6 +2130,14 @@ function sheetKey(e: KeyboardEvent): void {
   if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
   if (e.key === "o" || e.key === "O") { e.preventDefault(); readAloud(); return; }
   if (e.key === "Backspace" && sheet?.kind === "detail" && onWall(sheet.uri)) { e.preventDefault(); takeRecordDown(sheet.uri); return; }
+  // R: her top 10, from the record's own page. K: its artist's card.
+  if ((e.key === "r" || e.key === "R") && sheet?.kind === "detail" && onWall(sheet.uri)) { e.preventDefault(); rank(sheet.uri); return; }
+  if ((e.key === "k" || e.key === "K") && sheet?.kind === "detail") {
+    const it = byUri.get(sheet.uri);
+    const c = it?.kind === "album" && onWall(sheet.uri) ? cardFor(it.album.artist) : null;
+    if (c) { e.preventDefault(); closeSheet(); openCards(c.artist, true); }
+    return;
+  }
   // Y, not T: T is the theme on the wall, and one key must not mean two things.
   if ((e.key === "y" || e.key === "Y") && sheet?.kind === "now") { e.preventDefault(); toggleLyrics(); return; }
   const cur = document.activeElement as HTMLElement | null;
@@ -2440,6 +2635,47 @@ spillHost.addEventListener("click", (e) => { spillClick(e); });
 spillHost.addEventListener("submit", (e) => spillSubmit(e));
 sheetHost.addEventListener("submit", (e) => { if ((e.target as HTMLElement).matches("[data-shelf-form]")) { e.preventDefault(); void saveShelf(); } });
 
+// ── Platebutikken and Samlekort (butikk.ts) ──────────────────────────
+/** Into the shop or the binder: a sheet or the palette closes first, and her place is kept for the way back. */
+function goShop(open: () => void): void {
+  if (spillOpen() || temaOpen) return;
+  if (sheet) closeSheet();
+  if (state.open) closePalette();
+  const k = (document.activeElement as HTMLElement | null)?.dataset.key;
+  if (k && home.contains(document.activeElement)) state.returnTo = k;
+  open();
+}
+
+initShop({
+  wall: wallAlbums,
+  chart: () => topTiles,
+  shelves: () => plShelves,
+  found: (uri) => state.found[uri],
+  topPlace,
+  play(it: CrateItem) {
+    byUri.set(it.album.uri, { kind: "album", album: albumOnWall(wallAlbums(), it.album) });
+    play(it.album.uri, it.from);
+  },
+  togglePause,
+  volume: (by) => setStep(by),
+  pin: (a, from) => api.pin(a.uri, from),
+  hang: hangFromShop,
+  grid,
+  coverOf,
+  setInert(on) { home.inert = on; dock.inert = on; },
+  backToWall(uri) {
+    const el = (uri ? coverOf(uri) : null) ?? (state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]`) : null) ?? firstOnWall();
+    el?.focus({ preventScroll: !!uri });
+    if (!uri) el?.scrollIntoView({ block: "nearest" });
+  },
+  openRecord: (uri) => openSheet({ kind: "detail", uri }),
+  async moreFrom(a) {
+    const r = await api.albumArtist(a.uri);
+    return r.artist ? { name: r.artist.name, albums: r.albums } : null;
+  },
+  cardsChanged() { if (sheet?.kind === "detail") renderSheet(); },
+}, document.getElementById("vg-shop-host")!);
+
 /** A line that says something and goes again, over the wall. */
 function toastLine(text: string, ms = toastMs(text)): void {
   document.querySelector(".vg-toast")?.remove();
@@ -2758,7 +2994,9 @@ void (async () => {
     if (cfg && cfg.ceiling > 0) state.step = Math.max(1, Math.round((cfg.start / cfg.ceiling) * api.VOLUME_STEPS));
   }
 
-  const [w, s] = await Promise.all([api.wall(), api.shelves()]);
+  const [w, s, f, t10] = await Promise.all([api.wall(), api.shelves(), api.found(), api.top10()]);
+  if (f) state.found = f;
+  if (t10) state.top10 = t10;
   // null (unreachable) is not an empty wall: no "Veggen er tom" for a server that is restarting.
   state.wall = w;
   if (!w) setTimeout(() => void refreshWall(), 3000);
@@ -2771,7 +3009,9 @@ void (async () => {
 
   setInterval(() => { if (!document.hidden) void poll(); }, 2500);
   setInterval(() => { if (!document.hidden) tick(); }, 1000);
-  setInterval(() => { if (!document.hidden) void refreshWall(); }, 60_000);
+  setInterval(() => { if (!document.hidden) { void refreshWall(); void refreshFound(); void refreshTop10(); } }, 60_000);
+  void refreshCards();
+  setInterval(() => { if (!document.hidden && !shopOpen()) void refreshCards(); }, 15 * 60_000);
   void refreshHistory();
   setInterval(() => { if (!document.hidden) void refreshHistory(); }, 60_000);
   void refreshOwn();
@@ -2797,4 +3037,8 @@ void (async () => {
   // Review hooks for the parent and for screenshots: ?q= opens search with a query.
   const q = new URLSearchParams(location.search).get("q");
   if (q !== null) { state.q = q; openPalette(); queueSearch(); }
+  // ?vis=butikk or ?vis=samlekort opens the shop or the binder, for screenshots.
+  const vis = new URLSearchParams(location.search).get("vis");
+  if (vis === "butikk") setTimeout(() => openShop(), 600);
+  if (vis === "samlekort") setTimeout(() => openCards(), 600);
 })();
