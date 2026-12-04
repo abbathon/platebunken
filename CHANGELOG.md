@@ -5,6 +5,61 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.22] — 2026-12-04
+
+### Added
+- **Platebutikken** (B on her wall, her kiosk only): a record shop, the approved prototype made
+  real. Topplista (its places, "Nr. 1 på Topplista") and each playlist row (under the parent's
+  row name) are crates down the side; "Mer av <artist>" (A) opens a crate of that artist.
+  ← → browse, ↑ ↓ change crate, a tap of Enter plays (as on her wall), K Samlekort, Esc/H/B
+  home; the mouse, the wheel and a swipe work on the rack. The shop remembers its crate and
+  place (in the browser). Data is the existing `/api/chart` and `/api/playlists`, gated as before.
+- **Ta med hjem**: hold F, Enter or Space (or the button) for 0.8 s and the record goes on her
+  wall through `/api/pin` (same gate, same admit rules). Only after the server's yes does the
+  sleeve fly onto the wall, the wall make room, a short synthesised thump and chime sound and a
+  "Ny!" sticker go on; a refusal is a soft "no" and nothing moves. A record she owns says "På
+  veggen din". After landing, B or "Tilbake til butikken" returns to the same crate and place.
+  `prefers-reduced-motion`: a cut instead of a flight.
+- **"Ny!" and the story.** A record pinned in the last 7 days wears "Ny!" on her wall; its page
+  says "Funnet 4. desember i <crate>" ("på Topplista", "i kassa med <artist>", "Funnet i søk",
+  "På veggen din fra før"). `/api/pin` takes an optional `from` (a string of at most 40
+  characters with no control characters, else 400 and nothing is pinned). Kept in a
+  `profile_setting` row (`wall.found`: uri → time and place), at most 400, pruned to her wall and
+  when she takes a record down. `GET /api/found`, her profile only (403 otherwise); the pin's own
+  `approved_at` when there is no story.
+- **Samlekort** (K): every artist with a record on her wall is a card, "Nr. N" in the order she
+  got them, framed in a saturated colour from the cover (brown and olive kept quiet), with
+  "2 av 9 plater" and discs; a full set turns gold. A binder of six cards a page (the page turns
+  at the edge, PageUp/PageDown too); a card's page shows the set, hers in colour with a ✓, the
+  rest grey with "Finn meg!" (Enter finds it in the shop in a "Mer av" crate; F "Finn flere").
+  Taking a record home fills its card with a sparkle and a "Nytt samlekort!" line.
+  `GET /api/cards`, her profile only (403 otherwise): a set is the artist's **albums** only
+  (MA's `album_type` "album", or unclassified; no singles, EPs, compilations, live records,
+  soundtracks), through her gate (explicit filter in every copy, block list with album blocks,
+  no artwork), one per title, at most 12, her own records by the artist always in it.
+- **Min topp 10**: her own chart, a row under Mine sanger with big place badges. R on a record
+  puts it in at the bottom, again moves it up; in the row Shift+← → move it, X/Delete/Backspace
+  take it out (Z puts it back), a drag reorders. A new number 1 says "Ny nummer 1!" with a short
+  sound. The shop says "Nr. 3 på din topp 10" on a record she owns. Kept in a `profile_setting`
+  row (`wall.top10`), only records on her wall, at most 10, pruned when one comes down.
+  `GET/POST /api/top10`, her profile only.
+- In Home Assistant, on the wall's device: **Samlekort** (`sensor.<wall slug>_samlekort`: the
+  number of cards; attributes `cards` [{nr, artist, owned, total, full}] at most 40, names at
+  most 40 characters, `full_sets`, `newest` {artist, at}) and **Min topp 10**
+  (`sensor.<wall slug>_min_topp_10`: her number 1 as "Title — Artist"; attributes `items`
+  [{place, title, artist}]). From her wall and the kept card sets only: HA never makes Music
+  Assistant be asked. Retained, on change, at most once a minute, like Topplista.
+
+### Changed
+- **Her wall is hers**: Topplista and the playlist rows moved off the wall into Platebutikken.
+  The header has "Du eier N plater", Samlekort (K) and Platebutikken (B); the search button
+  says just "Søk" to make room. "Finn mer å feste" is "Finn flere plater i Platebutikken" and
+  opens the shop (still a tile, or a small button when the last row is full).
+- **K** is Samlekort. The clock sheet is still the clock button (and the alarm's).
+- A record pinned a moment ago hangs in its alphabetical place at once.
+- The album lookup's one lane (`albumLookup.ts`) also carries Samlekort's
+  `music/artists/artist_albums`, so it never sits in MA beside a lookup.
+
 ## [0.9.21] — 2026-12-04
 
 ### Added
