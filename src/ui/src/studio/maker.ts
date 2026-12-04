@@ -19,6 +19,9 @@ import { samplePads, type PadKit } from "./synth.ts";
 import { chop, decodeTape, render, CHOP_SECONDS, type Slice } from "./chop.ts";
 import { DEFAULT_BPM, Pattern, STEPS, Take, estimateBpm, quantize, stepSeconds, type TakeEvent } from "./pattern.ts";
 import { createTrackPlayer, type LoadedTrack } from "./playback.ts";
+import { toneAdopter } from "./tone-context.ts";
+
+const adoptTone = toneAdopter();
 
 const TAPE_URL = "ws://127.0.0.1:8786";
 const TAPE_TIMEOUT_MS = 4000;
@@ -109,8 +112,8 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
   // Tone wraps the engine's AudioContext in a Context of its own, with a ticker (a worker and
   // timers) that runs until it is disposed. One is made each time the studio is turned on, so
   // this one is kept, and `stop()` disposes it: the old one never ticks on behind the new.
-  Tone.setContext(engine.ctx);
-  const toneCtx = Tone.getContext();
+  // The first time, the context Tone made on import is disposed too (tone-context.ts).
+  const toneCtx = adoptTone(Tone, engine.ctx);
   // Less lookahead than Tone's default, so a hit added just before its step is not missed.
   toneCtx.lookAhead = 0.05;
   const transport = Tone.getTransport();
