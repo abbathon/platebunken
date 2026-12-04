@@ -249,6 +249,21 @@ test("at most 24 sleeves on a row", async (t) => {
   assert.equal(rows(await call("/api/playlists", { profile: SIS }))[0].items.length, ROW_ALBUMS);
 });
 
+test("one record a parent blocked (pb block album) leaves every row and Mer fra; the artist's other records stay", async (t) => {
+  const { db, call } = await serve(t);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/202", "qobuz://playlist/101"]);
+  await call("/api/playlists", { profile: SIS });
+  block(db, { kind: "album", artist: "Artist3x", title: "Title3x", uri: "qobuz://album/3" });
+  const r = await call("/api/playlists", { profile: SIS });
+  assert.deepEqual(shape(r), [["Lista Tox", "8"], ["Lista Enx", "1,4"]]);
+  assert.ok(!r.text.includes("Title3x"));
+  // Mer fra: album 40 is listed for album 1; blocked, it is not listed, and album 1 still is on the row.
+  assert.deepEqual((await call("/api/search/artist?album=" + encodeURIComponent("qobuz://album/1"), { profile: SIS })).json.results.map((a: { uri: string }) => a.uri), ["qobuz://album/40"]);
+  block(db, { kind: "album", artist: "Artist40x", title: "Title40x", uri: null });
+  assert.deepEqual((await call("/api/search/artist?album=" + encodeURIComponent("qobuz://album/1"), { profile: SIS })).json.results, []);
+  assert.deepEqual(shape(await call("/api/playlists", { profile: SIS }))[1], ["Lista Enx", "1,4"]);
+});
+
 test("Mer fra: the artist of a record she may see, listed through her gate", async (t) => {
   const { db, call, asked } = await serve(t);
   setWallPlaylists(db, SIS, ["qobuz://playlist/101"]);

@@ -121,3 +121,60 @@ export function blockList(db: DatabaseSync): BlockList {
     },
   };
 }
+
+/** `<provider>://album/<id>`: `qobuz://album/0060254728`, `library://album/7`. */
+const ALBUM_URI = /^[a-z0-9_-]+:\/\/album\/[^\s/]+$/;
+
+/** An album's name as the block list matches it, looked up by uri: the store first, then Music Assistant. */
+export type AlbumNamer = (uri: string) => Promise<{ artist: string; title: string } | null>;
+
+const describe = (b: Block) => b.kind === "artist" ? `artist  ${b.artist}` : `album   ${b.artist} — ${b.title}${b.uri ? `  (${b.uri})` : ""}`;
+
+/**
+ * `pb block [list | album <uri> | album "<artist>" "<title>"]` and `pb unblock album …`, as a
+ * function the tests can call. The same `block()` /admin's Uke page uses, so the record is
+ * hidden for both children everywhere the block list is read: search, Topplista, Spillelister,
+ * Mer fra, the wall and the play gate. Matching is by folded artist and title, so every copy of
+ * the record goes with the one the parent saw. `name` is asked only for a uri; a parent whose
+ * Music Assistant is away can give the artist and title instead.
+ */
+export async function blockCommand(
+  db: DatabaseSync, verb: "block" | "unblock", args: readonly string[], name: AlbumNamer,
+): Promise<{ ok: boolean; message: string }> {
+  const [what = "list", ...rest] = args;
+  if (verb === "block" && (what === "list" || what === "show")) {
+    const all = blocks(db);
+    return { ok: true, message: all.length ? `blocked for both children:\n${all.map((b) => `  ${describe(b)}`).join("\n")}` : "nothing is blocked" };
+  }
+  if (what !== "album") return { ok: false, message: verb === "block" ? `Use pb block list, pb block album <uri> or pb block album "<artist>" "<title>".` : `Use pb unblock album <uri> or pb unblock album "<artist>" "<title>".` };
+  const [first, second] = rest;
+  if (!first) return { ok: false, message: `${verb} album needs an album uri (qobuz://album/<id>).` };
+  let uri: string | null = null;
+  let named: { artist: string; title: string } | null = null;
+  if (ALBUM_URI.test(first) && rest.length === 1) {
+    uri = first;
+    if (verb === "unblock") {
+      // The block made from this uri, whatever the record is called today.
+      const b = blocks(db).find((x) => x.kind === "album" && x.uri === uri);
+      if (b) return { ok: unblock(db, "album", b.key), message: `no longer blocked: ${b.artist} — ${b.title}` };
+    }
+    named = await name(uri);
+    if (!named) return { ok: false, message: `Found no album ${uri}, in the store or in Music Assistant.` };
+  } else if (rest.length === 2) {
+    named = { artist: first, title: second! };
+  } else {
+    return { ok: false, message: `"${first}" is not an album uri (provider://album/id).` };
+  }
+  if (verb === "unblock") {
+    const key = albumKey(named.artist, named.title);
+    return unblock(db, "album", key)
+      ? { ok: true, message: `no longer blocked: ${named.artist} — ${named.title}` }
+      : { ok: false, message: `${named.artist} — ${named.title} is not blocked.` };
+  }
+  try {
+    const b = block(db, { kind: "album", artist: named.artist, title: named.title, uri });
+    return { ok: true, message: `blocked for both children: ${b.artist} — ${b.title}\nundo: pb unblock album ${b.uri ?? `"${b.artist}" "${b.title}"`}` };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+}
