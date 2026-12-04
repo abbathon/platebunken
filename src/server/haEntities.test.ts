@@ -303,3 +303,66 @@ test("the wall's lists for HA: what her page is shown, through her gate, from th
   const named = await wallListStates(db, getProfile(db, "kid_b")!, walls as never);
   assert.equal(JSON.parse(named.playlists).rows[0].name, "Kveldsmusikk");
 });
+
+import { HA_CARDS_MAX, cardsHaState, top10HaState } from "./haEntities.ts";
+import * as crateStore from "../store/crate.ts";
+import { pin } from "../store/profiles.ts";
+import { setTop10 } from "../store/top10.ts";
+
+test("discovery: Samlekort and Min topp 10 are sensors on a wall's device only, each on its own topic", () => {
+  const wall = Object.fromEntries(profileComponents("platebunken_kid_b", "kid_b", { sleep: true, lists: true })) as Record<string, Cmp>;
+  const t = topics("kid_b");
+  assert.deepEqual([wall.platebunken_kid_b_cards.p, wall.platebunken_kid_b_cards.name, wall.platebunken_kid_b_cards.state_topic, wall.platebunken_kid_b_cards.json_attributes_topic],
+    ["sensor", "Samlekort", t.cards, t.cards]);
+  assert.deepEqual([wall.platebunken_kid_b_top10.p, wall.platebunken_kid_b_top10.name, wall.platebunken_kid_b_top10.state_topic],
+    ["sensor", "Min topp 10", t.top10]);
+  assert.equal(wall.platebunken_kid_b_cards.command_topic, undefined);
+  assert.deepEqual(Object.keys(byKey(false)).filter((k) => k.endsWith("_cards") || k.endsWith("_top10")), []);
+});
+
+test("Samlekort's state: the cards, owned of each set (null while unknown), full sets, the newest; well under 16 KB at worst", () => {
+  assert.deepEqual(JSON.parse(cardsHaState([])), { count: 0, full_sets: 0, newest: null, cards: [] });
+  const s = JSON.parse(cardsHaState([
+    { nr: 1, artist: "Artist A", at: "2026-11-01T10:00:00.000Z", have: 2, total: 9, full: false },
+    { nr: 2, artist: "Artist B", at: "2026-12-03T10:00:00.000Z", have: 1, total: 1, full: true },
+    { nr: 3, artist: "Artist C", at: "2026-11-20T10:00:00.000Z", have: 1, total: null, full: false },
+  ]));
+  assert.equal(s.count, 3);
+  assert.equal(s.full_sets, 1);
+  assert.deepEqual(s.newest, { artist: "Artist B", at: "2026-12-03T10:00:00.000Z" });
+  assert.deepEqual(s.cards[2], { nr: 3, artist: "Artist C", owned: 1, total: null, full: false });
+  const long = "y".repeat(500);
+  const worst = cardsHaState(Array.from({ length: 400 }, (_, i) => ({ nr: i + 1, artist: long, at: "2026-12-03T10:00:00.000Z", have: 12, total: 12, full: true })));
+  const w = JSON.parse(worst);
+  assert.equal(w.count, 400);
+  assert.equal(w.cards.length, HA_CARDS_MAX);
+  assert.ok(w.cards[0].artist.length <= 40);
+  assert.ok(Buffer.byteLength(worst) < 8_000, `${Buffer.byteLength(worst)} bytes`);
+});
+
+test("Min topp 10's state: her number 1 as Title — Artist, unknown when empty, ten places", () => {
+  assert.deepEqual(JSON.parse(top10HaState([])), { top: null, items: [] });
+  const s = JSON.parse(top10HaState(Array.from({ length: 12 }, (_, i) => ({ title: `Plate ${i + 1}`, artist: `Artist ${i + 1}` }))));
+  assert.equal(s.top, "Plate 1 — Artist 1");
+  assert.equal(s.items.length, 10);
+  assert.deepEqual(s.items[9], { place: 10, title: "Plate 10", artist: "Artist 10" });
+});
+
+test("the wall's cards and top 10 for HA: from her wall and the kept sets only, MA never asked", async () => {
+  forgetSearches();
+  const db = openStore(":memory:");
+  createProfile(db, { id: "kid_b", label: "Kid B", gate: "open-with-review", text: true, search: true });
+  for (const n of [1, 2]) {
+    crateStore.upsertAlbum(db, { uri: `qobuz://album/${n}`, provider: "qobuz", itemId: `${n}`, artist: `Artist${n}x`, title: `Title${n}x`, explicit: false, coverProxyId: "p" });
+    crateStore.setTracks(db, `qobuz://album/${n}`, [{ n: 1, title: "One" }]);
+    pin(db, "kid_b", `qobuz://album/${n}`);
+  }
+  setTop10(db, "kid_b", ["qobuz://album/2", "qobuz://album/1"]);
+  const never = () => { throw new Error("MA must not be asked for HA"); };
+  const walls = { chart: { list: never, peek: () => null }, playlists: { lists: never, peek: () => [] }, cards: { peek: () => undefined } };
+  const s = await wallListStates(db, getProfile(db, "kid_b")!, walls as never);
+  const c = JSON.parse(s.cards);
+  assert.equal(c.count, 2);
+  assert.deepEqual(c.cards[0], { nr: 1, artist: "Artist1x", owned: 1, total: null, full: false });
+  assert.equal(JSON.parse(s.top10).top, "Title2x — Artist2x");
+});
