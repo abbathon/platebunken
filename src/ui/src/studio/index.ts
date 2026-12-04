@@ -15,7 +15,7 @@ import { StudioEngine } from "./engine.ts";
 import { studioConnection, type StudioConnection } from "./connection.ts";
 import { ActivityReporter } from "./activity.ts";
 import { PAD_MAP, roleOf, withKnobModes, type MidiDevice, type StudioEvent } from "./midi.ts";
-import { MIC_HOLD_MS, micHold, openMic, pickMic, type InputDevice } from "./mic.ts";
+import { gameClaim, openMic, pickMic, type InputDevice } from "./mic.ts";
 import { createMonitorClient, type MonitorClient, type MonitorFacts } from "./monitor.ts";
 import { setExtraSource } from "../visualiser.ts";
 import { loadSamples } from "./samples.ts";
@@ -68,15 +68,7 @@ export const studioActive = (): boolean => reporter?.active ?? false;
 
 let lastActive = false;
 
-/**
- * "Plata venter" is running: the record plays while he plays and waits when he stops. Every
- * report says so, and between reports a heartbeat does (he may sit still for a long time, and
- * the server lets a game it has not heard from go: studio.ts, GAME_HOLD_MS).
- */
-let waitGame = false;
-let waitBeat: ReturnType<typeof setInterval> | null = null;
-
-const sendActivity = (body: { playing?: boolean; game?: string }): void => {
+const sendActivity = (body: { playing?: boolean; game?: string; run?: string }): void => {
   void fetch("/api/studio/activity", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -90,13 +82,21 @@ const sendActivity = (body: { playing?: boolean; game?: string }): void => {
  * A game is listening through the microphone: the record waits until it ends (mic.ts). The
  * browser's echo cancellation does not hear the record, so it must not be in the room.
  */
-const listening = micHold({ send: sendActivity });
+const listening = gameClaim("mic", { send: sendActivity });
+
+/**
+ * "Plata venter" is running: the record plays while he plays and waits when he stops. Every
+ * report says so, and between reports a heartbeat does (he may sit still for a long time, and
+ * the server lets a game it has not heard from go: studio.ts, GAME_HOLD_MS).
+ */
+const waiting = gameClaim("venter", { send: sendActivity });
 
 /** Fire and forget, like every speaker call: the child never waits on the server. */
 function report(playing: boolean): void {
   // While a game listens he counts as playing whatever his hands do: an "idle" between two
   // pad hits must not start the record under the microphone.
-  sendActivity(listening.on ? { playing: true, game: "mic" } : waitGame ? { playing, game: "venter" } : { playing });
+  sendActivity(listening.run ? { playing: true, game: "mic", run: listening.run }
+    : waiting.run ? { playing, game: "venter", run: waiting.run } : { playing });
   if (playing !== lastActive) {
     lastActive = playing;
     for (const fn of activityListeners) fn(playing);
@@ -202,14 +202,10 @@ function hostFor(ui: GameUi): GameHost | null {
     },
     lightRestore: () => post("/api/studio/light", { restore: true }),
     waitGame(on) {
-      waitGame = on;
-      if (waitBeat) { clearInterval(waitBeat); waitBeat = null; }
-      if (on) {
-        // Said at once, so the record waits from the start if he is not playing yet.
-        sendActivity({ playing: studioActive(), game: "venter" });
-        // No `playing`: this only keeps the game's claim alive, it is not a report about him.
-        waitBeat = setInterval(() => sendActivity({ game: "venter" }), MIC_HOLD_MS);
-      } else sendActivity({ playing: false, game: "none" });
+      // Said at once, so the record waits from the start if he is not playing yet; then a
+      // heartbeat that keeps the claim alive and says nothing about him (mic.ts, gameClaim).
+      if (on) waiting.start(studioActive());
+      else waiting.stop();
     },
     listen,
     devices: () => devices,
@@ -384,6 +380,9 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     // Stopping the connection lets go of every held key, through `handle`, so the screen's
     // held keys are released too; the engine is still there to hear it.
     stopGame();
+    // A game ends its own claims; these only make sure no claim outlives the studio.
+    waiting.stop();
+    listening.stop();
     navigator.mediaDevices?.removeEventListener?.("devicechange", checkMic);
     if (premiereTimer) { clearInterval(premiereTimer); premiereTimer = null; }
     conn?.stop();

@@ -9,7 +9,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MIC_HOLD_MS, micConstraints, micHold, openMic, pickMic, type InputDevice, type MicDeps } from "./mic.ts";
+import { MIC_HOLD_MS, gameClaim, micConstraints, openMic, pickMic, type InputDevice, type MicDeps } from "./mic.ts";
 
 const input = (label: string, deviceId = label.toLowerCase().replace(/\W+/g, "-")): InputDevice => ({ kind: "audioinput", label, deviceId });
 
@@ -175,8 +175,10 @@ test("stopping twice lets go once", async () => {
 test("while a game listens the server is told so, at once and again and again, and then that it is over", () => {
   const sent: unknown[] = [];
   let tick: (() => void) | null = null, every = 0;
-  const hold = micHold({
+  let n = 0;
+  const hold = gameClaim("mic", {
     send: (b) => sent.push(b),
+    newRun: () => `run-${++n}`,
     setInterval: (fn, ms) => { tick = fn; every = ms; return 7; },
     clearInterval: (id) => { assert.equal(id, 7); tick = null; },
   });
@@ -184,13 +186,42 @@ test("while a game listens the server is told so, at once and again and again, a
   assert.deepEqual(sent, [], "nothing to end");
   hold.start();
   hold.start();
-  assert.deepEqual(sent, [{ playing: true, game: "mic" }]);
+  assert.deepEqual(sent, [{ playing: true, game: "mic", run: "run-1" }]);
   assert.equal(hold.on, true);
+  assert.equal(hold.run, "run-1");
   assert.equal(every, MIC_HOLD_MS);
   tick!();
-  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[1], { playing: true, game: "mic", run: "run-1" }, "a microphone game counts as him playing");
   hold.stop();
-  assert.deepEqual(sent[2], { playing: false, game: "none" });
+  assert.deepEqual(sent[2], { playing: false, game: "none", run: "run-1" }, "the end names the run it ends");
   assert.equal(tick, null);
   assert.equal(hold.on, false);
+  assert.equal(hold.run, null);
+});
+
+test("every game run has its own id, so the server can drop a late claim from one that is over", () => {
+  const sent: { run?: string }[] = [];
+  let n = 0;
+  const hold = gameClaim("mic", { send: (b) => sent.push(b), newRun: () => `run-${++n}`, setInterval: () => 1, clearInterval: () => {} });
+  hold.start(); hold.stop(); hold.start(); hold.stop();
+  assert.deepEqual(sent.map((b) => b.run), ["run-1", "run-1", "run-2", "run-2"]);
+});
+
+test("Plata venter's claim says whether he is playing at the start, and its heartbeat says nothing about him", () => {
+  const sent: unknown[] = [];
+  let tick: (() => void) | null = null;
+  const hold = gameClaim("venter", { send: (b) => sent.push(b), newRun: () => "r", setInterval: (fn) => { tick = fn; return 1; }, clearInterval: () => { tick = null; } });
+  hold.start(false);
+  assert.deepEqual(sent[0], { playing: false, game: "venter", run: "r" });
+  tick!();
+  assert.deepEqual(sent[1], { game: "venter", run: "r" }, "a heartbeat, not a report");
+  hold.stop();
+  assert.deepEqual(sent[2], { playing: false, game: "none", run: "r" });
+});
+
+test("a run id is short and unguessable enough by default", () => {
+  const hold = gameClaim("mic", { send: () => {}, setInterval: () => 1, clearInterval: () => {} });
+  hold.start();
+  assert.match(hold.run ?? "", /^[\w-]{8,64}$/);
+  hold.stop();
 });

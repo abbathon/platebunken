@@ -12,7 +12,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GAME_HOLD_MS, IDLE_TIMEOUT_MS, WAIT_CHECK_MS, createGameHold, createRecordGuard, duckedLevel, type GuardDeps, type GuardMode, type Pending } from "./studio.ts";
+import { GAME_HOLD_MS, IDLE_TIMEOUT_MS, WAIT_CHECK_MS, createGameHold, createRecordGuard, duckedLevel, studioActivity, type GuardDeps, type GuardMode, type Pending } from "./studio.ts";
 import type { StudioRecordMode } from "./settings.ts";
 
 function clock() {
@@ -323,4 +323,131 @@ test("a game that listens through the microphone still pauses the record while i
   r.guard.reset();                     // the game ended
   await r.guard.idle();
   assert.deepEqual(r.calls, ["pause", "resume"]);
+});
+
+/* ── a game's claim changing the mode under a guard that is already acting ─────── */
+
+test("a microphone game started while he is already playing still pauses the record", async () => {
+  // He hit a pad (mix: nothing to do), then started Gjøk before the page said he was idle.
+  const r = rig({ mode: "mix" });
+  await r.report(true);
+  r.settings.mode = "pause";           // the "quiet" claim
+  r.guard.reevaluate();
+  await r.report(true);                // the claim's own report: he counts as playing
+  assert.deepEqual(r.calls, ["pause"], "the record is not left in the room with the microphone");
+});
+
+test("a microphone game started while the record is ducked pauses it, and gives the volume back", async () => {
+  const r = rig({ mode: "duck", volume: 40 });
+  await r.report(true);
+  r.settings.mode = "pause";
+  r.guard.reevaluate();
+  await r.guard.idle();
+  assert.deepEqual(r.calls, ["volume 20", "volume 40", "pause"]);
+  r.settings.mode = "duck";
+  r.guard.reset();                     // the game ended
+  await r.guard.idle();
+  assert.deepEqual(r.calls, ["volume 20", "volume 40", "pause", "resume"]);
+  assert.equal(r.stored(), null);
+});
+
+test("Plata venter started while the parent's pause holds the record lets it play while he plays", async () => {
+  const r = rig({ mode: "pause" });
+  await r.report(true);
+  assert.deepEqual(r.calls, ["pause"]);
+  r.settings.mode = "wait";
+  r.guard.reevaluate();
+  await r.guard.idle();
+  assert.deepEqual(r.calls, ["pause", "resume"], "he is playing: the record plays");
+  await r.report(false);
+  assert.deepEqual(r.calls, ["pause", "resume", "pause"], "he stopped: it waits");
+});
+
+test("Plata venter started while the record is ducked and he is idle: it waits at full volume", async () => {
+  const r = rig({ mode: "duck", volume: 40 });
+  await r.report(true);
+  await r.report(false);
+  await r.report(true);
+  r.calls.length = 0;
+  await r.report(false);                // back to full
+  await r.report(true);                 // ducked again
+  r.guard.activity(false);              // stops ...
+  r.settings.mode = "wait";             // ... just as the game's claim arrives
+  r.guard.reevaluate();
+  await r.guard.idle();
+  assert.equal(r.player.state, "paused");
+  assert.equal(r.player.volume, 40, "never left ducked under the pause");
+});
+
+test("reevaluate with nothing held and nothing playing does nothing", async () => {
+  const r = rig({ mode: "mix" });
+  r.settings.mode = "pause";
+  r.guard.reevaluate();
+  await r.guard.idle();
+  assert.deepEqual(r.calls, []);
+});
+
+/* ── the activity route's decisions (studioActivity) ──────────────────────── */
+
+function routeRig(parents: StudioRecordMode = "mix", games: string[] = ["venter", "gjok"]) {
+  const hold = createGameHold();
+  const log: string[] = [];
+  const guard = {
+    activity: (p: boolean) => log.push(`activity ${p}`),
+    reset: () => log.push("reset"),
+    reevaluate: () => log.push("reevaluate"),
+  };
+  let now = 1000;
+  const send = (p: Record<string, unknown>) => studioActivity(p, { hold, guard, games, micGames: ["gjok"], canPlay: true, parents, now });
+  return { hold, log, send, mode: () => hold.mode(parents, now), tick: (ms: number) => { now += ms; } };
+}
+
+test("a game's claim that changes the mode makes the guard look again, once", () => {
+  const r = routeRig("mix");
+  r.send({ playing: true, game: "mic", run: "a" });
+  assert.deepEqual(r.log, ["reevaluate", "activity true"]);
+  assert.equal(r.mode(), "pause");
+  r.send({ playing: true, game: "mic", run: "a" });       // the heartbeat: same mode
+  assert.deepEqual(r.log, ["reevaluate", "activity true", "activity true"]);
+});
+
+test("a late heartbeat from a game that has ended is dropped, whole", () => {
+  const r = routeRig("duck");
+  r.send({ playing: true, game: "mic", run: "a" });
+  r.send({ playing: false, game: "none", run: "a" });
+  assert.deepEqual(r.log.slice(-1), ["reset"]);
+  r.log.length = 0;
+  r.send({ playing: true, game: "mic", run: "a" });       // sent before the end, arrived after
+  r.send({ game: "venter", run: "a" });
+  assert.deepEqual(r.log, [], "no claim, and no report that he plays");
+  assert.equal(r.mode(), "duck", "the parent's mode is back");
+  r.send({ playing: true, game: "mic", run: "b" });       // the next run is heard
+  assert.equal(r.mode(), "pause");
+});
+
+test("Plata venter's heartbeat renews the claim and is not a report", () => {
+  const r = routeRig("mix");
+  r.send({ playing: false, game: "venter", run: "v" });
+  assert.deepEqual(r.log, ["reevaluate", "activity false"]);
+  r.tick(GAME_HOLD_MS - 1);
+  r.send({ game: "venter", run: "v" });
+  r.tick(GAME_HOLD_MS - 1);
+  assert.equal(r.mode(), "wait");
+  assert.deepEqual(r.log, ["reevaluate", "activity false"]);
+});
+
+test("a game the parent did not switch on claims nothing; a plain report is just a report", () => {
+  const r = routeRig("mix", []);
+  r.send({ playing: true, game: "mic", run: "a" });
+  r.send({ playing: false, game: "venter", run: "b" });
+  r.send({ playing: true });
+  assert.equal(r.mode(), "mix");
+  assert.deepEqual(r.log, ["activity true", "activity false", "activity true"]);
+});
+
+test("the finished runs remembered are bounded", () => {
+  const hold = createGameHold();
+  for (let i = 0; i < 1000; i++) hold.release(`r${i}`);
+  assert.equal(hold.finished("r999"), true);
+  assert.equal(hold.finished("r0"), false, "the oldest are forgotten");
 });

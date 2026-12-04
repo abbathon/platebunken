@@ -82,6 +82,12 @@ export interface RecordGuard {
   activity(playing: boolean): void;
   /** Put the record back now, e.g. because the studio settings changed. */
   reset(): void;
+  /**
+   * The mode changed under a guard that may already be acting (a game's claim began): undo
+   * what was done under the old mode, then do what the new one says for where he is now —
+   * playing or not. Without it, a guard already `active` would never act on the new mode.
+   */
+  reevaluate(): void;
   /** At boot: undo what the last run left behind. */
   recover(p: Pending | null): void;
   /** Resolves when every queued command has run. For tests and for shutdown. */
@@ -108,13 +114,65 @@ export const GAME_HOLD_MS = 15_000;
  */
 export function createGameHold() {
   let until = 0, kind: "quiet" | "wait" = "quiet";
+  /** Runs the page said were over, oldest first; bounded, it only has to outlast a late request. */
+  const finished = new Set<string>();
   return {
     /** `quiet`: paused while the game runs (the microphone). `wait`: paused while he is not playing. */
     claim(k: "quiet" | "wait", now: number): void { kind = k; until = now + GAME_HOLD_MS; },
-    release(): void { until = 0; },
+    /** The game is over. Anything still arriving from `run` is late and is dropped. */
+    release(run?: string | null): void {
+      until = 0;
+      if (!run) return;
+      finished.add(run);
+      if (finished.size > FINISHED_RUNS) finished.delete(finished.values().next().value!);
+    },
+    finished: (run: string): boolean => finished.has(run),
     mode: (parents: StudioRecordMode, now: number): GuardMode =>
       now >= until ? parents : kind === "wait" ? "wait" : "pause",
   };
+}
+export type GameHold = ReturnType<typeof createGameHold>;
+
+/** How many ended game runs the server remembers, to drop their late claims. */
+const FINISHED_RUNS = 64;
+
+/**
+ * POST /api/studio/activity, decided (app.ts does the I/O). The body is the page's report
+ * (`playing`), a game's claim (`game`, with the `run` it belongs to), or both.
+ *
+ *   - Anything from a run the page has already ended is a request that was overtaken on the
+ *     way (the page does not wait for them): it is dropped whole, claim and report alike.
+ *   - `game: "none"` ends the run: the claim goes and the guard puts the record back.
+ *   - A claim counts only for a game the parent switched on: a page cannot pause the record by
+ *     naming one. A claim that changes what the guard should do makes it look again at once
+ *     (`reevaluate`), because a guard that is already acting would otherwise not notice.
+ *   - A game's heartbeat names the game and says nothing about his hands: it is not a report.
+ */
+export function studioActivity(
+  p: { playing?: unknown; game?: unknown; run?: unknown },
+  x: {
+    hold: GameHold;
+    guard: Pick<RecordGuard, "activity" | "reset" | "reevaluate">;
+    games: readonly string[];
+    micGames: readonly string[];
+    canPlay: boolean;
+    parents: StudioRecordMode;
+    now: number;
+  },
+): void {
+  const run = typeof p.run === "string" && /^[\w-]{1,64}$/.test(p.run) ? p.run : null;
+  if (run && x.hold.finished(run)) return;
+  if (p.game === "none") {
+    x.hold.release(run);
+    if (x.canPlay) x.guard.reset();
+    return;
+  }
+  const before = x.hold.mode(x.parents, x.now);
+  if (p.game === "venter" && x.games.includes("venter")) x.hold.claim("wait", x.now);
+  else if (p.game === "mic" && x.games.some((g) => x.micGames.includes(g))) x.hold.claim("quiet", x.now);
+  if (x.canPlay && x.hold.mode(x.parents, x.now) !== before) x.guard.reevaluate();
+  const heartbeat = p.playing === undefined && typeof p.game === "string";
+  if (x.canPlay && !heartbeat) x.guard.activity(p.playing === true);
 }
 
 /** The ducked volume: `percent` lower, rounded, never below zero. */
@@ -237,6 +295,14 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
       if (active) return;
       active = true;
       enqueue(enter);
+    },
+    reevaluate() {
+      enqueue(async () => {
+        await release();
+        if (pending) return;          // could not put it back: release retries; act after that
+        if (active) await enter();
+        else if (d.settings().mode === "wait") await leave();
+      });
     },
     reset() {
       cancel(timeout);
