@@ -6,6 +6,41 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased: v0.9.21
+
+Not tagged.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (one new CLI
+  verb, row names in an existing setting) and her wall's page.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none. Row names live
+  in the existing `wall.playlists` `profile_setting` row; album blocks in the existing `block`
+  table (kind `album`, as /admin has always written).
+- **Music Assistant:** nothing new from the server. `pb block album <uri>` asks
+  `music/item_by_uri` (read-only) once, and only when the parent runs it with a uri that is not
+  in the store.
+- **Home Assistant:** no new entity or topic. A named row's `name` attribute on the Spillelister
+  sensor is the parent's name instead of Qobuz's.
+- **After the deploy, without a sound:**
+  - `GET /api/playlists` with her profile answers 200 with the same rows and names as before
+    (no row has a name yet); with her brother's, 403.
+  - `docker compose exec platebunken pb profile <her profile id> --playlist list` lists the same
+    playlists as before, unchanged.
+  - `docker compose exec platebunken pb block list` lists the block list (/admin's blocks).
+  - her wall (kiosk-2) reloads with the new page: Mine sanger first under the wall.
+- **For the parent, any time after the deploy, no restart:**
+  - a row name: `pb profile <her profile id> --playlist name qobuz://playlist/<id> "Rolige sanger"`;
+    back to Qobuz's: `... --playlist name qobuz://playlist/<id> --clear`. Her wall shows it at
+    its next playlist refresh (ten minutes) or reload.
+  - hide one record whose cover is not for her: open it on Qobuz or in MA, take its uri, and
+    `docker compose exec platebunken pb block album qobuz://album/<id>`. It is gone from every
+    row, search and Mer fra on the next load, for both children; the artist's other records
+    stay. `pb unblock album qobuz://album/<id>` undoes it; it also shows in /admin → Uke if she
+    played it.
+- **Rollback:** the previous tag. Caveat: 0.9.20 does not read a named row (`{uri, name}`) and
+  would leave that playlist off her wall until it is added again. Before rolling back, run
+  `--playlist name <uri> --clear` for each named row (or re-add them after). Album blocks are
+  read by 0.9.20 as they are.
+
 ## v0.9.20
 
 Tagged 2026-12-04.

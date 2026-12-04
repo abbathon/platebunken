@@ -5,6 +5,33 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.21] — unreleased
+
+### Added
+- **Row names for Spillelister.** A parent can give a playlist's row its own name on her wall:
+  `pb profile <id> --playlist name <uri> "<name>"` (1–40 characters, trimmed, no control
+  characters); `--playlist name <uri> --clear` goes back to Qobuz's name. `--playlist list`
+  shows the name and the uri. `/api/playlists` and the Home Assistant Spillelister sensor use
+  the name. Kept in the same `wall.playlists` setting, a named row as `{uri, name}`; a list
+  with no names is written exactly as 0.9.20 wrote it, and 0.9.20's lists load as they are.
+- **`pb block album <uri>`** hides one record from both children everywhere the block list is
+  read (search, Topplista, Spillelister, Mer fra, her wall, the play gate), every copy of it
+  (matched by artist and title, as /admin's album block). The uri is looked up in the store,
+  else asked of Music Assistant (`music/item_by_uri`, read-only). `pb block album "<artist>"
+  "<title>"` works without MA; `pb block list` lists the block list; `pb unblock album <uri>`
+  (or by artist and title) is the undo. Until now an album could only be blocked from /admin's
+  Uke page, which lists only what she pinned or played, so a cover on a row she never touched
+  could not be reached.
+- **A heart in the now-playing bar** while a song from her wall plays: the same as J or the
+  heart on the now-playing page (aria-pressed). Not drawn when nothing plays, or for something
+  that cannot take a heart.
+
+### Changed
+- **Mine sanger** comes first under her wall, before Øv og lek and her own shelves.
+- **"Finn mer å feste"** is no longer a tile alone on a row of its own: when her wall's last
+  row is full, it is a small button at the wall's end; where the last row has room it is the
+  tile as before.
+
 ## [0.9.20] — 2026-12-04
 
 ### Added
