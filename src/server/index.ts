@@ -37,7 +37,12 @@ import { createCardSets } from "./cards.ts";
 import { createChartSource } from "./chart.ts";
 import { createPlaylistSource } from "./playlists.ts";
 import { createPlayGate } from "./playGate.ts";
-import { canPlay, closeMa, ma, restoreTarget, routeListensWith, target } from "./speaker.ts";
+import { canPlay, closeMa, ma, pause, play, playable, queueNow, restoreTarget, routeListensWith, target, volumeNow } from "./speaker.ts";
+import type { RadioRoom } from "./haRadio.ts";
+import type { ListenItem } from "./listenShelves.ts";
+import { nowFrom } from "./nowPlaying.ts";
+import { getProfile } from "../store/profiles.ts";
+import { shelves as chosenShelves } from "../store/shelves.ts";
 import { assignments, ownerOf, profileOfQueue } from "./assignments.ts";
 import { recordListen } from "../store/stats.ts";
 import { load as loadSettings, save as saveSettings } from "./settings.ts";
@@ -86,8 +91,42 @@ const playlists = createPlaylistSource(albums);
 const cards = createCardSets(albums);
 const server = createServer(createApp(db, { alarm, gate, sleep, chart, playlists, albums, cards, contract: () => contract }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
+/**
+ * "Radio" in HA (haRadio.ts): her wall's play path, the one `/api/speaker/play` takes for a
+ * station: the play gate, her own speaker, her room's ceiling, the play lane. The level is the
+ * room's as MA last reported it (never above the ceiling), else VOLUME_START.
+ */
+const maOrNull = async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } };
+const playerOf = (pid: string) => (pid === config.profile.id ? target() : loadSettings(db, pid).playerId ?? "");
+const radioRoom: RadioRoom = {
+  playerOf,
+  async mayStart(pid, uri) { const p = getProfile(db, pid); return !!p && gate.mayStart(p, uri); },
+  playable: (player) => playable(maConfigured(), player),
+  async play(pid, player, uri) {
+    const ceiling = ceilingFor(db, pid);
+    const v = volumeNow(player);
+    const level = v !== null && v > 0 ? Math.min(v, ceiling) : null;
+    // As blocks of the ceiling, so speaker.ts clamps it exactly as it clamps her wall's step.
+    await play({ uri, step: level ?? undefined, steps: level === null ? undefined : ceiling }, player, ceiling);
+  },
+  async pause(player) { await pause(player); },
+  now(player) { const n = nowFrom(queueNow(player), Date.now() / 1000); return { state: n.state, uri: n.uri }; },
+};
+/** Her radio shelf as MA named it; a changed shelf is named again in the background, once a minute at most. */
+const radioAsked = new Map<string, number>();
+const radioStations = (pid: string): ListenItem[] | null => {
+  const chosen = chosenShelves(db, pid);
+  if (!gate.shelves.isOf(pid, chosen) && Date.now() - (radioAsked.get(pid) ?? 0) > 60_000) {
+    radioAsked.set(pid, Date.now());
+    void maOrNull().then((c) => (c ? gate.shelves.get(pid, c, chosen) : null)).then(() => ha?.sync()).catch(() => {});
+  }
+  return gate.shelves.last(pid)?.radio ?? null;
+};
 const ha = config.mqtt.host
-  ? startHaBridge(db, alarm, config.mqtt, VERSION, { sleep, coverBase: maConfigured() ? config.ma.baseUrl : null, walls: { chart, playlists, cards } })
+  ? startHaBridge(db, alarm, config.mqtt, VERSION, {
+    sleep, coverBase: maConfigured() ? config.ma.baseUrl : null, walls: { chart, playlists, cards },
+    radio: { room: radioRoom, stations: (pid) => radioStations(pid) },
+  })
   : null;
 
 /**

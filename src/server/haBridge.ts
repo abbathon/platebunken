@@ -51,6 +51,10 @@ import { chartPlaylist } from "../store/chart.ts";
 import { wallPlaylists } from "../store/playlists.ts";
 import { crateAlphabetical, tracks as storedTracks } from "../store/crate.ts";
 import { connectMqtt, topicMatches, type MqttClient } from "./mqtt.ts";
+import { shelves as chosenShelves } from "../store/shelves.ts";
+import { chooseRadio, parseRadioCommand, radioComponent, radioOptions, radioState, radioTopics, type RadioRoom, type Station } from "./haRadio.ts";
+import type { ListenItem } from "./listenShelves.ts";
+import { weekHaState, weekState } from "./weekly.ts";
 
 export const STATUS_TOPIC = "platebunken/status";
 const HA_STATUS = "homeassistant/status";
@@ -75,7 +79,7 @@ export const hasSleepTimer = (p: Pick<Profile, "gate" | "text" | "search">): boo
  * The device-based discovery payload for one profile (HA docs: `dev`, `o` and `cmps` are required).
  * `sleep`: this profile's kiosk has the sleep timer.
  */
-export function discoveryPayload(profile: { id: string; label: string }, version: string, opts: { sleep?: boolean; lists?: boolean } = {}): Record<string, unknown> {
+export function discoveryPayload(profile: { id: string; label: string }, version: string, opts: { sleep?: boolean; lists?: boolean; radio?: readonly string[] | null } = {}): Record<string, unknown> {
   const id = objectId(profile.id);
   const b = base(profile.id);
   const state = `${b}/state`;
@@ -99,6 +103,7 @@ export function discoveryPayload(profile: { id: string; label: string }, version
       c("next", "sensor", "Neste vekking", { state_topic: state, value_template: "{{ value_json.next or None }}", device_class: "timestamp" }),
       c("event", "event", "Vekking", { state_topic: `${b}/event`, event_types: [...EVENTS] }),
       ...profileComponents(id, profile.id, { sleep: opts.sleep === true, lists: opts.lists === true }),
+      ...(opts.radio ? [radioComponent(id, profile.id, opts.radio)] : []),
     ]),
   };
 }
@@ -192,7 +197,16 @@ export interface HaHouse {
    * at: HA never makes Music Assistant be asked. Absent: no Topplista or Spillelister entities.
    */
   walls?: { chart: ChartSource; playlists: PlaylistSource; cards?: Pick<CardSets, "peek"> };
+  /**
+   * Her radio shelf as a select (haRadio.ts). `stations` is the shelf as Music Assistant last
+   * named it for exactly these uris, or null when it has not (it then asks MA in the background,
+   * at most once a minute). Absent: no Radio entity.
+   */
+  radio?: { room: RadioRoom; stations(profileId: string, uris: readonly string[]): ListenItem[] | null };
 }
+
+/** How often "Ukens musikk" is worked out again per profile. */
+const WEEK_EVERY_MS = 60_000;
 
 /** How often the wall's lists are judged again for HA: they change a few times a day. */
 const LISTS_EVERY_MS = 60_000;
@@ -231,6 +245,9 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
   const profiles = () => listProfiles(db);
   const healthConfig = `${cfg.prefix}/device/${HEALTH_ID}/config`;
   const listsAt = new Map<string, number>();
+  const weekAt = new Map<string, number>();
+  /** Each wall's Radio options as last announced: a command is checked against exactly these. */
+  const radios = new Map<string, Map<string, Station>>();
 
   /** Retained, and only when it is not what the broker already has from us. */
   function put(topic: string, payload: string): void {
@@ -242,6 +259,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
   function announce(): void {
     sent.clear(); // everything goes again, discovery first, so HA has it right after a restart
     listsAt.clear();
+    weekAt.clear();
     if (lastHealth) mqtt.publish(HEALTH_TOPIC, lastHealth, true);
     sync();
   }
@@ -255,6 +273,15 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     put(t.played, playedState(played));
     // Only a real address: HA would try to fetch anything else.
     if (played.last?.cover) put(t.cover, played.last.cover);
+    if (!(now - (weekAt.get(p.id) ?? -Infinity) < WEEK_EVERY_MS)) {
+      weekAt.set(p.id, now);
+      try { put(t.week, weekHaState(weekState(db, p, now, hasSleepTimer(p)))); } catch (e) { log(`${p.id} week: ${(e as Error).message}`); }
+    }
+    const radio = radios.get(p.id);
+    if (radio && house.radio) {
+      const player = house.radio.room.playerOf(p.id);
+      put(radioTopics(p.id).state, radioState(radio, player ? house.radio.room.now(player) : null));
+    }
     if (house.walls && hasSleepTimer(p) && !(now - (listsAt.get(p.id) ?? -Infinity) < LISTS_EVERY_MS)) {
       listsAt.set(p.id, now);
       void wallListStates(db, p, house.walls).then((s) => { if (!mqtt.connected) return; put(t.chart, s.chart); put(t.playlists, s.playlists); put(t.cards, s.cards); put(t.top10, s.top10); })
@@ -262,10 +289,27 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     }
   }
 
+  /**
+   * A wall's Radio options now (null: no select): her radio shelf as MA last named it. Kept,
+   * so a command is checked against what HA was given. A shelf the parent changed is named
+   * again in the background, and the device announced again with the new list when it is.
+   */
+  function radioFor(p: Profile): string[] | null {
+    if (!house.radio || !hasSleepTimer(p)) return null;
+    const uris = chosenShelves(db, p.id).radio;
+    const named = uris.length ? house.radio.stations(p.id, uris) ?? [] : [];
+    const { options, byOption } = radioOptions(named.filter((s) => s.kind === "radio"));
+    radios.set(p.id, byOption);
+    return options;
+  }
+
   function sync(now = Date.now()): void {
     if (!mqtt.connected) return;
     const all = profiles();
-    for (const p of all) put(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version, { sleep: hasSleepTimer(p), lists: hasSleepTimer(p) && !!house.walls })));
+    for (const p of all) {
+      const radio = radioFor(p);
+      put(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version, { sleep: hasSleepTimer(p), lists: hasSleepTimer(p) && !!house.walls, radio })));
+    }
     put(healthConfig, JSON.stringify(healthDiscoveryPayload(version)));
     for (const p of all) {
       put(`${base(p.id)}/state`, statePayload(alarmParent(db, p.id), alarm.view(p.id)));
@@ -297,10 +341,24 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     sync();
   }
 
+  /**
+   * A station chosen in HA: what tapping it on her wall does (haRadio.ts `chooseRadio`). Only an
+   * option of the list HA was given, only on a wall.
+   */
+  async function radioCommand(topic: string, payload: string): Promise<void> {
+    const c = parseRadioCommand(topic, payload);
+    const p = c ? profiles().find((x) => x.id === c.profileId) : undefined;
+    const list = p ? radios.get(p.id) : undefined;
+    if (!c || !p || !house.radio || !hasSleepTimer(p) || !list || (c.option !== "Av" && !list.has(c.option))) return log(`ignored ${topic}`);
+    const out = await chooseRadio(house.radio.room, p.id, list, c.option);
+    log(`radio ${p.id}: ${out}`);
+    sync();
+  }
+
   const mqtt: MqttClient = connectMqtt({
     host: cfg.host, port: cfg.port, username: cfg.username || undefined, password: cfg.password || undefined,
     clientId: "platebunken-server", statusTopic: STATUS_TOPIC,
-    subscriptions: ["platebunken/+/alarm/set/+", "platebunken/+/sleep/set/+", HA_STATUS],
+    subscriptions: ["platebunken/+/alarm/set/+", "platebunken/+/sleep/set/+", "platebunken/+/radio/set", HA_STATUS],
     onConnect: announce,
     onMessage(topic, payload) {
       // HA's birth message: it restarted and wants the devices again. A random pause, as its docs ask.
@@ -310,6 +368,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
       }
       if (topicMatches("platebunken/+/alarm/set/+", topic)) void command(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
       else if (topicMatches("platebunken/+/sleep/set/+", topic)) void sleepCommand(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
+      else if (topicMatches("platebunken/+/radio/set", topic)) void radioCommand(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
     },
   });
 
