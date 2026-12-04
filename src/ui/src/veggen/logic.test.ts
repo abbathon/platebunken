@@ -5,7 +5,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clock, duration, elapsedNow, lightAt, lightFor, lineFor, listeningOrder, matchesShelf, progressOf } from "./logic.ts";
+import { clock, duration, elapsedNow, ghostAsTile, gridColumns, lightAt, lightFor, lineFor, listeningOrder, matchesShelf, progressOf } from "./logic.ts";
 import type { ListenItem } from "./api.ts";
 
 const at = (h: number, m = 0) => new Date(2026, 10, 29, h, m);
@@ -788,4 +788,21 @@ test("Spillelister: redrawn only when a list changed, not when a pin did", () =>
 test("Mer fra: offered for a real artist only", () => {
   assert.equal(moreFromName("Artist 1"), "Artist 1");
   for (const no of ["", "  ", "—", "[unknown]", null, undefined]) assert.equal(moreFromName(no), null, String(no));
+});
+
+test("the grid's columns are read from its computed template", () => {
+  assert.equal(gridColumns("227px 227px 227px 227px 227px 227px 227px"), 7);
+  assert.equal(gridColumns(" 226.8px  226.8px "), 2);
+  assert.equal(gridColumns("none"), 0);
+  assert.equal(gridColumns(""), 0);
+});
+
+test("Finn mer å feste is a tile only where the last row has room: never a row of its own", () => {
+  assert.equal(ghostAsTile(0, 7), true, "an empty wall: the tile, beside the line that says what to do");
+  assert.equal(ghostAsTile(3, 7), true);
+  assert.equal(ghostAsTile(13, 7), true, "the last row has one place left");
+  assert.equal(ghostAsTile(7, 7), false, "one full row");
+  assert.equal(ghostAsTile(14, 7), false, "two full rows: the ghost would sit alone on a third");
+  assert.equal(ghostAsTile(12, 6), false);
+  assert.equal(ghostAsTile(14, 0), true, "columns unknown: as before");
 });

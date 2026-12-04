@@ -28,7 +28,7 @@ import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
 import { favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
-import { GAMES_WAKE_LINE, gamesAsleep, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
+import { GAMES_WAKE_LINE, gamesAsleep, ghostAsTile, gridColumns, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
 import { UNDO_MS, hangBack, stepIn, takeDown } from "./logic.ts";
 import { ownRows, shelfOf } from "./logic.ts";
@@ -256,11 +256,20 @@ function coverTile(a: WallAlbum): string {
   </button>`;
 }
 
+/** Columns the wall was last drawn for: a resize that changes them redraws it (the ghost's shape). */
+let wallColumns = 0;
+const columnsNow = () => gridColumns(getComputedStyle(grid).gridTemplateColumns);
+
 function renderWall(): void {
   const albums = wallAlbums();
+  wallColumns = columnsNow();
+  // A full last row: the ghost is a small button at the wall's end, not a sleeve-high row of its own (logic.ts, ghostAsTile).
+  const tile = ghostAsTile(albums.length, wallColumns);
   keepFocus(grid, () => {
     grid.innerHTML = albums.map(coverTile).join("") +
-      `<button class="vg-ghost" type="button" data-nav data-key="ghost" data-open-search>${I.plus}<span>Finn mer å feste</span></button>` +
+      (tile
+        ? `<button class="vg-ghost" type="button" data-nav data-key="ghost" data-open-search>${I.plus}<span>Finn mer å feste</span></button>`
+        : `<button class="vg-ghost vg-ghost--pill" type="button" data-nav data-key="ghost" data-open-search>${I.plus}<span>Finn mer å feste</span></button>`) +
       (state.wall && !albums.length
         ? `<p class="vg-empty">Veggen er tom ennå. Søk etter noe du liker, og fest det her.</p>`
         : "");
@@ -269,6 +278,7 @@ function renderWall(): void {
   // the redraw when the palette closes.
   if (!state.open) state.fresh.clear();
 }
+addEventListener("resize", () => { if (columnsNow() !== wallColumns) renderWall(); });
 
 function radioTile(it: ListenItem): string {
   byUri.set(it.uri, { kind: "listen", item: it });

@@ -321,6 +321,14 @@ kbd {
 .vg-ghost svg { width: 30px; height: 30px; fill: currentColor; }
 .vg-ghost:hover { color: var(--ink); }
 .vg-ghost:focus { color: var(--ink); background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+/* The ghost on a full last row (main.ts, renderWall): a small button at the wall's end, in the
+   gap above the next section, never a sleeve-high row of its own. */
+.vg-ghost--pill {
+  grid-column: 1 / -1; justify-self: end; width: auto; aspect-ratio: auto; height: 44px;
+  display: inline-flex; align-items: center; gap: 8px; padding: 0 18px 0 12px; border-radius: 999px;
+  margin-top: calc(clamp(16px, 1.4vw, 30px) * -0.35);
+}
+.vg-ghost--pill svg { width: 22px; height: 22px; }
 .vg-empty { grid-column: 2 / -1; align-self: center; margin: 0; max-width: 36ch; color: var(--ink-2); font-size: 18px; line-height: 1.5; }
 
 /* A sleeve with no artwork: painted, titled, never a hole. */

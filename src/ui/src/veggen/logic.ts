@@ -395,6 +395,24 @@ export function weatherWords(w: Weather): { now: string; word: string; lines: st
   return { now: w.temp !== null ? degrees(w.temp) : "", word: w.word, lines };
 }
 
+/* ── her wall's grid ──────────────────────────────────────────────── */
+
+/** How many columns a grid draws, from its computed `grid-template-columns` ("227px 227px …"). 0 when it cannot say. */
+export function gridColumns(template: string): number {
+  const t = template.trim();
+  if (!t || t === "none") return 0;
+  return t.split(/\s+/).filter((x) => /^[\d.]+px$/.test(x)).length;
+}
+
+/**
+ * "Finn mer å feste" as a whole tile only where the last row has room for it. On a full last
+ * row it would be a row of its own, a sleeve-high empty band under her wall, so it is drawn as
+ * a small button at the end of the wall instead. With nothing on the wall it is always the tile.
+ */
+export function ghostAsTile(records: number, columns: number): boolean {
+  return records === 0 || columns < 1 || records % columns !== 0;
+}
+
 /* ── her songs and her history (plan §7a) ─────────────────────────── */
 
 /** "Mine sanger": every song she hearted on her wall, in the wall's order. */
