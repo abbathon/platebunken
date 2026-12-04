@@ -574,11 +574,12 @@ async function openDoor(): Promise<void> {
 function renderLower(): void {
   const { radio, podcast, audiobook } = state.shelves;
   const listening = listeningOrder(podcast, audiobook);
-  // Two rows of two, then the stories across: what she does and her own songs, what she played
+  // Two rows of two, then the stories across: her own songs and what she does, what she played
   // and the radio. A row with one section gives it the whole width.
   const row = (...secs: string[]) => { const on = secs.filter(Boolean); return on.length ? `<div class="vg-lower__row">${on.join("")}</div>` : ""; };
   keepFocus(lower, () => {
-    lower.innerHTML = ownTiles() + row(doorTile(), songsTile()) +
+    // Mine sanger first, straight under her wall, where she sees the hearts she gave.
+    lower.innerHTML = row(songsTile(), doorTile()) + ownTiles() +
       row(recentTile(), radio.length ? `<section class="vg-sec vg-sec--radio" data-section="radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
       row(chartRow()) + playlistRows() +
@@ -633,7 +634,8 @@ function paintVolume(): void {
 let dockShape = "";
 function renderDock(): void {
   const np = shown();
-  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.track}|${!!np.seek}`;
+  const hearted = np.state === "idle" ? null : isHearted(wallAlbums(), np.uri, np.track);
+  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.track}|${!!np.seek}|${hearted}`;
   if (shape !== dockShape) {
     dockShape = shape;
     keepFocus(dock, () => {
@@ -650,6 +652,8 @@ function renderDock(): void {
             aria-label="${np.state === "paused" ? "Spill" : "Pause"}">${np.state === "paused" ? I.play : I.pause}</button>
           ${np.seek ? seekButton(10, "fwd", "vg-dock__btn") : ""}
           ${np.duration ? `<button class="vg-dock__btn" type="button" data-nav data-key="next" data-next aria-label="Neste">${I.next}</button>` : ""}
+          ${hearted === null ? "" : `<button class="vg-dock__btn vg-dock__heart" type="button" data-nav data-key="heart" data-heart aria-pressed="${hearted}"
+            aria-label="${hearted ? "Fjern fra Mine sanger" : "Legg til i Mine sanger"}">${I.heart}</button>`}
           ${volumeControl("vol")}`;
     });
     paintVolume();
@@ -1976,7 +1980,7 @@ function sheetKey(e: KeyboardEvent): void {
 
 // ── her songs and her history (plan §7a) ─────────────────────────────
 
-/** The heart beside the playing song's name: only for a song on her wall, which the server accepts. */
+/** The heart beside the playing song's name: only for a song on her wall, which the server accepts. The dock has its own (renderDock). */
 function heartButton(np: NowPlaying): string {
   const on = isHearted(wallAlbums(), np.uri, np.track);
   if (on === null) return "";
@@ -2011,6 +2015,7 @@ function toggleHeart(): void {
 
 function redrawSongs(): void {
   renderLower();
+  renderDock();
   if (sheet && sheet.kind !== "day" && sheet.kind !== "clock" && sheet.kind !== "shelf") renderSheet();
 }
 
