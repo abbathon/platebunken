@@ -863,7 +863,9 @@ test("a record's story says where and when, or that it was there before", () => 
   assert.equal(storyLine({ at, from: "Mer av Sigrid", known: true }).text, "Funnet 4. desember i kassa med Sigrid");
   assert.equal(storyLine({ at, from: "søk", known: true }).text, "Funnet i søk");
   assert.equal(storyLine({ at, from: null, known: true }).text, "På veggen din siden 4. desember");
-  assert.equal(storyLine({ at, from: null, known: false }).text, "På veggen din fra før");
+  // No story kept (pinned before 0.9.22): the pin's own day, so it never says "fra før" beside "Ny!".
+  assert.equal(storyLine({ at, from: null, known: false }).text, "På veggen din siden 4. desember");
+  assert.equal(storyLine({ at: "nonsense", from: null, known: false }).text, "På veggen din fra før");
   assert.equal(storyLine(undefined).text, "På veggen din fra før");
 });
 
