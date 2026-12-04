@@ -512,6 +512,12 @@ kbd {
 .vg-dock__btn:hover { background: rgb(255 255 255 / .16); }
 .vg-dock__btn--main:hover { background: #fff; }
 .vg-dock__btn:focus { box-shadow: 0 0 0 3px var(--dock), 0 0 0 6px var(--dock-key); }
+/* Her heart on the playing song, in reach without opening the song (J does the same). Only
+   drawn while a song from her wall plays. */
+.vg-dock__heart svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; }
+.vg-dock__heart[aria-pressed="true"] { color: #ff6b84; }
+.vg-dock__heart[aria-pressed="true"] svg { fill: currentColor; animation: vg-heart .4s cubic-bezier(.16, 1, .3, 1); }
+@media (prefers-reduced-motion: reduce) { .vg-dock__heart[aria-pressed="true"] svg { animation: none; } }
 /* The volume: quieter · the bar · louder. The bar is the target, not the ends: tall enough to
    hit with a trackpad, the steps rising left to right so it reads as "more" without a word. */
 .vg-vol { display: flex; align-items: center; gap: 2px; flex: none; height: 48px; padding: 0 4px; border-radius: 12px; color: var(--dock-ink-2); }
