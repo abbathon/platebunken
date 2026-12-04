@@ -5,7 +5,7 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
-## [0.9.19] — unreleased
+## [0.9.19] — 2026-12-04
 
 ### Added
 - More of Platebunken in Home Assistant, over the MQTT bridge that carries the alarm clock
