@@ -33,6 +33,7 @@ import { config, listenbrainzTokens, maConfigured, roomCeilings } from "./config
 import { ceilingFor } from "./ceiling.ts";
 import { createApp } from "./app.ts";
 import { createAlbumLookup } from "./albumLookup.ts";
+import { createCardSets } from "./cards.ts";
 import { createChartSource } from "./chart.ts";
 import { createPlaylistSource } from "./playlists.ts";
 import { createPlayGate } from "./playGate.ts";
@@ -81,10 +82,12 @@ const CONTRACT_FIRST_MS = 60_000; // MA is often still connecting right after bo
 const albums = createAlbumLookup();
 const chart = createChartSource(undefined, undefined, albums);
 const playlists = createPlaylistSource(albums);
-const server = createServer(createApp(db, { alarm, gate, sleep, chart, playlists, albums, contract: () => contract }));
+/** Samlekort's sets (cards.ts), through the same lane; HA only peeks at them. */
+const cards = createCardSets(albums);
+const server = createServer(createApp(db, { alarm, gate, sleep, chart, playlists, albums, cards, contract: () => contract }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 const ha = config.mqtt.host
-  ? startHaBridge(db, alarm, config.mqtt, VERSION, { sleep, coverBase: maConfigured() ? config.ma.baseUrl : null, walls: { chart, playlists } })
+  ? startHaBridge(db, alarm, config.mqtt, VERSION, { sleep, coverBase: maConfigured() ? config.ma.baseUrl : null, walls: { chart, playlists, cards } })
   : null;
 
 /**

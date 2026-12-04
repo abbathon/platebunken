@@ -30,6 +30,9 @@ import { wallPlaylists } from "../store/playlists.ts";
 import { playlistRowsFor, type PlaylistSource } from "./playlists.ts";
 import type { AlbumLookup } from "./albumLookup.ts";
 import { questionPrompt } from "./gameQuestion.ts";
+import { cardsFor, type CardSets } from "./cards.ts";
+import { forgetFound, foundOnWall } from "../store/found.ts";
+import { dropFromTop10, setTop10, top10 } from "../store/top10.ts";
 import type { ListenShelves } from "./listenShelves.ts";
 import { announce, noteLevel, type SpeechVoice } from "./speech.ts";
 import { homeFor } from "./home.ts";
@@ -38,7 +41,7 @@ import type { SleepRunner } from "./sleepRunner.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
-  route === "/api/unpin" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
+  route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -69,6 +72,8 @@ export interface HerCtx {
   playlists: PlaylistSource;
   /** Albums asked of MA by uri, kept and asked one at a time (albumLookup.ts). */
   albums: AlbumLookup;
+  /** Samlekort's sets, kept per artist and asked through the albums' lane (cards.ts). */
+  cards: CardSets;
   /** Les opp's rate limit: true when this profile may be read to now (and marks that it was). */
   mayRead: () => boolean;
 }
@@ -114,7 +119,7 @@ const MINE = new Set([
   "POST /api/unpin", "GET /api/speaker/sleep", "POST /api/speaker/sleep", "POST /api/send-to-brother",
   "GET /api/wall-shelves", "POST /api/wall-shelves", "POST /api/wall-shelves/rename", "POST /api/wall-shelves/remove",
   "POST /api/wall-shelves/place", "GET /api/search/artist", "POST /api/speaker/say", "GET /api/speaker/say",
-  "GET /api/chart", "GET /api/playlists",
+  "GET /api/chart", "GET /api/playlists", "GET /api/cards", "GET /api/found", "GET /api/top10", "POST /api/top10",
 ]);
 
 /** true when the request was one of these routes and has been answered. */
@@ -132,7 +137,41 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
   if (route === "/api/unpin") {
     const uri = String((await body(req)).uri ?? "");
     if (!uri) { json(res, 400, { ok: false, error: "no album uri" }); return true; }
-    json(res, 200, { ok: withdraw(db, profile.id, uri) });
+    const ok = withdraw(db, profile.id, uri);
+    // Its story and its place in her top 10 go with it; hanging it up again starts afresh.
+    if (ok) { forgetFound(db, profile.id, uri); dropFromTop10(db, profile.id, uri); }
+    json(res, 200, { ok });
+    return true;
+  }
+
+  /**
+   * Samlekort (cards.ts): her cards from her wall and the kept sets, judged now. Never waits
+   * for Music Assistant: what is not kept yet is started in the background (a few artists per
+   * request, one command at a time) and counted in `pending`, and the page asks again.
+   */
+  if (route === "/api/cards") {
+    const { cards, want } = cardsFor(db, profile, c.cards);
+    const client = want.length && profile.search ? await c.ma() : null;
+    if (client) c.cards.warm(client, want);
+    json(res, 200, { cards, pending: client ? want.length : 0 });
+    return true;
+  }
+
+  /** Where and when each record on her wall was found (store/found.ts): "Ny!" and its story. */
+  if (route === "/api/found") {
+    json(res, 200, { items: foundOnWall(db, profile.id) });
+    return true;
+  }
+
+  /**
+   * "Min topp 10" (store/top10.ts): her own chart. The page sends the list whole; it is kept
+   * only if every record on it hangs on her wall, at most ten, each once.
+   */
+  if (route === "/api/top10") {
+    if (method === "GET") { json(res, 200, { uris: top10(db, profile.id) }); return true; }
+    const out = setTop10(db, profile.id, (await body(req)).uris);
+    if (!out.ok) { json(res, 400, { ok: false, error: out.error, uris: top10(db, profile.id) }); return true; }
+    json(res, 200, { ok: true, uris: out.uris });
     return true;
   }
 
