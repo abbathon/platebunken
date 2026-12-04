@@ -191,6 +191,11 @@ function keep<T>(memoOf: Map<string, Map<string, T>>, profileId: string, key: st
   while (m.size > MEMO_LIMIT) m.delete(m.keys().next().value!);
 }
 
+/** An album this profile was shown through her gate (a search, a row, a card, the shop), or undefined. */
+export function shownAlbum(profileId: string, uri: string): AlbumInput | undefined {
+  return memo.get(profileId)?.get(uri);
+}
+
 /** What this profile was shown under a uri, for Les opp (speech): an album, a song or an artist. */
 export function shownTitle(profileId: string, uri: string): string | null {
   const a = memo.get(profileId)?.get(uri);
