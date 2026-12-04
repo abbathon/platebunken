@@ -5,6 +5,15 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.23] — 2026-12-04
+
+### Fixed
+- **Samlekort, Mer fra and the rows missed records pinned before Music Assistant named its
+  instances.** The store keeps some uris by domain (`qobuz://album/…`) while MA answers with the
+  instance (`qobuz--<x>://album/…`); the shared album lookup compared them exactly, called it
+  "not found" and kept that for 3 hours, so such a record's card had no set ("1 av ?"). The
+  lookup now compares them as one record (`sameUri`, as playback already did).
+
 ## [0.9.22] — 2026-12-04
 
 ### Added
