@@ -73,7 +73,9 @@ const CONTRACT_EVERY_MS = 30 * 60_000;
 const CONTRACT_FIRST_MS = 60_000; // MA is often still connecting right after boot
 const server = createServer(createApp(db, { alarm, gate, sleep, contract: () => contract }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
-const ha = config.mqtt.host ? startHaBridge(db, alarm, config.mqtt, VERSION) : null;
+const ha = config.mqtt.host
+  ? startHaBridge(db, alarm, config.mqtt, VERSION, { sleep, coverBase: maConfigured() ? config.ma.baseUrl : null })
+  : null;
 
 /**
  * What is true at boot, said once, where an operator will see it.
@@ -92,7 +94,7 @@ function announce(): void {
   console.log(`  notes    ${validPin(config.notePin) ? "writing takes NOTE_PIN" : "cannot be written (NOTE_PIN is not set, or not 6-12 digits)"}`);
   console.log(`  speech   ${config.haSpeech ? "notes read aloud by Home Assistant's Piper" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_TTS_VOICE)"}`);
   console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_WEATHER_ENTITY)"}`);
-  console.log(`  ha       ${config.mqtt.host ? `the alarm over MQTT${config.mqtt.username ? "" : " (no MQTT_USER: the broker will likely refuse)"}` : "off (MQTT_HOST)"}`);
+  console.log(`  ha       ${config.mqtt.host ? `the alarm, rooms and kiosks over MQTT${config.mqtt.username ? "" : " (no MQTT_USER: the broker will likely refuse)"}` : "off (MQTT_HOST)"}`);
   console.log(`  crate    ${c.inCrate} albums, ${c.waitingToRelease} waiting to release, ${c.pending} in the review queue`);
   if (c.inCrate === 0) {
     console.warn(`  ! the crate is EMPTY. Nothing has been approved and released yet — run \`pb seed --write\`.`);
