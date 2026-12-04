@@ -131,6 +131,12 @@ export function volumeNow(player: string = target()): number | null {
   return typeof v === "number" && Number.isFinite(v) ? v : null;
 }
 
+/** The player's queue as MA last pushed it, or null. From the cache: it never connects by itself (HA's Radio state). */
+export function queueNow(player: string): ReturnType<MassClient["queue"]> | null {
+  if (!client || !player) return null;
+  return client.queue(player) ?? null;
+}
+
 export async function ma(): Promise<MassClient> {
   if (client) return client;
   if (!connecting) {

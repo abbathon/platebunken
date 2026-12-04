@@ -35,6 +35,12 @@
  *                                             Both are what her page is shown, through her
  *                                             gate, read from the server's kept lists: HA never
  *                                             makes Music Assistant be asked anything.)
+ *   sensor         Ukens musikk               records played this ISO week (Oslo), with the most
+ *                                             played, what she took home, new cards, her number 1,
+ *                                             minutes heard, and last week's summary as attributes
+ *                                             (weekly.ts; every profile, the wall's parts on a wall)
+ *   select         Radio                      her radio shelf's stations and "Av" (haRadio.ts; a
+ *                                             wall only). Choosing a station PLAYS it in her room.
  *
  * On the server's device: sensor "Venter på godkjenning", the review queue (one queue for the
  * household, so one sensor).
@@ -71,6 +77,7 @@ export const topics = (profileId: string) => {
     playlists: `${root}/playlists/state`,
     cards: `${root}/cards/state`,
     top10: `${root}/top10/state`,
+    week: `${root}/week/state`,
   };
 };
 
@@ -127,6 +134,10 @@ export function profileComponents(id: string, profileId: string, opts: { sleep: 
     c("played", "sensor", "Sist spilt", { state_topic: t.played, value_template: "{{ value_json.last }}", json_attributes_topic: t.played, icon: "mdi:album" }),
     c("played_today", "sensor", "Spilt i dag", { state_topic: t.played, value_template: "{{ value_json.count }}", unit_of_measurement: "plater", state_class: "measurement", icon: "mdi:counter" }),
     c("cover", "image", "Sist spilt omslag", { url_topic: t.cover }),
+    c("ukens_musikk", "sensor", "Ukens musikk", {
+      state_topic: t.week, value_template: "{{ value_json.count }}", json_attributes_topic: t.week,
+      unit_of_measurement: "plater", state_class: "measurement", icon: "mdi:calendar-music",
+    }),
     ...(opts.lists ? [
       c("chart", "sensor", "Topplista", { state_topic: t.chart, value_template: "{{ value_json.top }}", json_attributes_topic: t.chart, icon: "mdi:trophy-outline" }),
       c("playlists", "sensor", "Spillelister", { state_topic: t.playlists, value_template: "{{ value_json.count }}", json_attributes_topic: t.playlists, icon: "mdi:playlist-music" }),

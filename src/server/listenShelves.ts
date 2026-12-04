@@ -174,5 +174,9 @@ export function createShelfCache(ttlMs = 60_000, clock: () => number = Date.now)
     last(profileId: string): ListenShelves | null {
       return cache.get(profileId)?.value ?? null;
     },
+    /** Whether the last resolution is of exactly these choices (however old). */
+    isOf(profileId: string, chosen: Record<ShelfKind, string[]>): boolean {
+      return cache.get(profileId)?.key === JSON.stringify(chosen);
+    },
   };
 }

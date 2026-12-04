@@ -26,9 +26,9 @@ test("discovery: the room, the kiosk and what was played sit on the profile's de
   for (const [key, v] of Object.entries(c)) assert.equal(v.unique_id, key);
   const names = Object.values(c).map((v) => `${v.p} ${v.name}`);
   assert.equal(new Set(names).size, names.length, "a platform and a name make the entity id: no two alike");
-  // Every state comes from one of the profile's three topics, and nothing else is listened to.
+  // Every state comes from one of the profile's topics (the week's since 0.9.25), and nothing else is listened to.
   const t = topics("kid_b");
-  for (const v of Object.values(c)) if (v.state_topic) assert.ok([t.room, t.kiosk, t.played].includes(v.state_topic), v.state_topic);
+  for (const v of Object.values(c)) if (v.state_topic) assert.ok([t.room, t.kiosk, t.played, t.week].includes(v.state_topic), v.state_topic);
   assert.deepEqual(Object.values(c).filter((v) => v.command_topic).map((v) => v.command_topic).sort(),
     ["platebunken/kid_b/sleep/set/cancel", "platebunken/kid_b/sleep/set/start"]);
   // The image is fetched by HA from an address published alone on its own topic.

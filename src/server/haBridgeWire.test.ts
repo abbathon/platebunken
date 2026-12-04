@@ -100,7 +100,7 @@ test("on connect: discovery before any state, everything retained, and one of ea
     `homeassistant/device/platebunken_${KID}/config`,
     `homeassistant/device/platebunken_${SIS}/config`,
     "platebunken/server/review",
-    ...[KID, SIS].flatMap((p) => [`platebunken/${p}/alarm/state`, `platebunken/${p}/kiosk/state`, `platebunken/${p}/played/state`, `platebunken/${p}/room/state`]),
+    ...[KID, SIS].flatMap((p) => [`platebunken/${p}/alarm/state`, `platebunken/${p}/kiosk/state`, `platebunken/${p}/played/state`, `platebunken/${p}/room/state`, `platebunken/${p}/week/state`]),
   ].sort());
   assert.ok(got.every((m) => m.retain));
   const firstState = all.findIndex((x) => x.endsWith("/state"));
