@@ -6,9 +6,9 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased: v0.9.22
+## v0.9.22
 
-Not tagged yet: do not deploy.
+Tagged 2026-12-04.
 
 - **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (three new
   read routes for her profile, an optional field on `/api/pin`, two HA sensors) and her wall's
