@@ -259,22 +259,23 @@ test("discovery: Topplista and Spillelister are sensors on a wall's device only,
 
 test("Topplista's state: the first place as Title — Artist, unknown when there is no list, ten places at most", () => {
   assert.deepEqual(JSON.parse(chartHaState([])), { top: null, items: [] });
-  const e = (n: number) => ({ place: n, album: { title: `Plate ${n}`, artist: `Artist ${n}` } });
+  const e = (n: number) => ({ place: n, album: { title: `Plate ${n}`, artist: `Artist ${n}`, kind: n === 2 ? "single" : null } });
   const s = JSON.parse(chartHaState(Array.from({ length: 14 }, (_, i) => e(i + 1))));
   assert.equal(s.top, "Plate 1 — Artist 1");
   assert.equal(s.items.length, HA_CHART_MAX);
-  assert.deepEqual(s.items[1], { place: 2, title: "Plate 2", artist: "Artist 2" });
+  assert.deepEqual(s.items[1], { place: 2, title: "Plate 2", artist: "Artist 2", kind: "single" });
+  assert.equal(s.items[0].kind, null, "no label is null, never a guess");
 });
 
 test("Spillelister's state: the rows drawn, their first albums, and well under HA's 16 KB at the most there can be", () => {
-  const a = (n: number) => ({ title: `Plate ${n}`, artist: `Artist ${n}` });
+  const a = (n: number) => ({ title: `Plate ${n}`, artist: `Artist ${n}`, kind: n === 1 ? "lp" : null });
   const s = JSON.parse(playlistsHaState([
     { uri: "qobuz://playlist/1", name: "Rolig", items: [a(1), a(2)] },
     { uri: "qobuz://playlist/2", name: "", items: [] },
   ]));
   assert.deepEqual(s, { count: 1, rows: [{ name: "Rolig", uri: "qobuz://playlist/1", albums: [a(1), a(2)] }] });
   const long = "x".repeat(400);
-  const full = playlistsHaState(Array.from({ length: 8 }, (_, i) => ({ uri: `qobuz://playlist/${i}`, name: long, items: Array.from({ length: 24 }, () => ({ title: long, artist: long })) })));
+  const full = playlistsHaState(Array.from({ length: 8 }, (_, i) => ({ uri: `qobuz://playlist/${i}`, name: long, items: Array.from({ length: 24 }, () => ({ title: long, artist: long, kind: "samling" })) })));
   assert.equal(JSON.parse(full).rows[0].albums.length, HA_ROW_ALBUMS);
   assert.ok(Buffer.byteLength(full) < 12_000, `${Buffer.byteLength(full)} bytes`);
 });
@@ -296,8 +297,9 @@ test("the wall's lists for HA: what her page is shown, through her gate, from th
     playlists: { lists: never, peek: (uris: readonly string[]) => uris.map((u) => u.endsWith("/1") ? { name: "Rolig", tracks: [track(1), track(2), track(3), track(4)], albums: [album(1, false), album(2, true), album(3, false), album(4, false)] } : null) },
   };
   const s = await wallListStates(db, getProfile(db, "kid_b")!, walls as never);
-  assert.deepEqual(JSON.parse(s.chart), { top: "Title1x — Artist1x", items: [{ place: 1, title: "Title1x", artist: "Artist1x" }] });
-  assert.deepEqual(JSON.parse(s.playlists), { count: 1, rows: [{ name: "Rolig", uri: "qobuz://playlist/1", albums: [{ title: "Title1x", artist: "Artist1x" }, { title: "Title4x", artist: "Artist4x" }] }] });
+  // Labels from the kept answers only: these say no album_type, so none (kind null).
+  assert.deepEqual(JSON.parse(s.chart), { top: "Title1x — Artist1x", items: [{ place: 1, title: "Title1x", artist: "Artist1x", kind: null }] });
+  assert.deepEqual(JSON.parse(s.playlists), { count: 1, rows: [{ name: "Rolig", uri: "qobuz://playlist/1", albums: [{ title: "Title1x", artist: "Artist1x", kind: null }, { title: "Title4x", artist: "Artist4x", kind: null }] }] });
   // A row a parent named is that name in HA too, as on her wall.
   setPlaylistLabel(db, "kid_b", "qobuz://playlist/1", "Kveldsmusikk");
   const named = await wallListStates(db, getProfile(db, "kid_b")!, walls as never);
@@ -342,19 +344,20 @@ test("Samlekort's state: the cards, owned of each set (null while unknown), full
 
 test("Min topp 10's state: her number 1 as Title — Artist, unknown when empty, ten places", () => {
   assert.deepEqual(JSON.parse(top10HaState([])), { top: null, items: [] });
-  const s = JSON.parse(top10HaState(Array.from({ length: 12 }, (_, i) => ({ title: `Plate ${i + 1}`, artist: `Artist ${i + 1}` }))));
+  const s = JSON.parse(top10HaState(Array.from({ length: 12 }, (_, i) => ({ title: `Plate ${i + 1}`, artist: `Artist ${i + 1}`, kind: "lp" }))));
   assert.equal(s.top, "Plate 1 — Artist 1");
   assert.equal(s.items.length, 10);
-  assert.deepEqual(s.items[9], { place: 10, title: "Plate 10", artist: "Artist 10" });
+  assert.deepEqual(s.items[9], { place: 10, title: "Plate 10", artist: "Artist 10", kind: "lp" });
 });
 
 test("the wall's cards and top 10 for HA: from her wall and the kept sets only, MA never asked", async () => {
   forgetSearches();
   const db = openStore(":memory:");
   createProfile(db, { id: "kid_b", label: "Kid B", gate: "open-with-review", text: true, search: true });
+  // Record 1 is an LP (twelve songs), record 2 a single (two): their labels by the number line.
   for (const n of [1, 2]) {
     crateStore.upsertAlbum(db, { uri: `qobuz://album/${n}`, provider: "qobuz", itemId: `${n}`, artist: `Artist${n}x`, title: `Title${n}x`, explicit: false, coverProxyId: "p" });
-    crateStore.setTracks(db, `qobuz://album/${n}`, [{ n: 1, title: "One" }]);
+    crateStore.setTracks(db, `qobuz://album/${n}`, Array.from({ length: n === 1 ? 12 : 2 }, (_, i) => ({ n: i + 1, title: `Song ${i + 1}` })));
     pin(db, "kid_b", `qobuz://album/${n}`);
   }
   setTop10(db, "kid_b", ["qobuz://album/2", "qobuz://album/1"]);
@@ -364,5 +367,9 @@ test("the wall's cards and top 10 for HA: from her wall and the kept sets only, 
   const c = JSON.parse(s.cards);
   assert.equal(c.count, 2);
   assert.deepEqual(c.cards[0], { nr: 1, artist: "Artist1x", owned: 1, total: null, full: false });
-  assert.equal(JSON.parse(s.top10).top, "Title2x — Artist2x");
+  // A single is not counted on its card: "x av y LP".
+  assert.deepEqual(c.cards[1], { nr: 2, artist: "Artist2x", owned: 0, total: null, full: false });
+  const t10 = JSON.parse(s.top10);
+  assert.equal(t10.top, "Title2x — Artist2x");
+  assert.deepEqual(t10.items.map((i: { kind: string | null }) => i.kind), ["single", "lp"]);
 });

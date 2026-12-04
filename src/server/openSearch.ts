@@ -36,6 +36,7 @@ import { blockList } from "../store/blocks.ts";
 import { releaseKey } from "../curate/worker.ts";
 import { coverPath } from "../ma/images.ts";
 import type { GatePolicy } from "./gate.ts";
+import { kindOf, type AlbumKind } from "./albumKind.ts";
 
 export interface OpenSearchResult {
   uri: string;
@@ -45,6 +46,8 @@ export interface OpenSearchResult {
   cover: { sm: string; lg: string } | null;
   /** On her wall already. The page draws "På veggen" instead of the pin action. */
   pinned: boolean;
+  /** Singel, EP, LP or Samling (albumKind.ts); null when nothing kept says. */
+  kind: AlbumKind | null;
 }
 
 /** A palette, not a library browser: enough to find the record she means. */
@@ -95,6 +98,7 @@ export function gateAlbums(
   // THE gate. What her filter hides, and anything blocked, stops here.
   const clean = policy.filterSearch(withArt, blockList(db));
 
+  const typeOf = new Map(albums.map((a) => [a.uri, a.album_type] as const));
   const seen = new Set<string>();
   const out: OpenSearchResult[] = [];
   for (const a of clean) {
@@ -102,19 +106,20 @@ export function gateAlbums(
     if (seen.has(key)) continue;
     seen.add(key);
     remember(profileId, a);
-    out.push(wireAlbum(a, pinnedUris));
+    out.push(wireAlbum(a, pinnedUris, typeOf.get(a.uri)));
     if (out.length >= max) break;
   }
   return out;
 }
 
-const wireAlbum = (a: AlbumInput, pinnedUris: ReadonlySet<string>): OpenSearchResult => ({
+const wireAlbum = (a: AlbumInput, pinnedUris: ReadonlySet<string>, type?: unknown): OpenSearchResult => ({
   uri: a.uri,
   artist: a.artist || "—",
   title: a.title,
   year: a.year ?? null,
   cover: a.coverProxyId ? { sm: coverPath(a.coverProxyId, 256, 2), lg: coverPath(a.coverProxyId, 512, 2) } : null,
   pinned: pinnedUris.has(a.uri),
+  kind: kindOf(a.uri, type),
 });
 
 export async function openSearch(
@@ -226,15 +231,17 @@ export async function gateTracks(
 
   // Each song's album, with its own marking and artwork.
   const found = new Map<string, AlbumInput | null>();
+  const typeOf = new Map<string, string | undefined>();
   await Promise.all([...new Set(mine.map((t) => t.album!.uri!))].map(async (uri) => {
     const here = inAnswer.get(uri);
-    if (here) return void found.set(uri, fromMassAlbum(here));
+    if (here) { typeOf.set(uri, here.album_type); return void found.set(uri, fromMassAlbum(here)); }
     const stored = getAlbum(db, uri);
     if (stored) return void found.set(uri, stored);
     if (!client) return void found.set(uri, null);
     try {
       const a = await client.command<Album | null>("music/item_by_uri", { uri });
       found.set(uri, a?.uri === uri ? fromMassAlbum(a) : null);
+      if (a?.uri === uri) typeOf.set(uri, a.album_type);
     } catch {
       found.set(uri, null);
     }
@@ -253,7 +260,7 @@ export async function gateTracks(
     seen.add(key);
     remember(profileId, a);
     keep(trackMemo, profileId, t.uri, { title: t.name, artist: artistOf(t) });
-    out.push({ uri: t.uri, title: t.name, artist: artistOf(t) || "—", n: Number.isInteger(t.track_number) ? t.track_number! : null, album: wireAlbum(a, pinnedUris) });
+    out.push({ uri: t.uri, title: t.name, artist: artistOf(t) || "—", n: Number.isInteger(t.track_number) ? t.track_number! : null, album: wireAlbum(a, pinnedUris, typeOf.get(t.album!.uri!)) });
     if (out.length >= limits.max) break;
   }
   return out;

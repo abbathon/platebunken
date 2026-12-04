@@ -4,13 +4,17 @@
  *
  * ## What a set is
  *
- * The artist's ALBUMS only: MA's `album_type` "album" (and an album MA could not classify,
- * "unknown" or no type at all, since a local rip says nothing). Singles, EPs, compilations,
- * live records and soundtracks are left out wherever MA marks them. Then THE gate, the same as
- * a search result (openSearch.ts `gateAlbums`: her explicit filter in every copy, the block
- * list with its album blocks, no artwork, one copy per release), then one per title
- * ("Abbey Road" and "Abbey Road (Remastered)" are one record), at most CARD_SET_MAX. A record
- * of hers by that artist that the list does not have (a single she pinned) is in her set too.
+ * The artist's LPs only (0.9.24). MA 2.10 lists every album of an artist as "unknown", so
+ * each release in the list (one per title) is asked for whole (`music/item_by_uri`, through
+ * the lookup, kept a day) and only what that answer calls an "album" stays. Singles, EPs,
+ * compilations ("Number Ones", "The Essential …"), live records and soundtracks are left out,
+ * and so is a release MA cannot classify: better one missing than a single counted as an LP.
+ * Then THE gate, the same as a search result (openSearch.ts `gateAlbums`: her explicit filter
+ * in every copy, the block list with its album blocks, no artwork, one copy per release), then
+ * one per title ("Abbey Road" and "Abbey Road (Remastered)" are one record), at most
+ * CARD_SET_MAX. A record of hers by that artist that the list does not have is in her set too,
+ * unless its label (albumKind.ts) says Singel, EP or Samling: those are `extras`, shown on the
+ * card apart ("Også i samlingen din") and never counted in "x av y LP".
  * Through the gate, what a set shows is remembered for her like a search result: she may play
  * and pin exactly that from the shop.
  *
@@ -18,12 +22,15 @@
  *
  * Read-only, and through the album lookup's one lane (albumLookup.ts): the artist is found from
  * a record of hers (`music/item_by_uri`, usually already kept for the wall's rows) and listed
- * with `music/artists/artist_albums`. One command in MA at a time, never beside a lookup.
+ * with `music/artists/artist_albums`, then at most CARD_CLASSIFY_MAX releases are asked for
+ * whole to tell the LPs apart. One command in MA at a time, never beside a lookup.
  * A set is kept a day (CARD_TTL_MS), "MA does not know" a few hours, "MA could not be asked"
  * a few minutes. A request never waits for MA: it answers with what is kept and starts at most
  * CARDS_COLD_PER_REQUEST artists it lacks, in the background, one after the other. A cold wall
- * of 40 artists therefore takes about 14 page polls to fill, at most 2 commands per artist,
- * at most 2 × CARDS_COLD_PER_REQUEST queued at once. Home Assistant only ever peeks.
+ * of 40 artists therefore takes about 14 page polls to fill, at most 2 + CARD_CLASSIFY_MAX
+ * commands per artist (26; fewer when the lookup already keeps a release from a row), so at
+ * most 40 × 26 = 1040 one-at-a-time reads once a day for such a wall, and a card shows
+ * "pending" longer on a cold start. Home Assistant only ever peeks.
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
@@ -42,12 +49,22 @@ export const CARD_TTL_MS = 24 * 3600_000;
 export const CARD_MISS_MS = 3 * 3600_000;
 export const CARD_TROUBLE_MS = 5 * 60_000;
 export const CARDS_COLD_PER_REQUEST = 3;
+/** Releases (one per title) asked for whole per artist to tell an LP from the rest. */
+export const CARD_CLASSIFY_MAX = 24;
 /** Artists kept at most; the oldest go first. */
 const KEPT_MAX = 300;
 /** An artist's list as kept: more than a set, so the gate has something to choose from. */
 const LIST_MAX = 80;
 
-/** An album by MA's word, or one MA could not classify. Never a single, EP, compilation or live record. */
+/**
+ * In a card's set: an album by the FULL lookup's word ("album"). Live records and soundtracks
+ * are labelled LP on her sleeves (albumKind.ts) but stay out of a set, as before 0.9.24.
+ */
+export function cardKind(t: unknown): "lp" | null {
+  return typeof t === "string" && t.toLowerCase() === "album" ? "lp" : null;
+}
+
+/** A list entry worth asking about: MA's list type is "unknown" (or album). Never one it already marks a single, EP, compilation or live record. */
 export function isAlbumType(t: unknown): boolean {
   if (t === undefined || t === null || t === "" || t === "unknown") return true;
   return String(t).toLowerCase() === "album";
@@ -71,9 +88,9 @@ export interface CardSets {
   readonly inFlight: number;
 }
 
-export function createCardSets(lookup: AlbumLookup, opts: { ttlMs?: number; missMs?: number; troubleMs?: number; clock?: () => number; perRequest?: number } = {}): CardSets {
+export function createCardSets(lookup: AlbumLookup, opts: { ttlMs?: number; missMs?: number; troubleMs?: number; clock?: () => number; perRequest?: number; classifyMax?: number } = {}): CardSets {
   const ttl = opts.ttlMs ?? CARD_TTL_MS, miss = opts.missMs ?? CARD_MISS_MS, troubled = opts.troubleMs ?? CARD_TROUBLE_MS;
-  const clock = opts.clock ?? Date.now, per = opts.perRequest ?? CARDS_COLD_PER_REQUEST;
+  const clock = opts.clock ?? Date.now, per = opts.perRequest ?? CARDS_COLD_PER_REQUEST, classifyMax = opts.classifyMax ?? CARD_CLASSIFY_MAX;
   const kept = new Map<string, { albums: Album[] | null; at: number; ttl: number }>();
   const flying = new Map<string, Promise<void>>();
 
@@ -94,11 +111,37 @@ export function createCardSets(lookup: AlbumLookup, opts: { ttlMs?: number; miss
       if (!album || !a?.item_id) { keep(key, null, miss); return; }
       const provider = /^([a-z0-9_-]+):\/\/artist\//.exec(a.uri ?? "")?.[1] ?? album.provider ?? "library";
       const list = await lookup.ask<Album[]>(client, "music/artists/artist_albums", { item_id: a.item_id, provider_instance_id_or_domain: provider });
-      keep(key, (Array.isArray(list) ? list : []).filter((x) => x?.uri && isAlbumType(x.album_type)).slice(0, LIST_MAX), ttl);
+      keep(key, await classify(client, Array.isArray(list) ? list : []), ttl);
     } catch (e) {
       if (e instanceof MaTrouble) keep(key, null, troubled);
       else { console.error(`[cards] ${key}: ${(e as Error).message}`); keep(key, null, miss); }
     }
+  }
+
+  /**
+   * The LPs of an artist's list. MA lists every album as "unknown", so each release (one per
+   * title, its copies together) is asked for whole, one at a time, through the lookup's lane
+   * and kept a day there: at most CARD_CLASSIFY_MAX per artist. Only what the full answer
+   * calls an album stays; a single, EP, compilation, live record or soundtrack goes, and so
+   * does one MA cannot classify (excluded rather than guessed). MaTrouble stops it.
+   */
+  async function classify(client: Client, list: Album[]): Promise<Album[]> {
+    const groups = new Map<string, Album[]>();
+    for (const x of list) {
+      if (!x?.uri || !x.name || !isAlbumType(x.album_type)) continue;
+      const k = titleKey(x.name);
+      const g = groups.get(k);
+      if (g) g.push(x); else if (groups.size < classifyMax) groups.set(k, [x]);
+    }
+    const out: Album[] = [];
+    for (const copies of groups.values()) {
+      const rep = copies.find((c) => (c.metadata?.images ?? []).some((im) => im.proxy_id)) ?? copies[0];
+      const full = await lookup.get(client, rep.uri);
+      if (!full || cardKind(full.album_type) !== "lp") continue;
+      for (const c of copies) out.push(c === rep ? full : { ...c, album_type: full.album_type });
+      if (out.length >= LIST_MAX) break;
+    }
+    return out.slice(0, LIST_MAX);
   }
 
   return {
@@ -120,6 +163,7 @@ export function createCardSets(lookup: AlbumLookup, opts: { ttlMs?: number; miss
 }
 
 export interface CardAlbum extends OpenSearchResult { owned: boolean }
+const NOT_LP: ReadonlySet<string> = new Set(["single", "ep", "samling"]);
 export interface Card {
   nr: number;
   artist: string;
@@ -129,7 +173,9 @@ export interface Card {
   owned: string[];
   /** The set, hers first: catalogue order otherwise. Her own records only, while the catalogue is unknown. */
   set: CardAlbum[];
-  /** null: the set is not known yet (or MA could not say). */
+  /** Hers by this artist that are not LPs (Singel, EP, Samling): shown apart, never counted. */
+  extras: CardAlbum[];
+  /** null: the set is not known yet (or MA could not say). LPs only. */
   total: number | null;
   have: number;
   full: boolean;
@@ -153,7 +199,7 @@ export function cardsFor(db: DatabaseSync, profile: Profile, sets: Pick<CardSets
     const a = shown.get(r.uri);
     if (!a || !a.artist || a.artist === "—") continue;
     const key = artistKey(a.artist);
-    const mine: OpenSearchResult = { uri: a.uri, artist: a.artist, title: a.title, year: a.year, cover: a.cover, pinned: true };
+    const mine: OpenSearchResult = { uri: a.uri, artist: a.artist, title: a.title, year: a.year, cover: a.cover, pinned: true, kind: a.kind };
     const c = byKey.get(key);
     if (c) c.owned.push(mine); else byKey.set(key, { artist: a.artist, at: r.approved_at, owned: [mine] });
   }
@@ -180,8 +226,13 @@ export function cardsFor(db: DatabaseSync, profile: Profile, sets: Pick<CardSets
       }
       set = set.slice(0, CARD_SET_MAX);
     }
+    // Hers that are not LPs (a single, an EP, a compilation by their label) are not part of
+    // the set: the card shows them apart, "Også i samlingen din", and they do not count.
+    const extras: CardAlbum[] = c.owned.filter((o) => NOT_LP.has(o.kind!)).map((o) => ({ ...o, owned: true }));
+    set = set.filter((s) => !(s.owned && NOT_LP.has(s.kind!)));
     // Hers that the list does not have (or that fell past the cap) are in her set all the same.
     for (const o of c.owned) {
+      if (NOT_LP.has(o.kind!)) continue;
       if (set.some((s) => s.uri === o.uri || (s.owned && titleKey(s.title) === titleKey(o.title)))) continue;
       if (set.length >= CARD_SET_MAX) {
         const drop = set.map((s) => s.owned).lastIndexOf(false);
@@ -193,7 +244,7 @@ export function cardsFor(db: DatabaseSync, profile: Profile, sets: Pick<CardSets
     set.sort((a, b) => Number(b.owned) - Number(a.owned));
     const have = set.filter((s) => s.owned).length;
     const total = list ? set.length : null;
-    cards.push({ nr, artist: c.artist, at: c.at, owned: c.owned.map((o) => o.uri), set, total, have, full: total !== null && total > 0 && have === total });
+    cards.push({ nr, artist: c.artist, at: c.at, owned: c.owned.map((o) => o.uri), set, extras, total, have, full: total !== null && total > 0 && have === total });
   }
   return { cards, want };
 }

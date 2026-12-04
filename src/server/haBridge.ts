@@ -45,10 +45,11 @@ import { chartFor, type ChartSource } from "./chart.ts";
 import { playlistRowsFor, type PlaylistSource } from "./playlists.ts";
 import { cardsFor, type CardSets } from "./cards.ts";
 import { top10 } from "../store/top10.ts";
+import { kindOf } from "./albumKind.ts";
 import { policyFor } from "./gate.ts";
 import { chartPlaylist } from "../store/chart.ts";
 import { wallPlaylists } from "../store/playlists.ts";
-import { crateAlphabetical } from "../store/crate.ts";
+import { crateAlphabetical, tracks as storedTracks } from "../store/crate.ts";
 import { connectMqtt, topicMatches, type MqttClient } from "./mqtt.ts";
 
 export const STATUS_TOPIC = "platebunken/status";
@@ -209,7 +210,8 @@ export async function wallListStates(db: DatabaseSync, p: Profile, walls: NonNul
   // Samlekort from the kept sets only (`peek`): nothing is started for HA.
   const cards = cardsFor(db, p, walls.cards ?? { peek: () => undefined }).cards;
   const byUri = new Map(crateAlphabetical(db, p.id).map((a) => [a.uri, a]));
-  const mine = top10(db, p.id).map((u) => byUri.get(u)).filter((a): a is NonNullable<typeof a> => !!a);
+  const mine = top10(db, p.id).map((u) => byUri.get(u)).filter((a): a is NonNullable<typeof a> => !!a)
+    .map((a) => ({ title: a.title, artist: a.artist, kind: kindOf(a.uri, undefined, storedTracks(db, a.uri).length) }));
   return { chart: chartHaState(chart), playlists: playlistsHaState(rows), cards: cardsHaState(cards), top10: top10HaState(mine) };
 }
 

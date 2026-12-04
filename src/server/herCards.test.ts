@@ -34,7 +34,7 @@ const { block } = await import("../store/blocks.ts");
 const { createApp } = await import("./app.ts");
 const { forgetSearches } = await import("./openSearch.ts");
 const { createAlbumLookup } = await import("./albumLookup.ts");
-const { createCardSets, CARD_SET_MAX, CARD_TTL_MS, CARDS_COLD_PER_REQUEST, isAlbumType, titleKey } = await import("./cards.ts");
+const { createCardSets, CARD_CLASSIFY_MAX, CARD_SET_MAX, CARD_TTL_MS, CARDS_COLD_PER_REQUEST, cardKind, isAlbumType, titleKey } = await import("./cards.ts");
 const { FOUND_KEY, FOUND_MAX, fromLabel, recordFound, foundOnWall } = await import("../store/found.ts");
 const { TOP_KEY } = await import("../store/top10.ts");
 const { config } = await import("./config.ts");
@@ -110,15 +110,17 @@ async function serve(t: { after: (fn: () => void) => void }) {
     const text = await r.text();
     return { status: r.status, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })() };
   };
+  // A record on her wall carries its number line: ten songs, or one for a single (its label, albumKind.ts).
   const hang = (a: Album) => {
     crateStore.upsertAlbum(db, crateStore.fromMassAlbum(a));
-    crateStore.setTracks(db, a.uri, [{ n: 1, title: "One" }]);
+    const n = a.album_type === "single" ? 1 : 10;
+    crateStore.setTracks(db, a.uri, Array.from({ length: n }, (_, i) => ({ n: i + 1, title: `Song ${i + 1}` })));
     assert.equal(pin(db, SIS, a.uri).ok, true);
   };
   return { db, ma, call, clock, cards, hang };
 }
 
-type CardJ = { nr: number; artist: string; set: { uri: string; title: string; owned: boolean }[]; total: number | null; have: number; full: boolean };
+type CardJ = { nr: number; artist: string; set: { uri: string; title: string; owned: boolean; kind: string | null }[]; extras: { uri: string; owned: boolean; kind: string | null }[]; total: number | null; have: number; full: boolean };
 
 test("her brother's kiosk has no cards, no stories and no top 10: 403, and Music Assistant is not asked", async (t) => {
   const { ma, call, hang } = await serve(t);
@@ -130,8 +132,8 @@ test("her brother's kiosk has no cards, no stories and no top 10: 403, and Music
   assert.equal(ma.calls.length, 0);
 });
 
-test("a set is the artist's albums only, through her gate, once per title, hers first, at most twelve", async (t) => {
-  const { call, cards, hang } = await serve(t);
+test("a set is the artist's LPs only, through her gate, once per title, hers first, at most twelve; her single apart", async (t) => {
+  const { call, cards, hang, ma } = await serve(t);
   for (const a of WALL) hang(a);
   await call("/api/cards", { profile: SIS });
   await cards.idle();
@@ -140,14 +142,22 @@ test("a set is the artist's albums only, through her gate, once per title, hers 
   const titles = a.set.map((s) => s.title);
   assert.equal(a.set.length, CARD_SET_MAX);
   assert.equal(a.total, CARD_SET_MAX);
-  // Hers first: the album (her own copy, w1, standing in for the catalogue's a1) and her single.
-  assert.deepEqual(a.set.slice(0, 2).map((s) => [s.uri, s.owned]), [["qobuz://album/w1", true], ["qobuz://album/w3", true]]);
-  assert.equal(a.have, 2);
-  for (const gone of ["A Single", "An EP", "Greatest Hits", "Live at Home", "Rude", "Blocked One", "No Art", "First (Deluxe Edition)"]) {
+  // Hers first: the album (her own copy, w1, standing in for the catalogue's a1). Her single is
+  // not in the set and not counted: it is an extra, "Også i samlingen din".
+  assert.deepEqual(a.set.slice(0, 1).map((s) => [s.uri, s.owned]), [["qobuz://album/w1", true]]);
+  assert.ok(!a.set.some((s) => s.uri === "qobuz://album/w3"));
+  assert.deepEqual(a.extras.map((s) => [s.uri, s.owned, s.kind]), [["qobuz://album/w3", true, "single"]]);
+  assert.equal(a.have, 1);
+  assert.ok(a.set.every((s) => s.kind === "lp"), "every record in a set is labelled LP");
+  for (const gone of ["A Single", "An EP", "Greatest Hits", "Live at Home", "Rude", "Blocked One", "No Art", "First (Deluxe Edition)", "Untyped"]) {
     assert.ok(!titles.includes(gone), gone);
   }
   assert.ok(!r.text.includes("Rude") && !r.text.includes("Blocked One"), "nothing explicit or blocked leaves the server");
-  assert.ok(titles.includes("Untyped"), "an album MA could not classify counts as an album");
+  // Each release asked for whole at most once, and never more than CARD_CLASSIFY_MAX per artist.
+  const asked = ma.calls.filter((c) => c.cmd === "music/item_by_uri").map((c) => String(c.args.uri));
+  assert.equal(new Set(asked).size, asked.length, "one lookup per release");
+  assert.ok(asked.filter((u) => /album\/(a1|a1d|x1|b1|n1|u1|m\d+)$/.test(u)).length <= CARD_CLASSIFY_MAX);
+  assert.ok(!asked.some((u) => /album\/(s1|e1|c1|l1)$/.test(u)), "what the list already marks is not asked about");
   assert.equal(new Set(a.set.map((s) => titleKey(s.title))).size, a.set.length);
   // The order she got them: A, B, C, D, E.
   assert.deepEqual((r.json.cards as CardJ[]).map((c) => [c.nr, c.artist]), [[1, "Artist A"], [2, "Artist B"], [3, "Artist C"], [4, "Artist D"], [5, "Artist E"]]);
@@ -180,13 +190,15 @@ test("a cold wall: answered at once with what is kept, a few artists started, on
   clock.now += CARD_TTL_MS + 1;
   await call("/api/cards", { profile: SIS });
   await cards.idle();
-  assert.ok(ma.calls.length > asked && ma.calls.length - asked <= 2 * CARDS_COLD_PER_REQUEST, "after a day, a few again");
+  assert.ok(ma.calls.length > asked && ma.calls.length - asked <= (2 + CARD_CLASSIFY_MAX) * CARDS_COLD_PER_REQUEST, "after a day, a few artists again");
   assert.equal(ma.most, 1);
 });
 
 test("album types: an album or one MA could not classify, never a single, EP, compilation or live record", () => {
   for (const t of ["album", "Album", undefined, null, "", "unknown"]) assert.equal(isAlbumType(t), true, String(t));
   for (const t of ["single", "ep", "compilation", "live", "soundtrack"]) assert.equal(isAlbumType(t), false, t);
+  assert.equal(cardKind("album"), "lp");
+  for (const t of ["single", "ep", "compilation", "live", "soundtrack", "unknown", undefined]) assert.equal(cardKind(t), null, String(t));
   assert.equal(titleKey("Abbey Road (Remastered 2019)"), titleKey("Abbey Road"));
   assert.equal(titleKey("1989 - Deluxe"), titleKey("1989"));
   assert.notEqual(titleKey("Red"), titleKey("Blue"));
