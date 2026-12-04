@@ -1,0 +1,199 @@
+/**
+ * Samlekort: every artist with a record on her wall is a card, numbered in the order she got
+ * them, with a set to collect: that artist's albums as Music Assistant lists them.
+ *
+ * ## What a set is
+ *
+ * The artist's ALBUMS only: MA's `album_type` "album" (and an album MA could not classify,
+ * "unknown" or no type at all, since a local rip says nothing). Singles, EPs, compilations,
+ * live records and soundtracks are left out wherever MA marks them. Then THE gate, the same as
+ * a search result (openSearch.ts `gateAlbums`: her explicit filter in every copy, the block
+ * list with its album blocks, no artwork, one copy per release), then one per title
+ * ("Abbey Road" and "Abbey Road (Remastered)" are one record), at most CARD_SET_MAX. A record
+ * of hers by that artist that the list does not have (a single she pinned) is in her set too.
+ * Through the gate, what a set shows is remembered for her like a search result: she may play
+ * and pin exactly that from the shop.
+ *
+ * ## How Music Assistant is spared
+ *
+ * Read-only, and through the album lookup's one lane (albumLookup.ts): the artist is found from
+ * a record of hers (`music/item_by_uri`, usually already kept for the wall's rows) and listed
+ * with `music/artists/artist_albums`. One command in MA at a time, never beside a lookup.
+ * A set is kept a day (CARD_TTL_MS), "MA does not know" a few hours, "MA could not be asked"
+ * a few minutes. A request never waits for MA: it answers with what is kept and starts at most
+ * CARDS_COLD_PER_REQUEST artists it lacks, in the background, one after the other. A cold wall
+ * of 40 artists therefore takes about 14 page polls to fill, at most 2 commands per artist,
+ * at most 2 × CARDS_COLD_PER_REQUEST queued at once. Home Assistant only ever peeks.
+ */
+import type { DatabaseSync } from "node:sqlite";
+import type { MassClient } from "../ma/client.ts";
+import type { Album } from "../ma/types.ts";
+import { foldName } from "../curate/sources.ts";
+import type { Profile } from "../store/profiles.ts";
+import { MaTrouble, type AlbumLookup } from "./albumLookup.ts";
+import { wireCrate } from "./crate.ts";
+import { policyFor } from "./gate.ts";
+import { gateAlbums, type OpenSearchResult } from "./openSearch.ts";
+
+type Client = Pick<MassClient, "command">;
+
+export const CARD_SET_MAX = 12;
+export const CARD_TTL_MS = 24 * 3600_000;
+export const CARD_MISS_MS = 3 * 3600_000;
+export const CARD_TROUBLE_MS = 5 * 60_000;
+export const CARDS_COLD_PER_REQUEST = 3;
+/** Artists kept at most; the oldest go first. */
+const KEPT_MAX = 300;
+/** An artist's list as kept: more than a set, so the gate has something to choose from. */
+const LIST_MAX = 80;
+
+/** An album by MA's word, or one MA could not classify. Never a single, EP, compilation or live record. */
+export function isAlbumType(t: unknown): boolean {
+  if (t === undefined || t === null || t === "" || t === "unknown") return true;
+  return String(t).toLowerCase() === "album";
+}
+
+/** One record, whatever the edition: brackets and " - Deluxe…" tails go, then the curation fold. */
+export function titleKey(title: string): string {
+  return foldName(title.replace(/\s*[([{].*?[)\]}]\s*/g, " ").replace(/\s+[-–—]\s+.*$/, "")) || foldName(title);
+}
+
+/** The card an artist name belongs to. */
+export const artistKey = (name: string): string => foldName(name) || name.trim().toLowerCase();
+
+export interface CardSets {
+  /** The artist's albums as kept (album type only); null when MA could not say; undefined when not kept. */
+  peek(key: string): Album[] | null | undefined;
+  /** Start finding the sets wanted, at most CARDS_COLD_PER_REQUEST new ones; never awaited. Returns how many started. */
+  warm(client: Client, wanted: readonly { key: string; albumUri: string }[]): number;
+  /** Resolves when everything started so far has been asked (tests). */
+  idle(): Promise<void>;
+  readonly inFlight: number;
+}
+
+export function createCardSets(lookup: AlbumLookup, opts: { ttlMs?: number; missMs?: number; troubleMs?: number; clock?: () => number; perRequest?: number } = {}): CardSets {
+  const ttl = opts.ttlMs ?? CARD_TTL_MS, miss = opts.missMs ?? CARD_MISS_MS, troubled = opts.troubleMs ?? CARD_TROUBLE_MS;
+  const clock = opts.clock ?? Date.now, per = opts.perRequest ?? CARDS_COLD_PER_REQUEST;
+  const kept = new Map<string, { albums: Album[] | null; at: number; ttl: number }>();
+  const flying = new Map<string, Promise<void>>();
+
+  const fresh = (key: string) => {
+    const k = kept.get(key);
+    return k && clock() - k.at < k.ttl ? k : undefined;
+  };
+  const keep = (key: string, albums: Album[] | null, life: number) => {
+    kept.delete(key);
+    kept.set(key, { albums, at: clock(), ttl: life });
+    while (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value!);
+  };
+
+  async function find(client: Client, key: string, albumUri: string): Promise<void> {
+    try {
+      const album = await lookup.get(client, albumUri);
+      const a = album?.artists?.[0];
+      if (!album || !a?.item_id) { keep(key, null, miss); return; }
+      const provider = /^([a-z0-9_-]+):\/\/artist\//.exec(a.uri ?? "")?.[1] ?? album.provider ?? "library";
+      const list = await lookup.ask<Album[]>(client, "music/artists/artist_albums", { item_id: a.item_id, provider_instance_id_or_domain: provider });
+      keep(key, (Array.isArray(list) ? list : []).filter((x) => x?.uri && isAlbumType(x.album_type)).slice(0, LIST_MAX), ttl);
+    } catch (e) {
+      if (e instanceof MaTrouble) keep(key, null, troubled);
+      else { console.error(`[cards] ${key}: ${(e as Error).message}`); keep(key, null, miss); }
+    }
+  }
+
+  return {
+    get inFlight() { return flying.size; },
+    peek: (key) => fresh(key)?.albums,
+    warm(client, wanted) {
+      let started = 0;
+      for (const w of wanted) {
+        if (started >= per) break;
+        if (fresh(w.key) || flying.has(w.key)) continue;
+        const p = find(client, w.key, w.albumUri).finally(() => flying.delete(w.key));
+        flying.set(w.key, p);
+        started++;
+      }
+      return started;
+    },
+    async idle() { while (flying.size) await Promise.all([...flying.values()]); },
+  };
+}
+
+export interface CardAlbum extends OpenSearchResult { owned: boolean }
+export interface Card {
+  nr: number;
+  artist: string;
+  /** When the first of her records by this artist went up. */
+  at: string;
+  /** Her records by this artist, wall order. */
+  owned: string[];
+  /** The set, hers first: catalogue order otherwise. Her own records only, while the catalogue is unknown. */
+  set: CardAlbum[];
+  /** null: the set is not known yet (or MA could not say). */
+  total: number | null;
+  have: number;
+  full: boolean;
+}
+
+/**
+ * Her cards, from her wall and the kept sets, through her gate, judged now. Reads the store
+ * and memory only. `want` is what is not kept yet, first card first, for `warm`.
+ */
+export function cardsFor(db: DatabaseSync, profile: Profile, sets: Pick<CardSets, "peek">): { cards: Card[]; want: { key: string; albumUri: string }[] } {
+  const policy = policyFor(profile.gate, profile.explicitFilter);
+  // What her wall draws (a number line, nothing blocked), in the order she pinned it.
+  const shown = new Map(wireCrate(db, profile.id).slots.map((s) => [s.album.uri, s.album]));
+  const rows = db.prepare(
+    `SELECT uri, approved_at FROM approved WHERE profile_id = ? AND position IS NOT NULL AND withdrawn_at IS NULL ORDER BY position ASC`,
+  ).all(profile.id) as { uri: string; approved_at: string }[];
+  const pinned = new Set(shown.keys());
+
+  const byKey = new Map<string, { artist: string; at: string; owned: OpenSearchResult[] }>();
+  for (const r of rows) {
+    const a = shown.get(r.uri);
+    if (!a || !a.artist || a.artist === "—") continue;
+    const key = artistKey(a.artist);
+    const mine: OpenSearchResult = { uri: a.uri, artist: a.artist, title: a.title, year: a.year, cover: a.cover, pinned: true };
+    const c = byKey.get(key);
+    if (c) c.owned.push(mine); else byKey.set(key, { artist: a.artist, at: r.approved_at, owned: [mine] });
+  }
+
+  const cards: Card[] = [];
+  const want: { key: string; albumUri: string }[] = [];
+  let nr = 0;
+  for (const [key, c] of byKey) {
+    nr++;
+    const list = sets.peek(key);
+    if (list === undefined) want.push({ key, albumUri: c.owned[0].uri });
+    const ownedKeys = new Map(c.owned.map((o) => [titleKey(o.title), o]));
+    const ownedUris = new Set(c.owned.map((o) => o.uri));
+    let set: CardAlbum[] = [];
+    if (list) {
+      const seen = new Set<string>();
+      for (const a of gateAlbums(db, profile.id, policy, list, pinned, LIST_MAX)) {
+        const k = titleKey(a.title);
+        if (seen.has(k)) continue;
+        seen.add(k);
+        // Her own copy stands in for the catalogue's: it is the one on her wall.
+        const own = ownedUris.has(a.uri) ? c.owned.find((o) => o.uri === a.uri)! : ownedKeys.get(k);
+        set.push(own ? { ...own, owned: true } : { ...a, owned: false });
+      }
+      set = set.slice(0, CARD_SET_MAX);
+    }
+    // Hers that the list does not have (or that fell past the cap) are in her set all the same.
+    for (const o of c.owned) {
+      if (set.some((s) => s.uri === o.uri || (s.owned && titleKey(s.title) === titleKey(o.title)))) continue;
+      if (set.length >= CARD_SET_MAX) {
+        const drop = set.map((s) => s.owned).lastIndexOf(false);
+        if (drop < 0) continue;
+        set.splice(drop, 1);
+      }
+      set.push({ ...o, owned: true });
+    }
+    set.sort((a, b) => Number(b.owned) - Number(a.owned));
+    const have = set.filter((s) => s.owned).length;
+    const total = list ? set.length : null;
+    cards.push({ nr, artist: c.artist, at: c.at, owned: c.owned.map((o) => o.uri), set, total, have, full: total !== null && total > 0 && have === total });
+  }
+  return { cards, want };
+}

@@ -13,7 +13,8 @@
  * MA times out, the lane waits until MA has really answered (MaTimeout.answered) before the
  * next lookup goes, and the caller is told, so a list being refreshed stops there.
  *
- * Read-only: `music/item_by_uri` and nothing else.
+ * Read-only: `music/item_by_uri`, and through `ask` the read-only commands its callers name
+ * (Samlekort: `music/artists/artist_albums`).
  */
 import type { MassClient } from "../ma/client.ts";
 import { MaTimeout } from "../ma/client.ts";
@@ -42,6 +43,12 @@ export interface AlbumLookup {
   get(client: Client, uri: string): Promise<Album | null>;
   /** What is kept for this uri, without asking: undefined when nothing is. */
   peek(uri: string): Album | null | undefined;
+  /**
+   * Another read-only command, sent through the same lane, so it never sits in MA beside a
+   * lookup (Samlekort's `music/artists/artist_albums`, cards.ts). Nothing is kept here: the
+   * caller keeps the answer. Throws MaTrouble when MA could not be asked, else MA's own error.
+   */
+  ask<T>(client: Client, command: string, args: Record<string, unknown>): Promise<T>;
   /** For the tests and /metrics: how many lookups went to MA. */
   readonly asked: number;
 }
@@ -61,6 +68,19 @@ export function createAlbumLookup(opts: { ttlMs?: number; missMs?: number; clock
   return {
     get asked() { return asked; },
     peek: (uri) => fresh(uri)?.album,
+    ask<T>(client: Client, command: string, args: Record<string, unknown>) {
+      return new Promise<T>((resolve, reject) => {
+        lane = lane.then(async () => {
+          asked++;
+          try {
+            resolve(await client.command<T>(command, args));
+          } catch (e) {
+            reject(trouble(e) ? new MaTrouble((e as Error).message) : e);
+            if (e instanceof MaTimeout) await e.answered;
+          }
+        });
+      });
+    },
     get(client, uri) {
       const k = fresh(uri);
       if (k) return Promise.resolve(k.album);

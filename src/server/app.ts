@@ -70,6 +70,8 @@ import { READ_GAP_MS, createReadLimiter, handleHer, isHerRoute } from "./herRout
 import { createChartSource, type ChartSource } from "./chart.ts";
 import { createAlbumLookup, type AlbumLookup } from "./albumLookup.ts";
 import { createPlaylistSource, type PlaylistSource } from "./playlists.ts";
+import { createCardSets, type CardSets } from "./cards.ts";
+import { fromLabel, recordFound } from "../store/found.ts";
 import { SEEK_STEP_SEC, seekStory } from "./storySeek.ts";
 import { createSleepRunner, maSleepRoom, type SleepRunner } from "./sleepRunner.ts";
 
@@ -158,6 +160,8 @@ export interface AppDeps {
   /** The playlists on her wall (playlists.ts), and the album lookup they share with the chart (albumLookup.ts). */
   playlists?: PlaylistSource;
   albums?: AlbumLookup;
+  /** Samlekort's kept sets (cards.ts), asked through the albums' lane. */
+  cards?: CardSets;
   /** The last Music Assistant check (maContract.ts), for /metrics. */
   contract?: () => ContractReport | null;
 }
@@ -179,6 +183,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const albums = deps.albums ?? createAlbumLookup();
   const chart = deps.chart ?? createChartSource(undefined, undefined, albums);
   const playlists = deps.playlists ?? createPlaylistSource(albums);
+  const cards = deps.cards ?? createCardSets(albums);
   const notePin = createPinGuard(config.notePin);
   /*
    * The parent's login (adminSession.ts). The signing secret lives in the store, created on
@@ -340,7 +345,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
       if (await handleHer({
-        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, albums,
+        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, albums, cards,
         speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
       })) return;
 
@@ -409,13 +414,19 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const payload = await body(req);
         const uri = String(payload.uri ?? "");
         if (!uri) return json(res, 400, { ok: false, error: "no album uri" });
+        // Where she found it (store/found.ts): a crate's name, "søk", or nothing. Checked first.
+        const from = fromLabel(payload.from);
+        if (!from.ok) return json(res, 400, { ok: false, error: "from: a name of at most 40 characters" });
         // A record she found in search is written down now, and then judged like any other.
         if (policy.gate !== "approval") admit(db, profileId, uri);
         if (!policy.maySelfPin(getAlbum(db, uri), blockList(db))) {
           return json(res, 403, { ok: false, error: "not allowed on this wall" });
         }
+        const had = !!db.prepare(`SELECT 1 FROM approved WHERE profile_id = ? AND uri = ? AND withdrawn_at IS NULL AND position IS NOT NULL`).get(profileId, uri);
         const out = pin(db, profileId, uri);
         if (!out.ok) return json(res, 403, out);
+        // Already on her wall: its story stays the one it has.
+        if (!had) try { recordFound(db, profileId, uri, from.from); } catch (e) { console.error(`[pin] story: ${(e as Error).message}`); }
         // The wall draws only records with a number line, same as his crate. Fetch it now,
         // not awaited; the half-hourly sweep is the retry.
         if (maConfigured()) void cacheOne(db, speaker.ma, uri);
