@@ -26,6 +26,8 @@ export interface WireNowPlaying {
   /** Seconds. null for a live station or when MA does not say. */
   duration: number | null;
   cover: { sm: string; lg: string } | null;
+  /** Present (true) only for a podcast episode or an audiobook: she may step ten seconds in it. */
+  seek?: true;
 }
 
 export const IDLE: WireNowPlaying = Object.freeze({
@@ -34,6 +36,20 @@ export const IDLE: WireNowPlaying = Object.freeze({
 
 /** A cover for an album uri the store knows, so a track shows its sleeve rather than nothing. */
 export type CoverFor = (albumUri: string) => string | null;
+
+/**
+ * Something told, not sung: a podcast episode (hørespill among them) or an audiobook, with a
+ * known length. Only these can be stepped in. Read from MA's own media type when the item
+ * carries one, else from its uri (`<provider instance>://<media type>/<id>`).
+ */
+export function isStory(q: PlayerQueue | null | undefined): boolean {
+  const item = q?.current_item;
+  const media = item?.media_item as ({ uri?: string; media_type?: string; duration?: number } | null | undefined);
+  if (!q || !item || !media?.uri) return false;
+  const type = media.media_type ?? /^[^:/]+:\/\/([a-z_]+)\//.exec(media.uri)?.[1] ?? "";
+  const duration = Number(media.duration ?? item.duration);
+  return (type === "podcast_episode" || type === "audiobook") && Number.isFinite(duration) && duration > 0;
+}
 
 export function nowFrom(q: PlayerQueue | null | undefined, nowSec: number, coverFor: CoverFor = () => null): WireNowPlaying {
   const item = q?.current_item;
@@ -58,5 +74,6 @@ export function nowFrom(q: PlayerQueue | null | undefined, nowSec: number, cover
     elapsed: Math.max(0, Math.round(Number.isFinite(duration) && duration > 0 ? Math.min(elapsed, duration) : elapsed)),
     duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null,
     cover: proxy ? { sm: coverPath(proxy, 80, 2), lg: coverPath(proxy, 256, 2) } : null,
+    ...(isStory(q) ? { seek: true as const } : {}),
   };
 }

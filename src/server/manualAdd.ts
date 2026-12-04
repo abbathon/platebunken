@@ -157,6 +157,8 @@ export async function requestAlbum(
   client: MassClient,
   profileId: string,
   input: AlbumInput,
+  /** What the queue says about where the card came from. */
+  reason = "Lagt til manuelt fra /admin",
 ): Promise<RequestResult> {
   const key = releaseKey(input.artist, input.title);
   if (approvedReleases(db, profileId).some((r) => releaseKey(r.artist, r.title) === key)) {
@@ -178,6 +180,6 @@ export async function requestAlbum(
     // Not fatal: `tracks.ts`'s half-hourly sweep retries, same as a worker suggestion would.
     console.warn(`[request] no track list for ${input.artist} — ${input.title}: ${(e as Error).message}`);
   }
-  suggest(db, input.uri, "request", "Lagt til manuelt fra /admin");
+  suggest(db, input.uri, "request", reason);
   return { ok: true };
 }

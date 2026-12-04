@@ -4,11 +4,12 @@
  * Boundaries this file exists to hold, from ARCHITECTURE.md §5.1:
  *   /api/crate            the store, and only the store. Never Music Assistant.
  *   /admin, /api/review   the parent's review queue (§6). The ONLY way into the crate.
- *   /api/speaker/play     a uri the page already had. Never a search, never a browse.
+ *   /api/speaker/play     a uri the page already had. Never a search, never a browse. And
+ *                         never without the play gate (playGate.ts), for either child.
  *   /api/speaker/players  the one call that asks MA what it has got — a PARENT surface.
  *   /imageproxy/*         cover bytes, so the page only ever talks to its own origin.
  *   /api/pin              the open gate's only way onto a wall. Refused for an approval profile.
- *   /api/blocks           the parent's block list, for both children.
+ *   /api/blocks           the parent's block list, for both children. Behind the parent's login.
  *   /api/search           the open gate's catalogue search, filtered here (openSearch.ts).
  *   /api/listen-shelves   the radio, podcasts and books a parent chose for a profile.
  *
@@ -33,7 +34,8 @@ import { announce, createSpeech, isVoiceName, noteLevel, speakerNumber, type Lis
 import { createPinGuard } from "./pinGuard.ts";
 import { currentNote, markHeard, recordSpoken, setNote, speechText } from "../store/note.ts";
 import { wireStats } from "./stats.ts";
-import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings } from "../store/crate.ts";
+import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings, tracks as storedTracks } from "../store/crate.ts";
+import { SKIPPED } from "./latestWins.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
 import { block, blockList, blocks, unblock } from "../store/blocks.ts";
 import { STUDIO_MIC_GAMES, load, load as loadSettings, save, wireSettings } from "./settings.ts";
@@ -47,21 +49,34 @@ import { requestAlbum, searchCatalogue } from "./manualAdd.ts";
 import { adminHtml } from "./admin.ts";
 import { cacheOne } from "./tracks.ts";
 import * as speaker from "./speaker.ts";
+import { ceilingFor, startFor } from "./ceiling.ts";
 import { machineNow, machinesNow, parseKiosk, parseMachineReport, recordMachine } from "./machine.ts";
 import { assignments, ownerOf, takenMessage } from "./assignments.ts";
 import type { MassClient } from "../ma/client.ts";
 import { HOME_FILE, homeFor } from "./home.ts";
-import { admit, openSearch } from "./openSearch.ts";
-import { createShelfCache, EMPTY_SHELVES, shelfUris } from "./listenShelves.ts";
+import { admit, openSearchAll } from "./openSearch.ts";
+import { EMPTY_SHELVES } from "./listenShelves.ts";
+import { createPlayGate, type PlayGate } from "./playGate.ts";
 import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenShelves } from "../store/shelves.ts";
 import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
 import { metricsText } from "./metrics.ts";
+import type { ContractReport } from "./maContract.ts";
 import { ADMIN_COOKIE, createAdminSessions, newSecret } from "./adminSession.ts";
 import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
-import { alarmChoice, alarmParent, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
+import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
+import { READ_GAP_MS, createReadLimiter, handleHer, isHerRoute } from "./herRoutes.ts";
+import { createChartSource, type ChartSource } from "./chart.ts";
+import { createAlbumLookup, type AlbumLookup } from "./albumLookup.ts";
+import { useKeptTypes } from "./albumKind.ts";
+import { createAlbumTracks } from "./albumTracks.ts";
+import { createPlaylistSource, type PlaylistSource } from "./playlists.ts";
+import { createCardSets, type CardSets } from "./cards.ts";
+import { fromLabel, recordFound } from "../store/found.ts";
+import { SEEK_STEP_SEC, seekStory } from "./storySeek.ts";
+import { createSleepRunner, maSleepRoom, type SleepRunner } from "./sleepRunner.ts";
 import { createStudioLight, type StudioLight } from "./studioLight.ts";
 import {
   CHOP_MAX_BYTES, TRACK_MAX_S, chopAudio, chopById, clearStudio, currentChop, saveChop, saveTrack, studioCounts, track as studioTrack,
@@ -94,9 +109,23 @@ function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
     || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/lyrics" || route.startsWith("/api/note") || route.startsWith("/api/spill")
-    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm")) return "child";
+    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
+}
+
+/**
+ * Which routes take the parent's login (adminSession.ts): every parent route, and two that have
+ * no profile and so are in neither list above.
+ *
+ *   /api/blocks          the fence round the open gate. Without the login, anyone on the LAN
+ *                        could read it and take a block off again, and her kiosk has a keyboard.
+ *   GET /api/device/report  names each kiosk's child (the profile label). The POST stays open:
+ *                        it is the laptop's own timer, which has no login (machine.ts).
+ */
+function needsLogin(route: string, method: string): boolean {
+  return surfaceOf(route) === "parent" || route === "/api/blocks" || route === "/api/blocks/remove"
+    || (route === "/api/device/report" && method === "GET");
 }
 
 /**
@@ -106,6 +135,13 @@ function surfaceOf(route: string): Surface | null {
  */
 /** What the routes use of MA. `player` is optional so a fake need not model players. */
 type MaPick = Pick<MassClient, "command" | "queue"> & Partial<Pick<MassClient, "player">>;
+
+/**
+ * The answer to one of his transport taps (transport.ts). `skipped`: a newer tap took its
+ * place before it was sent to Music Assistant; still a 200, the page has nothing to do.
+ */
+const sent = (r: void | { ended: boolean } | typeof SKIPPED): Record<string, unknown> =>
+  r === SKIPPED ? { ok: true, skipped: true } : { ok: true, ...(r ?? {}) };
 
 export interface AppDeps {
   ma?: () => Promise<MaPick>;
@@ -120,6 +156,24 @@ export interface AppDeps {
   };
   /** The alarm loop (alarmRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
   alarm?: AlarmRunner;
+  /**
+   * What a profile may start (playGate.ts). index.ts makes one and hands the same one to the
+   * alarm loop, so the alarm and the play button cannot disagree; tests may leave it out.
+   */
+  gate?: PlayGate;
+  /** Les opp's rate limit in ms (herRoutes.ts READ_GAP_MS); the tests shorten it. */
+  sayGapMs?: number;
+  /** Her sleep timer's loop (sleepRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
+  sleep?: SleepRunner;
+  /** The pop chart on her wall (chart.ts), kept between requests; the tests give it a clock. */
+  chart?: ChartSource;
+  /** The playlists on her wall (playlists.ts), and the album lookup they share with the chart (albumLookup.ts). */
+  playlists?: PlaylistSource;
+  albums?: AlbumLookup;
+  /** Samlekort's kept sets (cards.ts), asked through the albums' lane. */
+  cards?: CardSets;
+  /** The last Music Assistant check (maContract.ts), for /metrics. */
+  contract?: () => ContractReport | null;
   /** The studio games' room light (studioLight.ts). The server reads HA_URL and PLATEBUNKEN_HA_TOKEN. */
   studioLight?: StudioLight;
 }
@@ -130,11 +184,21 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
     deps.ma ?? (() => (maConfigured() ? speaker.ma() : null));
   /** MA, or null when it is not configured or will not answer. Never throws. */
   const maOrNull = async () => { try { return (await maFor()) ?? null; } catch { return null; } };
-  const shelfCache = createShelfCache();
+  const gate = deps.gate ?? createPlayGate(db, maOrNull);
+  const shelfCache = gate.shelves;
   const weather = deps.weather ?? createWeather(config.haWeather);
   const lyrics = createLyrics();
   const speech = deps.speech ?? createSpeech(config.haSpeech);
-  const alarm = deps.alarm ?? createAlarmRunner(db, speech);
+  const alarm = deps.alarm ?? createAlarmRunner(db, speech, gate);
+  const sleep = deps.sleep ?? createSleepRunner(db, maSleepRoom(maOrNull));
+  const mayRead = createReadLimiter(deps.sayGapMs ?? READ_GAP_MS);
+  const albums = deps.albums ?? createAlbumLookup();
+  // Record labels (albumKind.ts) read MA's type from what this lookup already keeps.
+  useKeptTypes((uri) => albums.peek(uri)?.album_type);
+  const chart = deps.chart ?? createChartSource(undefined, undefined, albums);
+  const playlists = deps.playlists ?? createPlaylistSource(albums);
+  const cards = deps.cards ?? createCardSets(albums);
+  const albumTracks = createAlbumTracks(albums);
   const studioLight = deps.studioLight ?? createStudioLight(config.haLight);
   /**
    * "Plata venter" (plan §9b), and any game that listens through the microphone: while one
@@ -205,7 +269,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
     setVolume: speaker.setPlayerVolume,
     pause: speaker.pausePlayer,
     resume: speaker.resumePlayer,
-    ceiling: config.volume.ceiling,
+    // The guard acts on the default profile's speaker only, so its room's ceiling.
+    ceiling: () => ceilingFor(db, config.profile.id),
     persist: (p) => setSettings(db, { studioPending: p }),
   });
   if (maConfigured()) recordGuard.recover((storedSettings(db).studioPending ?? null) as Pending | null);
@@ -246,6 +311,35 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
     };
   }
 
+  /**
+   * The older child pinning a record to her own wall (`pin()` in the store): `/api/pin`, and the
+   * starter pack's records one by one (herRoutes.ts, `/api/starter`). The approval profile is
+   * refused before anything is read: his crate has one door and this is not it. 403 rather than
+   * 200-with-ok:false so a page cannot mistake the refusal for a hiccup.
+   */
+  function pinRecord(profile: Profile, uri: string, fromRaw: unknown): { status: number; body: Record<string, unknown> } {
+    const profileId = profile.id;
+    const policy = policyFor(profile.gate, profile.explicitFilter);
+    if (!uri) return { status: 400, body: { ok: false, error: "no album uri" } };
+    // Where she found it (store/found.ts): a crate's name, "søk", or nothing. Checked first.
+    const from = fromLabel(fromRaw);
+    if (!from.ok) return { status: 400, body: { ok: false, error: "from: a name of at most 40 characters" } };
+    // A record she found in search is written down now, and then judged like any other.
+    if (policy.gate !== "approval") admit(db, profileId, uri);
+    if (!policy.maySelfPin(getAlbum(db, uri), blockList(db))) {
+      return { status: 403, body: { ok: false, error: "not allowed on this wall" } };
+    }
+    const had = !!db.prepare(`SELECT 1 FROM approved WHERE profile_id = ? AND uri = ? AND withdrawn_at IS NULL AND position IS NOT NULL`).get(profileId, uri);
+    const out = pin(db, profileId, uri);
+    if (!out.ok) return { status: 403, body: out as unknown as Record<string, unknown> };
+    // Already on her wall: its story stays the one it has.
+    if (!had) try { recordFound(db, profileId, uri, from.from); } catch (e) { console.error(`[pin] story: ${(e as Error).message}`); }
+    // The wall draws only records with a number line, same as his crate. Fetch it now,
+    // not awaited; the half-hourly sweep is the retry.
+    if (maConfigured()) void cacheOne(db, speaker.ma, uri);
+    return { status: 200, body: out as unknown as Record<string, unknown> };
+  }
+
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const route = routeOf(req.url);
     const method = req.method ?? "GET";
@@ -259,8 +353,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       const surface = surfaceOf(route);
 
       /* ── the parent's login ──────────────────────────────────────────
-       * Every parent route takes the /admin session cookie, or NOTE_PIN in x-platebunken-pin
-       * (scripts, checks). Before anything else, so no answer depends on what was asked.
+       * Every parent route (`needsLogin`) takes the /admin session cookie, or NOTE_PIN in
+       * x-platebunken-pin (scripts, checks). Before anything else, so no answer depends on what
+       * was asked.
        */
       if (route === "/api/review/session" && method === "GET") {
         return json(res, 200, { ok: adminSessions.valid(cookieOf(req, ADMIN_COOKIE)), pinSet: !!config.notePin });
@@ -278,7 +373,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         res.setHeader("set-cookie", adminSessions.cleared(httpsOf(req)));
         return json(res, 200, { ok: true });
       }
-      if (surface === "parent" && !adminSessions.valid(cookieOf(req, ADMIN_COOKIE))) {
+      if (needsLogin(route, method) && !adminSessions.valid(cookieOf(req, ADMIN_COOKIE))) {
         // Only a PIN actually sent counts against the lockout: a phone whose cookie ran out
         // keeps polling, and that must not lock the parent out of logging in again.
         const sent = req.headers["x-platebunken-pin"];
@@ -298,11 +393,20 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       const policy = policyFor(profile.gate, profile.explicitFilter);
       /** The speaker this profile plays to: the process-wide target for the default profile. */
       const player = () => (isDefault ? speaker.target() : load(db, profileId).playerId ?? "");
+      /** This profile's room: VOLUME_CEILING, or its own (ceiling.ts). Every level below is under it. */
+      const ceiling = () => ceilingFor(db, profileId);
       /**
        * Who else already plays to this speaker (assignments.ts, P5). Asked before Music
        * Assistant is, so a refusal never depends on whether MA happens to answer.
        */
       const takenBy = (id: string) => ownerOf(assignments(db, config.profile.id, speaker.target()), id, profileId);
+
+      /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
+      if (await handleHer({
+        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, albums, cards, albumTracks,
+        speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
+        pin: (uri, from) => pinRecord(profile, uri, from),
+      })) return;
 
       /* ── health ──────────────────────────────────────────────────────
        * Asks the app, not the port. A container whose socket is open but whose store will not
@@ -316,7 +420,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /* Prometheus text for the infra repo's monitoring (metrics.ts). Counts only. */
       if (route === "/metrics" && method === "GET") {
-        const text = metricsText({ review: reviewCounts(db) });
+        const text = metricsText({ review: reviewCounts(db), contract: deps.contract?.() ?? null });
         res.writeHead(200, { "content-type": "text/plain; version=0.0.4; charset=utf-8", "cache-control": "no-store" });
         res.end(text);
         return;
@@ -367,19 +471,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        */
       if (route === "/api/pin" && method === "POST") {
         const payload = await body(req);
-        const uri = String(payload.uri ?? "");
-        if (!uri) return json(res, 400, { ok: false, error: "no album uri" });
-        // A record she found in search is written down now, and then judged like any other.
-        if (policy.gate !== "approval") admit(db, profileId, uri);
-        if (!policy.maySelfPin(getAlbum(db, uri), blockList(db))) {
-          return json(res, 403, { ok: false, error: "not allowed on this wall" });
-        }
-        const out = pin(db, profileId, uri);
-        if (!out.ok) return json(res, 403, out);
-        // The wall draws only records with a number line, same as his crate. Fetch it now,
-        // not awaited; the half-hourly sweep is the retry.
-        if (maConfigured()) void cacheOne(db, speaker.ma, uri);
-        return json(res, 200, out);
+        const out = pinRecord(profile, String(payload.uri ?? ""), payload.from);
+        return json(res, out.status, out.body);
       }
 
       /**
@@ -436,6 +529,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       if (route === "/api/device/report" && method === "GET") {
         // Every kiosk, each with the name of the child whose screen it is (default: his crate).
+        // For /admin only: the names are why this takes the parent's login (`needsLogin`).
         const labels = new Map(listProfiles(db).map((p) => [p.id, p.label] as const));
         const machines = machinesNow().map((m) => {
           const pid = m.profile ?? (m.kiosk ? config.profile.id : null);
@@ -489,7 +583,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         });
       }
 
-      /* ── the block list (src/store/blocks.ts), for both children ─────── */
+      /* ── the block list (src/store/blocks.ts), for both children; the parent's (`needsLogin`) ── */
       if (route === "/api/blocks" && method === "GET") {
         return json(res, 200, { blocks: blocks(db) });
       }
@@ -714,7 +808,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (!client) return json(res, 200, { results: [] });
         try {
           const pinned = new Set(crateAlphabetical(db, profileId).map((a) => a.uri));
-          return json(res, 200, { results: await openSearch(db, client, profileId, policy, q, pinned) });
+          // Albums (`results`), songs and artists, each through the gate (openSearch.ts).
+          return json(res, 200, await openSearchAll(db, client, profileId, policy, q, pinned));
         } catch (e) {
           console.error(`[search] ${(e as Error).message}`);
           return json(res, 200, { results: [] });
@@ -761,7 +856,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /*
        * What plays on a kiosk's speaker now, for the parent, and the three things worth doing
        * about it from a phone: pause, carry on, or turn it down. Volume goes through the same
-       * `levelFor` as the child's own button, so the ceiling (VOLUME_CEILING) holds here too.
+       * `levelFor` as the child's own button, so the room's ceiling holds here too.
        */
       if (route === "/api/review/now" && method === "GET") {
         const out = player();
@@ -773,7 +868,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           now: client ? nowFrom(client.queue(out), Date.now() / 1000, coverFor) : IDLE,
           speaker: out ? (load(db, profileId).playerName ?? out) : null,
           reachable: client !== null,
-          volume, ceiling: config.volume.ceiling,
+          volume, ceiling: ceiling(),
         });
       }
       if (route === "/api/review/now" && method === "POST") {
@@ -790,7 +885,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
             await client.command("players/cmd/play_pause", { player_id: out });
           }
           else if (p.action === "volume") {
-            const level = speaker.levelFor(p.step, p.steps);
+            const level = speaker.levelFor(p.step, p.steps, ceiling());
             if (level === null) return json(res, 400, { ok: false, error: "step and steps required" });
             await client.command("players/cmd/volume_set", { player_id: out, volume_level: level });
             return json(res, 200, { ok: true, level });
@@ -863,7 +958,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (!client) return json(res, 200, { ok: false, error: "no speaker to play it on" });
         const url = await speech.audioUrl(VOICE_SAMPLE, voice);
         if (!url) return json(res, 200, { ok: false, error: "Piper made no audio for that voice and speaker" });
-        const ok = await announce(client, out, url, noteLevel(null, 7, config.volume.ceiling));
+        const ok = await announce(client, out, url, noteLevel(null, 7, ceiling()));
         return json(res, 200, ok ? { ok } : { ok, error: "the speaker did not play it" });
       }
       /*
@@ -923,7 +1018,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const client = out ? await maOrNull() : null;
         if (!client) return json(res, 200, { ok: false });
         const url = await speech.audioUrl(speechText(n), voiceOf(profileId));
-        const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, config.volume.ceiling));
+        const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, ceiling()));
         recordSpoken(db, profileId, n.id, ok);
         return json(res, 200, { ok });
       }
@@ -934,7 +1029,14 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, { enabled: p.enabled, time: p.time, days: p.days, ...alarm.view(profileId), choice: alarmChoice(db, profileId) });
       }
       if (route === "/api/alarm/choice" && method === "PUT") {
-        return json(res, 200, { ok: true, choice: setAlarmChoice(db, profileId, await body(req)) });
+        const patch = await body(req);
+        // What wakes a child is something their speaker will play, so it passes the same gate
+        // as the play button (playGate.ts) before it is stored: for him, a record in his crate. Refused whole: nothing of the patch is
+        // kept. The alarm asks again when it rings, for what is blocked in between.
+        if (isMediaUri(patch.source) && !(await gate.mayStart(profile, patch.source))) {
+          return json(res, 403, { ok: false, error: policy.gate === "approval" ? "not in this crate" : "not allowed on this wall" });
+        }
+        return json(res, 200, { ok: true, choice: setAlarmChoice(db, profileId, patch) });
       }
       if ((route === "/api/alarm/snooze" || route === "/api/alarm/stop") && method === "POST") {
         const ok = await alarm.press(profileId, route.endsWith("snooze") ? "snooze" : "stop");
@@ -1098,16 +1200,28 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (route === "/api/speaker/config" && method === "GET") {
         return json(res, 200, {
           configured: isDefault ? speaker.canPlay() : speaker.playable(maConfigured(), player()),
-          ceiling: config.volume.ceiling,
-          start: config.volume.start,
+          ceiling: ceiling(),
+          start: startFor(db, profileId),
+          // What the speaker is at now (MA's 0-100), or null when MA has not said. The page
+          // draws its blocks from this, so "−" after a reload never makes it louder.
+          level: speaker.volumeNow(player()),
         });
       }
 
       // Where in the track the speaker is. `null` is a normal answer: nothing is playing, or
       // MA has not connected yet, and the page then draws no bar.
       // Its own route: /api/speaker/now is the older child's now-playing bar (above).
+      //
+      // It is also the one thing his page asks every two seconds, so two more facts ride along:
+      // the speaker's level (as in /api/speaker/config), and whether his alarm is ringing, so
+      // that any press on his screen can stop it (/api/alarm/stop).
       if (route === "/api/speaker/position" && method === "GET") {
-        return json(res, 200, { position: speaker.position() });
+        const out = player();
+        return json(res, 200, {
+          position: speaker.position(out),
+          volume: speaker.volumeNow(out),
+          alarm: alarm.ringing(profileId),
+        });
       }
 
       if (route === "/api/speaker/device" && method === "GET") {
@@ -1171,24 +1285,36 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, { ok: true, id, name });
       }
 
+      /**
+       * Ten seconds back or forward in a story on her speaker (storySeek.ts). Her home only:
+       * his kiosk has no such key, and is answered 403 before anything is read.
+       */
+      if (route === "/api/speaker/seek" && method === "POST") {
+        if (homeFor(profile) !== "veggen") return json(res, 403, { ok: false, error: "only on a wall" });
+        const by = (await body(req)).by;
+        if (by !== SEEK_STEP_SEC && by !== -SEEK_STEP_SEC) return json(res, 400, { ok: false, error: "by must be 10 or -10" });
+        const out = player();
+        const client = out ? await maOrNull() : null;
+        const position = client ? await seekStory(client, out, by) : null;
+        return json(res, 200, position === null ? { ok: false } : { ok: true, position });
+      }
+
       if (route.startsWith("/api/speaker/") && method === "POST") {
         const out = player();
         let payload: Record<string, unknown> | null = null;
         /**
-         * The open gate, checked before anything else — before "is there a speaker", so a
-         * refusal never depends on whether the room happens to be reachable. The approval
-         * profile skips this: the page only holds uris from his crate, and what he presses
-         * today plays exactly as it did.
+         * The play gate, checked before anything else — before "is there a speaker", so a
+         * refusal never depends on whether the room happens to be reachable. Both profiles:
+         * his crate as it is now, her clean albums and listening shelves (playGate.ts). His
+         * used to skip this, and a record withdrawn or blocked while his page still held it
+         * played from the open sleeve.
          */
-        if (policy.gate !== "approval" && route === "/api/speaker/play") {
+        if (route === "/api/speaker/play") {
           payload = await body(req);
           const uri = String(payload.uri ?? "");
           if (!uri) return json(res, 400, { error: "no album uri" });
-          admit(db, profileId, uri);
-          // A clean album, or something a parent put on her listening shelves.
-          const fromShelf = () => shelfUris(chosenShelves(db, profileId), shelfCache.last(profileId)).has(uri);
-          if (!policy.mayPlay(getAlbum(db, uri), blockList(db)) && !fromShelf()) {
-            return json(res, 403, { error: "not allowed on this wall" });
+          if (!(await gate.mayStart(profile, uri))) {
+            return json(res, 403, { error: policy.gate === "approval" ? "not in this crate" : "not allowed on this wall" });
           }
         }
         if (!(isDefault ? speaker.canPlay() : speaker.playable(maConfigured(), out))) {
@@ -1202,29 +1328,42 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
               // speaker's volume on its way to being rejected.
               const uri = String(payload.uri ?? "");
               if (!uri) return json(res, 400, { error: "no album uri" });
-              const level = await speaker.play({
+              const resume = payload.resume === true;
+              const played = await speaker.play({
                 uri,
                 step: payload.step,
                 steps: payload.steps,
                 startIndex: payload.startIndex,
                 startUri: payload.startUri ? String(payload.startUri) : undefined,
-              }, out);
-              return json(res, 200, { ok: true, level });
+                // His Play on a paused record: carried on only if the speaker still holds it.
+                resume,
+                trackUris: resume ? storedTracks(db, uri).map((t) => t.uri) : undefined,
+              }, out, ceiling());
+              // `level` as it always was; `resumed` says the record was carried on, not started.
+              return json(res, 200, { ok: true, ...played });
             }
             case "/api/speaker/volume": {
-              const level = await speaker.setVolume(payload.step, payload.steps, out);
+              const level = await speaker.setVolume(payload.step, payload.steps, out, ceiling());
               if (level === null) return json(res, 400, { error: "step and steps required" });
+              // During the alarm's fade this press ends the fade, at this level (alarmRunner.ts).
+              alarm.volumePressed(profileId);
               return json(res, 200, { ok: true, level });
             }
+            // The toggle stays for her wall, whose one key is play/pause. His page sends the
+            // two below: a toggle turns a Pause pressed on an old belief into a play.
             case "/api/speaker/playpause":
               await speaker.playPause(out);
               return json(res, 200, { ok: true });
+            case "/api/speaker/pause":
+              return json(res, 200, sent(await speaker.pause(out)));
+            case "/api/speaker/resume":
+              return json(res, 200, sent(await speaker.resume(out)));
+            // His page asks for `atEnd: "stop"`: on the last track the speaker is stopped and
+            // the answer says `ended` (transport.ts). Her wall sends none and gets MA's next.
             case "/api/speaker/next":
-              await speaker.next(out);
-              return json(res, 200, { ok: true });
+              return json(res, 200, sent(await speaker.next(out, { stopAtEnd: payload.atEnd === "stop" })));
             case "/api/speaker/previous":
-              await speaker.previous(out);
-              return json(res, 200, { ok: true });
+              return json(res, 200, sent(await speaker.previous(out)));
           }
         } catch (e) {
           return maFailed(res, route, e);

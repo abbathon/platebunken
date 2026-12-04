@@ -11,5 +11,27 @@ squeezelite_output_device: "hw:CARD=PCH,DEV=0"   # find it with --tags audio-lis
 squeezelite_mixer: "Master"
 squeezelite_player_name: platebunken-kiosk-2     # must differ from every other kiosk's
 # The profile is chosen by the launch URL (server binds it with a cookie). The Chromium allowlist
-# strips the query, so the profile parameter does not need its own entry.
-kiosk_url: "https://platebunken.example/?profile=<profile id>"
+# strips the query, so the parameters do not need their own entries. The id is written exactly
+# as `pb profile` shows it, capitals included.
+# korarti=1 puts the "Syng med" door to Kor Arti' on her wall; leave it out for no door. The
+# door only leads somewhere if kiosk_extra_urls (below) lets the kiosk go there.
+kiosk_url: "https://platebunken.example/?profile=<profile id>&korarti=1"
+
+# This laptop has a keyboard she can reach, so DevTools must not be reachable from it: true
+# sets Chromium's DeveloperToolsAvailability to 2 and turns the debug port OFF on this kiosk,
+# whatever kiosk_remote_debugging_port says in group_vars. Chromium has no setting that keeps
+# the port and refuses F12 (roles/kiosk/defaults/main.yml has the policy text). What this
+# kiosk gives up: a frozen page is not noticed or restarted by itself, /admin's reload becomes
+# a Chromium restart, and Shift+Esc / Home come back by restarting Chromium (a few seconds).
+# The parent's commands, the alarm's screen wake and the relogin keep working.
+kiosk_keyboard: true
+
+# Other sites this kiosk may open, beyond its own page. Each is one the child can reach, so
+# each is the parent's call. Chromium URLAllowlist patterns: a bare host also matches its
+# subdomains (www., idp.). These two are Kor Arti' (the school's song site) and its Feide
+# sign-in; widen only if the school's login hands off to another identity provider, and only
+# after seeing where it goes. While the list is non-empty, Shift+Esc or Home brings the kiosk
+# back to kiosk_url.
+kiosk_extra_urls:
+  - "https://korarti.no"
+  - "https://feide.no"

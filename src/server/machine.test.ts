@@ -77,3 +77,13 @@ test("a kiosk that does not name itself is filed as unknown, until a named repor
   assert.deepEqual(machinesNow(4).map((m) => m.kiosk), ["kiosk-1"]);
   assert.deepEqual(parseKiosk({ kiosk: "<b>x</b>", profile: "../etc" }), { id: "", profile: null }, "junk is no name");
 });
+
+test("a kiosk's profile is taken in every form a profile id can have (PROFILE_ID), capitals too", () => {
+  // The report took lowercase only, while `pb profile` creates "Kari" happily. Her kiosk's
+  // report then named no profile, and it was filed as showing the default profile: his.
+  assert.equal(parseKiosk({ kiosk: "kiosk-2", profile: "Kari" }).profile, "Kari");
+  assert.equal(parseKiosk({ kiosk: "kiosk-2", profile: "Kid_2-b" }).profile, "Kid_2-b");
+  assert.equal(parseKiosk({ kiosk: "kiosk-2", profile: "x".repeat(32) }).profile, "x".repeat(32));
+  assert.equal(parseKiosk({ kiosk: "kiosk-2", profile: "x".repeat(33) }).profile, null, "longer than any profile id");
+  assert.equal(parseKiosk({ kiosk: "kiosk-2", profile: "" }).profile, null, "none: the default profile's kiosk");
+});

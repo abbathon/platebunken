@@ -47,6 +47,12 @@ function instant(y: number, m: number, d: number, hh: number, mm: number): numbe
   return naive - offsetAt(first);
 }
 
+/** Midnight in Oslo, the start of the day `now` is in. For "today" as the household means it. */
+export function dayStart(now: number): number {
+  const w = wall(now);
+  return instant(w.y, w.m, w.d, 0, 0);
+}
+
 const dayMatches = (days: AlarmDays, weekday: number): boolean =>
   days === "alle" || (days === "helg") === (weekday === 0 || weekday === 6);
 

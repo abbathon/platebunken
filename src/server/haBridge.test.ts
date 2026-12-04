@@ -31,13 +31,14 @@ test("discovery: one device per profile, named by its label, every entity unique
   assert.equal(discoveryTopic("homeassistant", "kid.b"), "homeassistant/device/platebunken_kid_b/config");
   const d = discoveryPayload({ id: "kid_b", label: "Kid B" }, "0.9.12") as {
     dev: { ids: string[]; name: string }; o: { name: string }; availability_topic: string;
-    cmps: Record<string, { p: string; unique_id: string; command_topic?: string; options?: string[]; event_types?: string[] }>;
+    cmps: Record<string, { p: string; unique_id: string; command_topic?: string; state_topic?: string; options?: string[]; event_types?: string[] }>;
   };
   assert.deepEqual(d.dev.ids, ["platebunken_kid_b"]);
   assert.equal(d.dev.name, "Kid B");
   assert.equal(d.o.name, "Platebunken");
   assert.equal(d.availability_topic, "platebunken/status");
-  const platforms = Object.values(d.cmps).map((c) => c.p).sort();
+  // The alarm clock's nine; the rest of the device is haEntities.ts's (haEntities.test.ts).
+  const platforms = Object.entries(d.cmps).filter(([, c]) => c.command_topic?.includes("/alarm/") || c.state_topic?.includes("/alarm/")).map(([, c]) => c.p).sort();
   assert.deepEqual(platforms, ["button", "button", "event", "number", "select", "sensor", "sensor", "switch", "time"]);
   for (const [key, c] of Object.entries(d.cmps)) assert.equal(c.unique_id, key);
   assert.deepEqual(d.cmps.platebunken_kid_b_days.options, ["hverdager", "alle dager", "helg"]);

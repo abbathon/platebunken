@@ -16,6 +16,7 @@
  * - a frozen page now heals itself, so a freeze no longer reaches the parent. The report is
  *   where they can still see one happened.
  */
+import { PROFILE_ID } from "../store/profiles.ts";
 
 export interface BatteryReport {
   /** Charge, 0–100. */
@@ -126,15 +127,19 @@ export function parseMachineReport(body: unknown): MachineReport | null {
 
 /**
  * Which kiosk sent a report, and whose screen it shows. Both come from the kiosk's own Ansible
- * config (`inventory_hostname` and the `profile=` in its kiosk_url). A report from a kiosk that
- * predates them has no id and is filed as "" (shown as "ukjent kiosk") until it is updated.
+ * config (`inventory_hostname` and the `profile=` in its kiosk_url, read by
+ * platebunken-kiosk-report.sh.j2 with the same characters as PROFILE_ID; the role's tests hold
+ * the two together). A report from a kiosk that predates them has no id and is filed as ""
+ * (shown as "ukjent kiosk") until it is updated.
  */
 export interface KioskId { id: string; profile: string | null }
 
 export function parseKiosk(body: unknown): KioskId {
   const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
   const id = typeof b.kiosk === "string" && /^[a-z0-9][a-z0-9-]{0,31}$/.test(b.kiosk) ? b.kiosk : "";
-  const profile = typeof b.profile === "string" && /^[a-z0-9_-]{1,40}$/.test(b.profile) ? b.profile : null;
+  // The server's own pattern, not a second one: this took lowercase only, and a kiosk showing a
+  // capitalised profile was filed under the default profile, the other child's.
+  const profile = typeof b.profile === "string" && PROFILE_ID.test(b.profile) ? b.profile : null;
   return { id, profile };
 }
 

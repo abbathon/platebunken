@@ -10,12 +10,14 @@
  * an SPL measurement at the pillow (PRODUCT.md), so it belongs to the deployment, not to a
  * screen behind a four-digit gate that stops a four-year-old and nobody else. The server sends
  * it so the page can show the real number instead of a local default that disagreed with it —
- * read-only, and changing it means changing `.env` and redeploying, on purpose.
+ * read-only, and changing it means changing `.env` and redeploying, on purpose. A room with its
+ * own ceiling (`VOLUME_CEILING__<ID>`, config.ts) is shown its own, and that is `.env` too.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { settings as readDefault, setSettings as writeDefault } from "../store/crate.ts";
 import { profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { config } from "./config.ts";
+import { ceilingFor, startFor } from "./ceiling.ts";
 import { isVoiceName, speakerNumber } from "./speech.ts";
 import { CRATE_THEMES, WALL_THEMES } from "./themeNames.ts";
 
@@ -255,8 +257,8 @@ export function wireSettings(db: DatabaseSync, profileId?: string) {
   return {
     ...load(db, profileId),
     /** Read-only. Shown so the screen stops disagreeing with what the speaker actually does. */
-    volumeCeiling: config.volume.ceiling,
-    volumeStart: config.volume.start,
+    volumeCeiling: ceilingFor(db, profileId),
+    volumeStart: startFor(db, profileId),
     /** Tells the page to render those two as facts rather than as controls. */
     volumeReadOnly: true,
     marks: FAVOURITE_MARKS,

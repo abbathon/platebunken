@@ -2,7 +2,8 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
+import type { Card, CardAlbum, Found, ChartItem, PlaylistRow, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note, RecordKind } from "./api.ts";
+import { IDLE } from "./api.ts";
 
 /**
  * The wall dims from 19:00 to 07:00.
@@ -134,6 +135,50 @@ export type Rest = "awake" | "drift" | "lytt";
 export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
   if (busy || idleMs < IDLE_MS) return "awake";
   return playing ? "lytt" : "drift";
+}
+
+/**
+ * What counts as her being in the middle of something. The palette, the theme picker, a game
+ * and the alarm always do. A sheet does only when it is one she works in: a record's page, her
+ * day. The now sheet, the clock and her history are things she looks at and walks away from,
+ * and an open one must not keep the screen lit all night: after the idle minute they close and
+ * the wall rests like any other time.
+ *
+ * One exception: a song's words without timing can only be read on the now sheet (the
+ * listening scene shows timed lines only), so that sheet stays while they are up. It ends with
+ * the record.
+ */
+export type SheetKind = "detail" | "now" | "clock" | "day" | "history" | "shelf";
+const RESTING_SHEETS: ReadonlySet<SheetKind> = new Set(["now", "clock", "history"]);
+
+export function restBusy(s: { palette: boolean; tema: boolean; games: boolean; alarm: boolean; sheet: SheetKind | null; readingLyrics: boolean }): boolean {
+  if (s.palette || s.tema || s.games || s.alarm) return true;
+  if (!s.sheet) return false;
+  if (s.sheet === "now" && s.readingLyrics) return true;
+  return !RESTING_SHEETS.has(s.sheet);
+}
+
+/**
+ * The games sleep while the wall is in dusk by the clock (19:00–07:00), and the door is drawn
+ * asleep for exactly those hours. A dusk pinned in the URL (`?lys=kveld`, a parent looking in
+ * daytime) puts nothing to sleep, and a morning the alarm lit before seven is day already.
+ */
+export function gamesAsleep(light: Light, search: string): boolean {
+  return light === "kveld" && new URLSearchParams(search).get("lys") !== "kveld";
+}
+export const GAMES_WAKE_LINE = `Våkner klokka ${EVENING_UNTIL}`;
+
+/**
+ * Tab and Shift+Tab walk the wall's sections (her records, Øv og lek, Mine sanger, Nylig spilt,
+ * Radio, the stories), round and round. `sections` is what is drawn, in order; `current` is the
+ * one focus is in, or null from the top bar and the dock: then Tab lands on the first and
+ * Shift+Tab on the last. The arrows go on moving to the nearest thing, as before.
+ */
+export function sectionJump(sections: readonly string[], current: string | null, back: boolean): string | null {
+  if (!sections.length) return null;
+  const i = current === null ? -1 : sections.indexOf(current);
+  if (i < 0) return back ? sections[sections.length - 1] : sections[0];
+  return sections[(i + (back ? -1 : 1) + sections.length) % sections.length];
 }
 
 /**
@@ -291,6 +336,12 @@ export function homeworkFor(plan: Ukeplan, date: string): PlanHomework[] {
   return plan.homework.filter((h) => h.due === date || (h.weekly && h.week === week));
 }
 
+/** Homework to hand in on `date` only, for that day's column in the week view. */
+export const homeworkDue = (plan: Ukeplan, date: string): PlanHomework[] => plan.homework.filter((h) => h.due === date);
+
+/** The week's own homework, printed once under the week rather than in all five columns. */
+export const weeklyHomework = (plan: Ukeplan, week: number): PlanHomework[] => plan.homework.filter((h) => h.weekly && h.week === week);
+
 /** What is coming within `days`: the plan's events, and julaften, soonest first. */
 export function upcoming(plan: Ukeplan | null, now: Date, days = 21): PlanEvent[] {
   const today = isoOf(now), last = isoOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days));
@@ -344,6 +395,24 @@ export function weatherWords(w: Weather): { now: string; word: string; lines: st
   return { now: w.temp !== null ? degrees(w.temp) : "", word: w.word, lines };
 }
 
+/* ── her wall's grid ──────────────────────────────────────────────── */
+
+/** How many columns a grid draws, from its computed `grid-template-columns` ("227px 227px …"). 0 when it cannot say. */
+export function gridColumns(template: string): number {
+  const t = template.trim();
+  if (!t || t === "none") return 0;
+  return t.split(/\s+/).filter((x) => /^[\d.]+px$/.test(x)).length;
+}
+
+/**
+ * "Finn mer å feste" as a whole tile only where the last row has room for it. On a full last
+ * row it would be a row of its own, a sleeve-high empty band under her wall, so it is drawn as
+ * a small button at the end of the wall instead. With nothing on the wall it is always the tile.
+ */
+export function ghostAsTile(records: number, columns: number): boolean {
+  return records === 0 || columns < 1 || records % columns !== 0;
+}
+
 /* ── her songs and her history (plan §7a) ─────────────────────────── */
 
 /** "Mine sanger": every song she hearted on her wall, in the wall's order. */
@@ -381,6 +450,92 @@ export function historyDays(items: readonly HistoryItem[], now: Date): { label: 
   return out.map(({ label, items }) => ({ label, items }));
 }
 
+/** "Nylig spilt": her last `n` records, each once, newest first, from her history. */
+export function recentRecords(items: readonly HistoryItem[], n = 6): WallAlbum[] {
+  const out: WallAlbum[] = [];
+  for (const it of items) {
+    if (out.length >= n) break;
+    if (out.some((a) => a.uri === it.album)) continue;
+    out.push({ uri: it.album, artist: it.artist, title: it.albumTitle, year: null, cover: it.cover });
+  }
+  return out;
+}
+
+/**
+ * What "Våkne til" offers. Not every record on her wall (forty sleeves in a row to arrow past),
+ * but what she would wake to: her stations, the records her hearted songs are on, and the last
+ * six she played. Each once. What she already chose is always there, so the ring shows on it.
+ */
+export interface WakeSource { uri: string; title: string; cover: Cover | null; round: boolean }
+export function wakeSources(radio: readonly ListenItem[], wall: readonly WallAlbum[], history: readonly HistoryItem[], chosen: string | null): WakeSource[] {
+  const out: WakeSource[] = [];
+  const add = (uri: string, title: string, cover: Cover | null, round = false) => {
+    if (!out.some((s) => s.uri === uri)) out.push({ uri, title, cover, round });
+  };
+  for (const r of radio) add(r.uri, r.title, r.cover, true);
+  for (const a of wall) if (a.tracks?.some((t) => t.favouriteManual)) add(a.uri, a.title, a.cover);
+  for (const a of recentRecords(history)) add(a.uri, a.title, a.cover);
+  const mine = chosen ? wall.find((a) => a.uri === chosen) : undefined;
+  if (mine) add(mine.uri, mine.title, mine.cover);
+  return out;
+}
+
+/* ── the search palette's help for a weak speller ─────────────────── */
+
+/** How many of her own searches the palette keeps, and how many artists it offers. */
+export const SEARCHES_KEPT = 8;
+const ARTISTS_OFFERED = 8;
+
+/**
+ * Her searches, newest first, each once however she spelled the capitals. Kept on the kiosk
+ * only (main.ts, localStorage): a word she managed to spell once is a row to arrow to next time.
+ */
+export function rememberSearch(list: readonly string[], q: string, max = SEARCHES_KEPT): string[] {
+  const t = q.trim().replace(/\s+/g, " ");
+  if ([...t].length < 2) return [...list];
+  return [t, ...list.filter((x) => fold(x) !== fold(t))].slice(0, max);
+}
+
+/** What the kiosk kept, read back: a list of words, or nothing. Never a throw. */
+export function parseSearches(raw: string | null): string[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? "[]");
+    if (!Array.isArray(v)) return [];
+    return v.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean).slice(0, SEARCHES_KEPT);
+  } catch {
+    return [];
+  }
+}
+
+/** A compilation's "artist" is not a name to search for. */
+const NOT_AN_ARTIST = new Set(["diverse artister", "diverse", "various artists", "various", "blandede artister", "ukjent artist"]);
+
+/** The artists on her wall, once each in the wall's order, with a sleeve of theirs to know them by. */
+export function wallArtists(wall: readonly WallAlbum[], max = ARTISTS_OFFERED): { name: string; cover: Cover | null }[] {
+  const out: { name: string; cover: Cover | null }[] = [];
+  for (const a of wall) {
+    const name = a.artist.trim();
+    if (!name || NOT_AN_ARTIST.has(fold(name))) continue;
+    const have = out.find((x) => fold(x.name) === fold(name));
+    if (have) have.cover ??= a.cover;
+    else out.push({ name, cover: a.cover });
+  }
+  return out.slice(0, max);
+}
+
+/**
+ * Why J did nothing, said as a thing to do and never as a question: the playing record is not
+ * on her wall (the server would refuse the heart), or it is a station or a story. null when
+ * the heart can be given, when nothing plays, and in the moment before the speaker has named
+ * the song on a record of hers.
+ */
+export function heartHint(wall: readonly WallAlbum[], np: NowPlaying, shelfItem: boolean): string | null {
+  if (np.state === "idle" || !np.uri) return null;
+  if (shelfItem) return "Hjerter er for sanger fra platene dine";
+  if (!wall.some((a) => a.uri === np.uri)) return "Fest plata på veggen først, så kan du gi hjerter";
+  return null;
+}
+
 /** Which synced lyric line is being sung at `elapsed` seconds: -1 before the first, or for plain lyrics. */
 export function lyricAt(lines: readonly { t: number | null; text?: string }[], elapsed: number): number {
   let at = -1;
@@ -393,13 +548,101 @@ export function lyricAt(lines: readonly { t: number | null; text?: string }[], e
 }
 
 /**
- * Whether the parent's note should read itself now (plan §7b): once per note on this kiosk, the
- * first time she wakes the wall after it came, in daylight on the wall (07–19), never in a game.
+ * The two lines she reads while singing (research 17 §6–7): the one being sung, large, and the
+ * next one with words in it, dimmed. By line timing only. A word is never lit on a guess: a
+ * wipe that runs ahead of the voice teaches the wrong word. Before the singing starts and in a
+ * break, `now` is empty and the coming line waits.
  */
-export function shouldAutoRead(note: Note | null, lastReadId: string | null, now: Date, inGame: boolean): boolean {
-  if (!note || note.heard || note.id === lastReadId || inGame) return false;
+export function lyricPair(lines: readonly { t: number | null; text: string }[], elapsed: number): { now: string; next: string } {
+  const at = lyricAt(lines, elapsed);
+  const next = lines.slice(at + 1).find((l) => l.text.trim())?.text ?? "";
+  return { now: at < 0 ? "" : lines[at].text.trim(), next: next.trim() };
+}
+
+/**
+ * Whether the parent's note should read itself now (plan §7b): once per note on this kiosk, the
+ * first time she touches the wall after it came, in daylight on the wall (07–19), never while
+ * she is busy with something that has the room: a game, or the alarm ringing.
+ *
+ * The caller asks only on input from her. The wall also wakes by itself (the alarm's dawn and
+ * its morning scene), and a note must never be read to a sleeping child because the clock
+ * passed seven.
+ */
+export function shouldAutoRead(note: Note | null, lastReadId: string | null, now: Date, busy: boolean): boolean {
+  if (!note || note.heard || note.id === lastReadId || busy) return false;
   const h = now.getHours();
   return h >= EVENING_UNTIL && h < EVENING_FROM;
+}
+
+/* ── what the wall keeps when the server is slow or away ───────────── */
+
+/**
+ * The record to show for a search result: her wall's own copy when it is there, because only
+ * that one carries the track list (a search result has none), and its page must not lose it.
+ */
+export function albumOnWall<T extends WallAlbum>(wall: readonly WallAlbum[], album: T): WallAlbum | T {
+  const mine = wall.find((a) => a.uri === album.uri);
+  return mine?.tracks?.length ? mine : album;
+}
+
+/** What the wall draws from: each record, how many tracks it has, and which carry her heart. */
+export function wallShape(wall: readonly WallAlbum[]): string {
+  return wall.map((a) => `${a.uri}#${a.tracks?.length ?? "-"}#${(a.tracks ?? []).filter((t) => t.favouriteManual).map((t) => t.n).join(",")}`).join("|");
+}
+
+/**
+ * A pin she just made stays on her wall until the store has it. The store hangs a record only
+ * once its number line is fetched, and when the first fetch fails that is the half-hourly
+ * sweep's job: the sleeve must not come down in between. After several sweeps it is not coming
+ * (a parent blocked it, or the record is gone), and it is quietly let go.
+ */
+export const PENDING_MS = 2 * 3600_000;
+export function stillPending<P extends { album: WallAlbum; at: number }>(pending: readonly P[], wall: readonly WallAlbum[], now: number): P[] {
+  return pending.filter((p) => !wall.some((a) => a.uri === p.album.uri) && now - p.at < PENDING_MS);
+}
+
+/**
+ * What is playing after a poll. An answer is believed at once. No answer (a dropped request, the
+ * server restarting) keeps the last one, so the dock, the now sheet and Space carry on; only
+ * when the server has been silent for NOW_HOLD_MS does the wall stop saying something plays.
+ */
+export const NOW_HOLD_MS = 30_000;
+export function nowAfterPoll(last: NowPlaying, got: NowPlaying | null, lastAnswerAt: number, now: number): NowPlaying {
+  if (got) return got;
+  return now - lastAnswerAt < NOW_HOLD_MS ? last : IDLE;
+}
+
+/* ── keys ──────────────────────────────────────────────────────────── */
+
+const HOLDABLE = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-", "_", "AudioVolumeUp", "AudioVolumeDown"]);
+
+/**
+ * Whether a key that is being held down may act again. Walking the wall and turning the volume
+ * are things one holds a key for, and so is typing. Everything else acts once per press: a held
+ * Space must not flood play/pause, a held J must not flip her heart, and a held Enter must not
+ * answer the next question or skip the screen that shows the right answer.
+ */
+export function repeatAllowed(key: string, typing: boolean): boolean {
+  if (typing) return key !== "Enter" && key !== "Escape";
+  return HOLDABLE.has(key);
+}
+
+/**
+ * Ctrl (or ⌘) with plus or minus zooms the page in Chromium, and the kiosk remembers the zoom
+ * for the site: one stray combination and her wall is the wrong size until a parent finds out
+ * why. Ctrl+0 is not stopped, since it only ever puts the size back.
+ */
+export function zoomCombo(e: { key: string; ctrlKey: boolean; metaKey: boolean }): boolean {
+  return (e.ctrlKey || e.metaKey) && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_");
+}
+
+/**
+ * How long a toast stays. She is learning to read: about a word a second, after two seconds to
+ * find the line, never under six seconds and never over fifteen.
+ */
+export function toastMs(text: string): number {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(6000, Math.min(15_000, 2000 + words * 1000));
 }
 
 /* ── the alarm (server/alarmRunner.ts) ─────────────────────────────── */
@@ -414,3 +657,477 @@ export function alarmWhen(ringAt: number, now: Date): string {
 }
 
 export const ALARM_DAYS_WORDS: Readonly<Record<string, string>> = { hverdager: "hverdager", alle: "alle dager", helg: "i helgene" };
+
+/* ── taking a record down, and hanging it up again ─────────────────── */
+
+/** How long "Trykk Z for å henge den opp igjen" stands, and Z means that. */
+export const UNDO_MS = 8000;
+
+/**
+ * Her wall without one record, the record itself (to hang back), and where focus goes: the
+ * sleeve that slides into its place, else the one before it, else nothing (an empty wall).
+ */
+export function takeDown(wall: readonly WallAlbum[], uri: string): { wall: readonly WallAlbum[]; taken: WallAlbum | null; focus: string | null } {
+  const i = wall.findIndex((a) => a.uri === uri);
+  if (i < 0) return { wall, taken: null, focus: null };
+  const rest = wall.filter((_, k) => k !== i);
+  return { wall: rest, taken: wall[i], focus: (rest[i] ?? rest[i - 1])?.uri ?? null };
+}
+
+/** The wall with a record back where the server will put it: by artist, then title, case ignored. */
+export function hangBack(wall: readonly WallAlbum[], album: WallAlbum): WallAlbum[] {
+  if (wall.some((a) => a.uri === album.uri)) return [...wall];
+  const key = (a: WallAlbum) => [a.artist.toLowerCase(), a.title.toLowerCase()] as const;
+  const [ar, ti] = key(album);
+  const at = wall.findIndex((a) => { const [x, y] = key(a); return x > ar || (x === ar && y > ti); });
+  return at < 0 ? [...wall, album] : [...wall.slice(0, at), album, ...wall.slice(at)];
+}
+
+/* ── ten seconds back in a story ───────────────────────────────────── */
+
+/**
+ * Where the clock stands after a step of `by` seconds in a story, so the page can show it
+ * before the speaker answers; null for anything that cannot be stepped in. The same limits as
+ * the server (nowPlaying.ts, seekPosition): never before the start, never past the end.
+ */
+export function stepIn(np: NowPlaying, elapsed: number, by: number): number | null {
+  if (np.state === "idle" || !np.seek || !np.duration) return null;
+  return Math.round(Math.max(0, Math.min(Math.max(0, np.duration - 2), elapsed + by)));
+}
+
+/* ── the sleep timer (server/sleepRunner.ts) ───────────────────────── */
+
+export interface SleepState { on: boolean; mode: "record" | "time" | null; progress: number; fading: boolean; asleep: boolean }
+export const SLEEP_OFF: SleepState = { on: false, mode: null, progress: 0, fading: false, asleep: false };
+
+/**
+ * Where the moon is: across the top edge from left to right in a shallow arc, sinking under
+ * the edge over the last tenth. x in percent of the width, y in pixels down from its highest
+ * point, sunk from 0 (whole) to 1 (gone). A picture of time passing; never a number.
+ */
+export function moonAt(s: SleepState): { x: number; y: number; sunk: number } | null {
+  if (!s.on) return null;
+  const p = Math.max(0, Math.min(1, s.progress));
+  return { x: 6 + p * 88, y: Math.round(18 * (2 * p - 1) ** 2), sunk: p <= 0.9 ? 0 : Math.min(1, (p - 0.9) / 0.1) };
+}
+
+/** How much of the dusk veil lies over the wall: a little as the moon goes, dark once asleep. */
+export function duskVeil(s: SleepState): number {
+  if (s.asleep) return 1;
+  if (!s.on) return 0;
+  const p = Math.max(0, Math.min(1, s.progress));
+  return Number((p * 0.3 + (s.fading ? 0.3 : 0)).toFixed(3));
+}
+
+/** The moon button, and the lines when it is set and taken back. Statements; no minutes left. */
+export function sleepWords(mode: "record" | "time"): { button: string; on: string; set: string; off: string } {
+  return mode === "record"
+    ? { button: "Stopp etter denne plata", on: "Siste plate", set: "Siste plate. Musikken stopper når plata er ferdig", off: "Musikken spiller videre" }
+    : { button: "Stopp om en halv time", on: "Stopper av seg selv", set: "Musikken stopper om en halv time", off: "Musikken spiller videre" };
+}
+
+/* ── her own shelves (store/wallShelves.ts) ────────────────────────── */
+
+export interface OwnShelf { id: number; name: string; albums: string[] }
+
+/** Each shelf with the wall's own copy of its records; one the wall does not have is left out. */
+export function ownRows(shelves: readonly OwnShelf[], wall: readonly WallAlbum[]): { id: number; name: string; albums: WallAlbum[] }[] {
+  const byUri = new Map(wall.map((a) => [a.uri, a] as const));
+  return shelves.map((s) => ({ id: s.id, name: s.name, albums: s.albums.map((u) => byUri.get(u)).filter((a): a is WallAlbum => !!a) }));
+}
+
+/** The shelf a record is on, or null. */
+export function shelfOf(shelves: readonly OwnShelf[], uri: string): number | null {
+  return shelves.find((s) => s.albums.includes(uri))?.id ?? null;
+}
+
+/* ── Topplista · Pop ──────────────────────────────────────────────── */
+
+/**
+ * The chart row on her wall: the server's list (server/chart.ts), place by place, and nothing
+ * about it but the place. No "new", no up or down, no weeks: it is a list to pick from.
+ *
+ * An album is shown by its title and plays from the top. A song is shown by its own name and
+ * plays its album from that song (`from`), as a song in her search does. `read` is what Les opp
+ * is asked to say. An entry that is not whole is left out, and no list draws no row.
+ */
+export const CHART_SHOWN = 10;
+export interface ChartTile {
+  key: string;
+  place: number;
+  title: string;
+  sub: string;
+  album: SearchAlbum;
+  from: WallTrack | undefined;
+  read: { uri: string };
+  /** On her wall: by the server's word, or pinned a moment ago. */
+  pinned: boolean;
+}
+export function chartTiles(items: readonly ChartItem[] | null, wall: readonly WallAlbum[], max = CHART_SHOWN): ChartTile[] {
+  if (!Array.isArray(items)) return [];
+  const out: ChartTile[] = [];
+  for (const it of items) {
+    if (out.length >= max) break;
+    if (!it?.album?.uri || !Number.isInteger(it.place) || it.place < 1) continue;
+    const t = it.track?.uri ? it.track : null;
+    out.push({
+      key: `top:${t?.uri ?? it.album.uri}`,
+      place: it.place,
+      title: t?.title ?? it.album.title,
+      sub: t?.artist ?? it.album.artist,
+      album: it.album,
+      from: t ? { n: t.n ?? 0, title: t.title, uri: t.uri } : undefined,
+      read: { uri: t?.uri ?? it.album.uri },
+      pinned: it.album.pinned || wall.some((a) => a.uri === it.album.uri),
+    });
+  }
+  return out;
+}
+
+/** What the row looks like, for "did the list change?": it is never reordered under her. */
+export const chartShape = (tiles: readonly ChartTile[]): string => tiles.map((t) => `${t.place}:${t.key}`).join("|");
+
+/* ── Spillelister ─────────────────────────────────────────────────── */
+
+/**
+ * The playlist rows under Topplista (server/playlists.ts): a row per playlist, headed with its
+ * name, a sleeve per album and nothing else (no places: a playlist is not a ranking). A row
+ * with no name or no albums is not drawn; an album is on a row once. Enter plays it from the
+ * top, F hangs it on her wall.
+ */
+export const PLAYLIST_SHOWN = 24;
+export interface PlaylistTile {
+  key: string;
+  album: SearchAlbum;
+  /** On her wall: by the server's word, or pinned a moment ago. */
+  pinned: boolean;
+}
+export interface PlaylistShelf { uri: string; name: string; tiles: PlaylistTile[] }
+
+export function playlistShelves(rows: readonly PlaylistRow[] | null, wall: readonly WallAlbum[], max = PLAYLIST_SHOWN): PlaylistShelf[] {
+  if (!Array.isArray(rows)) return [];
+  const out: PlaylistShelf[] = [];
+  for (const r of rows) {
+    if (!r?.uri || typeof r.name !== "string" || !r.name.trim() || !Array.isArray(r.items)) continue;
+    if (out.some((x) => x.uri === r.uri)) continue;
+    const seen = new Set<string>();
+    const tiles: PlaylistTile[] = [];
+    for (const a of r.items) {
+      if (tiles.length >= max) break;
+      if (!a?.uri || !a.title || seen.has(a.uri)) continue;
+      seen.add(a.uri);
+      tiles.push({ key: `pl:${r.uri}:${a.uri}`, album: a, pinned: a.pinned || wall.some((w) => w.uri === a.uri) });
+    }
+    if (tiles.length) out.push({ uri: r.uri, name: r.name.trim(), tiles });
+  }
+  return out;
+}
+
+/** What the rows look like, for "did a list change?": a row is never reordered under her. */
+export const playlistShape = (shelves: readonly PlaylistShelf[]): string =>
+  shelves.map((s) => `${s.uri}=${s.name}:${s.tiles.map((t) => t.album.uri).join(",")}`).join("|");
+
+/** "Mer fra <artist>": offered for a record with a real artist name only. */
+export const moreFromName = (artist: string | null | undefined): string | null => {
+  const a = (artist ?? "").trim();
+  return a && a !== "—" && !/^\[unknown\]$/i.test(a) ? a : null;
+};
+
+/* ── Platebutikken, Ta med hjem, Samlekort, Min topp 10 (0.9.22) ─────── */
+
+/** A sleeve in a crate in the shop: the record, its place on Topplista, the song a chart entry is. */
+export interface CrateItem { album: SearchAlbum; place?: number; from?: WallTrack; song?: string }
+export type CrateKind = "topp" | "liste" | "artist";
+export interface Crate { id: string; name: string; kind: CrateKind; items: CrateItem[] }
+
+export const TOPP_NAME = "Topplista";
+export const moreOfName = (artist: string) => `Mer av ${artist}`;
+
+/**
+ * The shop's crates, top down: "Mer av <artist>" when one is open, Topplista, then each
+ * playlist row a parent chose, under the row's own name. A crate with nothing in it is not
+ * drawn. A record is in a crate once (a chart can name two songs of one album: the first wins).
+ */
+export function shopCrates(chart: readonly ChartTile[], shelves: readonly PlaylistShelf[], artist?: { name: string; albums: readonly SearchAlbum[] } | null): Crate[] {
+  const once = (items: CrateItem[]) => { const seen = new Set<string>(); return items.filter((i) => !seen.has(i.album.uri) && !!seen.add(i.album.uri)); };
+  const out: Crate[] = [];
+  if (artist && artist.albums.length) out.push({ id: `artist:${artist.name}`, name: moreOfName(artist.name), kind: "artist", items: once(artist.albums.map((album) => ({ album }))) });
+  const top = once(chart.map((t) => ({ album: t.album, place: t.place, from: t.from, song: t.from ? t.title : undefined })));
+  if (top.length) out.push({ id: "topp", name: TOPP_NAME, kind: "topp", items: top });
+  for (const s of shelves) {
+    const items = once(s.tiles.map((t) => ({ album: t.album })));
+    if (items.length) out.push({ id: `pl:${s.uri}`, name: s.name, kind: "liste", items });
+  }
+  return out;
+}
+
+/** Where she was in the shop, kept across visits: the crate, and her place in each crate. */
+export interface ShopPlace { crate: string | null; at: Record<string, string> }
+export function parseShopPlace(raw: string | null): ShopPlace {
+  try {
+    const j = JSON.parse(raw ?? "null") as { crate?: unknown; at?: unknown } | null;
+    const at: Record<string, string> = {};
+    if (j?.at && typeof j.at === "object") for (const [k, v] of Object.entries(j.at)) if (typeof v === "string") at[k] = v;
+    return { crate: typeof j?.crate === "string" ? j.crate : null, at };
+  } catch { return { crate: null, at: {} }; }
+}
+/** The crate to open and the sleeve in it: the one she left, else the first; the record she left, else the first. */
+export function shopResume(crates: readonly Crate[], place: ShopPlace): { crate: number; index: number } {
+  const c = Math.max(0, crates.findIndex((x) => x.id === place.crate));
+  const items = crates[c]?.items ?? [];
+  return { crate: c, index: Math.max(0, items.findIndex((i) => i.album.uri === place.at[crates[c]?.id ?? ""])) };
+}
+
+/** Same record for "do I own it?": the same uri, or the same artist and title in another edition. */
+const recFold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s*[([{].*?[)\]}]\s*/g, " ").replace(/\s+[-–—]\s+.*$/, "").replace(/[^a-z0-9]+/g, " ").trim().replace(/^the /, "");
+export const artistFold = (s: string) => recFold(s);
+export function ownedOn(wall: readonly WallAlbum[], a: { uri: string; artist: string; title: string }): WallAlbum | null {
+  return wall.find((w) => w.uri === a.uri) ?? wall.find((w) => recFold(w.artist) === recFold(a.artist) && recFold(w.title) === recFold(a.title)) ?? null;
+}
+
+/** The label a pin carries from a crate: its name, as the story will say it. At most 40 characters. */
+export const crateFrom = (c: Pick<Crate, "name">): string => c.name.trim().slice(0, 40);
+
+/** "Ny!": pinned within the last week. */
+export const NY_DAYS = 7;
+export function isNy(f: Pick<Found, "at"> | null | undefined, now: Date): boolean {
+  if (!f) return false;
+  const t = Date.parse(f.at);
+  return Number.isFinite(t) && t <= now.getTime() + 60_000 && now.getTime() - t < NY_DAYS * 24 * 3600_000;
+}
+
+const longDay = (iso: string) => { const d = new Date(iso); return `${d.getDate()}. ${MONTHS[d.getMonth()]}`; };
+/**
+ * A record's story on its page: where and when she found it. "Funnet 4. desember på Topplista",
+ * "… i Bubblegum Pop", "… i kassa med Sigrid", "Funnet i søk", "På veggen din siden 2. desember"
+ * (a pin with no place), "På veggen din fra før" (from before there were stories).
+ */
+export function storyLine(f: Found | null | undefined): { text: string; found: boolean } {
+  if (!f || !f.known) return { text: "På veggen din fra før", found: false };
+  const from = f.from?.trim() ?? "";
+  if (from === "søk") return { text: "Funnet i søk", found: true };
+  if (!from) return { text: `På veggen din siden ${longDay(f.at)}`, found: false };
+  if (from === TOPP_NAME) return { text: `Funnet ${longDay(f.at)} på Topplista`, found: true };
+  const more = /^Mer av (.+)$/.exec(from);
+  return { text: `Funnet ${longDay(f.at)} ${more ? `i kassa med ${more[1]}` : `i ${from}`}`, found: true };
+}
+
+export const plater = (n: number) => `${n} ${n === 1 ? "plate" : "plater"}`;
+
+/* ── Samlekort ─────────────────────────────────────────────────────── */
+
+/** A card as the binder draws it: the server's card, made true to her wall this second (a pin a moment old counts). */
+/** `extras`: hers by the artist that are not LPs (Singel, EP, Samling), shown apart and never counted. */
+export interface CardView { nr: number; artist: string; set: CardAlbum[]; extras: CardAlbum[]; total: number | null; have: number; full: boolean; mine: WallAlbum[] }
+export const CARD_SET_MAX = 12;
+
+export function cardViews(cards: readonly Card[] | null, wall: readonly WallAlbum[]): CardView[] {
+  const out: CardView[] = [];
+  const byArtist = new Map<string, WallAlbum[]>();
+  for (const a of wall) {
+    if (!a.artist || a.artist === "—") continue;
+    const k = recFold(a.artist);
+    byArtist.set(k, [...(byArtist.get(k) ?? []), a]);
+  }
+  const seen = new Set<string>();
+  for (const c of cards ?? []) {
+    const k = recFold(c.artist);
+    const mine = byArtist.get(k) ?? [];
+    if (!mine.length || seen.has(k)) continue; // taken down since: no card
+    seen.add(k);
+    out.push(viewOf(c.nr, c.artist, c.set, c.total !== null, mine));
+  }
+  // Artists the server has not made a card for yet (pinned a moment ago): a new card at the end.
+  let nr = out.reduce((m, c) => Math.max(m, c.nr), 0);
+  for (const [k, mine] of byArtist) if (!seen.has(k)) out.push(viewOf(++nr, mine[0].artist, [], false, mine));
+  return out;
+}
+
+function viewOf(nr: number, artist: string, set: readonly CardAlbum[], known: boolean, mine: readonly WallAlbum[]): CardView {
+  const lps = mine.filter((m) => !NOT_LP.has(recordKind(m)!));
+  const extras: CardAlbum[] = mine.filter((m) => NOT_LP.has(recordKind(m)!))
+    .map((m) => ({ uri: m.uri, artist: m.artist, title: m.title, year: m.year, cover: m.cover, pinned: true, owned: true, kind: recordKind(m) }));
+  const owns = (a: { uri: string; artist: string; title: string }) => !!ownedOn(lps, a);
+  let s: CardAlbum[] = set.filter((a) => !extras.some((x) => x.uri === a.uri)).map((a) => ({ ...a, owned: owns(a) }));
+  for (const m of lps) {
+    if (s.some((x) => x.owned && (x.uri === m.uri || recFold(x.title) === recFold(m.title)))) continue;
+    if (s.length >= CARD_SET_MAX) { const i = s.map((x) => x.owned).lastIndexOf(false); if (i < 0) continue; s.splice(i, 1); }
+    s.push({ uri: m.uri, artist: m.artist, title: m.title, year: m.year, cover: m.cover, pinned: true, owned: true, kind: recordKind(m) });
+  }
+  s = [...s.filter((x) => x.owned), ...s.filter((x) => !x.owned)];
+  const have = s.filter((x) => x.owned).length;
+  const total = known ? s.length : null;
+  return { nr, artist, set: s, extras, total, have, full: total !== null && total > 0 && have === total, mine: [...mine] };
+}
+
+/** "2 av 12 LP", "Full samling!", or while the set is unknown, "2 LP". Her singles and EPs do not count. */
+export function cardCount(c: Pick<CardView, "have" | "total" | "full">): string {
+  if (c.full) return "Full samling!";
+  return c.total === null ? `${c.have} LP` : `${c.have} av ${c.total} LP`;
+}
+
+/* ── record labels (0.9.24) ────────────────────────────────────────── */
+
+/** The chip's word: the same everywhere (sleeve, shop, record page, Samlekort, Min topp 10). */
+export const KIND_LABEL: Record<RecordKind, string> = { single: "Singel", ep: "EP", lp: "LP", samling: "Samling" };
+const NOT_LP: ReadonlySet<string> = new Set(["single", "ep", "samling"]);
+
+/**
+ * A record's kind: the server's (MA's type, or its number line), else by the songs the page
+ * has (1–3 single, 4–6 EP, 7+ LP, server/albumKind.ts), else null: no chip.
+ */
+export function recordKind(a: { kind?: RecordKind | null; tracks?: readonly unknown[] }): RecordKind | null {
+  if (a.kind) return a.kind;
+  const n = a.tracks?.length ?? 0;
+  return n < 1 ? null : n <= 3 ? "single" : n <= 6 ? "ep" : "lp";
+}
+
+/** The chip's word for a record, or null. */
+export const kindLabel = (a: { kind?: RecordKind | null; tracks?: readonly unknown[] }): string | null => {
+  const k = recordKind(a);
+  return k ? KIND_LABEL[k] : null;
+};
+
+/** The record page's first line: "LP · 2016 · 19 sanger". What is not known is left out. */
+export function recordLine(a: { kind?: RecordKind | null; tracks?: readonly unknown[]; year: number | null }): string {
+  const n = a.tracks?.length ?? 0;
+  return [kindLabel(a) ?? "Album", a.year ? String(a.year) : "", n ? `${n} ${n === 1 ? "sang" : "sanger"}` : ""].filter(Boolean).join(" · ");
+}
+
+/**
+ * Where focus lands when a record's page opens: on the playing song when it is this record's
+ * (the footer, N), else on "Spill hele platen" (null). `tracks` are the page's numerals.
+ */
+export function trackToFocus(pageUri: string, np: { state: string; uri: string | null; track: number | null }, tracks: readonly number[]): number | null {
+  if (np.state === "idle" || np.uri !== pageUri || np.track === null) return null;
+  return tracks.includes(np.track) ? np.track : null;
+}
+
+/** The binder: 6 cards a page, two pages open at once. */
+export const CARDS_PER_PAGE = 6;
+export const CARDS_PER_SPREAD = CARDS_PER_PAGE * 2;
+export function binderSpread(cards: number, spread: number): { spread: number; spreads: number; left: [number, number]; right: [number, number] } {
+  const spreads = Math.max(1, Math.ceil(cards / CARDS_PER_SPREAD));
+  const s = Math.max(0, Math.min(spreads - 1, Math.floor(spread)));
+  const from = s * CARDS_PER_SPREAD;
+  const cut = (a: number) => Math.min(cards, a);
+  return { spread: s, spreads, left: [cut(from), cut(from + CARDS_PER_PAGE)], right: [cut(from + CARDS_PER_PAGE), cut(from + CARDS_PER_SPREAD)] };
+}
+/** The spread a card is on. */
+export const spreadOf = (index: number) => Math.max(0, Math.floor(index / CARDS_PER_SPREAD));
+/**
+ * The arrows at the binder's edge turn the page: → from the right page's last column (or with
+ * nothing further right) goes to the next spread, ← from the left page's first column back.
+ * `col` is the card's column on its spread, 0..5 (3 a page). null: stay on this spread.
+ */
+export function binderTurn(col: number, dir: "left" | "right", spread: number, spreads: number): number | null {
+  if (dir === "right" && col >= 5 && spread < spreads - 1) return spread + 1;
+  if (dir === "left" && col <= 0 && spread > 0) return spread - 1;
+  return null;
+}
+
+/**
+ * A card's colour from its cover's pixels (RGBA, a small canvas): the hue that speaks loudest,
+ * weighted by saturation, with brown, olive and grey turned down so a warm-muddy cover does not
+ * make a muddy card. Always a saturated, mid-light colour; a cover with no colour at all gets
+ * one from `fallbackHue` (its title, say).
+ */
+export function cardColour(px: ArrayLike<number>, fallbackHue: number): { h: number; s: number; l: number } {
+  const bins = new Array(36).fill(0), hx = new Array(36).fill(0), hy = new Array(36).fill(0);
+  let total = 0;
+  for (let i = 0; i + 3 < px.length; i += 4) {
+    if (px[i + 3] < 128) continue;
+    const [h, s, l] = rgbHsl(px[i], px[i + 1], px[i + 2]);
+    if (s < 0.18 || l < 0.12 || l > 0.92) continue; // grey, black, white: no say
+    let w = s * s * (1 - Math.abs(l - 0.5) * 1.4);
+    // Brown and olive: a warm hue that is dark or dull. Kept quiet, not silent.
+    if (h >= 18 && h <= 75 && (l < 0.42 || s < 0.5)) w *= 0.12;
+    if (w <= 0) continue;
+    const b = Math.floor(h / 10) % 36;
+    bins[b] += w; hx[b] += Math.cos((h * Math.PI) / 180) * w; hy[b] += Math.sin((h * Math.PI) / 180) * w;
+    total += w;
+  }
+  if (total < 0.5) return { h: Math.round(fallbackHue) % 360, s: 62, l: 46 };
+  // The loudest bin with its neighbours, so a hue on a bin's edge is not split in two.
+  let best = 0, bestW = -1;
+  for (let b = 0; b < 36; b++) { const w = bins[(b + 35) % 36] * 0.5 + bins[b] + bins[(b + 1) % 36] * 0.5; if (w > bestW) { bestW = w; best = b; } }
+  let x = 0, y = 0;
+  for (const b of [(best + 35) % 36, best, (best + 1) % 36]) { x += hx[b]; y += hy[b]; }
+  let h = Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
+  // A card that would still read as brown is pushed to amber, which is warm and clean.
+  if (h >= 20 && h <= 45) h = 36;
+  if (h > 45 && h <= 70) h = 48;
+  return { h, s: 72, l: h >= 40 && h <= 70 ? 50 : 46 };
+}
+function rgbHsl(r: number, g: number, b: number): [number, number, number] {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+  const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+
+/* ── Min topp 10 ───────────────────────────────────────────────────── */
+
+export const TOP_MAX = 10;
+/**
+ * R on a record: not on her list yet → in at the bottom (refused when ten are there already);
+ * on it → one place up, so pressing R again and again climbs it to number 1.
+ */
+export function rankUp(list: readonly string[], uri: string): { list: string[]; full: boolean } {
+  const i = list.indexOf(uri);
+  if (i < 0) return list.length >= TOP_MAX ? { list: [...list], full: true } : { list: [...list, uri], full: false };
+  return { list: rankMove(list, uri, -1), full: false };
+}
+/** Shift+← / Shift+→ (or a drag): `by` places, -1 is towards number 1. */
+export function rankMove(list: readonly string[], uri: string, by: number): string[] {
+  const i = list.indexOf(uri);
+  if (i < 0) return [...list];
+  const to = Math.max(0, Math.min(list.length - 1, i + by));
+  const out = list.filter((u) => u !== uri);
+  out.splice(to, 0, uri);
+  return out;
+}
+/** Out of the list, and back where it was (Z). */
+export const rankOut = (list: readonly string[], uri: string): string[] => list.filter((u) => u !== uri);
+export function rankBack(list: readonly string[], uri: string, place: number): string[] {
+  const out = rankOut(list, uri);
+  out.splice(Math.max(0, Math.min(out.length, place)), 0, uri);
+  return out.slice(0, TOP_MAX);
+}
+/** Only what hangs on her wall, in her order. */
+export const rankOnWall = (list: readonly string[], wall: readonly WallAlbum[]): string[] => list.filter((u) => wall.some((a) => a.uri === u));
+
+/**
+ * A key in the shop that is both a tap and a hold. Enter: a tap plays (as everywhere on her
+ * wall), a hold takes the record home. The ring shows only once a press is clearly a hold.
+ */
+export const HOLD_MS = 800;
+export const TAP_MS = 220;
+export const holdProgress = (ms: number): number => Math.max(0, Math.min(1, (ms - TAP_MS) / (HOLD_MS - TAP_MS)));
+
+// ── the starter pack (forste.ts, 0.9.25) ─────────────────────────────
+/**
+ * Enter (or a tap) on a record in the pack: chosen if it was not and there is room, unchosen if
+ * it was. null: all `max` are chosen already, and this one is not one of them (a gentle no).
+ */
+export function pickToggle(chosen: readonly string[], uri: string, max: number): string[] | null {
+  if (chosen.includes(uri)) return chosen.filter((u) => u !== uri);
+  if (chosen.length >= max) return null;
+  return [...chosen, uri];
+}
+
+/**
+ * An arrow in the pack's grid of `n` sleeves, `cols` wide: the sleeve it lands on, the same
+ * one at an edge, or null for down from the last row (to the buttons under the grid).
+ */
+export function starterGridMove(at: number, n: number, cols: number, dir: "left" | "right" | "up" | "down"): number | null {
+  const c = Math.max(1, cols);
+  if (dir === "left") return at % c === 0 ? at : at - 1;
+  if (dir === "right") return at % c === c - 1 || at + 1 >= n ? at : at + 1;
+  if (dir === "up") return at - c >= 0 ? at - c : at;
+  if (at + c < n) return at + c;
+  // A short last row: down from above it lands on its last sleeve.
+  return Math.floor(at / c) < Math.floor((n - 1) / c) ? n - 1 : null;
+}

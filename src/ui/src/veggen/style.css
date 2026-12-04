@@ -35,7 +35,7 @@
   --dock-ink: #eef1f5;
   --dock-ink-2: #b8c3d3;
   --pal-line: color-mix(in srgb, var(--ink) 10%, transparent);
-  --scrim: color-mix(in srgb, var(--ink) 38%, transparent);
+  --scrim: color-mix(in srgb, var(--ink) 46%, transparent);
   --pinned: #1c7550;
   --blend: multiply;
   --cover-light: 1;
@@ -69,7 +69,7 @@
   --dock-ink: #e8ebf0;
   --dock-ink-2: #9aa5b6;
   --pal-line: rgb(255 255 255 / .08);
-  --scrim: rgb(5 8 14 / .55);
+  --scrim: rgb(5 8 14 / .62);
   --pinned: #7fd3a8;
   --cover-light: .86;
   --tint-mix: 7%;
@@ -246,7 +246,6 @@ kbd {
 
 /* Silke (sound.ts). Between the light and the wall's contents: covers are opaque and sit over it. */
 .vg-silk { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; opacity: 0; mix-blend-mode: var(--blend); }
-.vg-home[inert] { filter: saturate(.85); }
 
 .vg-top__end { display: flex; align-items: center; gap: 12px; }
 .vg-top { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 26px clamp(24px, 4vw, 64px) 10px; }
@@ -294,7 +293,7 @@ kbd {
 .vg-cover__cap {
   position: absolute; left: 50%; bottom: -16px; translate: -50% -4px; width: max-content; max-width: calc(var(--s) * 1.5);
   padding: 7px 12px 8px; border-radius: 8px; text-align: center;
-  background: var(--dock); color: var(--dock-ink); font: 600 14px/1.25 Lexend, sans-serif;
+  background: var(--dock); color: var(--dock-ink); font: 600 16px/1.25 Lexend, sans-serif;
   box-shadow: 0 8px 18px -6px var(--hang-far);
   opacity: 0; pointer-events: none; transition: opacity .2s, translate .25s cubic-bezier(.2, .8, .2, 1); z-index: 5;
 }
@@ -308,17 +307,28 @@ kbd {
 .vg-cover__now svg { width: 20px; height: 20px; }
 .vg-cover[data-playing] .vg-cover__now { display: grid; }
 .vg-cover.is-fresh { animation: hang 1s cubic-bezier(.2, .8, .2, 1); }
+/* Taken down: the sleeve lifts off its nail and is gone (main.ts, takeRecordDown). */
+.vg-cover.is-leaving { animation: lift .42s cubic-bezier(.5, 0, .75, 0) forwards; pointer-events: none; }
+@keyframes lift { to { transform: translateY(-46px) rotate(5deg) scale(.94); opacity: 0; } }
 @keyframes hang { from { transform: translateY(-34px) rotate(-4deg); opacity: 0; } }
 
 .vg-ghost {
   display: grid; place-content: center; justify-items: center; gap: 10px; padding: 12px; text-align: center;
-  color: var(--ink-2); font: 600 14px/1.25 Lexend, sans-serif;
+  color: var(--ink-2); font: 600 16px/1.25 Lexend, sans-serif;
   box-shadow: inset 0 0 0 2px var(--chip-line); background: color-mix(in oklab, var(--chip) 40%, transparent);
   transition: background .2s, color .2s;
 }
 .vg-ghost svg { width: 30px; height: 30px; fill: currentColor; }
 .vg-ghost:hover { color: var(--ink); }
 .vg-ghost:focus { color: var(--ink); background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+/* The ghost on a full last row (main.ts, renderWall): a small button at the wall's end, in the
+   gap above the next section, never a sleeve-high row of its own. */
+.vg-ghost--pill {
+  grid-column: 1 / -1; justify-self: end; width: auto; aspect-ratio: auto; height: 44px;
+  display: inline-flex; align-items: center; gap: 8px; padding: 0 18px 0 12px; border-radius: 999px;
+  margin-top: calc(clamp(16px, 1.4vw, 30px) * -0.35);
+}
+.vg-ghost--pill svg { width: 22px; height: 22px; }
 .vg-empty { grid-column: 2 / -1; align-self: center; margin: 0; max-width: 36ch; color: var(--ink-2); font-size: 18px; line-height: 1.5; }
 
 /* A sleeve with no artwork: painted, titled, never a hole. */
@@ -326,18 +336,78 @@ kbd {
 .vg-sleeve {
   display: grid; place-items: center; width: 100%; height: 100%; padding: 12%; text-align: center;
   background: linear-gradient(160deg, hsl(var(--h) 46% 46%), hsl(calc(var(--h) + 24) 52% 30%));
-  color: #fff; font: 800 clamp(11px, 1vw, 17px)/1.15 Lexend, sans-serif; overflow: hidden;
+  color: #fff; font: 800 clamp(15px, 1.15vw, 19px)/1.15 Lexend, sans-serif; overflow: hidden;
 }
 .vg-sleeve span { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .vg-sleeve--small { padding: 0; font-size: 24px; }
 .vg-sleeve--round { border-radius: 50%; padding: 10%; font-size: clamp(15px, 1.25vw, 24px); letter-spacing: -.01em; }
 
 /* ── the parent's shelves ─────────────────────────────────────────── */
-.vg-lower { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(28px, 4vw, 72px); margin-top: clamp(34px, 4.4vh, 56px); align-items: start; }
-.vg-lower:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
-.vg-h { margin: 0 0 14px; font: 600 15px/1 Lexend, sans-serif; color: var(--ink-2); }
-.vg-radios { display: flex; gap: clamp(12px, 1.2vw, 20px); padding: 8px; margin: -8px; }
-.vg-radio { display: grid; justify-items: center; gap: 9px; width: clamp(78px, 6.4vw, 120px); font: 600 14px/1.2 Lexend, sans-serif; text-align: center; }
+/* Rows of two (main.ts, renderLower): Øv og lek beside Mine sanger, Nylig spilt beside the
+   radio, then the stories across. The first section in a row is as wide as it needs; the second
+   takes the rest and scrolls sideways inside itself, so nothing is pushed off the screen. */
+.vg-lower { display: grid; gap: clamp(26px, 3.8vh, 44px); margin-top: clamp(34px, 4.4vh, 56px); }
+.vg-lower__row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(28px, 4vw, 72px); align-items: start; }
+.vg-lower__row:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.vg-sec { min-width: 0; }
+.vg-h { margin: 0 0 14px; font: 600 17px/1 Lexend, sans-serif; color: var(--ink-2); }
+.vg-radios, .vg-recents { display: flex; gap: clamp(12px, 1.2vw, 20px); padding: 14px; margin: -14px; overflow-x: auto; scrollbar-width: none; }
+.vg-radio, .vg-recent { flex: none; display: grid; justify-items: center; align-content: start; gap: 9px; width: clamp(78px, 6.4vw, 120px); font: 600 16px/1.2 Lexend, sans-serif; text-align: center; }
+/* "Nylig spilt": the radio's size and rhythm, but square: these are records. */
+.vg-recent__art {
+  display: block; width: 100%; aspect-ratio: 1; border-radius: 5px; overflow: hidden;
+  box-shadow: 0 8px 16px -8px var(--hang-far); transition: transform .3s cubic-bezier(.2, .8, .2, 1);
+}
+.vg-recent__art .vg-img { filter: brightness(var(--cover-light)); }
+.vg-recent__art .vg-sleeve--small { font-size: 34px; }
+/* A long single word ("Hakkebakkeskogen") goes on to the second line rather than being cut off:
+   hyphenated where the kiosk's Chromium has the Norwegian dictionary, broken where it has not. */
+.vg-recent__name, .vg-radio__name, .vg-wakeset__name, .vg-song__txt b, .vg-listen__txt b { overflow-wrap: anywhere; hyphens: auto; }
+.vg-recent__name { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: balance; }
+.vg-recent:hover .vg-recent__art { transform: translateY(-2px); }
+.vg-recent:focus .vg-recent__art { transform: scale(1.03); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+.vg-recent { gap: 13px; }
+.vg-recent[data-playing] .vg-recent__name::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%;
+  background: var(--live); vertical-align: 1px;
+}
+/* "Topplista": a row of sleeves, each with its place on a tag at the corner. The number is the
+   one thing a chart adds, so it is the largest type in the row and sits on the dock's colours,
+   which hold against any cover. */
+.vg-chart__head { display: flex; align-items: baseline; gap: 18px; margin-bottom: 14px; }
+.vg-chart__head .vg-h { margin: 0; }
+.vg-chart__hint { margin: 0; font: 400 16px/1 Lexend, sans-serif; color: var(--ink-2); }
+.vg-chart__hint kbd { margin-right: 5px; }
+.vg-charts { display: flex; gap: clamp(14px, 1.3vw, 24px); padding: 18px 14px 14px 20px; margin: -18px -14px -14px -20px; overflow-x: auto; scrollbar-width: none; }
+.vg-chart { flex: none; display: grid; align-content: start; gap: 4px; width: clamp(96px, 7.7vw, 150px); font: 600 16px/1.2 Lexend, sans-serif; text-align: left; }
+.vg-chart__art {
+  position: relative; display: block; width: 100%; aspect-ratio: 1; margin-bottom: 8px; border-radius: 5px;
+  box-shadow: 0 8px 16px -8px var(--hang-far); transition: transform .3s cubic-bezier(.2, .8, .2, 1);
+}
+.vg-chart__art .vg-img, .vg-chart__art .vg-sleeve { border-radius: 5px; }
+.vg-chart__art .vg-img { filter: brightness(var(--cover-light)); }
+.vg-chart__art .vg-sleeve--small { font-size: 40px; }
+.vg-chart__n {
+  position: absolute; left: -10px; top: -10px; min-width: 42px; height: 42px; padding: 0 9px; border-radius: 12px;
+  display: grid; place-items: center; background: var(--dock); color: var(--dock-ink);
+  font: 700 28px/1 Lexend, sans-serif; font-variant-numeric: tabular-nums; box-shadow: 0 4px 10px -3px rgb(0 0 0 / .45);
+}
+.vg-chart__on {
+  position: absolute; right: 6px; bottom: 6px; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--dock); color: var(--dock-ink); box-shadow: 0 2px 8px rgb(0 0 0 / .35);
+}
+.vg-chart__on svg { width: 17px; height: 17px; fill: currentColor; }
+.vg-chart__name, .vg-chart__by { display: block; max-width: 100%; overflow: hidden; }
+.vg-chart__name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; hyphens: auto; }
+.vg-chart__by { font-weight: 400; color: var(--ink-2); white-space: nowrap; text-overflow: ellipsis; }
+.vg-chart:hover .vg-chart__art { transform: translateY(-2px); }
+.vg-chart:focus .vg-chart__art { transform: scale(1.03); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+.vg-chart[data-playing] .vg-chart__name::before {
+  content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%;
+  background: var(--live); vertical-align: 1px;
+}
+.vg-chart__name:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+
 .vg-radio__art {
   display: block; width: 100%; aspect-ratio: 1; border-radius: 50%; overflow: hidden;
   box-shadow: 0 8px 16px -8px var(--hang-far); transition: transform .3s cubic-bezier(.2, .8, .2, 1);
@@ -351,10 +421,9 @@ kbd {
   background: var(--live); vertical-align: 1px;
 }
 .vg-listens {
-  display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: minmax(300px, calc(50% - 9px));
+  display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: minmax(300px, calc(33.333% - 12px));
   gap: 12px 18px; overflow-x: auto; scrollbar-width: none; padding: 8px; margin: -8px;
 }
-.vg-lower:has(> :only-child) .vg-listens { grid-auto-columns: minmax(300px, calc(33.333% - 12px)); }
 .vg-listen {
   display: flex; gap: 14px; align-items: center; min-width: 0; padding: 8px 14px 8px 8px; border-radius: 10px;
   background: var(--chip); box-shadow: inset 0 0 0 1px var(--chip-line); transition: background .2s;
@@ -362,16 +431,14 @@ kbd {
 .vg-listen__art { flex: none; width: 54px; height: 54px; border-radius: 6px; overflow: hidden; }
 .vg-listen--audiobook .vg-listen__art { width: 40px; height: 58px; margin: 0 7px; border-radius: 2px 5px 5px 2px; }
 .vg-listen__txt { min-width: 0; flex: 1; display: grid; gap: 3px; }
-.vg-listen__txt b { font: 600 15px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vg-listen__txt small { font-size: 13px; line-height: 1.25; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-listen__txt b { font: 600 18px/1.2 Lexend, sans-serif; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vg-listen__txt small { font-size: 16px; line-height: 1.25; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vg-listen:hover { background: var(--chip-focus); }
 .vg-listen:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
 .vg-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: color-mix(in oklab, var(--ink) 14%, transparent); overflow: hidden; }
 .vg-bar i { display: block; height: 100%; background: var(--ink); border-radius: inherit; }
 
 /* Kor Arti': a door off the wall, to a site of its own. */
-.vg-lower:has(> .vg-sec--door) { grid-template-columns: auto auto minmax(0, 1fr); }
-.vg-lower:has(> .vg-sec--door:only-child) { grid-template-columns: auto; }
 .vg-door {
   display: flex; align-items: center; gap: 16px; padding: 12px 22px 12px 12px; border-radius: 14px;
   background: var(--chip); box-shadow: inset 0 0 0 1px var(--chip-line); transition: background .2s;
@@ -380,8 +447,11 @@ kbd {
 .vg-door__mark svg { width: 32px; height: 32px; fill: currentColor; }
 .vg-door__txt { display: grid; gap: 3px; }
 .vg-door__txt b { font: 700 18px/1.2 Lexend, sans-serif; }
-.vg-door__txt small { font-size: 13px; color: var(--ink-2); }
+.vg-door__txt small { max-width: 24ch; font-size: 16px; line-height: 1.3; color: var(--ink-2); }
 .vg-door__home { margin-top: 3px; }
+/* Asleep (19:00–07:00, logic.ts gamesAsleep): a moon where the star was, and everything a step back. */
+.vg-door.is-asleep .vg-door__mark--spill { background: color-mix(in oklab, var(--ink) 14%, transparent); color: var(--ink-2); }
+.vg-door.is-asleep .vg-door__txt b { color: var(--ink-2); }
 .vg-door:hover { background: var(--chip-focus); }
 .vg-door:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
 
@@ -398,13 +468,14 @@ kbd {
 .vg-song__art--icon { display: grid; place-items: center; background: var(--ink); color: var(--wall); }
 .vg-song__art--icon svg { width: 28px; height: 28px; fill: currentColor; }
 .vg-song__txt { min-width: 0; flex: 1; display: grid; gap: 3px; text-align: left; }
-.vg-song__txt b { font: 600 15px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vg-song__txt small { font-size: 13px; line-height: 1.25; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A song's name may take two lines: she reads it, and half a title with three dots is no title. */
+.vg-song__txt b { font: 600 18px/1.2 Lexend, sans-serif; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vg-song__txt small { font-size: 16px; line-height: 1.25; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vg-song__heart { flex: none; width: 18px; height: 18px; color: var(--live); }
 .vg-song__heart svg { width: 100%; height: 100%; fill: currentColor; }
 .vg-song:hover { background: var(--chip-focus); }
 .vg-song:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
-.vg-songs__hint { grid-row: 1 / -1; align-self: center; margin: 0; max-width: 34ch; font-size: 15px; line-height: 1.4; color: var(--ink-2); }
+.vg-songs__hint { grid-row: 1 / -1; align-self: center; margin: 0; max-width: 34ch; font-size: 18px; line-height: 1.4; color: var(--ink-2); }
 
 /* ── the dock ─────────────────────────────────────────────────────── */
 .vg-dock {
@@ -416,7 +487,7 @@ kbd {
 
 }
 .vg-dock[data-state="idle"] { width: auto; min-height: 56px; padding: 0 24px; justify-content: center; }
-.vg-dock__idle { font-size: 15px; color: var(--dock-ink-2); }
+.vg-dock__idle { font-size: 18px; color: var(--dock-ink-2); white-space: nowrap; }
 .vg-dock[data-state="idle"] { gap: 20px; }
 /* The playing record and its words are one button: pressed, it opens what is playing now. */
 .vg-dock__open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 0 10px 0 0; border-radius: 12px; transition: background .2s; }
@@ -424,13 +495,13 @@ kbd {
 .vg-dock__open:focus { box-shadow: 0 0 0 3px var(--dock), 0 0 0 6px var(--dock-key); }
 .vg-dock__art { width: 56px; height: 56px; flex: none; border-radius: 8px; overflow: hidden; }
 .vg-dock__txt { flex: 1; min-width: 0; display: grid; gap: 3px; }
-.vg-dock__txt b { font: 600 16px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vg-dock__txt small { font-size: 13px; line-height: 1.25; color: var(--dock-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-dock__txt b { font: 600 18px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-dock__txt small { font-size: 16px; line-height: 1.25; color: var(--dock-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vg-bar--dock { margin-top: 5px; background: rgb(255 255 255 / .16); }
 .vg-bar--dock i { width: 100%; transform-origin: left; transform: scaleX(0); background: color-mix(in oklab, var(--tint, #9aa6ad) 50%, #fff); transition: transform 1s linear; }
-.vg-dock__live { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font: 600 11px/1 Lexend, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #ffb3c0; }
+.vg-dock__live { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; font: 600 14px/1 Lexend, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: #ffb3c0; }
 .vg-dock__live i { width: 8px; height: 8px; border-radius: 50%; background: #ff4d6d; }
-.vg-dock__time { flex: none; font-size: 13px; color: var(--dock-ink-2); font-variant-numeric: tabular-nums; }
+.vg-dock__time { flex: none; font-size: 16px; color: var(--dock-ink-2); font-variant-numeric: tabular-nums; }
 .vg-dock__btn {
   width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center;
   color: var(--dock-ink); background: rgb(255 255 255 / .08); transition: background .2s;
@@ -441,6 +512,12 @@ kbd {
 .vg-dock__btn:hover { background: rgb(255 255 255 / .16); }
 .vg-dock__btn--main:hover { background: #fff; }
 .vg-dock__btn:focus { box-shadow: 0 0 0 3px var(--dock), 0 0 0 6px var(--dock-key); }
+/* Her heart on the playing song, in reach without opening the song (J does the same). Only
+   drawn while a song from her wall plays. */
+.vg-dock__heart svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; }
+.vg-dock__heart[aria-pressed="true"] { color: #ff6b84; }
+.vg-dock__heart[aria-pressed="true"] svg { fill: currentColor; animation: vg-heart .4s cubic-bezier(.16, 1, .3, 1); }
+@media (prefers-reduced-motion: reduce) { .vg-dock__heart[aria-pressed="true"] svg { animation: none; } }
 /* The volume: quieter · the bar · louder. The bar is the target, not the ends: tall enough to
    hit with a trackpad, the steps rising left to right so it reads as "more" without a word. */
 .vg-vol { display: flex; align-items: center; gap: 2px; flex: none; height: 48px; padding: 0 4px; border-radius: 12px; color: var(--dock-ink-2); }
@@ -461,10 +538,14 @@ kbd {
 @keyframes eq { to { transform: scaleY(.35); } }
 
 /* ── the search palette ───────────────────────────────────────────── */
-.vg-scrim { position: fixed; inset: 0; z-index: 80; background: var(--scrim); backdrop-filter: blur(2px); animation: fade .2s ease-out; }
+/* A plain veil in the wall's own ink, a little deeper than it once was. It used to blur what
+   was behind it (and the wall under it lost some colour by a filter): two full-screen filters
+   over a wall that never stops moving, every frame, on an old laptop. The deeper veil sets the
+   sheet off as well, and costs one blend. */
+.vg-scrim { position: fixed; inset: 0; z-index: 80; background: var(--scrim); animation: fade .2s ease-out; }
 @keyframes fade { from { opacity: 0; } }
 /* The theme picker's: she is choosing how the wall looks, so the wall stays in plain sight. */
-.vg-scrim--clear { background: none; backdrop-filter: none; }
+.vg-scrim--clear { background: none; }
 .vg-pal {
   position: fixed; z-index: 90; left: 50%; top: 9vh; translate: -50% 0; width: min(780px, calc(100vw - 48px)); max-height: 80vh;
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto; border-radius: 18px; overflow: hidden;
@@ -482,25 +563,30 @@ kbd {
 .vg-pal__field input::placeholder { color: var(--pal-hint); font-weight: 400; }
 .vg-pal__field:focus-within { box-shadow: inset 0 -3px 0 var(--ring); }
 .vg-pal__res { overflow-y: auto; padding: 6px 10px 12px; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ink) 25%, transparent) transparent; }
-.vg-pal__h { margin: 16px 10px 6px; font: 600 12px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
-.vg-pal__hint { margin: 22px 14px; max-width: 52ch; font-size: 16px; line-height: 1.5; color: var(--pal-hint); }
+.vg-pal__h { margin: 16px 10px 6px; font: 600 14px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
+.vg-pal__hint { margin: 22px 14px; max-width: 52ch; font-size: 18px; line-height: 1.5; color: var(--pal-hint); }
 .vg-pal__hint--busy { animation: breathe 1.4s ease-in-out infinite; }
 @keyframes breathe { 50% { opacity: .55; } }
 .vg-row { display: flex; align-items: center; gap: 8px; }
 .vg-row__main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 7px 12px 7px 7px; border-radius: 12px; transition: background .15s; }
 .vg-row__art { width: 48px; height: 48px; flex: none; border-radius: 6px; overflow: hidden; }
 .vg-row__art--round { border-radius: 50%; }
+/* a word to search for again: the looking glass where a cover would be */
+.vg-row__art--icon { display: grid; place-items: center; background: color-mix(in oklab, var(--ink) 8%, transparent); }
+.vg-row__art--icon svg { width: 22px; height: 22px; fill: var(--ink-2); }
+.vg-row__main:focus .vg-row__art--icon { background: color-mix(in oklab, var(--pal) 16%, transparent); }
+.vg-row__main:focus .vg-row__art--icon svg { fill: currentColor; }
 .vg-row__art .vg-sleeve--round { padding: 4px; font-size: 11px; }
 .vg-row__txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.vg-row__txt b { font: 600 16px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vg-row__txt small { font-size: 13px; line-height: 1.25; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vg-row__kind { font-size: 12px; color: var(--pal-hint); white-space: nowrap; }
+.vg-row__txt b { font: 600 18px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-row__txt small { font-size: 16px; line-height: 1.25; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-row__kind { font-size: 16px; color: var(--pal-hint); white-space: nowrap; }
 .vg-row__main:hover { background: color-mix(in oklab, var(--ink) 7%, transparent); }
 .vg-row__main:focus { background: var(--ink); color: var(--pal); }
 .vg-row__main:focus small, .vg-row__main:focus .vg-row__kind { color: color-mix(in oklab, var(--pal) 75%, var(--ink)); }
 .vg-pin {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 160px; height: 40px; flex: none;
-  padding: 0 14px; border-radius: 999px; font: 600 13px/1 Lexend, sans-serif; color: var(--ink);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 190px; height: 40px; flex: none; white-space: nowrap;
+  padding: 0 14px; border-radius: 999px; font: 600 16px/1 Lexend, sans-serif; color: var(--ink);
   box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--ink) 28%, transparent); transition: background .15s, color .15s;
 }
 .vg-pin svg { width: 18px; height: 18px; fill: currentColor; }
@@ -513,7 +599,7 @@ kbd {
 :root[data-lys="kveld"] .vg-row__main:focus small, :root[data-lys="kveld"] .vg-row__main:focus .vg-row__kind { color: var(--ink-2); }
 :root[data-lys="kveld"] .vg-pin:focus { background: rgb(255 255 255 / .12); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ring), 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
 :root[data-lys="kveld"] .vg-pin[data-on]:focus { background: rgb(127 211 168 / .16); color: var(--pinned); }
-.vg-pal__foot { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 12px 20px; border-top: 1px solid var(--pal-line); font-size: 13px; color: var(--ink-2); }
+.vg-pal__foot { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 12px 20px; border-top: 1px solid var(--pal-line); font-size: 16px; color: var(--ink-2); }
 .vg-pal__foot kbd { margin-right: 4px; }
 
 /* ── the theme picker ─────────────────────────────────────────────── */
@@ -531,9 +617,9 @@ kbd {
   box-shadow: 0 4px 10px rgb(10 18 32 / .15), 0 40px 80px -20px rgb(10 18 32 / .55);
   animation: pal .3s cubic-bezier(.16, 1, .3, 1);
 }
-.vg-tema__h { margin: 0 4px 14px; font: 600 15px/1 Lexend, sans-serif; color: var(--ink-2); }
+.vg-tema__h { margin: 0 4px 14px; font: 600 18px/1.2 Lexend, sans-serif; color: var(--ink-2); }
 .vg-tema__row { display: flex; gap: 14px; }
-.vg-swatch { display: grid; gap: 9px; width: 116px; font: 600 14px/1 Lexend, sans-serif; text-align: center; }
+.vg-swatch { display: grid; gap: 9px; width: 116px; font: 600 16px/1 Lexend, sans-serif; text-align: center; }
 .vg-swatch__wall {
   position: relative; display: block; height: 84px; border-radius: 12px; overflow: hidden;
   background: radial-gradient(90% 120% at 20% 0%, var(--aura-1), transparent 70%),
@@ -552,7 +638,7 @@ kbd {
 }
 .vg-swatch:hover .vg-swatch__wall { transform: translateY(-2px); }
 .vg-swatch:focus .vg-swatch__wall { transform: translateY(-3px); box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--pick); }
-.vg-tema__foot { display: flex; gap: 20px; margin: 14px 4px 0; font-size: 13px; color: var(--ink-2); }
+.vg-tema__foot { display: flex; gap: 20px; margin: 14px 4px 0; font-size: 16px; color: var(--ink-2); }
 .vg-tema__foot kbd { margin-right: 4px; }
 
 /* ── rest: the wall when she is away (logic.ts, restFor) ──────────── */
@@ -569,14 +655,15 @@ kbd {
 .vg[data-rest="lytt"] .vg-dock { opacity: 0; translate: -50% 28px; }
 
 .vg-lytt {
-  --L: min(48vh, 34vw);
+  --L: min(48vh, 34vw); --cy: 44vh;
   position: absolute; inset: 0; z-index: 3; pointer-events: none;
   opacity: 0; visibility: hidden; transition: opacity 1s cubic-bezier(.16, 1, .3, 1), visibility 0s 1s;
 }
 .vg[data-rest="lytt"] .vg-lytt { opacity: 1; visibility: visible; transition: opacity 1.4s cubic-bezier(.16, 1, .3, 1) .35s, visibility 0s; }
 .vg-lytt__rec {
-  position: absolute; left: 50%; top: calc(44vh - var(--L) / 2); width: var(--L); aspect-ratio: 1;
+  position: absolute; left: 50%; top: calc(var(--cy) - var(--L) / 2); width: var(--L); aspect-ratio: 1;
   translate: -50% 0; border-radius: 6px; overflow: hidden;
+  transition: top .9s cubic-bezier(.16, 1, .3, 1), width .9s cubic-bezier(.16, 1, .3, 1);
   --sx: calc((0.5 - var(--sun)) * 2);
   box-shadow: calc(var(--sx) * 4px) 4px 8px var(--hang), calc(var(--sx) * 22px) 34px 60px -18px var(--hang-far);
   animation: float 11s ease-in-out infinite alternate;
@@ -587,14 +674,25 @@ kbd {
 .vg[data-rest="lytt"] .vg-lytt__rec { animation: arrive 1.1s cubic-bezier(.16, 1, .3, 1) .35s both, float 11s ease-in-out 1.5s infinite alternate; }
 @keyframes arrive { from { opacity: 0; transform: translateY(18px) scale(.95); } }
 .vg-lytt__txt {
-  position: absolute; left: 50%; top: calc(44vh + var(--L) / 2 + 42px); translate: -50% 0;
+  position: absolute; left: 50%; top: calc(var(--cy) + var(--L) / 2 + 42px); translate: -50% 0;
   width: min(72vw, 900px); display: grid; justify-items: center; gap: 8px; text-align: center;
+  transition: top .9s cubic-bezier(.16, 1, .3, 1), width .9s cubic-bezier(.16, 1, .3, 1);
 }
+/* The words under the record (Y in the scene, main.ts paintLyttMode): the record steps up and
+   back to give two lines the lower half of the screen. */
+.vg-lytt[data-lyrics] { --L: min(31vh, 26vw); --cy: 24vh; }
+.vg-lytt[data-lyrics] .vg-lytt__txt { top: calc(var(--cy) + var(--L) / 2 + 26px); width: min(88vw, 1500px); gap: 6px; }
+.vg-lytt[data-lyrics] .vg-lytt__txt b { font-size: clamp(20px, 1.6vw, 30px); }
+.vg-lytt[data-lyrics] .vg-lytt__bar { margin-top: 8px; }
+.vg-lytt__lyr { display: none; width: 100%; margin-top: clamp(10px, 3vh, 34px); --now: clamp(34px, min(4.3vw, 7vh), 86px); }
+.vg-lytt[data-lyrics] .vg-lytt__lyr { display: grid; animation: arrive .7s cubic-bezier(.16, 1, .3, 1) both; }
+.vg-lytt__lyr .vg-lyr2__now { min-height: 2.24em; justify-items: center; }
+@media (prefers-reduced-motion: reduce) { .vg-lytt__rec, .vg-lytt__txt { transition: none; } .vg-lytt[data-lyrics] .vg-lytt__lyr { animation: none; } }
 .vg-lytt__txt b { max-width: 100%; font: 700 clamp(26px, 2.2vw, 42px)/1.15 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
 .vg-lytt__txt small { max-width: 100%; font: 400 clamp(16px, 1.1vw, 21px)/1.3 Lexend, sans-serif; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vg-lytt__bar { width: var(--L); height: 3px; margin-top: 14px; border-radius: 2px; background: color-mix(in oklab, var(--ink) 14%, transparent); overflow: hidden; }
 .vg-lytt__bar i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); background: var(--ink); transition: transform 1s linear; }
-.vg-lytt__live { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; font: 600 12px/1 Lexend, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--live); }
+.vg-lytt__live { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; font: 600 14px/1 Lexend, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--live); }
 .vg-lytt__live i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 
 
@@ -634,7 +732,7 @@ kbd {
 .vg-clock__txt { display: grid; gap: 3px; }
 .vg-clock__txt b { font: 700 34px/1 Lexend, sans-serif; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .vg-clock__sec { font-weight: 400; color: var(--ink-2); }
-.vg-clock__txt small { font: 500 15px/1.1 Lexend, sans-serif; color: var(--ink-2); white-space: nowrap; }
+.vg-clock__txt small { font: 500 16px/1.1 Lexend, sans-serif; color: var(--ink-2); white-space: nowrap; }
 @media (max-width: 1500px) { .vg-find span { display: none; } }
 
 /* Titles open the record's own page. The caption already shows on focus; it shows on hover
@@ -656,7 +754,7 @@ kbd {
 @keyframes sheet { from { opacity: 0; transform: translateY(16px) scale(.985); } }
 .vg-sheet__x {
   position: absolute; top: 18px; right: 18px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 10px;
-  border-radius: 999px; color: var(--ink-2); font-size: 13px;
+  border-radius: 999px; color: var(--ink-2); font-size: 16px;
 }
 .vg-sheet__x svg { width: 20px; height: 20px; fill: currentColor; }
 .vg-sheet__x:hover { color: var(--ink); background: color-mix(in oklab, var(--ink) 7%, transparent); }
@@ -669,13 +767,13 @@ kbd {
 .vg-sheet__art--round { border-radius: 50%; }
 .vg-sheet__art--book { aspect-ratio: 2 / 3; width: 72%; justify-self: center; border-radius: 3px 8px 8px 3px; }
 .vg-sheet__main { min-width: 0; display: grid; align-content: start; max-height: calc(100vh - 200px); padding-top: 6px; }
-.vg-sheet__kind { margin: 0 0 10px; font: 600 13px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
+.vg-sheet__kind { margin: 0 0 10px; font: 600 14px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
 .vg-sheet__h { margin: 0; padding-right: 90px; font: 800 clamp(30px, 2.4vw, 46px)/1.08 Lexend, sans-serif; letter-spacing: -.025em; text-wrap: balance; }
 .vg-sheet__sub { margin: 10px 0 0; font: 400 clamp(17px, 1.2vw, 22px)/1.3 Lexend, sans-serif; color: var(--ink-2); }
 .vg-sheet__prog { display: grid; gap: 8px; margin-top: 26px; }
 .vg-sheet__bar { display: block; height: 6px; border-radius: 3px; background: color-mix(in oklab, var(--ink) 12%, transparent); overflow: hidden; }
 .vg-sheet__bar i { display: block; height: 100%; border-radius: inherit; transform-origin: left; transform: scaleX(0); background: var(--ink); transition: transform 1s linear; }
-.vg-sheet__times { display: flex; justify-content: space-between; font: 500 14px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.vg-sheet__times { display: flex; justify-content: space-between; font: 500 16px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .vg-sheet__live { color: var(--live); margin: 0; }
 .vg-sheet__live i { background: var(--live); }
 .vg-sheet__ctl { display: flex; align-items: center; gap: 14px; margin-top: 24px; }
@@ -698,6 +796,44 @@ kbd {
 }
 .vg-sheet__play svg { width: 24px; height: 24px; fill: currentColor; }
 .vg-sheet__play:hover { background: color-mix(in oklab, var(--ink) 88%, var(--pal)); }
+/* Ten seconds back and forward, for stories: the arrow, the number in it, and its key under it. */
+.vg-seek { position: relative; }
+.vg-ten text { font: 700 8.6px/1 Lexend, sans-serif; text-anchor: middle; fill: currentColor; }
+.vg-seek kbd { position: absolute; right: -6px; bottom: -6px; min-width: 20px; height: 20px; padding: 0 4px; font-size: 13px; line-height: 20px; }
+/* Her own shelves (main.ts, ownTiles): a row each under the wall, with her name on it. */
+.vg-own__head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.vg-own__head .vg-h { margin: 0; color: var(--ink); font-size: 19px; }
+.vg-own__edit { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--ink-2); }
+.vg-own__edit svg { width: 18px; height: 18px; fill: currentColor; }
+.vg-own__edit:hover { background: var(--chip); }
+.vg-own__edit:focus { background: var(--chip-focus); color: var(--ink); box-shadow: 0 0 0 3px var(--ring); }
+.vg-own__empty { margin: 0; font: 400 17px/1.5 Lexend, sans-serif; color: var(--ink-2); }
+.vg-acts__h { font: 600 14px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; margin-right: 4px; }
+.vg-acts--shelves { margin-top: 22px; }
+.vg-act.vg-act--go { background: var(--ink); color: var(--pal); --kbd: rgb(255 255 255 / .16); }
+.vg-act.vg-act--go:hover { background: color-mix(in oklab, var(--ink) 88%, var(--pal)); }
+/* The sheet where a shelf gets its name: one field, large enough to read back what she typed. */
+.vg-sheet--shelf { grid-template-columns: minmax(0, 1fr); width: min(680px, calc(100vw - 96px)); }
+.vg-shelfform { display: grid; gap: 0; min-width: 0; }
+.vg-shelfform__in {
+  margin-top: 22px; width: 100%; height: 68px; padding: 0 20px; border: 0; border-radius: 14px; outline: none;
+  font: 700 30px/1 Lexend, sans-serif; letter-spacing: -.01em; color: var(--ink);
+  background: color-mix(in oklab, var(--ink) 6%, transparent); box-shadow: inset 0 0 0 2px var(--pal-line);
+}
+.vg-shelfform__in:focus { box-shadow: inset 0 0 0 3px var(--ring); }
+.vg-shelfform__hint { margin: 12px 2px 0; font: 400 17px/1.4 Lexend, sans-serif; color: var(--ink-2); }
+.vg-shelfform .vg-acts { margin-top: 22px; }
+
+/* What she can do with a record of her own, under its play button: quiet chips, one line. */
+.vg-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+.vg-act {
+  display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 999px;
+  font: 600 16px/1 Lexend, sans-serif; background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink);
+}
+.vg-act svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.vg-act:hover { background: color-mix(in oklab, var(--ink) 11%, transparent); }
+.vg-act:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.vg-act[aria-pressed="true"] { background: var(--ink); color: var(--pal); }
 .vg-tracks {
   list-style: none; margin: 26px 0 0; padding: 6px 0 0; border-top: 1px solid var(--pal-line);
   overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ink) 25%, transparent) transparent;
@@ -706,26 +842,52 @@ kbd {
 /* the words to the song (server/lyrics.ts): the line being sung is lit, the rest wait */
 .vg-lyrtoggle {
   justify-self: start; margin-top: 18px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
-  font: 600 15px/1 Lexend, sans-serif; background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink);
+  font: 600 17px/1 Lexend, sans-serif; background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink);
 }
 .vg-lyrtoggle[aria-pressed="true"] { background: var(--ink); color: var(--pal); }
 .vg-lyrtoggle:focus { box-shadow: 0 0 0 3px var(--ring); }
-.vg-lyr {
-  position: relative; list-style: none; margin: 14px 0 0; padding: 18px 0 160px; border-top: 1px solid var(--pal-line);
-  max-height: max(200px, calc(100vh - 560px)); overflow-y: auto; display: grid; align-content: start; gap: 10px; scrollbar-width: none;
-  mask-image: linear-gradient(transparent, #000 12%, #000 80%, transparent);
-  font: 600 clamp(20px, 1.7vw, 26px)/1.35 Lexend, sans-serif; text-wrap: balance;
+/* With the words up the now sheet is theirs (main.ts): the record and its name in one line at
+   the top, the controls in one at the bottom, and between them two lines she can read from
+   where she sits: the one being sung, and the next one waiting. Research 17 §7: big, plain,
+   short lines, two on screen, never hyphenated. */
+.vg-sheet--lyrics {
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 0; align-items: stretch;
+  width: min(1560px, calc(100vw - 96px)); height: calc(100vh - 96px); max-height: none; padding: 30px 44px 30px;
 }
-.vg-lyr:not(.is-synced) { padding-bottom: 24px; font-weight: 500; font-size: clamp(18px, 1.4vw, 22px); }
-.vg-lyr.is-synced li { color: color-mix(in oklab, var(--ink) 45%, transparent); transition: color .3s, transform .3s cubic-bezier(.16, 1, .3, 1); transform-origin: left center; }
-.vg-lyr.is-synced li.is-past { color: color-mix(in oklab, var(--ink) 30%, transparent); }
-.vg-lyr.is-synced li.is-now { color: var(--ink); transform: scale(1.04); }
-.vg-lyr__gap { height: 10px; }
-.vg-lyr__none { margin: 22px 0 0; font-size: 17px; color: var(--ink-2); }
-@media (prefers-reduced-motion: reduce) { .vg-lyr.is-synced li { transition: none; } .vg-lyr.is-synced li.is-now { transform: none; } }
+.vg-lyrhead { display: flex; align-items: center; gap: 20px; padding-right: 110px; }
+.vg-lyrhead__art { flex: none; width: 84px; height: 84px; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 16px -8px var(--hang-far); }
+.vg-lyrhead__txt { min-width: 0; display: grid; gap: 6px; }
+.vg-lyrhead__txt .vg-sheet__kind { margin: 0; }
+.vg-lyrhead__h { margin: 0; font: 800 clamp(22px, 1.8vw, 32px)/1.1 Lexend, sans-serif; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-lyrhead__sub { margin: 0; font-size: 17px; line-height: 1.25; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-lyrstage { min-height: 0; display: grid; align-content: center; padding: 1vh 0 2vh; }
+.vg-lyrstage:has(> .vg-lyr) { grid-template-rows: minmax(0, 1fr); align-content: stretch; padding: 14px 0 18px; }
+.vg-lyrfoot .vg-sheet__prog { margin-top: 0; }
+.vg-lyrfoot .vg-sheet__ctl { margin-top: 16px; }
+.vg-lyrfoot .vg-lyrtoggle { margin: 0 0 0 10px; }
+.vg-acts .vg-lyrtoggle { margin-top: 0; height: 44px; }
+
+/* The two lines, here and in the listening scene. The sung line sits on the floor of a box two
+   lines tall, so a long line wraps upward and the next line never moves. */
+.vg-lyr2 { --now: clamp(36px, min(4.3vw, 7.6vh), 86px); display: grid; gap: clamp(12px, 2.6vh, 30px); }
+.vg-lyr2 p { margin: 0; hyphens: none; overflow-wrap: normal; text-wrap: balance; }
+.vg-lyr2__now { min-height: 2.24em; display: grid; align-content: end; font: 700 var(--now)/1.12 Lexend, sans-serif; letter-spacing: -.02em; color: var(--ink); }
+.vg-lyr2__now.is-rest { color: color-mix(in oklab, var(--ink) 28%, transparent); }
+.vg-lyr2__next { min-height: 2.4em; font: 600 calc(var(--now) * .58)/1.2 Lexend, sans-serif; letter-spacing: -.01em; color: color-mix(in oklab, var(--ink) 50%, transparent); }
+
+/* Words without timing: the whole text, large, to read at her own pace (↑ ↓ read on). */
+.vg-lyr {
+  list-style: none; margin: 0; padding: 12px 8px 48px 0; height: 100%; min-height: 0; overflow-y: auto;
+  display: grid; align-content: start; gap: 8px; scrollbar-width: none; border-radius: 10px;
+  mask-image: linear-gradient(transparent, #000 5%, #000 88%, transparent);
+  font: 600 clamp(24px, min(2.3vw, 4.2vh), 38px)/1.35 Lexend, sans-serif; text-wrap: balance; hyphens: none;
+}
+.vg-lyr:focus { outline: none; box-shadow: inset 4px 0 0 var(--ring); padding-left: 18px; }
+.vg-lyr__gap { height: .6em; }
+.vg-lyr__none { margin: 0; font-size: 20px; color: var(--ink-2); }
 .vg-track { width: 100%; display: flex; align-items: center; gap: 16px; padding: 10px 12px; border-radius: 10px; transition: background .15s; }
-.vg-track__n { width: 2ch; flex: none; text-align: right; font: 500 15px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.vg-track__t { flex: 1; min-width: 0; font: 500 17px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-track__n { width: 2ch; flex: none; text-align: right; font: 500 16px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.vg-track__t { flex: 1; min-width: 0; font: 500 18px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vg-track__now { display: none; width: 22px; height: 22px; color: var(--live); }
 .vg-track__now svg { width: 100%; height: 100%; }
 .vg-track[data-playing] .vg-track__now { display: block; }
@@ -757,9 +919,9 @@ kbd {
 .vg-hist { width: 100%; display: flex; align-items: center; gap: 14px; padding: 6px 12px 6px 6px; border-radius: 10px; text-align: left; transition: background .15s; }
 .vg-hist__art { flex: none; width: 44px; height: 44px; border-radius: 5px; overflow: hidden; }
 .vg-hist__txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.vg-hist__txt b { font: 600 16px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vg-hist__txt small { font-size: 13px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.vg-hist__t { flex: none; font: 500 14px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.vg-hist__txt b { font: 600 18px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-hist__txt small { font-size: 16px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-hist__t { flex: none; font: 500 16px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .vg-hist:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
 .vg-hist:focus { background: var(--ink); color: var(--pal); }
 .vg-hist:focus small, .vg-hist:focus .vg-hist__t { color: inherit; opacity: .8; }
@@ -779,11 +941,11 @@ kbd {
 .vg-sheet__clock .vg-clock__rim { fill: var(--pal); stroke-width: .8; }
 .vg-sheet__h--clock { font-size: clamp(64px, 6vw, 110px); font-variant-numeric: tabular-nums; padding-right: 0; }
 .vg-sheet__words { margin: 18px 0 0; font: 700 clamp(26px, 2.2vw, 40px)/1.2 Lexend, sans-serif; letter-spacing: -.015em; text-wrap: balance; }
-.vg-sheet__hint { margin: 22px 0 0; max-width: 34ch; font-size: 17px; line-height: 1.5; color: var(--ink-2); }
+.vg-sheet__hint { margin: 22px 0 0; max-width: 34ch; font-size: 18px; line-height: 1.5; color: var(--ink-2); }
 
 /* ── the theme picker's second row, and the season offer ──────────── */
-.vg-tema__sub { margin: 18px 4px 12px; font: 600 12px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
-.vg-swatch__name em { margin-left: 6px; padding: 2px 6px; border-radius: 999px; font: 700 10px/1 Lexend, sans-serif; font-style: normal; text-transform: uppercase; letter-spacing: .06em; background: var(--live); color: #fff; vertical-align: 2px; }
+.vg-tema__sub { margin: 18px 4px 12px; font: 600 14px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
+.vg-swatch__name em { margin-left: 6px; padding: 2px 6px; border-radius: 999px; font: 700 12px/1 Lexend, sans-serif; font-style: normal; text-transform: uppercase; letter-spacing: .06em; background: var(--live); color: #fff; vertical-align: 2px; }
 .vg-season {
   position: fixed; z-index: 60; top: 104px; right: clamp(24px, 4vw, 64px);
   display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 12px; border-radius: 18px;
@@ -794,12 +956,12 @@ kbd {
 .vg-season__wall { width: 104px; height: 64px; flex: none; }
 .vg-season__wall i { top: 16px; width: 20px; height: 20px; }
 .vg-season__wall i:nth-child(1) { left: 16px; } .vg-season__wall i:nth-child(2) { left: 42px; } .vg-season__wall i:nth-child(3) { left: 68px; }
-.vg-season__txt { display: grid; gap: 4px; margin-right: 6px; }
-.vg-season__txt b { font: 700 17px/1.1 Lexend, sans-serif; }
-.vg-season__txt small { font-size: 14px; color: var(--ink-2); }
-.vg-season__btn { height: 42px; padding: 0 18px; border-radius: 999px; background: var(--ink); color: var(--pal); font: 700 15px/1 Lexend, sans-serif; }
-.vg-season__btn--no { background: none; color: var(--ink-2); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--ink) 25%, transparent); }
-.vg-season__btn:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.vg-season__txt { display: grid; gap: 5px; margin-right: 10px; }
+.vg-season__txt b { font: 700 19px/1.1 Lexend, sans-serif; }
+.vg-season__txt small { font-size: 17px; color: var(--ink-2); }
+/* A statement, not a question: it has no buttons and takes no focus, and it leaves by itself. */
+.vg-season { cursor: pointer; transition: opacity .8s ease, translate .8s cubic-bezier(.16, 1, .3, 1); }
+.vg-season.is-leaving { opacity: 0; translate: 0 -8px; }
 
 /* ── weather for the seasonal themes (main.ts, paintWeather) ──────── */
 .vg-weather { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
@@ -838,7 +1000,7 @@ kbd {
 .vg-note__text { margin: 0; font: 600 21px/1.4 Lexend, sans-serif; text-wrap: pretty; }
 .vg-note__speak {
   justify-self: start; display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px 9px 12px; border-radius: 999px;
-  background: var(--ink); color: var(--pal); font: 600 15px/1 Lexend, sans-serif;
+  background: var(--ink); color: var(--pal); font: 600 17px/1 Lexend, sans-serif;
 }
 .vg-note__speak svg { width: 20px; height: 20px; fill: currentColor; }
 .vg-note__speak:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
@@ -857,24 +1019,24 @@ kbd {
 .vg-plan__row { position: relative; display: flex; align-items: baseline; gap: 22px; padding: 11px 16px; border-radius: 12px; }
 .vg-plan__t { width: 3.2em; flex: none; font: 500 17px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .vg-plan__what { font: 600 22px/1.2 Lexend, sans-serif; letter-spacing: -.01em; }
-.vg-plan__row em { margin-left: auto; padding: 4px 9px; border-radius: 999px; background: var(--live); color: #fff; font: 700 12px/1 Lexend, sans-serif; font-style: normal; text-transform: uppercase; letter-spacing: .06em; }
-.vg-plan__row.is-pause .vg-plan__what { font-weight: 400; font-size: 17px; color: var(--ink-2); }
+.vg-plan__row em { margin-left: auto; padding: 4px 9px; border-radius: 999px; background: var(--live); color: #fff; font: 700 13px/1 Lexend, sans-serif; font-style: normal; text-transform: uppercase; letter-spacing: .06em; }
+.vg-plan__row.is-pause .vg-plan__what { font-weight: 400; font-size: 18px; color: var(--ink-2); }
 .vg-plan__row.is-pause { padding-block: 6px; }
 .vg-plan__row.is-now { background: color-mix(in oklab, var(--live) 12%, transparent); box-shadow: inset 3px 0 0 var(--live); }
 .vg-plan__row.is-next { box-shadow: inset 3px 0 0 color-mix(in oklab, var(--ink) 30%, transparent); }
 .vg-plan__row.is-done { opacity: .45; }
-.vg-plan__row.is-end .vg-plan__what { font-weight: 500; font-size: 17px; color: var(--ink-2); }
+.vg-plan__row.is-end .vg-plan__what { font-weight: 500; font-size: 18px; color: var(--ink-2); }
 .vg-day__side { display: grid; align-content: start; gap: 10px; min-width: 0; overflow-y: auto; }
-.vg-day__h { margin: 14px 0 2px; font: 600 13px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
+.vg-day__h { margin: 14px 0 2px; font: 600 14px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
 .vg-day__h:first-child { margin-top: 4px; }
 .vg-day__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.vg-day__list li { display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px; background: color-mix(in oklab, var(--ink) 5%, transparent); font-size: 17px; line-height: 1.4; }
+.vg-day__list li { display: grid; gap: 4px; padding: 14px 16px; border-radius: 14px; background: color-mix(in oklab, var(--ink) 5%, transparent); font-size: 18px; line-height: 1.4; }
 .vg-day__list b { font-weight: 700; }
-.vg-day__list small { font-size: 14px; color: var(--ink-2); }
+.vg-day__list small { font-size: 16px; color: var(--ink-2); }
 .vg-day__soon li { grid-template-columns: 1fr auto; align-items: baseline; }
-.vg-day__soon li span { font: 700 15px/1 Lexend, sans-serif; color: var(--live); white-space: nowrap; }
+.vg-day__soon li span { font: 700 16px/1 Lexend, sans-serif; color: var(--live); white-space: nowrap; }
 .vg-day__soon li small { grid-column: 1 / -1; }
-.vg-day__topics li { display: block; font-size: 16px; }
+.vg-day__topics li { display: block; font-size: 18px; }
 
 /* her weather (server/weather.ts): a picture, the degrees, the words */
 .vg-wx {
@@ -886,8 +1048,8 @@ kbd {
 .vg-wx__icon--sm { width: 22px; height: 22px; stroke-width: 3.2; flex: none; }
 .vg-wx__now { margin: 0; display: grid; gap: 2px; }
 .vg-wx__now b { font: 700 34px/1 Lexend, sans-serif; font-variant-numeric: tabular-nums; }
-.vg-wx__now span { font-size: 17px; color: var(--ink-2); }
-.vg-wx__lines { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 16px; }
+.vg-wx__now span { font-size: 18px; color: var(--ink-2); }
+.vg-wx__lines { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 18px; }
 .vg-wx__lines li { display: flex; align-items: center; gap: 8px; }
 
 .vg-week { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; min-height: 0; overflow-y: auto; }
@@ -896,13 +1058,17 @@ kbd {
 .vg-week__day.is-past { opacity: .5; }
 .vg-week__h { margin: 0; font: 700 20px/1.1 Lexend, sans-serif; }
 .vg-week__h span { font-weight: 400; color: var(--ink-2); }
-.vg-week__ev { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--ink); color: var(--pal); font: 700 15px/1.25 Lexend, sans-serif; }
+.vg-week__ev { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--ink); color: var(--pal); font: 700 16px/1.25 Lexend, sans-serif; }
 .vg-week__ev span { font-weight: 400; opacity: .8; }
-.vg-week__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font: 500 15px/1.3 Lexend, sans-serif; }
+.vg-week__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; font: 500 16px/1.3 Lexend, sans-serif; }
 .vg-week__list li { display: grid; grid-template-columns: 3.1em 1fr; gap: 6px; }
 .vg-week__list span { color: var(--ink-2); font-variant-numeric: tabular-nums; font-weight: 400; }
-.vg-week__end, .vg-week__none { margin: 0; font-size: 14px; color: var(--ink-2); }
-.vg-week__hw { margin: 0; font: 600 13px/1 Lexend, sans-serif; color: var(--live); }
+.vg-week__end, .vg-week__none { margin: 0; font-size: 16px; color: var(--ink-2); }
+/* Homework is printed, not just flagged: "Lekse" in the live colour, then what it is. */
+.vg-week__hw { margin: 0; display: grid; gap: 3px; font: 500 16px/1.3 Lexend, sans-serif; }
+.vg-week__hw b, .vg-week__weekly b { font-weight: 700; color: var(--live); }
+.vg-week__hw small, .vg-week__weekly small { display: block; font-size: 16px; color: var(--ink-2); }
+.vg-week__weekly { margin: 16px 0 0; display: flex; gap: 12px; align-items: baseline; font: 500 17px/1.35 Lexend, sans-serif; }
 
 
 /* ── Øv og lek: the games (spill/ui.ts) ────────────────────────────── */
@@ -910,7 +1076,7 @@ kbd {
 .vg-door__mark--spill { background: var(--live); color: #fff; }
 .vg-toast {
   position: fixed; z-index: 120; left: 50%; bottom: 112px; translate: -50% 0; padding: 14px 22px; border-radius: 14px;
-  background: var(--dock); color: var(--dock-ink); font: 600 17px/1.3 Lexend, sans-serif;
+  background: var(--dock); color: var(--dock-ink); font: 600 20px/1.3 Lexend, sans-serif;
   box-shadow: 0 20px 44px -14px rgb(10 18 32 / .6); animation: pal .35s cubic-bezier(.16, 1, .3, 1);
 }
 
@@ -925,7 +1091,7 @@ kbd {
 }
 .sp-x {
   position: fixed; top: 24px; right: 28px; display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 10px 0 18px;
-  border-radius: 999px; background: var(--chip); color: var(--ink-2); font: 600 15px/1 Lexend, sans-serif; box-shadow: inset 0 0 0 1px var(--chip-line);
+  border-radius: 999px; background: var(--chip); color: var(--ink-2); font: 600 16px/1 Lexend, sans-serif; box-shadow: inset 0 0 0 1px var(--chip-line);
 }
 .sp-x:hover, .sp-x:focus { color: var(--ink); background: var(--chip-focus); }
 .sp-head { display: grid; justify-items: center; gap: 8px; text-align: center; max-width: 900px; }
@@ -943,7 +1109,7 @@ kbd {
   box-shadow: 0 1px 2px var(--hang), 0 14px 30px -18px var(--hang-far); transition: transform .25s cubic-bezier(.16, 1, .3, 1), box-shadow .2s;
 }
 .sp-card b { font: 700 22px/1.15 Lexend, sans-serif; letter-spacing: -.01em; }
-.sp-card small { font-size: 15px; line-height: 1.35; color: var(--ink-2); }
+.sp-card small { font-size: 17px; line-height: 1.35; color: var(--ink-2); }
 .sp-card:hover { transform: translateY(-2px); }
 .sp-card:focus { transform: translateY(-3px); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring), 0 20px 36px -16px var(--hang-far); }
 /* The subject is named once, in its heading, with a small mark in its colour; the cards stay plain. */
@@ -964,11 +1130,15 @@ kbd {
   box-shadow: 0 1px 2px var(--hang), 0 14px 30px -18px var(--hang-far); transition: transform .25s cubic-bezier(.16, 1, .3, 1);
 }
 .sp-level b { font: 800 44px/1 Lexend, sans-serif; letter-spacing: -.03em; }
-.sp-level small { font-size: 15px; color: var(--ink-2); margin-bottom: 6px; }
+.sp-level small { font-size: 16px; color: var(--ink-2); margin-bottom: 6px; }
 .sp-level:hover { transform: translateY(-2px); }
 .sp-level:focus { transform: translateY(-3px); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
 
 .sp-head--play { gap: 14px; }
+/* Les opp, under the question: the server reads it in her room (O, or ↑ from the answer field). */
+.sp-say { justify-self: center; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 999px; font: 600 16px/1 Lexend, sans-serif; color: var(--ink); background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.sp-say svg { width: 20px; height: 20px; fill: currentColor; }
+.sp-say:focus { box-shadow: 0 0 0 3px var(--ring); }
 .sp-progress { display: flex; gap: 8px; }
 .sp-progress i { width: 30px; height: 8px; border-radius: 4px; background: color-mix(in oklab, var(--ink) 14%, transparent); }
 .sp-progress i.done { background: var(--ink-2); }
@@ -980,7 +1150,7 @@ kbd {
 .sp-q.is-right { box-shadow: 0 0 0 4px #3f9a5b, 0 30px 60px -30px var(--hang-far); }
 .sp-q.is-wrong { box-shadow: 0 0 0 4px #e8a817, 0 30px 60px -30px var(--hang-far); }
 .sp-prompt { margin: 0; font: 700 clamp(30px, 2.6vw, 48px)/1.2 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; font-variant-numeric: tabular-nums; }
-.sp-hint { margin: -10px 0 0; font-size: 17px; color: var(--ink-2); }
+.sp-hint { margin: -10px 0 0; font-size: 18px; color: var(--ink-2); }
 .sp-visual { display: grid; place-items: center; }
 .sp-clock { width: 260px; height: 260px; }
 .sp-clock__rim { fill: color-mix(in oklab, var(--pal) 70%, var(--wall)); stroke: color-mix(in oklab, var(--ink) 18%, transparent); stroke-width: 1.2; }
@@ -1065,6 +1235,26 @@ kbd {
 .vg-alarm:hover { background: var(--chip-focus); }
 .vg-alarm:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
 
+/* the sleep timer (main.ts, paintSleep): the dawn's veil the other way, a little as the moon
+   crosses the top edge, and all of it once the music has stopped. Then the wall is still. */
+.vg-dusk { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; --veil: 0; }
+.vg-dusk__veil { position: absolute; inset: 0; background: #0d1119; opacity: var(--veil); transition: opacity 6s linear; }
+.vg-dusk__moon {
+  position: absolute; left: 0; top: 10px; width: 34px; height: 34px; margin-left: -17px; border-radius: 50%;
+  background: radial-gradient(circle at 36% 34%, #fffdf2, #f2e6b8 62%, #d9c98f);
+  box-shadow: 0 0 0 1px rgb(20 34 59 / .12), 0 0 22px 6px rgb(255 244 200 / .45);
+  transform: translate(var(--x, 6vw), var(--y, 0px)); opacity: var(--o, 1);
+  transition: transform 6s linear, opacity 6s linear;
+}
+.vg-dusk__moon[hidden] { display: none; }
+.vg-dusk__moon::after { content: ""; position: absolute; left: 19px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: rgb(150 130 70 / .28); box-shadow: -9px 10px 0 -1px rgb(150 130 70 / .22); }
+.vg[data-asleep] .vg-dusk { z-index: 130; }
+.vg[data-asleep] .vg-dusk__veil { transition-duration: 4s; }
+.vg[data-asleep] .vg-silk, .vg[data-asleep] .vg-aura, .vg[data-asleep] .vg-weather { visibility: hidden; }
+.vg[data-asleep] * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .vg-dusk__veil, .vg-dusk__moon { transition: none; } }
+.vg-act--moon[aria-pressed="true"] svg { fill: #f2e6b8; }
+
 /* the dawn: the dusk lifting off a day wall, with the light coming up from the floor */
 .vg-dawn { position: fixed; inset: 0; z-index: 70; pointer-events: none; overflow: hidden; }
 .vg-dawn[hidden] { display: none; }
@@ -1145,7 +1335,7 @@ kbd {
 .vg-wakeset__h small { font: 500 17px/1 Lexend, sans-serif; color: var(--ink-2); }
 .vg-wakeset__row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 18px; }
 .vg-wakeset__q { margin: 0; font: 600 16px/1.2 Lexend, sans-serif; color: var(--ink-2); }
-.vg-wakeset__note { margin: 0 0 0 168px; font: 500 16px/1.4 Lexend, sans-serif; color: var(--ink-2); }
+.vg-wakeset__note { margin: 0 0 0 168px; font: 500 18px/1.4 Lexend, sans-serif; color: var(--ink-2); }
 .vg-wakeset__opts { display: flex; gap: 12px; }
 .vg-wakeset__opt {
   display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 22px 0 16px; border-radius: 999px;
@@ -1172,6 +1362,46 @@ kbd {
 .vg-wakeset__art .vg-sleeve { width: 100%; height: 100%; }
 .vg-wakeset__hello { display: grid; place-items: center; width: 100%; height: 100%; background: linear-gradient(to top, var(--dawn-low), var(--dawn-mid)); color: var(--dawn-ink); }
 .vg-wakeset__hello svg { width: 34px; height: 34px; fill: currentColor; }
-.vg-wakeset__name { max-width: 100%; font: 600 14px/1.2 Lexend, sans-serif; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vg-wakeset__name { max-width: 100%; font: 600 16px/1.2 Lexend, sans-serif; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .vg-wakeset__src[aria-checked="true"] .vg-wakeset__art { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ink); }
 .vg-wakeset__src[aria-checked="true"] .vg-wakeset__name { font-weight: 800; }
+
+/* ── record pages show their songs (0.9.24) ───────────────────────── */
+/* A record's page and the now sheet: the head, the play row, then the songs, which take the
+   room that is left and scroll inside it; what she can do with the record waits under them. */
+.vg-sheet__main--record { display: flex; flex-direction: column; max-height: calc(100vh - 200px); }
+.vg-sheet__main--record > * { flex: none; }
+.vg-sheet__main--record > .vg-tracks { flex: 1 1 auto; min-height: 132px; margin-top: 22px; }
+.vg-sheet__main--record > .vg-acts:first-of-type { margin-top: 18px; }
+.vg-tracks--wait { margin: 22px 0 0; padding-top: 14px; font: 500 17px/1.3 Lexend, sans-serif; color: var(--ink-2); animation: breathe 1.4s ease-in-out infinite; }
+.vg-sheet__play { --kbd: rgb(255 255 255 / .16); }
+.vg-sheet__play kbd { margin-left: 4px; }
+:root[data-lys="kveld"] .vg-sheet__play { --kbd: rgb(0 0 0 / .14); }
+.vg-sheet__owned { display: inline-flex; align-items: center; gap: 8px; margin: 0; font: 600 17px/1 Lexend, sans-serif; color: var(--pinned, var(--ink-2)); }
+.vg-sheet__owned svg { width: 22px; height: 22px; fill: currentColor; }
+.vg-sheet__ctl .vg-act--go { height: 56px; padding: 0 22px; font: 700 18px/1 Lexend, sans-serif; }
+/* Over Platebutikken: above the shop, and Esc goes back to it. */
+.vg-sheet-host--shop .vg-scrim { z-index: 104; }
+.vg-sheet-host--shop .vg-sheet { z-index: 105; }
+
+/* The record's label: Singel, EP, LP, Samling. Small, the same everywhere. */
+.vg-kind {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; flex: none;
+  font: 700 12px/1 Lexend, sans-serif; letter-spacing: .03em; white-space: nowrap;
+  background: color-mix(in oklab, var(--ink) 12%, transparent); color: var(--ink);
+}
+/* On a sleeve: a tab in the top left corner, out of the way of "Ny!" and the playing mark. */
+.vg-kind--sleeve, .vg-kind--small {
+  position: absolute; left: 6px; top: 6px; z-index: 2; pointer-events: none;
+  background: rgb(14 12 18 / .74); color: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3);
+}
+.vg-kind--small { left: 4px; top: 4px; height: 18px; padding: 0 6px; font-size: 11px; border-radius: 5px; }
+.vg-recent__art { position: relative; }
+.vg-top10__by { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vg-top10__by > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vg-top10__by .vg-kind { height: 18px; padding: 0 6px; font-size: 11px; border-radius: 5px; color: var(--ink); }
+/* A record's page: the sleeve, its story and what she can do with it on the left. */
+.vg-sheet__side { min-width: 0; display: flex; flex-direction: column; max-height: calc(100vh - 200px); overflow-y: auto; scrollbar-width: none; padding: 6px; margin: -6px; }
+.vg-sheet__side > * { flex: none; }
+.vg-sheet__side > .bk-story { margin-top: 22px; }
+.vg-sheet__side > .vg-acts--shelves { margin-top: 18px; }

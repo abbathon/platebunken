@@ -69,8 +69,8 @@ export interface GuardDeps {
   pause(id: string): Promise<void>;
   /** Carry on a PAUSED record. Only called after checking that it is paused. */
   resume(id: string): Promise<void>;
-  /** VOLUME_CEILING. A restored volume is never above it. */
-  ceiling: number;
+  /** The room's volume ceiling (ceiling.ts), asked when it is used. A restored volume is never above it. */
+  ceiling: () => number;
   persist(p: Pending | null): void;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   clearTimeout?: (id: unknown) => void;
@@ -210,7 +210,7 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
       }
       if (was.paused && p.state === "paused") await d.resume(was.player);
       if (was.duckedTo !== null && was.volume !== null && p.volume === was.duckedTo) {
-        await d.setVolume(was.player, Math.min(was.volume, d.ceiling));
+        await d.setVolume(was.player, Math.min(was.volume, d.ceiling()));
       }
       remember(null);
     } catch (e) {

@@ -4,15 +4,19 @@
 // was which one a four-year-old could actually drive. It is answered — **A, the wall** — so B
 // and C are gone rather than kept around as options. A codebase that still carries the
 // alternatives after the decision is one nobody trusts the decision of.
+// First, before anything that can throw: it is what reloads a page that broke while starting.
+import { recover } from "./recover";
 import { enableCoverCache, loadCrate, loadSettings, loadStats, recordFavourite, recordPlay, saveSettings, type Album, type Crate, type Stats, type Track } from "./store";
 import { markSvg } from "./marks";
 import { coverSvg } from "./cover";
 import { THEMES, applyTheme, emblemSvg, frameEl, nextRotationTheme, setEntryDirection, themeById, themeFromUrl, themePicker, type Theme } from "./theme";
 import { DEFAULT_SETTINGS, adminView, type Settings } from "./admin";
 import { numeralFace, numeralVars } from "../../theme/fonts.ts";
-import { speaker, speakerConfig, speakerPlayers, deviceInfo, speakerNow, lastCommandAt,
-  type PlayerOption, type DeviceInfo, type SpeakerPosition } from "./speaker";
-import { syncVisualiser } from "./visualiser";
+import { speaker, speakerConfig, speakerPlayers, deviceInfo, speakerNow, commandInFlight, commandsSettled, stopAlarm,
+  type PlayerOption, type DeviceInfo, type SpeakerConfig, type SpeakerPosition } from "./speaker";
+import { GRACE_MS, albumOf, blocksFor, clampCursor as clampTo, nextRow, playIntent, previousRow, reconcile, trackOf } from "./playback";
+import { createPress } from "./press";
+import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setPremiere,
   startGame, stopGame, studioActive, studioInput, studioMaker, syncStudio, type GameUi,
@@ -75,7 +79,12 @@ type Shelf = "crate" | "new" | "recent" | "played";
 
 const state = {
   view: { name: "crate" } as View,
+  /** `track` is the row's number, or 0 while a track of this record that is not on his list plays. */
   now: null as { album: Album; track: number } | null,
+  /** Polls in a row that disagreed with `now` (playback.ts `reconcile`). */
+  misses: 0,
+  /** His alarm is ringing (from the position poll): any press on the screen stops it. */
+  alarm: false,
   /** Which surface is showing. Shelves are ADDITIONAL surfaces, never reorderings (§4.1). */
   shelf: "crate" as Shelf,
   /**
@@ -144,7 +153,11 @@ async function fetchCrate(): Promise<void> {
   }
 }
 
-await fetchCrate();
+/**
+ * What the wall is made of: which records, in which order, with how many tracks. When this
+ * changes the wall is drawn again (below); when it does not, the wall is left alone.
+ */
+const crateKey = (): string => (CRATE?.slots ?? []).map((a) => (a ? `${a.uri}#${a.tracks.length}` : "-")).join("|");
 
 /**
  * Keep trying, quietly, forever.
@@ -156,15 +169,56 @@ await fetchCrate();
  */
 const asleep = () => !CRATE || CRATE.slots.length === 0;
 
-setInterval(() => {
-  const was = asleep();
-  void fetchCrate().then(() => {
-    // Only redraw on the transition, in either direction. A re-render mid-flip interrupts the
-    // riffle, and a re-render while he is choosing moves the frame under his hand.
-    if (was === asleep()) return;
+function refreshCrate(): Promise<void> {
+  const was = asleep(), before = crateKey();
+  const focused = state.shelf === "played" ? null : shown()[state.cursor]?.uri ?? null;
+  return fetchCrate().then(() => {
+    // Redraw when it wakes or sleeps, and when the crate itself changed: a record the parent
+    // withdrew or blocked stayed on his wall, open and playable, until the next reload (the
+    // wall was only ever redrawn on the sleep transition). Otherwise leave it: a re-render
+    // mid-flip interrupts the riffle, and one while he is choosing moves the frame under his hand.
+    if (was === asleep() && before === crateKey()) return;
     if (!asleep()) warmCovers();
+    crateChanged(focused);
     render();
   });
+}
+
+/**
+ * The crate is a new one. Everything the page was holding from the old one is pointed at the
+ * new, or let go: an open sleeve that is no longer his closes, and a record that is no longer
+ * his is not shown as playing (the server refuses to start it again, playGate.ts). The frame
+ * stays on the record it was on, wherever that now sits.
+ */
+function crateChanged(focusedUri: string | null): void {
+  const find = (uri: string) => albums().find((a) => a.uri === uri) ?? null;
+  if (state.view.name === "album") {
+    const a = find(state.view.album.uri);
+    state.view = a ? { name: "album", album: a } : { name: "crate" };
+  }
+  if (state.now) {
+    const a = find(state.now.album.uri);
+    if (a) state.now = { album: a, track: state.now.track };
+    else { state.now = null; state.playing = false; POS = null; }
+  }
+  if (state.shelf !== "played") {
+    const i = focusedUri ? shown().findIndex((a) => a?.uri === focusedUri) : -1;
+    state.cursor = clampTo(i >= 0 ? i : state.cursor, shown().length);
+    // Not a flip: the page he is on is where the frame is, and nothing riffles in.
+    state.lastPage = Math.floor(state.cursor / PER_PAGE);
+  }
+}
+
+/** Set once the first screen is drawn. Nothing below redraws a page that is still starting. */
+let booted = false;
+
+setInterval(() => {
+  if (!booted) return;
+  void refreshCrate();
+  // What the page asked for once at boot and did not get (the server was restarting, or took
+  // the connection and said nothing) is asked for again until it arrives.
+  if (!SPEAKER) void speakerConfig().then((c) => { if (c && !SPEAKER) { adoptSpeaker(c); render(); } });
+  if (!settingsLoaded) void loadSettings().then((s) => { if (s && !settingsLoaded) { adoptSettings(s); render(); } });
 }, 10_000);
 
 /**
@@ -182,7 +236,24 @@ setInterval(() => {
  */
 enableCoverCache();
 
-const SPEAKER = await speakerConfig();
+/**
+ * `null` is "not known yet", which is not "no speaker": the page was loaded while the server
+ * was away. It used to stay null until the next restart, and every press was then silent but
+ * logged as a play. Now it is asked for again (the ten-second loop above), and a press made
+ * meanwhile is sent anyway: the server knows whether there is a speaker.
+ */
+let SPEAKER: SpeakerConfig | null = null;
+/** Known to have no speaker at all (a dev page): presses stay on the page, as they always did. */
+const silent = (): boolean => SPEAKER !== null && !SPEAKER.configured;
+
+function adoptSpeaker(c: SpeakerConfig): void {
+  SPEAKER = c;
+  if (!c.configured || !(c.ceiling > 0)) return;
+  // The speaker's own level when Music Assistant knows it, VOLUME_START when it does not. It
+  // was always VOLUME_START, so after any reload the blocks could say 3 with the room at 6,
+  // and "−" then made it louder.
+  state.volume = blocksFor(typeof c.level === "number" ? c.level : c.start, c.ceiling, VOL_STEPS);
+}
 
 /**
  * Settings, from the store.
@@ -192,13 +263,36 @@ const SPEAKER = await speakerConfig();
  * shown here was a local 50 whatever the server actually enforced, which made the one
  * safety-critical number in the product the least trustworthy thing on the screen.
  */
+let settingsLoaded = false;
+
+/**
+ * The three things the page needs before it can draw, asked for together and none of them
+ * waited on for long (store.ts, speaker.ts: every request gives up). One after the other with
+ * no limit, a server that took the connection and said nothing left the page blank: nothing
+ * below this line ran.
+ */
 {
-  const stored = await loadSettings();
-  if (stored) state.settings = { ...state.settings, ...(stored as Partial<Settings>) };
+  const [, speakerAtBoot, stored] = await Promise.all([fetchCrate(), speakerConfig(), loadSettings()]);
+  if (speakerAtBoot) adoptSpeaker(speakerAtBoot);
+  if (stored) {
+    state.settings = { ...state.settings, ...(stored as Partial<Settings>) };
+    settingsLoaded = true;
+  }
 }
 
-if (SPEAKER?.configured && SPEAKER.ceiling > 0) {
-  state.volume = Math.max(0, Math.min(VOL_STEPS, Math.round((SPEAKER.start / SPEAKER.ceiling) * VOL_STEPS)));
+/**
+ * Settings that arrived late (the ten-second loop): the same as at boot, a moment later. The
+ * theme and the rotation follow, as they would have; `?theme=` still wins.
+ */
+function adoptSettings(stored: Record<string, unknown>): void {
+  // The numeral face keeps what boot gave it (below: `?font=` or the default), as at boot.
+  state.settings = { ...state.settings, ...(stored as Partial<Settings>), numeralFace: state.settings.numeralFace };
+  settingsLoaded = true;
+  if (!new URLSearchParams(location.search).has("theme")) {
+    THEME = themeById(state.settings.theme);
+    applyTheme(THEME);
+  }
+  scheduleRotation();
 }
 
 /**
@@ -393,7 +487,7 @@ function shelfRail(): HTMLElement {
     const b = el(`<button class="btn shelf-btn" aria-label="${sh.label}" aria-pressed="${sh.id === state.shelf}">${sh.icon}</button>`);
     if (sh.id === state.shelf) b.dataset.on = "1";
     if (empty) { b.dataset.empty = "1"; b.toggleAttribute("disabled", true); }
-    else b.addEventListener("click", () => setShelf(sh.id));
+    else onPress(b, () => setShelf(sh.id));
     rail.append(b);
   }
   return rail;
@@ -426,6 +520,13 @@ const el = (html: string): HTMLElement => {
   t.innerHTML = html.trim();
   return t.content.firstElementChild as HTMLElement;
 };
+
+/**
+ * His controls act when the finger goes down, not when it comes up (press.ts): `render()`
+ * replaces every button, and a press that straddled a redraw used to be lost. Enter and Space
+ * on a focused button work as before. The parent's surfaces (the menu, settings) keep `click`.
+ */
+const onPress = createPress(window);
 /**
  * The crate tile is about 374 CSS px wide, so the 512 px `sm` render is short of the ~748
  * device pixels a 2x screen asks for and the sleeve goes soft — in a product whose entire
@@ -492,7 +593,7 @@ function attachCoverTilt(host: HTMLElement): void {
 const coverEl = (a: Album, onPlay: (a: Album) => void, which: "sm" | "lg" = tileSize()): HTMLElement => {
   const b = el(`<button class="cover" aria-label="${esc(a.artist)} – ${esc(a.title)}">${art(a, which)}</button>`);
   withImageFallback(b, a);
-  b.addEventListener("click", () => onPlay(a));
+  onPress(b, () => onPlay(a));
   const slot = el(`<div class="slot"></div>`);
   slot.append(b, frameEl(THEME));
   /**
@@ -605,37 +706,84 @@ function focusSlot(slot: HTMLElement): void {
 function esc(s: string) {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
-const play = (album: Album | null | undefined, track = 1) => {
+const play = (album: Album | null | undefined, track = 1, resume = false) => {
   // An empty slot. He pressed Enter on a withdrawn album's gap, which is a real thing to do
   // and must cost nothing: no sound, no error, no screen change. Silence is an answer.
   if (!album) return;
   /**
    * The only two things Music Assistant is ever asked at runtime are "give me this cover" and
    * "play this uri" (§5.1). This is the second one.
-   */
-  if (SPEAKER?.configured) {
-    const t = album.tracks.find((x) => x.n === track);
-    speaker.play(album.uri, state.volume, VOL_STEPS, Math.max(0, track - 1), t?.uri ?? undefined);
-  }
-  /**
-   * The recent and most-played shelves are built from this and from nothing else. There is no
-   * separate tracking: what he played is what he played.
    *
-   * The optimistic local update keeps the shelves right for this session even if the write
-   * does not land; the store is what makes them right tomorrow morning.
+   * The start track goes as its uri, and as its place on the list for a record without uris.
+   * Its place, not its number minus one: a list with a gap in its numbers (1, 2, 4) has track
+   * 4 third in MA's queue.
+   *
+   * `resume`: his Play on the record he paused (see `resumeOrPlay`).
    */
-  recordPlay(album.uri, track);
-  if (CRATE) {
+  const at = Math.max(0, album.tracks.findIndex((x) => x.n === track));
+  const t = album.tracks.find((x) => x.n === track);
+  /**
+   * The recent and most-played shelves are built from the play log and from nothing else.
+   * There is no separate tracking: what he played is what he played.
+   *
+   * So it is written once the server has taken the play, not when he pressed: a press the
+   * server refused or never heard (a withdrawn record, no speaker, a server that was away)
+   * used to be silent in the room and a play in the log. A record carried on is not a new
+   * play. A page that knows it has no speaker at all logs the press, as it always did.
+   */
+  if (silent()) { if (!resume) recordPlay(album.uri, track); }
+  else {
+    void speaker.play(album.uri, state.volume, VOL_STEPS, at, t?.uri ?? undefined, resume).then((r) => {
+      if (r.ok) { if (!r.resumed) recordPlay(album.uri, track); return; }
+      // Nothing started. Not shown as playing for the seconds until the next poll; and if the
+      // server said no because the record is no longer his, the wall should find that out now.
+      // (Unless he has pressed something else since: that press is still on its way.)
+      if (state.now?.album.uri === album.uri && !commandInFlight()) {
+        state.now = null;
+        state.playing = false;
+        render();
+      }
+      void refreshCrate();
+    });
+  }
+  // The optimistic local update keeps the shelf right for this session even if the write
+  // does not land; the store is what makes it right tomorrow morning.
+  if (CRATE && !resume) {
     CRATE.recent = [album, ...CRATE.recent.filter((a) => a.uri !== album.uri)].slice(0, SHELF_SIZE);
   }
   state.now = { album, track };
-  state.focusTrack = track;
+  if (!resume) state.focusTrack = track;
   state.playing = true;
+  state.misses = 0;
+  POS = null;
   // Deliberately does NOT change the view. Starting a record is not the same act as going to
   // look at one, and a screen that jumped on every press would take the crate away from him
   // mid-browse.
   render();
 };
+
+/**
+ * His Play: carry on the record he paused, or start this one.
+ *
+ * It was a bare play/pause toggle whenever the sleeve was the one the page held as playing,
+ * and a toggle resumes whatever queue Music Assistant last held. Now the page asks for a
+ * resume only when the speaker was last seen on this very record (playback.ts `playIntent`),
+ * and the server looks at MA's own queue once more before it resumes; in every other case
+ * the record starts, at the track his frame is on.
+ */
+function resumeOrPlay(album: Album, track: number): void {
+  const b = { now: state.now, playing: state.playing, misses: state.misses };
+  if (playIntent(album, b, LAST_SEEN) === "resume") play(album, state.now!.track || track, true);
+  else play(album, track);
+}
+
+/** His Pause. A command of its own, so a belief that is a moment old can never make it a play. */
+function pause(): void {
+  if (!state.now || !state.playing) return;
+  state.playing = false;
+  if (!silent()) void speaker.pause();
+  render();
+}
 
 /**
  * Set or clear a manual like.
@@ -664,7 +812,7 @@ const openAlbum = (album: Album | null | undefined) => {
   // The same non-event as pressing Enter on a withdrawn album's gap: no sound, no error, no
   // screen change. Silence is an answer.
   if (!album) return;
-  state.focusTrack = state.now?.album.id === album.id ? state.now.track : 1;
+  state.focusTrack = (state.now?.album.id === album.id && state.now.track) || 1;
   state.view = { name: "album", album };
   render();
 };
@@ -723,6 +871,9 @@ function wall(): HTMLElement {
   // `.stage--crate` reserves the now-playing column. See the rule for why it is unconditional.
   const list = shown();
   const per = PER_PAGE, pages = Math.max(1, Math.ceil(list.length / per));
+  // A crate that shrank (a record withdrawn or blocked) must not leave the frame past its end,
+  // on a page that does not exist. The billboard clamps the same way.
+  state.cursor = clampTo(state.cursor, list.length);
   // The page follows the focused album, so arrow keys flip pages without a separate concept.
   state.page = Math.floor(state.cursor / per);
 
@@ -777,8 +928,8 @@ function wall(): HTMLElement {
   const next = el(`<button class="btn btn--lg flip" aria-label="Neste side">${ICON.right}</button>`);
   prev.toggleAttribute("disabled", state.page === 0);
   next.toggleAttribute("disabled", state.page >= pages - 1);
-  prev.addEventListener("click", () => { moveCursor(-per); });
-  next.addEventListener("click", () => { moveCursor(per); });
+  onPress(prev, () => { moveCursor(-per); });
+  onPress(next, () => { moveCursor(per); });
   row.prepend(prev);
   row.append(next);
   return root;
@@ -844,7 +995,7 @@ function billboard(): HTMLElement {
     const b = row.querySelector(".bb__item") as HTMLElement;
     if (i === state.cursor) b.dataset.focus = "1";
     if (state.now?.album.id === it.album.id && (it.kind === "album" || state.now.track === it.n)) b.dataset.nowPlaying = "1";
-    b.addEventListener("click", () => { state.cursor = i; activateBillboard(); });
+    onPress(b, () => { state.cursor = i; activateBillboard(); });
     cols[side]!.append(row);
   });
   return root;
@@ -896,9 +1047,11 @@ function albumView(album: Album, track: number): HTMLElement {
     <div class="np__side">
       <h1 class="np__artist">${esc(album.artist.toUpperCase())}</h1>
       <div class="tracks-wrap">
-        <div class="tracks__more tracks__more--up" aria-hidden="true">${ICON.chevron}</div>
+        <div class="tracks__pager">
+          <button class="btn tracks__page tracks__page--up" aria-label="Lenger opp" disabled>${ICON.chevron}</button>
+          <button class="btn tracks__page tracks__page--down" aria-label="Lenger ned" disabled>${ICON.chevron}</button>
+        </div>
         <ol class="tracks" data-album="${esc(album.id)}" data-marks="${state.settings.favouritesShown ? 1 : 0}"></ol>
-        <div class="tracks__more tracks__more--down" aria-hidden="true">${ICON.chevron}</div>
       </div>
       <div class="transport"></div>
     </div>
@@ -936,7 +1089,9 @@ function albumView(album: Album, track: number): HTMLElement {
       : "";
     const row = el(`<li class="track-row"><button class="track" aria-current="${t.n === track}" data-focus="${t.n === state.focusTrack ? 1 : 0}">
       <span class="track__n">${t.n}</span><span class="track__t">${esc(t.title)}</span>${fav}</button></li>`);
-    row.querySelector(".track")!.addEventListener("click", () => play(album, t.n));
+    // In a list that scrolls: a finger acts on the click (it may be dragging the list), the
+    // trackpad on the way down (press.ts).
+    onPress(row.querySelector(".track") as HTMLButtonElement, () => play(album, t.n), { scrolls: true });
 
     /**
      * The like button is a SIBLING of `.track`, never a child of it: a second independently-
@@ -948,18 +1103,23 @@ function albumView(album: Album, track: number): HTMLElement {
     if (state.settings.favouritesShown) {
       const liked = t.favouriteManual;
       const like = el(`<button class="track__like" aria-pressed="${liked}" aria-label="Lik">${markSvg(state.settings.manualFavouriteMark)}</button>`);
-      like.addEventListener("click", () => toggleManualFavourite(album, t));
+      onPress(like as HTMLButtonElement, () => toggleManualFavourite(album, t), { scrolls: true });
       row.append(like);
     }
     list.append(row);
   }
 
   /**
-   * A hint that the list keeps going past the visible rows, up or down.
+   * More of the list, up and down: two buttons beside it, each a full target.
    *
-   * Both chevrons keep their space reserved and only ever fade — never `hidden` — for the same
-   * reason `.track__fav`'s column is reserved unconditionally: a control that appears by
-   * changing the layout is a layout that moves under him.
+   * These were two small chevrons that looked like controls and did nothing. They only said
+   * that the list went on, and with a trackpad that has no scroll gesture the tracks past the
+   * fold could not be reached at all. Now a press moves the list by the rows that fit, less
+   * one, so the last row he saw is the first he sees next.
+   *
+   * They stand beside the list as the flip arrows stand beside the crate, and like those they
+   * go to nothing where there is nothing that way: the space stays, so nothing moves when one
+   * appears. A press scrolls the list itself and redraws nothing.
    *
    * `list.scrollHeight`/`clientHeight` read as 0/0 on a node that is not yet connected to the
    * document, and `root` is still detached here — `render()` is what appends it, after this
@@ -967,15 +1127,23 @@ function albumView(album: Album, track: number): HTMLElement {
    * pass, so the first measurement is already accurate rather than a guess that self-corrects
    * on the next scroll.
    */
-  const up = root.querySelector(".tracks__more--up") as HTMLElement;
-  const down = root.querySelector(".tracks__more--down") as HTMLElement;
-  const updateTrackScrollHints = () => {
+  const up = root.querySelector(".tracks__page--up") as HTMLButtonElement;
+  const down = root.querySelector(".tracks__page--down") as HTMLButtonElement;
+  const updatePager = () => {
     const overflows = list.scrollHeight > list.clientHeight + 1;
-    up.dataset.show = overflows && list.scrollTop > 0 ? "1" : "0";
-    down.dataset.show = overflows && list.scrollTop < list.scrollHeight - list.clientHeight - 1 ? "1" : "0";
+    up.disabled = !(overflows && list.scrollTop > 0);
+    down.disabled = !(overflows && list.scrollTop < list.scrollHeight - list.clientHeight - 1);
   };
-  list.addEventListener("scroll", updateTrackScrollHints);
-  queueMicrotask(updateTrackScrollHints);
+  const page = (dir: number) => {
+    const row = list.querySelector("li")?.getBoundingClientRect().height || list.clientHeight;
+    const rows = Math.max(1, Math.floor(list.clientHeight / row) - 1);
+    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    list.scrollBy({ top: dir * rows * row, behavior: smooth ? "smooth" : "auto" });
+  };
+  onPress(up, () => page(-1));
+  onPress(down, () => page(1));
+  list.addEventListener("scroll", updatePager);
+  queueMicrotask(updatePager);
 
   /**
    * The transport: back, play, pause, forward. Four buttons, each with one meaning that never
@@ -994,24 +1162,28 @@ function albumView(album: Album, track: number): HTMLElement {
   const mine = state.now?.album.id === album.id;
   const sounding = mine && state.playing;
 
-  const back = el(`<button class="btn btn--lg" aria-label="Forrige spor">${ICON.prev}</button>`);
-  back.addEventListener("click", () => prevTrack());
+  /**
+   * Back and forward belong to the record that is PLAYING, so on any other sleeve they are
+   * dim. They used to act from every sleeve: with one record playing and another open, forward
+   * skipped the playing one and marked the open one as playing.
+   */
+  const back = el(`<button class="btn btn--lg" aria-label="Forrige spor">${ICON.prev}</button>`) as HTMLButtonElement;
+  back.disabled = !mine;
+  onPress(back, prevTrack);
 
   const go = el(`<button class="btn btn--lg btn--play" aria-label="Spill">${ICON.play}</button>`) as HTMLButtonElement;
   go.disabled = sounding;
   // Not merely "resume". If this record is not the one playing, the play button starts THIS
   // one — which is the whole way a record begins now that a cover tap no longer starts it.
-  go.addEventListener("click", () => {
-    if (mine && !state.playing) { togglePlay(); return; }
-    play(album, state.focusTrack || 1);
-  });
+  onPress(go, () => resumeOrPlay(album, state.focusTrack || 1));
 
   const halt = el(`<button class="btn btn--lg" aria-label="Pause">${ICON.pause}</button>`) as HTMLButtonElement;
   halt.disabled = !sounding;
-  halt.addEventListener("click", () => { if (sounding) togglePlay(); });
+  onPress(halt, pause);
 
-  const skip = el(`<button class="btn btn--lg" aria-label="Neste spor">${ICON.next}</button>`);
-  skip.addEventListener("click", () => skipTrack(album, track || state.focusTrack));
+  const skip = el(`<button class="btn btn--lg" aria-label="Neste spor">${ICON.next}</button>`) as HTMLButtonElement;
+  skip.disabled = !mine;
+  onPress(skip, skipTrack);
 
   tp.append(back, go, halt, skip);
   return root;
@@ -1024,15 +1196,24 @@ function albumView(album: Album, track: number): HTMLElement {
  * page's `state.now.track` is a copy, and autoplay moves the real one underneath it. Pressing
  * back at track 1 is a non-event rather than an error — half of all presses miss, and every
  * miss must be harmless.
+ *
+ * What is drawn at once is what MA will do (playback.ts `previousRow`): it starts the track
+ * over once it is five seconds in, and only steps back before that. The page used to step the
+ * light back every time, and was wrong for most presses until the next poll.
  */
 function prevTrack(): void {
   const now = state.now;
   if (!now) return;
-  if (SPEAKER?.configured) speaker.previous();
-  if (now.track > 1) {
-    state.now = { album: now.album, track: now.track - 1 };
-    state.focusTrack = now.track - 1;
+  const elapsed = POS ? POS.p.elapsedSec + (POS.p.playing ? (performance.now() - POS.at) / 1000 : 0) : null;
+  if (!silent()) void speaker.previous();
+  // A page with no speaker has no clock to ask: there, back is a step back, as it was.
+  const to = previousRow(now.album, now.track, silent() ? 0 : elapsed);
+  if (to !== now.track) {
+    state.now = { album: now.album, track: to };
+    state.focusTrack = to;
   }
+  state.misses = 0;
+  POS = null;
   render();
 }
 
@@ -1079,7 +1260,7 @@ function nowBar(): HTMLElement {
     </p>
   </aside>`);
 
-  if (now) bar.querySelector(".nowbar__art")!.addEventListener("click", () => openAlbum(now.album));
+  if (now) onPress(bar.querySelector(".nowbar__art") as HTMLButtonElement, () => openAlbum(now.album));
 
   /**
    * The four controls are drawn whether or not anything is playing, and are inert when nothing
@@ -1091,7 +1272,7 @@ function nowBar(): HTMLElement {
   const btn = (cls: string, label: string, icon: string, enabled: boolean, onClick: () => void) => {
     const b = el(`<button class="btn btn--sm ${cls}" aria-label="${label}">${icon}</button>`) as HTMLButtonElement;
     b.disabled = !enabled;
-    if (enabled) b.addEventListener("click", onClick);
+    if (enabled) onPress(b, onClick);
     return b;
   };
 
@@ -1104,19 +1285,12 @@ function nowBar(): HTMLElement {
    * thing he presses most on top, the two that move within a record beneath.
    */
   ctl.append(
-    btn("btn--play", "Spill", ICON.play, Boolean(now) && !state.playing, () => togglePlay()),
-    btn("", "Pause", ICON.pause, state.playing, () => togglePlay()),
+    btn("btn--play", "Spill", ICON.play, Boolean(now) && !state.playing, () => { if (now) resumeOrPlay(now.album, now.track || 1); }),
+    btn("", "Pause", ICON.pause, Boolean(now) && state.playing, pause),
     btn("", "Forrige spor", ICON.prev, Boolean(now), prevTrack),
-    btn("", "Neste spor", ICON.next, Boolean(now), () => { if (now) skipTrack(now.album, now.track); }),
+    btn("", "Neste spor", ICON.next, Boolean(now), skipTrack),
   );
   return bar;
-}
-
-/** Play/pause, everywhere. The page's own state stays authoritative for what is drawn. */
-function togglePlay(): void {
-  state.playing = !state.playing;
-  if (SPEAKER?.configured) speaker.playPause();
-  render();
 }
 
 /**
@@ -1128,42 +1302,62 @@ function togglePlay(): void {
  * The position comes from Music Assistant through `/api/speaker/position`, never from a timer the
  * page started on its own: a guess would drift through every pause, buffer and parent pressing
  * pause in Home Assistant, and a bar that lies is worse than none. Polled every couple of
- * seconds while something is on; between polls the bar is ONE compositor transition of
- * `transform`, which the old i915 does for free, rather than a frame loop.
+ * seconds; between polls the bar is ONE compositor transition of `transform`, which the old
+ * i915 does for free, rather than a frame loop.
  *
- * The same answer also keeps the page's idea of WHICH track is playing honest. `state.now` is
- * a copy of what was pressed, and autoplay moves the real track underneath it — without this,
- * the highlight sat on track 1 while track 4 played, and the bar would fill on the wrong row.
- * It is only accepted when it describes the record the page thinks is on, and never in the few
- * seconds after the page itself just sent a command the poll may not have seen yet.
+ * The same answer is how the page knows what is on AT ALL (playback.ts). It used to be asked
+ * only while the page already held a record as playing, and was believed only about that
+ * record: so sound the page had not started itself (after a reload, his alarm, a parent) played
+ * with the now-playing bar idle and Pause dead, and a record that ran out never ended on screen.
+ * It is asked always now, whoever started the sound; a record from his crate is adopted, and
+ * nothing else is ever shown. It is not believed in the few seconds after the page itself sent
+ * a command the poll may not have seen yet, nor while one is still on its way.
+ *
+ * Two more things ride on the answer: the speaker's level, so the blocks show what the room
+ * does, and whether his alarm is ringing.
  */
 let POS: { p: SpeakerPosition; at: number } | null = null;
-
-const posMatches = (p: SpeakerPosition, album: Album): boolean =>
-  p.albumUri === album.uri || album.tracks.some((t) => t.uri !== null && t.uri === p.trackUri);
+/** The last thing the speaker was seen on, kept through "nothing playing": for `playIntent`. */
+let LAST_SEEN: SpeakerPosition | null = null;
 
 async function pollPosition(): Promise<void> {
-  if (!SPEAKER?.configured || !state.now || state.view.name === "admin") { POS = null; return; }
-  const p = await speakerNow();
-  if (p === undefined) return;            // the ask failed: keep drawing what we had
-  const now = state.now;
-  if (!p || !now || !posMatches(p, now.album)) { POS = null; paintProgress(); return; }
-  POS = { p, at: performance.now() };
-
+  if (!booted || silent() || state.view.name === "admin") { POS = null; return; }
+  const r = await speakerNow();
+  if (r === undefined) return;            // the ask failed: keep drawing what we had
+  const settled = commandsSettled(GRACE_MS);
   let redraw = false;
-  if (Date.now() - lastCommandAt > 4000) {
-    if (p.trackNumber !== null && p.trackNumber !== now.track && now.album.tracks.some((t) => t.n === p.trackNumber)) {
-      state.now = { album: now.album, track: p.trackNumber };
-      // The focused row follows the music only if it was on the old playing row; if he has
-      // walked the cursor elsewhere, it stays where his hand put it.
-      if (state.focusTrack === now.track) state.focusTrack = p.trackNumber;
-      // The crate wall does not draw track numbers, so a track change there is not a reason
-      // to rebuild the grid under his hand. The billboard and the album view do draw them.
-      if (state.view.name === "album" || state.shelf === "played") redraw = true;
-    }
-    // Play/pause is drawn on every child screen, so a pause from elsewhere always redraws.
-    if (p.playing !== state.playing) { state.playing = p.playing; redraw = true; }
+
+  state.alarm = r.alarm;
+
+  // The blocks follow the speaker: after a reload, the alarm's fade, the parent's phone. Not
+  // while he plays the studio, where the record is turned down under him on purpose (duck).
+  if (settled && r.volume !== null && SPEAKER && SPEAKER.ceiling > 0 && state.view.name !== "studio" && !studioActive()) {
+    const blocks = blocksFor(r.volume, SPEAKER.ceiling, VOL_STEPS);
+    if (blocks !== state.volume) { state.volume = blocks; redraw = true; }
   }
+
+  const p = r.position;
+  if (p) LAST_SEEN = p;
+  const was = state.now;
+  const v = reconcile({ now: was, playing: state.playing, misses: state.misses }, p, slots(), settled);
+  state.misses = v.misses;
+  if (v.ended) { POS = null; endOfRecord(); return; }
+
+  const sameAlbum = v.now?.album.uri === was?.album.uri;
+  if (!sameAlbum || v.now?.track !== was?.track) {
+    // The focused row follows the music only if it was on the old playing row; if he has
+    // walked the cursor elsewhere, it stays where his hand put it.
+    if (v.now && was && sameAlbum && v.now.track > 0 && state.focusTrack === was.track) state.focusTrack = v.now.track;
+    state.now = v.now;
+    // The crate wall does not draw track numbers, so a track change there is not a reason
+    // to rebuild the grid under his hand. The billboard and the album view do draw them.
+    // Another record, or none, is drawn everywhere: the sleeve's mark and the now-playing bar.
+    if (!sameAlbum || state.view.name === "album" || state.shelf === "played") redraw = true;
+  }
+  // Play/pause is drawn on every child screen, so a pause from elsewhere always redraws.
+  if (v.playing !== state.playing) { state.playing = v.playing; redraw = true; }
+
+  POS = p && state.now && albumOf([state.now.album], p) ? { p, at: performance.now() } : null;
   if (redraw) render(); else paintProgress();
 }
 setInterval(() => { void pollPosition(); }, 2_000);
@@ -1174,7 +1368,8 @@ function paintProgress(): void {
   let bar = row.querySelector<HTMLElement>(".track__progress");
   const now = state.now;
   const p = POS?.p;
-  const ok = p && now && (p.trackNumber === null || p.trackNumber === now.track);
+  // Only on the row MA says is playing: by the track's uri, as the light itself is found.
+  const ok = p && now && now.track > 0 && trackOf(now.album, p) === now.track;
   if (!ok) { bar?.remove(); return; }
   if (!bar) {
     bar = el(`<span class="track__progress" aria-hidden="true"></span>`);
@@ -1191,12 +1386,31 @@ function paintProgress(): void {
   }
 }
 
-/** Skip forward. Past the last track is not a dead press — it is the end of the record. */
-function skipTrack(album: Album, track: number): void {
-  if (SPEAKER?.configured) speaker.next();
-  if (track >= album.tracks.length) { endOfRecord(); return; }
-  state.now = { album, track: track + 1 };
-  state.focusTrack = track + 1;
+/**
+ * Skip forward, on the record that is playing.
+ *
+ * The light moves to the next row of his list at once. What happens at the END is not the
+ * page's to decide: his list can be shorter than Music Assistant's queue (a second disc), and
+ * MA's own "next" does nothing on the last track, so the page used to go back to the crate
+ * while the sound carried on with every control dead. The server looks at MA's queue: on its
+ * last track it stops the speaker and says `ended`, and only then is the record over here.
+ * A page with no speaker ends at the end of its own list, as it did.
+ */
+function skipTrack(): void {
+  const now = state.now;
+  if (!now) return;
+  const to = nextRow(now.album, now.track);
+  if (silent()) {
+    if (to === null) { endOfRecord(); return; }
+  } else {
+    void speaker.next().then((r) => { if (r.ended && state.now?.album.uri === now.album.uri) endOfRecord(); });
+  }
+  if (to !== null) {
+    state.now = { album: now.album, track: to };
+    state.focusTrack = to;
+  }
+  state.misses = 0;
+  POS = null;
   render();
 }
 
@@ -1215,8 +1429,8 @@ function volume(): HTMLElement {
   const vol = el(`<div class="vol" role="group" aria-label="Lyd"></div>`);
   const up   = el(`<button class="btn" aria-label="Høyere">${ICON.plus}</button>`);
   const down = el(`<button class="btn" aria-label="Lavere">${ICON.minus}</button>`);
-  up.addEventListener("click", () => setVolume(1));
-  down.addEventListener("click", () => setVolume(-1));
+  onPress(up, () => setVolume(1));
+  onPress(down, () => setVolume(-1));
   vol.append(up, volumeBlocks(), down);
   return vol;
 }
@@ -1321,6 +1535,7 @@ function syncStudioScreen(): void {
 
 onStudioEvent((ev) => {
   lastStudioAt = Date.now();
+  wakeVisualiser();   // a pad's sound has bars of its own, and the bars rest while nothing sounds
   const hit = studioState.apply(ev);
   if (entersStudio(ev, state.view.name)) {
     state.view = { name: "studio" };
@@ -1444,7 +1659,7 @@ function setVolume(delta: number): void {
   const next = Math.max(0, Math.min(VOL_STEPS, state.volume + delta));
   if (next === state.volume) { render(); return; }   // at the ceiling: full blocks, no command
   state.volume = next;
-  if (SPEAKER?.configured) speaker.volume(state.volume, VOL_STEPS);
+  if (!silent()) void speaker.volume(state.volume, VOL_STEPS);
   render();
 }
 
@@ -1473,7 +1688,7 @@ function onKey(e: KeyboardEvent): void {
    * that ordering is load-bearing. It used to fall THROUGH the switch first — arrows and Space
    * have their own `case`s there, unconditional on `where` — so while the settings panel was
    * open, arrow keys were actually moving the real speaker volume and Space was actually
-   * calling `togglePlay()`. Only bare digits fell through far enough to reach the intended
+   * toggling play. Only bare digits fell through far enough to reach the intended
    * admin-only handling, and nothing consumed them there either. See `handleAdminKey`.
    */
   if (state.view.name === "admin") { handleAdminKey(e); return; }
@@ -1518,8 +1733,11 @@ function onKey(e: KeyboardEvent): void {
       if (e.repeat) return;   // once per press, as Enter above
       if (where === "crate" && state.shelf === "played") activateBillboard();
       else if (where === "crate") openAlbum(shown()[state.cursor]);
-      else if (where === "studio" && !now) return;   // nothing on: nothing to play or pause
-      else togglePlay();
+      else if (state.playing && now) pause();
+      // Play, as the button on this screen would: the sleeve he is looking at, or else the
+      // record he paused. With nothing to play (the studio, nothing on) it is a non-event.
+      else if (state.view.name === "album") resumeOrPlay(state.view.album, state.focusTrack || 1);
+      else if (now) resumeOrPlay(now.album, now.track || 1);
       return;
     case "Escape":
     case "Backspace":
@@ -1633,13 +1851,21 @@ function moveTrack(delta: number): void {
  * list pinned on 5 and the selection walked off the bottom. Pressing a track moves the focus to
  * it (play() sets focusTrack), so following the focus keeps the playing row in view too.
  */
+let settledOn: { album: string; focus: number } | null = null;
+
 function settleTrackList(prev: { album: string; top: number } | null): void {
   const list = app.querySelector<HTMLElement>(".tracks");
-  if (!list || state.view.name !== "album") return;
-  if (prev && prev.album === state.view.album.id) list.scrollTop = prev.top;
+  if (!list || state.view.name !== "album") { settledOn = null; return; }
+  const same = prev !== null && prev.album === state.view.album.id;
+  if (same) list.scrollTop = prev.top;
+  // Only when the focus MOVED (or the sleeve was just opened). The list is his to move too,
+  // with the buttons beside it: a redraw for some other reason (the track changed, he paused)
+  // must not pull it back to the focused row from where he had paged to.
+  const moved = !same || settledOn?.album !== state.view.album.id || settledOn.focus !== state.focusTrack;
+  settledOn = { album: state.view.album.id, focus: state.focusTrack };
   const row = list.querySelector<HTMLElement>('.track[data-focus="1"]')
     ?? list.querySelector<HTMLElement>('.track[aria-current="true"]');
-  if (!row) return;
+  if (!row || !moved) { list.dispatchEvent(new Event("scroll")); return; }
   const li = (row.closest("li") as HTMLElement).getBoundingClientRect();
   const box = list.getBoundingClientRect();
   if (li.top < box.top) list.scrollTop -= box.top - li.top;
@@ -1663,9 +1889,58 @@ addEventListener("keydown", (e) => {
 }, { capture: true });
 addEventListener("contextmenu", (e) => e.preventDefault());
 
+/**
+ * His alarm, on his own screen: while it rings, any press stops it.
+ *
+ * There was no way to stop it from his page at all; the wall's Stop is the older child's. The
+ * stop is the existing one (`POST /api/alarm/stop`: fade out, pause, his volume put back).
+ * The press that stops it does nothing else: he is silencing an alarm, not choosing a record,
+ * and whatever happened to be under his finger stays as it was.
+ *
+ * Except the volume: those two buttons (and the volume keys) work as always, and on the
+ * server a volume press during the alarm's fade ends the fade at his level, so turning it
+ * down is not undone five seconds later.
+ */
+let swallowClick = false;
+function stopRingingAlarm(e: Event): boolean {
+  if (!state.alarm || state.view.name === "admin") return false;
+  if (e.target instanceof Element && e.target.closest(".vol")) return false;
+  state.alarm = false;
+  void stopAlarm();
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  return true;
+}
+addEventListener("pointerdown", (e) => { swallowClick = stopRingingAlarm(e); }, { capture: true });
+addEventListener("click", (e) => {
+  if (!swallowClick) return;
+  swallowClick = false;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, { capture: true });
+addEventListener("keydown", (e) => {
+  if (VOL_UP.has(e.key) || VOL_UP.has(e.code) || VOL_DOWN.has(e.key) || VOL_DOWN.has(e.code)) return;
+  stopRingingAlarm(e);
+}, { capture: true });
+
 addEventListener("keydown", onKey);
 
-function render() {
+/**
+ * Draw the screen. A throw part-way through used to leave it as it was at that moment: emptied
+ * (the first thing `draw` does) or half built, for good. Now a failed draw shows the sleepy
+ * state, which is what every other failure shows him, and the page reloads itself after a
+ * wait that grows if it keeps failing (recover.ts).
+ */
+function render(): void {
+  try {
+    draw();
+  } catch (e) {
+    try { app.replaceChildren(sleeping()); } catch { /* the window's own handler takes it from here */ }
+    recover(e);
+  }
+}
+
+function draw() {
   // The bars run behind the crate as well as the album view while a record plays (the parent's
   // request, 2026-11-29). On the crate they are dimmed (style.css), so the covers stay the hero.
   document.body.dataset.view = state.view.name;
@@ -1765,16 +2040,21 @@ function render() {
   // Settings has its own close, in its own header, and Esc. The child's home target would be a
   // third way out of a screen he should not be on, sitting on top of the footnote.
   if (state.view.name === "album" || state.view.name === "studio") {
-    const home = el(`<button class="btn home" aria-label="Tilbake til bunken">${ICON.home}</button>`);
-    home.addEventListener("click", goHome);
+    const home = el(`<button class="btn home" aria-label="Tilbake til bunken">${ICON.home}</button>`) as HTMLButtonElement;
+    onPress(home, goHome);
     app.append(home);
   }
 
-  // Prototype chrome, and settings is a parent surface: it would sit on the close button.
-  if (state.view.name !== "admin" && state.view.name !== "studio") app.append(switcher());
+  // The development readout: on the dev server only. It was drawn in the built page too, so
+  // an English pill with a theme button sat in the corner of his screen.
+  if (import.meta.env.DEV && state.view.name !== "admin" && state.view.name !== "studio") app.append(switcher());
 
   settleTrackList(keep);
   syncStudioScreen();
   paintProgress();
 }
 render();
+booted = true;
+// What is on right now, before the first two seconds are up: a page that was just reloaded
+// while a record plays shows it at once.
+void pollPosition();
