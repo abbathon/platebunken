@@ -260,7 +260,10 @@ export function parseSleepCommand(topic: string, payload: string): SleepCommand 
   return { profileId: m[1], action: m[2] as "start" | "cancel" };
 }
 
-/** Places on Topplista and albums per playlist row that ride along as attributes: well under HA's 16 KB. */
+/**
+ * Places on Topplista and albums per playlist row that ride along as attributes: well under HA's 16 KB.
+ * Each record carries its label, `kind` ("single" | "ep" | "lp" | "samling" | null, albumKind.ts).
+ */
 export const HA_CHART_MAX = 10;
 export const HA_ROW_ALBUMS = 8;
 /** A title or a name in the attributes: 60 characters, so eight full rows stay near 10 KB. */
@@ -271,17 +274,17 @@ const named = (title: string, artist: string) => {
 };
 
 /** Topplista as her wall shows it: the first place's record, and every place. Empty: unknown. */
-export function chartHaState(entries: readonly { place: number; album: { title: string; artist: string } }[]): string {
-  const items = entries.slice(0, HA_CHART_MAX).map((e) => ({ place: e.place, title: short(e.album.title), artist: short(e.album.artist) }));
+export function chartHaState(entries: readonly { place: number; album: { title: string; artist: string; kind?: string | null } }[]): string {
+  const items = entries.slice(0, HA_CHART_MAX).map((e) => ({ place: e.place, title: short(e.album.title), artist: short(e.album.artist), kind: e.album.kind ?? null }));
   return JSON.stringify({ top: items.length ? named(items[0].title, items[0].artist) : null, items });
 }
 
 /** The playlist rows her wall draws (a row with no albums is not drawn), and their first albums. */
-export function playlistsHaState(rows: readonly { uri: string; name: string; items: readonly { title: string; artist: string }[] }[]): string {
+export function playlistsHaState(rows: readonly { uri: string; name: string; items: readonly { title: string; artist: string; kind?: string | null }[] }[]): string {
   const drawn = rows.filter((r) => r.name && r.items.length);
   return JSON.stringify({
     count: drawn.length,
-    rows: drawn.map((r) => ({ name: short(r.name), uri: r.uri, albums: r.items.slice(0, HA_ROW_ALBUMS).map((a) => ({ title: short(a.title), artist: short(a.artist) })) })),
+    rows: drawn.map((r) => ({ name: short(r.name), uri: r.uri, albums: r.items.slice(0, HA_ROW_ALBUMS).map((a) => ({ title: short(a.title), artist: short(a.artist), kind: a.kind ?? null })) })),
   });
 }
 
@@ -291,7 +294,7 @@ const HA_NAME_MAX = 40;
 
 /**
  * Samlekort as her binder shows it: how many cards, each card's number, artist, records owned
- * of its set and the set's size (null while the set is not known), how many are full, and the
+ * of its set and the set's size (LPs only; null while the set is not known), how many are full, and the
  * newest card. From the kept sets only: HA never makes Music Assistant be asked.
  */
 export function cardsHaState(cards: readonly { nr: number; artist: string; at: string; have: number; total: number | null; full: boolean }[]): string {
@@ -305,7 +308,7 @@ export function cardsHaState(cards: readonly { nr: number; artist: string; at: s
 }
 
 /** "Min topp 10": her number 1 as Title — Artist (unknown when the list is empty), and every place. */
-export function top10HaState(items: readonly { title: string; artist: string }[]): string {
-  const list = items.slice(0, 10).map((a, i) => ({ place: i + 1, title: short(a.title), artist: short(a.artist) }));
+export function top10HaState(items: readonly { title: string; artist: string; kind?: string | null }[]): string {
+  const list = items.slice(0, 10).map((a, i) => ({ place: i + 1, title: short(a.title), artist: short(a.artist), kind: a.kind ?? null }));
   return JSON.stringify({ top: list.length ? named(list[0].title, list[0].artist) : null, items: list });
 }

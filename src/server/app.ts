@@ -69,6 +69,7 @@ import { createWeather, type Weather } from "./weather.ts";
 import { READ_GAP_MS, createReadLimiter, handleHer, isHerRoute } from "./herRoutes.ts";
 import { createChartSource, type ChartSource } from "./chart.ts";
 import { createAlbumLookup, type AlbumLookup } from "./albumLookup.ts";
+import { useKeptTypes } from "./albumKind.ts";
 import { createPlaylistSource, type PlaylistSource } from "./playlists.ts";
 import { createCardSets, type CardSets } from "./cards.ts";
 import { fromLabel, recordFound } from "../store/found.ts";
@@ -181,6 +182,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const sleep = deps.sleep ?? createSleepRunner(db, maSleepRoom(maOrNull));
   const mayRead = createReadLimiter(deps.sayGapMs ?? READ_GAP_MS);
   const albums = deps.albums ?? createAlbumLookup();
+  // Record labels (albumKind.ts) read MA's type from what this lookup already keeps.
+  useKeptTypes((uri) => albums.peek(uri)?.album_type);
   const chart = deps.chart ?? createChartSource(undefined, undefined, albums);
   const playlists = deps.playlists ?? createPlaylistSource(albums);
   const cards = deps.cards ?? createCardSets(albums);
