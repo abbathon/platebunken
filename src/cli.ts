@@ -38,13 +38,15 @@
 import { MassClient } from "./ma/client.ts";
 import type { Track } from "./ma/types.ts";
 import { backupTo, openStore } from "./store/db.ts";
-import { counts, crate } from "./store/crate.ts";
+import { counts, crate, getAlbum } from "./store/crate.ts";
 import {
   createProfile, EXPLICIT_FILTERS, GATES, getProfile, listProfiles, setExplicitFilter, type ExplicitFilter, type Gate,
 } from "./store/profiles.ts";
 import { shelfCommand } from "./store/shelves.ts";
 import { chartCommand } from "./store/chart.ts";
 import { playlistCommand } from "./store/playlists.ts";
+import { blockCommand } from "./store/blocks.ts";
+import type { Album } from "./ma/types.ts";
 import { seedCrate, type SeedSource } from "./store/seed.ts";
 import { curate } from "./curate/worker.ts";
 import { config, maConfigured } from "./server/config.ts";
@@ -79,6 +81,12 @@ const USAGE = `platebunken maintenance
   pb profile <id> --playlist name <uri> "<name>" | name <uri> --clear
                              give a playlist's row its own name on her wall (1–40
                              characters) instead of Qobuz's; --clear goes back to Qobuz's
+  pb block [list | album <uri> | album "<artist>" "<title>"]
+                             hide one record from both children everywhere (search,
+                             Topplista, Spillelister, Mer fra, the wall), every copy of it;
+                             the uri (qobuz://album/<id>) is looked up in the store, else MA
+  pb unblock album <uri> | album "<artist>" "<title>"
+                             the undo
   pb ma-check                ask Music Assistant, without a sound, whether a tap still works:
                              each profile's speaker exists, sampled records start at their
                              track. Run it after any MA or HA upgrade; exit 1 on a problem
@@ -370,6 +378,27 @@ async function cmdUkeplan(): Promise<void> {
   console.log(`\nKept for ${id}: weeks ${kept.weeks.join(", ")}.`);
 }
 
+/**
+ * The block list (store/blocks.ts) for one record, from a shell: the cover the parent saw on a
+ * row she was never going to play, which /admin's Uke page cannot reach. An adapter: the name
+ * comes from the store, else from MA (read-only `music/item_by_uri`), asked only when needed.
+ */
+async function cmdBlock(verb: "block" | "unblock"): Promise<void> {
+  const db = openStore(config.databasePath);
+  let client: MassClient | null = null;
+  const out = await blockCommand(db, verb, argv.slice(1), async (uri) => {
+    const kept = getAlbum(db, uri);
+    if (kept) return { artist: kept.artist, title: kept.title };
+    client ??= await connect();
+    const a = await client.command<Album | null>("music/item_by_uri", { uri });
+    return a?.uri === uri && a.name ? { artist: a.artists?.[0]?.name ?? "", title: a.name } : null;
+  });
+  (client as MassClient | null)?.close();
+  db.close();
+  if (!out.ok) die(out.message);
+  console.log(out.message);
+}
+
 /** The server's own Music Assistant check (maContract.ts), on demand. */
 async function cmdMaCheck(): Promise<void> {
   const db = openStore(config.databasePath);
@@ -398,6 +427,10 @@ switch (verb) {
     break;
   case "backup":
     cmdBackup();
+    break;
+  case "block":
+  case "unblock":
+    await cmdBlock(verb);
     break;
   case "ma-check":
     await cmdMaCheck();

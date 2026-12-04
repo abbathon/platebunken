@@ -235,6 +235,9 @@ test("a playlist the parent chose is the list: its songs in its order, each thro
   const before = ma.calls.length;
   await call("/api/chart", { profile: SIS });
   assert.equal(ma.calls.length, before);
+  // One record blocked by a parent (pb block album): gone from the kept list on the next load, the artist's others stay.
+  block(db, { kind: "album", artist: "Artist4x", title: "Title4x", uri: "qobuz://album/4" });
+  assert.deepEqual(items(await call("/api/chart", { profile: SIS })).map((x) => x.album.uri), ["qobuz://album/1", "qobuz://album/6"]);
 });
 
 test("at most ten places, and a release or a song is listed once", async (t) => {
