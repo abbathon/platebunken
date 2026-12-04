@@ -457,3 +457,17 @@
 .bk-card__frame { grid-template-columns: minmax(0, 1fr); }
 .bk-card__art > .vg-img { width: 100%; height: 100%; aspect-ratio: 1; object-fit: cover; }
 .bk-card__name { min-width: 0; max-width: 100%; }
+
+/* ── record labels in the shop and on Samlekort (0.9.24) ─────────── */
+.bk-chip--kind { background: rgb(255 255 255 / .16); color: var(--s-ink); }
+.bk-slot__t .vg-kind { height: 18px; padding: 0 6px; margin-right: 6px; font-size: 11px; border-radius: 5px; vertical-align: 1px; }
+.bk-extras { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--pal-line); }
+.bk-extras__h { margin: 0 0 12px; font: 600 14px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
+/* Her singles and EPs by the artist: small, in a row, apart from the set. With them there, the
+   set packs six to a row so the page still fits the screen. */
+.bk-set.bk-set--extras { display: flex; flex-wrap: wrap; gap: 12px 18px; margin-top: 0; }
+.bk-set--extras .bk-slot { grid-template-columns: 64px minmax(0, 220px); align-items: center; gap: 12px; }
+.bk-set--extras .bk-slot__art { width: 64px; }
+.bk-set--extras .bk-slot__t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bk-detail:has(.bk-extras) .bk-set:not(.bk-set--extras) { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 14px 14px; margin-top: 22px; }
+.bk-detail__main { max-height: calc(100vh - 140px); overflow-y: auto; scrollbar-width: none; padding: 8px; margin: -8px; }

@@ -11,7 +11,7 @@
 // and an empty shelf is simply not drawn.
 //
 // Keys: arrows move to the nearest thing that way · Tab and Shift+Tab jump between the wall's
-// sections · Enter plays · Space pauses · S searches (so does /, but that is Shift+7 on her
+// sections · Enter on a record shows its songs (its page) and P plays it whole · Space pauses · S searches (so does /, but that is Shift+7 on her
 // keyboard and no hint shows it) · T picks a theme · Y shows the words to the song · Esc goes
 // back · + and − set the volume · M makes what plays the last record (the sleep timer) · O reads
 // the title she stands on aloud · , and . step ten seconds in a story · Backspace takes a
@@ -28,6 +28,7 @@
 import * as api from "./api.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
+import { kindLabel, recordLine, trackToFocus } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
 import { favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
@@ -41,6 +42,7 @@ import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logi
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
+import { focusShop, takeHomeFromPage } from "./butikk.ts";
 import { CARDS_ICON, SHOP_ICON, backToShop, cardFor, cardHtml, countHtml, initShop, openCards, openShop, openToastCard, paintCard, refreshCards, shopKey, shopListsChanged, shopOpen } from "./butikk.ts";
 import * as BS from "./butikkSound.ts";
 import { TOP_MAX, isNy, ownedOn, rankBack, rankMove, rankOnWall, rankOut, rankUp, storyLine, cardCount, type CrateItem } from "./logic.ts";
@@ -264,12 +266,19 @@ function wallAlbums(): WallAlbum[] {
   return out;
 }
 
+/** The record's label (Singel, EP, LP, Samling) as a small chip, or nothing when it is not known. */
+function kindTag(a: WallAlbum, cls = ""): string {
+  const k = kindLabel(a);
+  return k ? `<span class="vg-kind${cls ? ` ${cls}` : ""}">${k}</span>` : "";
+}
+
 function coverTile(a: WallAlbum): string {
   byUri.set(a.uri, { kind: "album", album: a });
   const fresh = state.fresh.has(a.uri);
-  return `<button class="vg-cover${fresh ? " is-fresh" : ""}" type="button" data-nav data-key="a:${esc(a.uri)}" data-play="${esc(a.uri)}"
+  return `<button class="vg-cover${fresh ? " is-fresh" : ""}" type="button" data-nav data-key="a:${esc(a.uri)}" data-play="${esc(a.uri)}" data-record
       aria-label="${esc(a.title)} – ${esc(a.artist)}"${isPlaying(a.uri) ? " data-playing" : ""}>
     ${art(a.cover, a.title)}
+    ${kindTag(a, "vg-kind--sleeve")}
     ${isNy(state.found[a.uri], new Date()) ? `<span class="bk-ny" aria-label="Ny">Ny!</span>` : ""}
     <span class="vg-cover__cap" data-detail="${esc(a.uri)}"><b>${esc(a.title)}</b><small>${esc(a.artist)}</small></span>
     <span class="vg-cover__now" aria-hidden="true">${I.eq}</span>
@@ -382,7 +391,7 @@ function songsTile(): string {
 
 /**
  * "Nylig spilt": her last six records as small sleeves, newest first, from her history. Enter
- * plays the record again; the server's gate decides, as for a search result. Not drawn until
+ * shows the record's songs (its page), P plays it again; the server's gate decides, as for a search result. Not drawn until
  * she has played something.
  */
 let recentShape = "";
@@ -395,9 +404,10 @@ function recentTile(): string {
     <div class="vg-recents">${recs.map((a) => {
       // Her wall's own copy when it hangs there: that one has the track list for its page.
       byUri.set(a.uri, { kind: "album", album: albumOnWall(wallAlbums(), a) });
-      return `<button class="vg-recent" type="button" data-nav data-key="rec:${esc(a.uri)}" data-play="${esc(a.uri)}"
+      const b = byUri.get(a.uri) as { kind: "album"; album: WallAlbum };
+      return `<button class="vg-recent" type="button" data-nav data-key="rec:${esc(a.uri)}" data-play="${esc(a.uri)}" data-record
           aria-label="${esc(a.title)} – ${esc(a.artist)}"${isPlaying(a.uri) ? " data-playing" : ""}>
-        <span class="vg-recent__art">${art(a.cover, a.title, "small")}</span>
+        <span class="vg-recent__art">${art(a.cover, a.title, "small")}${kindTag(b.album, "vg-kind--small")}</span>
         <span class="vg-recent__name" data-detail="${esc(a.uri)}">${esc(a.title)}</span></button>`;
     }).join("")}</div></section>`;
 }
@@ -466,9 +476,9 @@ function ownTiles(): string {
   return ownRows(state.own, state.wall ?? []).map((s) => `<div class="vg-lower__row"><section class="vg-sec vg-sec--own" data-section="own:${s.id}" aria-labelledby="vg-h-own-${s.id}">
     <div class="vg-own__head"><h2 class="vg-h" id="vg-h-own-${s.id}">${esc(s.name)}</h2>
       <button class="vg-own__edit" type="button" data-nav data-key="own-edit:${s.id}" data-shelf-edit="${s.id}" aria-label="Endre navnet på hylla ${esc(s.name)}">${I.pen}</button></div>
-    ${s.albums.length ? `<div class="vg-recents">${s.albums.map((a) => `<button class="vg-recent" type="button" data-nav data-key="own:${s.id}:${esc(a.uri)}" data-play="${esc(a.uri)}"
+    ${s.albums.length ? `<div class="vg-recents">${s.albums.map((a) => `<button class="vg-recent" type="button" data-nav data-key="own:${s.id}:${esc(a.uri)}" data-play="${esc(a.uri)}" data-record
         aria-label="${esc(a.title)} – ${esc(a.artist)}"${isPlaying(a.uri) ? " data-playing" : ""}>
-      <span class="vg-recent__art">${art(a.cover, a.title, "small")}</span>
+      <span class="vg-recent__art">${art(a.cover, a.title, "small")}${kindTag(a, "vg-kind--small")}</span>
       <span class="vg-recent__name" data-detail="${esc(a.uri)}">${esc(a.title)}</span></button>`).join("")}</div>`
       : `<p class="vg-own__empty">Hylla er tom. Gå til en plate på veggen, trykk <kbd>I</kbd> og velg hylla.</p>`}
   </section></div>`).join("");
@@ -567,20 +577,20 @@ function topAlbums(): WallAlbum[] {
 
 /**
  * "Min topp 10": up to ten of her records, number 1 her favourite, each with a big place on it
- * like Topplista's in the shop. Enter plays, R moves a record up, Shift+← → move it, X or Delete
+ * like Topplista's in the shop. Enter shows its songs, P plays it, R moves a record up, Shift+← → move it, X or Delete
  * take it out. With nothing on it, one line says how a record gets there.
  */
 function top10Tile(): string {
   const list = topAlbums();
   return `<section class="vg-sec vg-sec--top10" data-section="top10" aria-labelledby="vg-h-top10">
     <div class="vg-top10__head"><h2 class="vg-h" id="vg-h-top10">Min topp 10</h2>${list.length
-      ? `<p class="vg-top10__hint"><kbd>R</kbd>flytt opp · <kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd>flytt · <kbd>X</kbd>ta ut</p>` : ""}</div>
+      ? `<p class="vg-top10__hint"><kbd>Enter</kbd>sangene · <kbd>P</kbd>spill · <kbd>R</kbd>flytt opp · <kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd>flytt · <kbd>X</kbd>ta ut</p>` : ""}</div>
     ${list.length ? `<div class="vg-top10s" data-top10-row>${list.map((a, i) => {
       byUri.set(a.uri, { kind: "album", album: a });
-      return `<button class="vg-top10" type="button" data-nav data-key="t10:${esc(a.uri)}" data-play="${esc(a.uri)}" data-top10="${esc(a.uri)}"
+      return `<button class="vg-top10" type="button" data-nav data-key="t10:${esc(a.uri)}" data-play="${esc(a.uri)}" data-top10="${esc(a.uri)}" data-record
           aria-label="Nummer ${i + 1}: ${esc(a.title)} – ${esc(a.artist)}"${isPlaying(a.uri) ? " data-playing" : ""}>
         <span class="vg-top10__art">${art(a.cover, a.title, "small")}<span class="vg-top10__n" aria-hidden="true">${i + 1}</span></span>
-        <span class="vg-top10__name" data-detail="${esc(a.uri)}">${esc(a.title)}</span><span class="vg-top10__by">${esc(a.artist)}</span></button>`;
+        <span class="vg-top10__name" data-detail="${esc(a.uri)}">${esc(a.title)}</span><span class="vg-top10__by">${kindTag(a)}<span>${esc(a.artist)}</span></span></button>`;
     }).join("")}</div>`
       : `<p class="vg-top10__empty">Hvilke plater er best? Trykk <kbd>R</kbd> på en plate for å sette den på din topp 10.</p>`}
   </section>`;
@@ -1437,7 +1447,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank],[data-take-home]");
   if (!t) return;
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
   if (t.dataset.openCards !== undefined) return goShop(() => openCards());
@@ -1456,8 +1466,9 @@ app.addEventListener("click", (e) => {
   if (t.dataset.sleepToggle !== undefined) return toggleSleep();
   if (t.dataset.seek) return stepStory(t.dataset.seek === "-10" ? -10 : 10);
   if (t.dataset.closeSheet !== undefined) return closeSheet();
-  if (t.dataset.detail) { e.stopPropagation(); return openSheet({ kind: "detail", uri: t.dataset.detail }); }
-  if (t.dataset.openNow !== undefined) return openSheet({ kind: "now" });
+  if (t.dataset.takeHome !== undefined) { closeSheet(); takeHomeFromPage(); return; }
+  if (t.dataset.detail) { e.stopPropagation(); return openRecord(t.dataset.detail); }
+  if (t.dataset.openNow !== undefined) return openNowPage();
   if (t.dataset.openClock !== undefined) return openSheet({ kind: "clock" });
   if (t.dataset.door === "spill") { openGames(); return; }
   if (t.dataset.door) { void openDoor(); return; }
@@ -1472,7 +1483,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.prev !== undefined) return previous();
   if (t.dataset.track) {
     const a = sheet?.kind === "detail" ? byUri.get(sheet.uri) : sheet?.kind === "now" && shown().uri ? byUri.get(shown().uri!) : null;
-    const tr = a?.kind === "album" ? a.album.tracks?.find((x) => String(x.n) === t.dataset.track) : undefined;
+    const tr = a?.kind === "album" ? withTracks(a.album).tracks?.find((x) => String(x.n) === t.dataset.track) : undefined;
     if (a?.kind === "album" && tr) play(a.album.uri, tr);
     return;
   }
@@ -1501,6 +1512,8 @@ app.addEventListener("click", (e) => {
   if (t.dataset.play) {
     const uri = t.dataset.play;
     if (sheet) { play(uri); return; }
+    // A record's sleeve (0.9.24): its page with its songs, not track 1. P plays it whole.
+    if (t.dataset.record !== undefined && !state.open && byUri.get(uri)?.kind === "album") { openRecord(uri); return; }
     if (state.open) {
       // From the palette: play, close, and land on the record if it is on her wall.
       const onWall = wallAlbums().some((a) => a.uri === uri) || state.shelves.radio.concat(state.shelves.podcast, state.shelves.audiobook).some((x) => x.uri === uri);
@@ -1538,6 +1551,8 @@ document.addEventListener("keydown", (e) => {
   herInput();
   if (alarmKey(e)) return;
   if (spillOpen()) return spillKey(e);
+  // A record's page over the shop (0.9.24): its keys are the page's, and Esc goes back to the shop.
+  if (sheet && shopOpen()) return sheetKey(e);
   if (shopOpen()) return shopKey(e);
   if (state.open) return paletteKey(e);
   if (temaOpen) return temaKey(e);
@@ -1554,10 +1569,16 @@ document.addEventListener("keydown", (e) => {
   // I: about the thing she is on. N: what is playing now.
   if (e.key === "i" || e.key === "I") {
     const uri = (document.activeElement as HTMLElement | null)?.dataset.play;
-    if (uri) { e.preventDefault(); openSheet({ kind: "detail", uri }); }
+    if (uri) { e.preventDefault(); openRecord(uri); }
     return;
   }
-  if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openSheet({ kind: "now" }); return; }
+  if ((e.key === "n" || e.key === "N") && shown().state !== "idle") { e.preventDefault(); openNowPage(); return; }
+  // P: the record she stands on, whole, from the top, without opening its page.
+  if (e.key === "p" || e.key === "P") {
+    const uri = (document.activeElement as HTMLElement | null)?.dataset.play;
+    if (uri) { e.preventDefault(); play(uri); }
+    return;
+  }
   // K: Samlekort (the card just filled, if its line is still up). B: Platebutikken.
   if (e.key === "k" || e.key === "K") { e.preventDefault(); goShop(() => { if (!openToastCard()) openCards(); }); return; }
   if (e.key === "b" || e.key === "B") { e.preventDefault(); goShop(() => backToShop()); return; }
@@ -1884,6 +1905,9 @@ function openSheet(s: Sheet): void {
   if (s.kind === "now" && shown().state === "idle") return;
   if (!sheet) state.returnTo = (document.activeElement as HTMLElement | null)?.dataset.key ?? state.returnTo;
   if (state.open) { state.open = false; palHost.innerHTML = ""; }
+  if (s.kind !== "now") nowTracks = false;
+  // Over Platebutikken (a record's page from the shop): above it, and Esc goes back to it.
+  sheetHost.classList.toggle("vg-sheet-host--shop", shopOpen());
   sheet = s;
   home.inert = true;
   dock.inert = true;
@@ -1894,7 +1918,10 @@ function openSheet(s: Sheet): void {
 function closeSheet(): void {
   if (!sheet) return;
   sheet = null;
+  nowTracks = false;
+  drawnSheet = "";
   sheetHost.innerHTML = "";
+  if (shopOpen()) { sheetHost.classList.remove("vg-sheet-host--shop"); focusShop(); return; }
   home.inert = false;
   dock.inert = false;
   const back = state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]`) : null;
@@ -1906,8 +1933,84 @@ const npBlock = (np: NowPlaying) => np.duration
       <span class="vg-sheet__times"><span data-np-at></span><span data-np-left></span></span></div>`
   : `<div class="vg-sheet__prog"><span class="vg-dock__live vg-sheet__live"><i></i>Direkte</span><span class="vg-sheet__times"><span data-np-at></span></span></div>`;
 
-function trackList(a: WallAlbum): string {
-  if (!a.tracks?.length) return "";
+/**
+ * A record's page (0.9.24): what a sleeve opens, instead of starting track 1. Focus on
+ * "Spill hele platen"; the songs are under it, and a record with none yet (from the shop,
+ * Topplista, a card) has them fetched (fillTracks).
+ */
+function openRecord(uri: string): void {
+  openSheet({ kind: "detail", uri });
+  void fillTracks(uri);
+}
+
+/** Songs fetched for records that came without them (server/albumTracks.ts), by uri. */
+const fetchedTracks = new Map<string, api.WallTrack[]>();
+const fetchingTracks = new Set<string>();
+/** The record with its songs: its own, or fetched for its page. */
+const withTracks = (a: WallAlbum): WallAlbum => a.tracks?.length ? a : fetchedTracks.has(a.uri) ? { ...a, tracks: fetchedTracks.get(a.uri) } : a;
+
+async function fillTracks(uri: string | null): Promise<void> {
+  const it = uri ? byUri.get(uri) : undefined;
+  if (!uri || it?.kind !== "album" || withTracks(it.album).tracks?.length || fetchingTracks.has(uri)) return;
+  fetchingTracks.add(uri);
+  redrawFor(uri);
+  const r = await api.albumTracks(uri);
+  fetchingTracks.delete(uri);
+  if (r?.tracks?.length) fetchedTracks.set(uri, r.tracks);
+  redrawFor(uri);
+  if (sheet?.kind === "now" && shown().uri === uri && sheetHost.querySelector(".vg-sheet")?.contains(document.activeElement)
+    && (document.activeElement as HTMLElement).dataset.sheetFirst !== undefined) focusPlayingTrack();
+}
+/** Redraw the open page if it is this record's. */
+function redrawFor(uri: string): void {
+  if ((sheet?.kind === "detail" && sheet.uri === uri) || (sheet?.kind === "now" && shown().uri === uri)) renderSheet();
+}
+
+/**
+ * The footer's bar, and N (0.9.24): a record playing opens on its songs, the one playing in
+ * focus and in sight (not the words, even when she left them on: Y shows them). A station, a
+ * podcast or a book opens what is playing now, as before.
+ */
+let nowTracks = false;
+function openNowPage(): void {
+  const np = shown();
+  if (np.state === "idle") return;
+  const it = np.uri ? byUri.get(np.uri) : undefined;
+  const record = it?.kind === "album";
+  openSheet({ kind: "now" });
+  if (!record) return;
+  nowTracks = true;
+  renderSheet();
+  focusPlayingTrack();
+  void fillTracks(np.uri);
+}
+function focusPlayingTrack(): void {
+  const np = shown();
+  const all = Array.from(sheetHost.querySelectorAll<HTMLElement>("[data-track]"));
+  const n = trackToFocus(np.uri ?? "", np, all.map((b) => Number(b.dataset.track)));
+  const b = n === null ? null : all.find((x) => Number(x.dataset.track) === n);
+  if (!b) return;
+  b.focus({ preventScroll: true });
+  showInList(b, true);
+}
+/**
+ * A song in sight inside the page's own scrolling list, and nothing else moved (the sheet
+ * itself does not scroll). `center`: the playing song in the middle, as the footer opens it.
+ */
+function showInList(b: HTMLElement, center = false): void {
+  const list = b.closest<HTMLElement>(".vg-tracks");
+  if (!list) return;
+  const top = b.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+  const h = b.offsetHeight;
+  if (center) list.scrollTop = top - list.clientHeight / 2 + h / 2;
+  else if (top < list.scrollTop) list.scrollTop = top;
+  else if (top + h > list.scrollTop + list.clientHeight) list.scrollTop = top + h - list.clientHeight;
+}
+const lyricsShown = (np: NowPlaying) => lyricsOn && !nowTracks && !!np.duration;
+
+function trackList(a0: WallAlbum): string {
+  const a = withTracks(a0);
+  if (!a.tracks?.length) return fetchingTracks.has(a.uri) ? `<p class="vg-tracks vg-tracks--wait">Henter sangene …</p>` : "";
   return `<ol class="vg-tracks">${a.tracks.map((t) => `<li><button class="vg-track" type="button" data-nav data-key="t:${t.n}" data-track="${t.n}">
       <span class="vg-track__n">${t.n}</span><span class="vg-track__t">${esc(t.title)}</span>${t.favouriteManual ? `<span class="vg-track__heart" aria-label="Mine sanger">${I.heart}</span>` : ""}<span class="vg-track__now" aria-hidden="true">${I.eq}</span></button></li>`).join("")}</ol>`;
 }
@@ -1982,6 +2085,7 @@ function markTracks(): void {
   }
 }
 
+let drawnSheet = "";
 function renderSheet(): void {
   if (!sheet) return;
   const np = shown();
@@ -2006,10 +2110,11 @@ function renderSheet(): void {
     if (np.state === "idle") { closeSheet(); return; }
     const it = np.uri ? byUri.get(np.uri) : undefined;
     const album = it?.kind === "album" ? it.album : null;
-    const toggle = np.duration && !np.seek ? `<button class="vg-lyrtoggle" type="button" data-nav data-key="s:lyrics" data-lyrics-toggle aria-pressed="${lyricsOn}">${lyricsOn ? "Vis sporene" : "Sangtekst"} <kbd>Y</kbd></button>` : "";
+    const lyr = lyricsShown(np);
+    const toggle = np.duration && !np.seek ? `<button class="vg-lyrtoggle" type="button" data-nav data-key="s:lyrics" data-lyrics-toggle aria-pressed="${lyr}">${lyr ? "Vis sangene" : "Sangtekst"} <kbd>Y</kbd></button>` : "";
     // With the words up, the sheet is theirs: the record and its name step into one line at the
     // top, the controls into one at the bottom, and everything between is two big lines.
-    if (lyricsOn && np.duration) body = `<header class="vg-lyrhead">
+    if (lyr) body = `<header class="vg-lyrhead">
         <span class="vg-lyrhead__art">${art(np.cover, np.title, "small")}</span>
         <div class="vg-lyrhead__txt">
           <p class="vg-sheet__kind">Spilles nå${album ? ` · ${esc(album.title)}` : ""}</p>
@@ -2032,8 +2137,8 @@ function renderSheet(): void {
         </div>
       </footer>`;
     else body = `<div class="vg-sheet__art">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
-      <div class="vg-sheet__main">
-        <p class="vg-sheet__kind">Spilles nå${album ? ` · ${esc(album.title)}` : ""}</p>
+      <div class="vg-sheet__main${album ? " vg-sheet__main--record" : ""}">
+        <p class="vg-sheet__kind">Spilles nå${album ? ` · ${esc(album.title)}` : ""}${album && kindLabel(withTracks(album)) ? ` · ${kindLabel(withTracks(album))}` : ""}</p>
         <div class="vg-sheet__titlerow"><h2 class="vg-sheet__h">${esc(np.title)}</h2>${heartButton(np)}</div>
         <p class="vg-sheet__sub">${esc(np.sub)}</p>
         ${npBlock(np)}
@@ -2052,20 +2157,28 @@ function renderSheet(): void {
   } else {
     const it = byUri.get(sheet.uri)!;
     const on = isPlaying(sheet.uri);
-    const verb = on && np.state !== "paused" ? "Spilles nå" : on ? "Fortsett" : it.kind === "listen" && it.item.position ? "Fortsett" : it.kind === "listen" && it.item.kind === "radio" ? "Lytt" : "Spill";
+    const verb = on && np.state !== "paused" ? "Spilles nå" : on ? "Fortsett" : it.kind === "listen" && it.item.position ? "Fortsett" : it.kind === "listen" && it.item.kind === "radio" ? "Lytt" : it.kind === "album" ? "Spill hele platen" : "Spill";
     if (it.kind === "album") {
-      const a = it.album;
-      const n = a.tracks?.length ?? 0;
+      const a = withTracks(it.album);
       const mine = onWall(a.uri);
-      body = `<div class="vg-sheet__art">${art(a.cover, a.title)}${mine && isNy(state.found[a.uri], new Date()) ? `<span class="bk-ny bk-ny--big" aria-label="Ny">Ny!</span>` : ""}</div>
-        <div class="vg-sheet__main">
-          <p class="vg-sheet__kind">Album${a.year ? ` · ${a.year}` : ""}${n ? ` · ${n} spor` : ""}</p>
+      // Over the shop: "Ta med hjem" (or that it is hers), and nothing that leaves the shop behind.
+      const inShop = shopOpen();
+      const shopAct = !inShop ? "" : mine
+        ? `<p class="vg-sheet__owned">${I.check}<span>På veggen din</span></p>`
+        : `<button class="vg-act vg-act--go" type="button" data-nav data-key="s:take" data-take-home>${I.plus}<span>Ta med hjem</span></button>`;
+      // The songs get the right-hand side to themselves; where it was found, its card and what
+      // she can do with it sit under the sleeve.
+      body = `<div class="vg-sheet__side">
+          <div class="vg-sheet__art">${art(a.cover, a.title)}${mine && isNy(state.found[a.uri], new Date()) ? `<span class="bk-ny bk-ny--big" aria-label="Ny">Ny!</span>` : ""}</div>
+          ${mine ? storyBlock(a) : ""}
+          ${inShop ? "" : albumActions(a)}
+          ${inShop ? "" : moreFromButton(a)}
+        </div>
+        <div class="vg-sheet__main vg-sheet__main--record">
+          <p class="vg-sheet__kind">${esc(recordLine(a))}</p>
           <h2 class="vg-sheet__h">${esc(a.title)}</h2>
           <p class="vg-sheet__sub">${esc(a.artist)}</p>
-          ${mine ? storyBlock(a) : ""}
-          <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(a.uri)}" data-sheet-first>${I.play}<span>${verb}</span></button>${readButton()}</div>
-          ${albumActions(a)}
-          ${moreFromButton(a)}
+          <div class="vg-sheet__ctl"><button class="vg-sheet__play" type="button" data-nav data-key="s:play" data-play="${esc(a.uri)}" data-sheet-first>${I.play}<span>${verb}</span><kbd>P</kbd></button>${shopAct}${readButton()}</div>
           ${trackList(a)}
         </div>`;
     } else {
@@ -2082,13 +2195,19 @@ function renderSheet(): void {
         </div>`;
     }
   }
+  // A redraw (the next song, a heart, the songs arriving) keeps the list where she scrolled it.
+  const sheetId = sheet.kind === "detail" ? `d:${sheet.uri}` : sheet.kind;
+  const listTop = sheetId === drawnSheet ? sheetHost.querySelector<HTMLElement>(".vg-tracks")?.scrollTop ?? 0 : 0;
+  drawnSheet = sheetId;
   keepFocus(sheetHost, () => {
     sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
-      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsOn && np.duration ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : sheet!.kind === "shelf" ? "Hylle" : "Om"}">
+      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsShown(np) ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : sheet!.kind === "shelf" ? "Hylle" : "Om"}">
         <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" || (sheet!.kind === "history" && !historyItems.length) ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
         ${body}
       </section>`;
   });
+  const list = sheetHost.querySelector<HTMLElement>(".vg-tracks");
+  if (list && listTop) list.scrollTop = listTop;
   paintVolume();
   markTracks();
   const mini = sheetHost.querySelector<HTMLElement>("[data-card]");
@@ -2129,9 +2248,11 @@ function sheetKey(e: KeyboardEvent): void {
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
   if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
   if (e.key === "o" || e.key === "O") { e.preventDefault(); readAloud(); return; }
-  if (e.key === "Backspace" && sheet?.kind === "detail" && onWall(sheet.uri)) { e.preventDefault(); takeRecordDown(sheet.uri); return; }
+  // P on a record's page: the whole record, from the top ("Spill hele platen").
+  if ((e.key === "p" || e.key === "P") && sheet?.kind === "detail") { e.preventDefault(); play(sheet.uri); return; }
+  if (e.key === "Backspace" && sheet?.kind === "detail" && onWall(sheet.uri) && !shopOpen()) { e.preventDefault(); takeRecordDown(sheet.uri); return; }
   // R: her top 10, from the record's own page. K: its artist's card.
-  if ((e.key === "r" || e.key === "R") && sheet?.kind === "detail" && onWall(sheet.uri)) { e.preventDefault(); rank(sheet.uri); return; }
+  if ((e.key === "r" || e.key === "R") && sheet?.kind === "detail" && onWall(sheet.uri) && !shopOpen()) { e.preventDefault(); rank(sheet.uri); return; }
   if ((e.key === "k" || e.key === "K") && sheet?.kind === "detail") {
     const it = byUri.get(sheet.uri);
     const c = it?.kind === "album" && onWall(sheet.uri) ? cardFor(it.album.artist) : null;
@@ -2167,8 +2288,16 @@ function sheetKey(e: KeyboardEvent): void {
   if (cur.dataset.track && (d === "up" || d === "down")) {
     const all = Array.from(scope.querySelectorAll<HTMLElement>("[data-track]"));
     const i = all.indexOf(cur);
-    focus(d === "down" ? all[i + 1] ?? cur : all[i - 1] ?? scope.querySelector<HTMLElement>("[data-sheet-first]"));
+    // The list scrolls inside the page: the song in focus is kept in sight.
+    const to = d === "down" ? all[i + 1] ?? cur : all[i - 1] ?? scope.querySelector<HTMLElement>(".vg-sheet__main [data-sheet-first]");
+    focus(to);
+    if (to) showInList(to);
     return;
+  }
+  // From the play row down: the first song, wherever the eye is.
+  if (d === "down" && cur.closest(".vg-sheet__ctl") && cur.closest(".vg-sheet__main--record")) {
+    const first = scope.querySelector<HTMLElement>("[data-track]");
+    if (first) { focus(first); showInList(first); return; }
   }
   focus(nearest(d, scope, cur) ?? cur);
 }
@@ -2298,13 +2427,17 @@ function setLyrics(on: boolean): void {
 
 /** Y on the wall: what is playing now, with the words showing. */
 function openLyrics(): void {
+  nowTracks = false;
   setLyrics(true);
   openSheet({ kind: "now" });
 }
 
 function toggleLyrics(): void {
   if (sheet?.kind !== "now") return;
-  setLyrics(!lyricsOn);
+  // From the songs (the footer opened them): the words. From the words: the songs.
+  const showing = lyricsShown(shown());
+  nowTracks = false;
+  setLyrics(!showing);
   renderSheet();
 }
 
@@ -2316,7 +2449,7 @@ function lyricsFor(np: NowPlaying): NonNullable<typeof lyr> {
     void api.lyrics().then((data) => {
       if (lyr?.key !== key) return;
       lyr = { key, data, loading: false };
-      if (sheet?.kind === "now" && lyricsOn) renderSheet();
+      if (sheet?.kind === "now" && lyricsShown(shown())) renderSheet();
       paintLyttMode();
     });
   }
@@ -2336,7 +2469,7 @@ function lyricsStage(np: NowPlaying): string {
 }
 
 /** Words without timing are up on the now sheet: they can be read nowhere else (logic.ts, restBusy). */
-const readingPlainLyrics = () => sheet?.kind === "now" && lyricsOn && !!lyr?.data && !lyr.data.synced && lyr.key === songKey(shown());
+const readingPlainLyrics = () => sheet?.kind === "now" && lyricsShown(shown()) && !!lyr?.data && !lyr.data.synced && lyr.key === songKey(shown());
 
 /** Whether the listening scene shows the words: she asked for them, and this song's are timed. */
 function sceneLyrics(): boolean {
@@ -2656,6 +2789,10 @@ initShop({
     byUri.set(it.album.uri, { kind: "album", album: albumOnWall(wallAlbums(), it.album) });
     play(it.album.uri, it.from);
   },
+  showRecord(it: CrateItem) {
+    byUri.set(it.album.uri, { kind: "album", album: albumOnWall(wallAlbums(), it.album) });
+    openRecord(it.album.uri);
+  },
   togglePause,
   volume: (by) => setStep(by),
   pin: (a, from) => api.pin(a.uri, from),
@@ -2668,7 +2805,7 @@ initShop({
     el?.focus({ preventScroll: !!uri });
     if (!uri) el?.scrollIntoView({ block: "nearest" });
   },
-  openRecord: (uri) => openSheet({ kind: "detail", uri }),
+  openRecord: (uri) => openRecord(uri),
   async moreFrom(a) {
     const r = await api.albumArtist(a.uri);
     return r.artist ? { name: r.artist.name, albums: r.albums } : null;

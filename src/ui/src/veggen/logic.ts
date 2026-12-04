@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { Card, CardAlbum, Found, ChartItem, PlaylistRow, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
+import type { Card, CardAlbum, Found, ChartItem, PlaylistRow, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note, RecordKind } from "./api.ts";
 import { IDLE } from "./api.ts";
 
 /**
@@ -917,7 +917,8 @@ export const plater = (n: number) => `${n} ${n === 1 ? "plate" : "plater"}`;
 /* ── Samlekort ─────────────────────────────────────────────────────── */
 
 /** A card as the binder draws it: the server's card, made true to her wall this second (a pin a moment old counts). */
-export interface CardView { nr: number; artist: string; set: CardAlbum[]; total: number | null; have: number; full: boolean; mine: WallAlbum[] }
+/** `extras`: hers by the artist that are not LPs (Singel, EP, Samling), shown apart and never counted. */
+export interface CardView { nr: number; artist: string; set: CardAlbum[]; extras: CardAlbum[]; total: number | null; have: number; full: boolean; mine: WallAlbum[] }
 export const CARD_SET_MAX = 12;
 
 export function cardViews(cards: readonly Card[] | null, wall: readonly WallAlbum[]): CardView[] {
@@ -943,23 +944,63 @@ export function cardViews(cards: readonly Card[] | null, wall: readonly WallAlbu
 }
 
 function viewOf(nr: number, artist: string, set: readonly CardAlbum[], known: boolean, mine: readonly WallAlbum[]): CardView {
-  const owns = (a: { uri: string; artist: string; title: string }) => !!ownedOn(mine, a);
-  let s: CardAlbum[] = set.map((a) => ({ ...a, owned: owns(a) }));
-  for (const m of mine) {
+  const lps = mine.filter((m) => !NOT_LP.has(recordKind(m)!));
+  const extras: CardAlbum[] = mine.filter((m) => NOT_LP.has(recordKind(m)!))
+    .map((m) => ({ uri: m.uri, artist: m.artist, title: m.title, year: m.year, cover: m.cover, pinned: true, owned: true, kind: recordKind(m) }));
+  const owns = (a: { uri: string; artist: string; title: string }) => !!ownedOn(lps, a);
+  let s: CardAlbum[] = set.filter((a) => !extras.some((x) => x.uri === a.uri)).map((a) => ({ ...a, owned: owns(a) }));
+  for (const m of lps) {
     if (s.some((x) => x.owned && (x.uri === m.uri || recFold(x.title) === recFold(m.title)))) continue;
     if (s.length >= CARD_SET_MAX) { const i = s.map((x) => x.owned).lastIndexOf(false); if (i < 0) continue; s.splice(i, 1); }
-    s.push({ uri: m.uri, artist: m.artist, title: m.title, year: m.year, cover: m.cover, pinned: true, owned: true });
+    s.push({ uri: m.uri, artist: m.artist, title: m.title, year: m.year, cover: m.cover, pinned: true, owned: true, kind: recordKind(m) });
   }
   s = [...s.filter((x) => x.owned), ...s.filter((x) => !x.owned)];
   const have = s.filter((x) => x.owned).length;
   const total = known ? s.length : null;
-  return { nr, artist, set: s, total, have, full: total !== null && total > 0 && have === total, mine: [...mine] };
+  return { nr, artist, set: s, extras, total, have, full: total !== null && total > 0 && have === total, mine: [...mine] };
 }
 
-/** "2 av 9 plater", "Full samling!", or while the set is unknown, "2 plater". */
+/** "2 av 12 LP", "Full samling!", or while the set is unknown, "2 LP". Her singles and EPs do not count. */
 export function cardCount(c: Pick<CardView, "have" | "total" | "full">): string {
   if (c.full) return "Full samling!";
-  return c.total === null ? plater(c.have) : `${c.have} av ${plater(c.total)}`;
+  return c.total === null ? `${c.have} LP` : `${c.have} av ${c.total} LP`;
+}
+
+/* ── record labels (0.9.24) ────────────────────────────────────────── */
+
+/** The chip's word: the same everywhere (sleeve, shop, record page, Samlekort, Min topp 10). */
+export const KIND_LABEL: Record<RecordKind, string> = { single: "Singel", ep: "EP", lp: "LP", samling: "Samling" };
+const NOT_LP: ReadonlySet<string> = new Set(["single", "ep", "samling"]);
+
+/**
+ * A record's kind: the server's (MA's type, or its number line), else by the songs the page
+ * has (1–3 single, 4–6 EP, 7+ LP, server/albumKind.ts), else null: no chip.
+ */
+export function recordKind(a: { kind?: RecordKind | null; tracks?: readonly unknown[] }): RecordKind | null {
+  if (a.kind) return a.kind;
+  const n = a.tracks?.length ?? 0;
+  return n < 1 ? null : n <= 3 ? "single" : n <= 6 ? "ep" : "lp";
+}
+
+/** The chip's word for a record, or null. */
+export const kindLabel = (a: { kind?: RecordKind | null; tracks?: readonly unknown[] }): string | null => {
+  const k = recordKind(a);
+  return k ? KIND_LABEL[k] : null;
+};
+
+/** The record page's first line: "LP · 2016 · 19 sanger". What is not known is left out. */
+export function recordLine(a: { kind?: RecordKind | null; tracks?: readonly unknown[]; year: number | null }): string {
+  const n = a.tracks?.length ?? 0;
+  return [kindLabel(a) ?? "Album", a.year ? String(a.year) : "", n ? `${n} ${n === 1 ? "sang" : "sanger"}` : ""].filter(Boolean).join(" · ");
+}
+
+/**
+ * Where focus lands when a record's page opens: on the playing song when it is this record's
+ * (the footer, N), else on "Spill hele platen" (null). `tracks` are the page's numerals.
+ */
+export function trackToFocus(pageUri: string, np: { state: string; uri: string | null; track: number | null }, tracks: readonly number[]): number | null {
+  if (np.state === "idle" || np.uri !== pageUri || np.track === null) return null;
+  return tracks.includes(np.track) ? np.track : null;
 }
 
 /** The binder: 6 cards a page, two pages open at once. */

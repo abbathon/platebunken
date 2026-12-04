@@ -877,8 +877,8 @@ test("cards: true to her wall this second, a new artist a new card at the end, a
   const v = cardViews(server, [wa("1", "Sigrid"), wa("2", "Sigrid"), wa("5", "Astrid S")]);
   assert.deepEqual(v.map((c) => [c.nr, c.artist, c.have, c.total, c.full]), [[1, "Sigrid", 2, 3, false], [2, "Astrid S", 1, null, false]]);
   assert.deepEqual(v[0].set.map((s) => s.owned), [true, true, false], "hers first");
-  assert.equal(cardCount(v[0]), "2 av 3 plater");
-  assert.equal(cardCount(v[1]), "1 plate");
+  assert.equal(cardCount(v[0]), "2 av 3 LP");
+  assert.equal(cardCount(v[1]), "1 LP");
   const full = cardViews(server, [wa("1", "Sigrid"), wa("2", "Sigrid"), wa("3", "Sigrid")]);
   assert.equal(full[0].full, true);
   assert.equal(cardCount(full[0]), "Full samling!");
@@ -937,4 +937,44 @@ test("a press in the shop: a tap plays, the ring shows only once it is a hold", 
   assert.equal(holdProgress(TAP_MS), 0);
   assert.equal(holdProgress(HOLD_MS), 1);
   assert.ok(holdProgress((TAP_MS + HOLD_MS) / 2) > 0.4);
+});
+
+import { KIND_LABEL, kindLabel, recordKind, recordLine, trackToFocus } from "./logic.ts";
+
+test("record labels: the server's kind, else by the songs (1–3 Singel, 4–6 EP, 7+ LP), else none", () => {
+  const t = (n: number) => Array.from({ length: n }, (_, i) => ({ n: i + 1, title: `S${i}`, uri: null }));
+  assert.deepEqual(Object.values(KIND_LABEL), ["Singel", "EP", "LP", "Samling"]);
+  assert.equal(recordKind({ kind: "samling", tracks: t(19) }), "samling", "the server's word wins");
+  assert.deepEqual([1, 3, 4, 6, 7, 19].map((n) => recordKind({ tracks: t(n) })), ["single", "single", "ep", "ep", "lp", "lp"]);
+  assert.equal(recordKind({}), null);
+  assert.equal(recordKind({ kind: null, tracks: [] }), null);
+  assert.equal(kindLabel({ kind: "ep" }), "EP");
+  assert.equal(kindLabel({}), null);
+  assert.equal(recordLine({ kind: "lp", year: 2016, tracks: t(19) }), "LP · 2016 · 19 sanger");
+  assert.equal(recordLine({ year: null, tracks: t(1) }), "Singel · 1 sang");
+  assert.equal(recordLine({ year: 2020 }), "Album · 2020", "nothing known: the old word, no guess");
+});
+
+test("a record's page opens on the playing song when it is this record's, else on Spill hele platen", () => {
+  const np = (uri: string | null, track: number | null, state = "playing") => ({ state, uri, track });
+  assert.equal(trackToFocus("q://a", np("q://a", 5), [1, 2, 3, 4, 5]), 5);
+  assert.equal(trackToFocus("q://a", np("q://b", 5), [1, 2, 3, 4, 5]), null, "another record plays");
+  assert.equal(trackToFocus("q://a", np("q://a", 5, "idle"), [1, 2, 3, 4, 5]), null);
+  assert.equal(trackToFocus("q://a", np("q://a", null), [1, 2]), null, "a station or a story has no song number");
+  assert.equal(trackToFocus("q://a", np("q://a", 9), [1, 2]), null, "a numeral the page does not have");
+});
+
+test("cards: her singles and EPs are extras, apart from the set and not counted", () => {
+  const ca = (id: string, artist: string, owned = false): CardAlbum => ({ ...sa(id, artist), owned, kind: "lp" });
+  const server: Card[] = [{ nr: 1, artist: "Sigrid", at: "", owned: ["q://album/1"], set: [ca("1", "Sigrid", true), ca("2", "Sigrid")], total: 2, have: 1, full: false }];
+  const single = { ...wa("9", "Sigrid", "A Song"), kind: "single" as const };
+  const byCount = { ...wa("8", "Sigrid", "Two Songs"), tracks: [{ n: 1, title: "a", uri: null }, { n: 2, title: "b", uri: null }] };
+  const v = cardViews(server, [{ ...wa("1", "Sigrid"), kind: "lp" }, single, byCount]);
+  assert.deepEqual(v[0].extras.map((x) => [x.uri, x.kind]), [["q://album/9", "single"], ["q://album/8", "single"]]);
+  assert.deepEqual(v[0].set.map((x) => x.uri), ["q://album/1", "q://album/2"]);
+  assert.equal(v[0].have, 1);
+  assert.equal(cardCount(v[0]), "1 av 2 LP");
+  // Only a single by an artist: a card all the same, with nothing in its set yet.
+  const only = cardViews([], [single]);
+  assert.deepEqual([only[0].set.length, only[0].extras.length, cardCount(only[0])], [0, 1, "0 LP"]);
 });

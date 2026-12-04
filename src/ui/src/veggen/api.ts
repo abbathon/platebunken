@@ -21,8 +21,20 @@ export interface WallAlbum {
   title: string;
   year: number | null;
   cover: Cover | null;
-  /** The number line, for the album's own page. Search results have none yet. */
+  /** The number line, for the album's own page. Search results have none yet (albumTracks). */
   tracks?: WallTrack[];
+  /** Singel, EP, LP or Samling (server/albumKind.ts); null or absent: no label. */
+  kind?: RecordKind | null;
+}
+
+export type RecordKind = "single" | "ep" | "lp" | "samling";
+
+/**
+ * A record's songs for its page, when it is not on her wall (server/albumTracks.ts). null:
+ * not one she was shown, or MA could not say: the page shows no list, and no error.
+ */
+export async function albumTracks(uri: string): Promise<{ tracks: WallTrack[] | null; kind: RecordKind | null } | null> {
+  return get<{ tracks: WallTrack[] | null; kind: RecordKind | null } | null>(`/api/album-tracks?uri=${encodeURIComponent(uri)}`, null);
 }
 
 export interface SearchAlbum extends WallAlbum { pinned: boolean }
@@ -267,7 +279,7 @@ export const found = async () => (await get<{ items?: Record<string, Found> } | 
 
 /** Samlekort (server/cards.ts): an artist on her wall, and the set to collect. */
 export interface CardAlbum extends SearchAlbum { owned: boolean }
-export interface Card { nr: number; artist: string; at: string; owned: string[]; set: CardAlbum[]; total: number | null; have: number; full: boolean }
+export interface Card { nr: number; artist: string; at: string; owned: string[]; set: CardAlbum[]; extras?: CardAlbum[]; total: number | null; have: number; full: boolean }
 /** null = unreachable. `pending`: sets the server is still finding; ask again in a while. */
 export const cards = () => get<{ cards: Card[]; pending: number } | null>("/api/cards", null);
 

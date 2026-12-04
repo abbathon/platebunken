@@ -8,7 +8,8 @@
 // down the left: Topplista, each playlist row a parent chose, and "Mer av <artist>" when she
 // asks for one.
 //
-// Keys in the shop: ← → browse · ↑ ↓ change crate · Enter plays (a tap) · hold F, Enter or
+// Keys in the shop: ← → browse · ↑ ↓ change crate · Enter (a tap) opens the record's page with
+// its songs (0.9.24; Esc comes back to the same place) · P plays it whole · hold F, Enter or
 // Space (or the button) to take the record home · A "Mer av <artist>" · K Samlekort · Esc, H
 // or B home. In the binder: arrows (the page turns at the edge), Enter opens a card, B the shop,
 // Esc/K/H home. On a card: Enter on a missing record finds it in the shop, F "Finn flere".
@@ -19,7 +20,7 @@ import type { Card, Found, SearchAlbum, WallAlbum, Cover } from "./api.ts";
 import * as api from "./api.ts";
 import {
   CARDS_PER_PAGE, HOLD_MS, artistFold, TAP_MS, binderSpread, binderTurn, cardColour, cardCount, cardViews, crateFrom, holdProgress,
-  ownedOn, parseShopPlace, plater, shopCrates, shopResume, spreadOf,
+  kindLabel, ownedOn, parseShopPlace, plater, shopCrates, shopResume, spreadOf,
   type CardView, type ChartTile, type Crate, type CrateItem, type PlaylistShelf, type ShopPlace,
 } from "./logic.ts";
 import * as S from "./butikkSound.ts";
@@ -32,8 +33,10 @@ export interface ShopHost {
   found(uri: string): Found | undefined;
   /** Her place for this record on "Min topp 10", 1.., or null. */
   topPlace(uri: string): number | null;
-  /** Enter: the record plays, by the wall's own play path. */
+  /** P, or the Spill button: the record plays, by the wall's own play path. */
   play(item: CrateItem): void;
+  /** A tap of Enter, or a tap on the sleeve in front: the record's page, with its songs, over the shop. */
+  showRecord(item: CrateItem): void;
   togglePause(): void;
   volume(by: 1 | -1): void;
   /** The real pin, through /api/pin with its from. true only when the server said yes. */
@@ -59,6 +62,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const h = <T extends HTMLElement = HTMLElement>(html: string): T => {
   const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstElementChild as T;
 };
+/** The record's label as a small chip (logic.ts kindLabel), or nothing. */
+const kindChip = (a: { kind?: import("./api.ts").RecordKind | null; tracks?: readonly unknown[] }) => { const k = kindLabel(a); return k ? `<span class="vg-kind">${k}</span>` : ""; };
 const $$ = <T extends HTMLElement = HTMLElement>(sel: string, root: ParentNode) => Array.from(root.querySelectorAll<T>(sel));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const hueOf = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
@@ -199,11 +204,12 @@ function buildShop(): void {
       <div class="bk-shelf" aria-hidden="true"></div>
       <div class="bk-info" aria-live="polite"></div>
       <div class="bk-actions">
-        <button class="bk-btn bk-play" type="button" data-bk="play">${I.play}<span>Spill</span><kbd>Enter</kbd></button>
+        <button class="bk-btn bk-songs" type="button" data-bk="songs">${I.note}<span>Sangene</span><kbd>Enter</kbd></button>
+        <button class="bk-btn bk-play" type="button" data-bk="play">${I.play}<span>Spill</span><kbd>P</kbd></button>
         <button class="bk-take" type="button"><span class="bk-take__ring" aria-hidden="true"></span><span class="bk-take__txt">Ta med hjem</span><kbd>F</kbd></button>
         <button class="bk-btn bk-more" type="button" data-bk="more"></button>
       </div>
-      <p class="bk-hint"><kbd>←</kbd><kbd>→</kbd> bla &nbsp; <kbd>↑</kbd><kbd>↓</kbd> bytt kasse &nbsp; <kbd>Enter</kbd> spill &nbsp; hold <kbd>F</kbd> for å ta med hjem</p>
+      <p class="bk-hint"><kbd>←</kbd><kbd>→</kbd> bla &nbsp; <kbd>↑</kbd><kbd>↓</kbd> bytt kasse &nbsp; <kbd>Enter</kbd> vis sangene &nbsp; <kbd>P</kbd> spill &nbsp; hold <kbd>F</kbd> for å ta med hjem</p>
     </div>
     <div class="bk-empty" hidden><p>Butikken er tom akkurat nå. Kom tilbake litt senere!</p></div>`;
   const rack = shop.querySelector<HTMLElement>(".bk-rack")!;
@@ -213,8 +219,9 @@ function buildShop(): void {
     if (!t || busy) return;
     S.wake();
     if (t.dataset.crate !== undefined) return setCrate(Number(t.dataset.crate));
-    if (t.dataset.sleeve !== undefined) { const i = Number(t.dataset.sleeve); if (i === idx()) playNow(); else setIndex(i); return; }
+    if (t.dataset.sleeve !== undefined) { const i = Number(t.dataset.sleeve); if (i === idx()) showNow(); else setIndex(i); return; }
     const what = t.dataset.bk;
+    if (what === "songs") return showNow();
     if (what === "home") return goHome();
     if (what === "cards") return openCards();
     if (what === "play") return playNow();
@@ -360,6 +367,7 @@ function renderInfo(): void {
       ${own ? `<span class="bk-chip bk-chip--own">${I.check}På veggen din</span>` : ""}
       ${top ? `<span class="bk-chip bk-chip--top">${I.podium}Nr. ${top} på din topp 10</span>` : ""}
       ${it.song ? `<span class="bk-chip">${I.note}${esc(it.song)}</span>` : ""}
+      ${kindLabel(own ?? a) ? `<span class="bk-chip bk-chip--kind">${kindLabel(own ?? a)}</span>` : ""}
       ${a.year ? `<span class="bk-chip">${a.year}</span>` : ""}
     </div>
     <h2 class="bk-info__t">${esc(a.title)}</h2>
@@ -396,6 +404,28 @@ function setCrate(i: number): void {
   $$(".bk-tab", shopEl()).forEach((t, j) => { t.classList.toggle("is-on", j === ci); t.setAttribute("aria-current", String(j === ci)); });
   $$(".bk-tab", shopEl())[ci]?.scrollIntoView({ block: "nearest", behavior: rm() ? "auto" : "smooth" });
   renderRack(dir);
+}
+
+/** The record in front: its page, with its songs, over the shop. */
+function showNow(): void {
+  const it = item(); if (!it) return;
+  S.pop();
+  host.showRecord(it);
+}
+
+/** "Ta med hjem" on the record's page over the shop: the same flight as the held button. */
+export function takeHomeFromPage(): void {
+  if (view !== "shop" || busy) return;
+  const it = item();
+  if (!it) return;
+  if (owned(it.album)) { alreadyHome(); return; }
+  shopEl().querySelector(".bk-sleeve.is-focus")?.classList.add("is-lifting");
+  void takeHome();
+}
+
+/** Back from the record's page: the shop as she left it, "Ta med hjem" in hand. */
+export function focusShop(): void {
+  if (view === "shop") shopEl().querySelector<HTMLElement>(".bk-take")?.focus({ preventScroll: true });
 }
 
 function playNow(): void {
@@ -436,7 +466,7 @@ function holdStart(via: Via): void {
   if (hold || busy) return;
   const it = item(); if (!it) return;
   const take = shopEl().querySelector<HTMLElement>(".bk-take")!;
-  // Already hers: a tap of Enter still plays it; anything else says where it is.
+  // Already hers: a tap of Enter still opens its page; anything else says where it is.
   if (owned(it.album) && via !== "enter" && via !== "space") { alreadyHome(); return; }
   hold = { via, start: performance.now(), stop: null, raf: 0 };
   const tick = () => {
@@ -467,8 +497,8 @@ function holdEnd(done = false): void {
   if (done) { void takeHome(); return; }
   shopEl().querySelector(".bk-sleeve.is-focus")?.classList.remove("is-lifting");
   if (!tapped) return;
-  // A tap: Enter plays, Space pauses, as on her wall; F and the button say how it works.
-  if (h0.via === "enter") playNow();
+  // A tap: Enter shows the record's songs, Space pauses, as on her wall; F and the button say how it works.
+  if (h0.via === "enter") showNow();
   else if (h0.via === "space") host.togglePause();
   else nudgeTake();
 }
@@ -764,8 +794,8 @@ function openDetail(artist: string): void {
   S.turn();
   const left = c.total === null ? null : c.total - c.have;
   const line = c.full ? "Du har hele samlingen!"
-    : left === null ? `Du har ${plater(c.have)}. Resten av samlingen kommer straks.`
-    : `Du har ${c.have} av ${plater(c.total!)}. ${left === 1 ? "Bare én igjen!" : `${left} igjen å finne.`}`;
+    : left === null ? `Du har ${c.have} LP. Resten av samlingen kommer straks.`
+    : `Du har ${c.have} av ${c.total} LP. ${left === 1 ? "Bare én igjen!" : `${left} igjen å finne.`}`;
   detail = h(`<div class="bk-layer"><div class="vg-scrim bk-scrim--deep" data-close-detail></div>
     <div class="bk-detail" role="dialog" aria-modal="true" aria-label="${esc(artist)}">
       <div class="bk-detail__card">${cardHtml(c)}</div>
@@ -775,7 +805,10 @@ function openDetail(artist: string): void {
         <p class="vg-sheet__sub">${esc(line)}</p>
         <div class="bk-set">${c.set.map((a) => `<button class="bk-slot${a.owned ? " is-own" : ""}" type="button" data-uri="${esc(a.uri)}" aria-label="${esc(a.title)}${a.owned ? ": på veggen din" : ": finn meg"}">
             <span class="bk-slot__art">${art(a.cover, a.title)}</span>${a.owned ? `<span class="bk-slot__ok">${I.check}</span>` : `<span class="bk-slot__q">Finn meg!</span>`}
-            <span class="bk-slot__t">${esc(a.title)}</span></button>`).join("")}</div>
+            <span class="bk-slot__t">${kindChip(a)}${esc(a.title)}</span></button>`).join("")}</div>
+        ${c.extras.length ? `<div class="bk-extras"><p class="bk-extras__h">Også i samlingen din</p><div class="bk-set bk-set--extras">${c.extras.map((a) => `<button class="bk-slot is-own" type="button" data-uri="${esc(a.uri)}" aria-label="${esc(a.title)}: ${esc(kindLabel(a) ?? "plate")} på veggen din">
+            <span class="bk-slot__art">${art(a.cover, a.title)}</span>
+            <span class="bk-slot__t">${kindChip(a)}${esc(a.title)}</span></button>`).join("")}</div></div>` : ""}
         <div class="bk-detail__btns">
           ${c.full ? "" : `<button class="bk-findmore" type="button" data-find-more>${I.shop}<span>Finn flere i butikken</span><kbd>F</kbd></button>`}
           <button class="vg-find" type="button" data-close-detail>Tilbake <kbd>Esc</kbd></button>
@@ -795,7 +828,7 @@ function openDetail(artist: string): void {
 /** A record in the set: hers opens its page on her wall; a missing one is found in the shop. */
 function slot(artist: string, uri: string): void {
   const c = cardFor(artist); if (!c) return;
-  const a = c.set.find((x) => x.uri === uri); if (!a) return;
+  const a = c.set.find((x) => x.uri === uri) ?? c.extras.find((x) => x.uri === uri); if (!a) return;
   if (a.owned) {
     const mine = ownedOn(host.wall(), a);
     closeDetail(false); show(null); host.backToWall(mine?.uri); if (mine) host.openRecord(mine.uri);
@@ -872,6 +905,7 @@ export function shopKey(e: KeyboardEvent): void {
       if (!e.repeat) holdStart(k === "Enter" ? "enter" : k === " " ? "space" : "f");
       return;
     }
+    if (lk === "p") { e.preventDefault(); playNow(); return; }
     if (lk === "a") { e.preventDefault(); void moreOf(); return; }
     if (lk === "k") { e.preventDefault(); openCards(); return; }
     if (k === "Escape" || lk === "h" || lk === "b" || k === "Backspace") { e.preventDefault(); goHome(); return; }
