@@ -6,9 +6,9 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased: v0.9.20
+## v0.9.20
 
-Not tagged.
+Tagged 2026-12-04.
 
 - **Routine: yes**, by the rule (no compose, `.env` or schema change). One thing to say in the
   request: the server uses `music/item_by_uri` for a playlist uri (its name), where it used it

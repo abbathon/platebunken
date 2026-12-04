@@ -5,7 +5,7 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
-## [0.9.20] — unreleased
+## [0.9.20] — 2026-12-04
 
 ### Added
 - **Spillelister** on her wall (Veggen), her kiosk only (her brother's answers 403): the
