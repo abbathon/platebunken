@@ -18,6 +18,7 @@
  */
 import type { MassClient } from "../ma/client.ts";
 import { MaTimeout } from "../ma/client.ts";
+import { sameUri } from "../ma/position.ts";
 import type { Album } from "../ma/types.ts";
 
 type Client = Pick<MassClient, "command">;
@@ -94,7 +95,9 @@ export function createAlbumLookup(opts: { ttlMs?: number; missMs?: number; clock
           asked++;
           try {
             const a = await client.command<Album | null>("music/item_by_uri", { uri });
-            const album = a?.uri === uri ? a : null;
+            // MA answers with its instance in the uri (qobuz--x://album/1) for a uri the store keeps
+            // by domain (qobuz://album/1, pinned before 0.9.x): the same record, not a miss.
+            const album = a && sameUri(a.uri, uri) ? a : null;
             kept.delete(uri);
             kept.set(uri, { album, at: clock() });
             while (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value!);

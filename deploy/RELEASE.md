@@ -6,6 +6,17 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.23
+
+Tagged 2026-12-04.
+
+- **Routine: yes.** No compose, `.env` or schema change, no new MA command or HA entity: one
+  comparison in the shared album lookup (`src/server/albumLookup.ts`).
+- **After the deploy, without a sound:** `GET /api/cards` for her profile: a card for a record
+  pinned with a domain uri (`qobuz://album/…`) gets a set and a `total` within a few refreshes
+  (the old "not found" was in memory only and goes with the restart).
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.22`, `docker compose up -d`. Nothing to clear.
+
 ## v0.9.22
 
 Tagged 2026-12-04.
