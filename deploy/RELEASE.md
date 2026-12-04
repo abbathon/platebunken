@@ -6,6 +6,42 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased: v0.9.22
+
+Not tagged yet: do not deploy.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (three new
+  read routes for her profile, an optional field on `/api/pin`, two HA sensors) and her wall's
+  page.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none. Stories and her
+  top 10 live in two new `profile_setting` rows (`wall.found`, `wall.top10`), written only by
+  `/api/pin`, `/api/unpin` and `/api/top10`, and unreachable from the settings routes.
+- **Music Assistant, new read-only commands:** `music/artists/artist_albums` (Samlekort's sets),
+  plus `music/item_by_uri` for the artist of a record on her wall (usually already kept by the
+  shared album lookup). Both through the album lookup's one lane: never two commands in MA at
+  once from this. A set is kept a day ("MA does not know" 3 h, "MA could not be asked" 5 min).
+  Rate: at most 3 artists started per `/api/cards` request, in the background (a request never
+  waits on MA); the page asks again every 12 s while sets are pending, at most 30 times, and
+  otherwise every 15 minutes. A cold wall of N artists costs at most 2N commands, spread over
+  about N/3 requests; after that about 2N a day. Home Assistant never causes a command.
+- **Home Assistant:** two new entities on the wall's device, found by discovery after the
+  restart: `sensor.<wall slug>_samlekort` (state = cards) and `sensor.<wall slug>_min_topp_10`
+  (state = her number 1). New retained topics `platebunken/<id>/cards/state` and
+  `.../top10/state`. Topplista and Spillelister are unchanged (still computed from the kept
+  lists): a dashboard card that shows them keeps working, though the rows are no longer on her
+  wall but in the shop.
+- **After the deploy, without a sound:**
+  - `GET /api/cards`, `/api/found` and `/api/top10` with her profile answer 200; with her
+    brother's, 403.
+  - `GET /api/chart` and `/api/playlists` answer as before (the shop's crates).
+  - her wall (kiosk-2) reloads with the new page: no Topplista or playlist rows on the wall;
+    "Du eier N plater", Samlekort and Platebutikken in the header; "Min topp 10" under Mine
+    sanger (empty: one line saying R).
+  - in HA, the wall's device shows Samlekort (the number of artists on her wall) and Min topp 10
+    (unknown until she ranks something). Samlekort's totals fill in as she opens the binder.
+- **Rollback:** the previous tag. The two new `profile_setting` rows are ignored by 0.9.21; a
+  pin's `from` is ignored too. The two HA entities stay in HA as unavailable until removed.
+
 ## v0.9.21
 
 Tagged 2026-12-04.

@@ -203,7 +203,7 @@ function buildShop(): void {
         <button class="bk-take" type="button"><span class="bk-take__ring" aria-hidden="true"></span><span class="bk-take__txt">Ta med hjem</span><kbd>F</kbd></button>
         <button class="bk-btn bk-more" type="button" data-bk="more"></button>
       </div>
-      <p class="bk-hint"><kbd>←</kbd><kbd>→</kbd> bla &nbsp; <kbd>↑</kbd><kbd>↓</kbd> bytt kasse &nbsp; hold <kbd>F</kbd> for å ta med hjem</p>
+      <p class="bk-hint"><kbd>←</kbd><kbd>→</kbd> bla &nbsp; <kbd>↑</kbd><kbd>↓</kbd> bytt kasse &nbsp; <kbd>Enter</kbd> spill &nbsp; hold <kbd>F</kbd> for å ta med hjem</p>
     </div>
     <div class="bk-empty" hidden><p>Butikken er tom akkurat nå. Kom tilbake litt senere!</p></div>`;
   const rack = shop.querySelector<HTMLElement>(".bk-rack")!;
