@@ -900,10 +900,12 @@ const longDay = (iso: string) => { const d = new Date(iso); return `${d.getDate(
 /**
  * A record's story on its page: where and when she found it. "Funnet 4. desember på Topplista",
  * "… i Bubblegum Pop", "… i kassa med Sigrid", "Funnet i søk", "På veggen din siden 2. desember"
- * (a pin with no place), "På veggen din fra før" (from before there were stories).
+ * (a pin with no place, or from before there were stories), "På veggen din fra før" (no day known).
  */
 export function storyLine(f: Found | null | undefined): { text: string; found: boolean } {
-  if (!f || !f.known) return { text: "På veggen din fra før", found: false };
+  if (!f || !Number.isFinite(Date.parse(f.at))) return { text: "På veggen din fra før", found: false };
+  // No story kept (pinned before there were stories): the pin's own day, which "Ny!" also reads.
+  if (!f.known) return { text: `På veggen din siden ${longDay(f.at)}`, found: false };
   const from = f.from?.trim() ?? "";
   if (from === "søk") return { text: "Funnet i søk", found: true };
   if (!from) return { text: `På veggen din siden ${longDay(f.at)}`, found: false };
