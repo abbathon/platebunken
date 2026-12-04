@@ -332,3 +332,32 @@ export function admit(db: DatabaseSync, profileId: string, uri: string): void {
   const a = memo.get(profileId)?.get(uri);
   if (a) upsertAlbum(db, a);
 }
+
+/**
+ * "Mer fra <artist>" on a record's page: the artist of an album this profile may see, made
+ * known to her like an artist her search showed, so `artistAlbums` will list it. The album is
+ * one she was shown (a search, Topplista, a playlist row) or one the store has that her gate
+ * lets her play (her wall, what she played); anything else is null and MA is not asked. The
+ * album is asked for whole through the shared lookup (albumLookup.ts), which already has it
+ * for anything on a row. A blocked artist, or one MA names without an id, is null.
+ */
+export async function albumArtist(
+  db: DatabaseSync,
+  client: Client,
+  lookup: { get(client: Client, uri: string): Promise<Album | null> },
+  profileId: string,
+  policy: GatePolicy,
+  albumUri: string,
+): Promise<{ uri: string; name: string } | null> {
+  if (!albumUri || policy.gate === "approval") return null;
+  const blocks = blockList(db);
+  const shown = memo.get(profileId)?.has(albumUri) ?? false;
+  if (!shown && !policy.mayPlay(getAlbum(db, albumUri), blocks)) return null;
+  const album = await lookup.get(client, albumUri);
+  const a = album?.artists?.[0];
+  if (!a?.name || !a.item_id || blocks.isBlocked({ artist: a.name, title: "" })) return null;
+  const provider = /^([a-z0-9_-]+):\/\/artist\//.exec(a.uri ?? "")?.[1] ?? album!.provider ?? "library";
+  const uri = a.uri || `${provider}://artist/${a.item_id}`;
+  keep(artistMemo, profileId, uri, { itemId: a.item_id, provider, name: a.name });
+  return { uri, name: a.name };
+}

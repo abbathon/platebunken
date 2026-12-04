@@ -1,0 +1,267 @@
+/**
+ * "Spillelister" on her wall and "Mer fra <artist>" on a record's page, through the real routes
+ * (herRoutes.ts, playlists.ts, albumLookup.ts) and a fake Music Assistant.
+ *
+ *   node --test src/server/
+ *
+ * The contracts: her brother's kiosk gets nothing and MA is not asked; nothing explicit or
+ * blocked leaves the server (the tests read the raw bytes); a row is its albums once each in
+ * the playlist's order; she may play and pin exactly what a row showed; MA is asked for an
+ * album once, whichever list needs it; a playlist that fails is an empty row beside the others.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import type { Album, Track } from "../ma/types.ts";
+
+const pub = mkdtempSync(join(tmpdir(), "platebunken-playlists-"));
+writeFileSync(join(pub, "index.html"), "<!doctype html><title>crate</title>");
+writeFileSync(join(pub, "her.html"), "<!doctype html><title>veggen</title>");
+test.after(() => rmSync(pub, { recursive: true, force: true }));
+process.env.PUBLIC_DIR = pub;
+delete process.env.MA_HOST;
+delete process.env.MA_TOKEN;
+
+const { openStore } = await import("../store/db.ts");
+const crateStore = await import("../store/crate.ts");
+const { createProfile } = await import("../store/profiles.ts");
+const { block } = await import("../store/blocks.ts");
+const { setChartPlaylist } = await import("../store/chart.ts");
+const { setWallPlaylists } = await import("../store/playlists.ts");
+const { createApp } = await import("./app.ts");
+const { forgetSearches } = await import("./openSearch.ts");
+const { createChartSource, CHART_TTL_MS } = await import("./chart.ts");
+const { createPlaylistSource, PLAYLIST_TTL_MS, PLAYLIST_RETRY_MS, ROW_ALBUMS } = await import("./playlists.ts");
+const { createAlbumLookup } = await import("./albumLookup.ts");
+const { MaTimeout } = await import("../ma/client.ts");
+const { config } = await import("./config.ts");
+
+const KID = config.profile.id;
+const SIS = "child_b";
+
+const image = { type: "thumb", path: "x", provider: "qobuz", remotely_accessible: true, proxy_id: "p" };
+const maAlbum = (n: number, explicit: boolean | null): Album => ({
+  item_id: String(n), provider: "qobuz", uri: `qobuz://album/${n}`, name: `Title${n}x`, version: "",
+  artists: [{ item_id: `a${n}`, name: `Artist${n}x`, uri: `qobuz://artist/a${n}` }],
+  metadata: { images: [image], explicit, genres: ["Rock"] },
+});
+const maTrack = (id: string, albumN: number, explicit: boolean | null = false, artists = [`Artist${albumN}x`]): Track => ({
+  item_id: id, uri: `qobuz://track/${id}`, name: `Song${id}x`, track_number: 2, duration: 180,
+  artists: artists.map((a, i) => ({ item_id: `ta${id}${i}`, name: a })),
+  album: { item_id: String(albumN), name: `Title${albumN}x`, uri: `qobuz://album/${albumN}` },
+  metadata: { explicit },
+});
+
+/**
+ * Playlist 101 "Lista Enx": albums 1, 1 again, 2 (explicit album), 3, 5 (blocked artist), 4,
+ * a song featuring the blocked artist on album 6, an explicit song on album 7, and album 3 again.
+ * Shown: 1, 3, 4. Playlist 202 "Lista Tox": albums 3 and 8. Playlist 303 fails.
+ */
+const LISTS: Record<string, { name: string; tracks: Track[] }> = {
+  "101": { name: "Lista Enx", tracks: [maTrack("1", 1), maTrack("1b", 1), maTrack("2", 2), maTrack("3", 3), maTrack("5", 5), maTrack("4", 4),
+    maTrack("6", 6, false, ["Artist6x", "Artist5x"]), maTrack("7", 7, true), maTrack("3b", 3)] },
+  "202": { name: "Lista Tox", tracks: [maTrack("3c", 3), maTrack("8", 8)] },
+};
+
+interface FakeMa { calls: { cmd: string; args: Record<string, unknown> }[]; away: boolean; broken: Set<string>; hang: boolean }
+
+async function serve(t: { after: (fn: () => void) => void }) {
+  forgetSearches();
+  const db = openStore(":memory:");
+  crateStore.ensureProfile(db, KID, "child A");
+  createProfile(db, { id: SIS, label: "child B", gate: "open-with-review", text: true, search: true });
+  block(db, { kind: "artist", artist: "Artist5x", title: null, uri: null });
+  const ma: FakeMa = { calls: [], away: false, broken: new Set(), hang: false };
+  const client = {
+    async command<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+      ma.calls.push({ cmd, args });
+      if (ma.hang) throw new MaTimeout(`Timed out: ${cmd}`);
+      if (cmd === "music/item_by_uri") {
+        const [, kind, id] = /^qobuz:\/\/(\w+)\/(.+)$/.exec(String(args.uri))!;
+        if (kind === "playlist") {
+          if (!LISTS[id]) throw new Error("not found");
+          return { uri: args.uri, name: LISTS[id].name } as T;
+        }
+        const n = Number(id);
+        if (n === 9) throw new Error("not found");
+        return maAlbum(n, n === 2 ? true : n === 4 ? null : false) as T;
+      }
+      if (cmd === "music/playlists/playlist_tracks") {
+        const id = String(args.item_id);
+        if (ma.broken.has(id) || !LISTS[id]) throw new Error("provider error");
+        return LISTS[id].tracks as T;
+      }
+      if (cmd === "music/artists/artist_albums") return [maAlbum(40, false), maAlbum(41, true)] as T;
+      throw new Error(`unexpected ${cmd}`);
+    },
+    queue: () => undefined,
+  };
+  const clock = { now: 1_000_000 };
+  const albums = createAlbumLookup({ clock: () => clock.now });
+  const chart = createChartSource(CHART_TTL_MS, () => clock.now, albums);
+  const playlists = createPlaylistSource(albums, { clock: () => clock.now });
+  const server: Server = createServer(createApp(db, { ma: async () => { if (ma.away) throw new Error("away"); return client; }, chart, playlists, albums } as never));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const call = async (path: string, opts: { body?: unknown; profile?: string } = {}) => {
+    const headers: Record<string, string> = {};
+    if (opts.body !== undefined) headers["content-type"] = "application/json";
+    if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
+    const r = await fetch(base + path, { method: opts.body !== undefined ? "POST" : "GET", headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
+    const text = await r.text();
+    return { status: r.status, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })() };
+  };
+  const asked = (cmd: string, uri?: string) => ma.calls.filter((c) => c.cmd === cmd && (uri === undefined || c.args.uri === uri));
+  return { db, ma, call, clock, asked };
+}
+
+type Row = { uri: string; name: string; items: { uri: string; title: string; artist: string; pinned: boolean; cover: { sm: string } | null }[] };
+const rows = (r: { json: { rows: Row[] } }) => r.json.rows;
+const shape = (r: { json: { rows: Row[] } }) => rows(r).map((x) => [x.name, x.items.map((a) => a.uri.split("/").pop()).join(",")]);
+
+test("her brother's kiosk has no playlists: 403, and Music Assistant is not asked", async (t) => {
+  const { db, ma, call } = await serve(t);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/101"]);
+  for (const profile of [KID, undefined]) {
+    const r = await call("/api/playlists", { profile });
+    assert.equal(r.status, 403);
+    assert.ok(!r.text.includes("album/"));
+  }
+  assert.equal(ma.calls.length, 0);
+});
+
+test("no playlists chosen: no rows, and MA is not asked", async (t) => {
+  const { ma, call } = await serve(t);
+  const r = await call("/api/playlists", { profile: SIS });
+  assert.deepEqual(r.json, { rows: [] });
+  assert.equal(ma.calls.length, 0);
+});
+
+test("a row per playlist, in the parent's order, named by MA: albums once each, in playlist order, through her gate", async (t) => {
+  const { db, call, asked } = await serve(t);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/202", "qobuz://playlist/101"]);
+  const r = await call("/api/playlists", { profile: SIS });
+  assert.equal(r.status, 200);
+  assert.deepEqual(shape(r), [["Lista Tox", "3,8"], ["Lista Enx", "1,3,4"]]);
+  assert.deepEqual(rows(r).map((x) => x.uri), ["qobuz://playlist/202", "qobuz://playlist/101"]);
+  const one = rows(r)[1].items[0];
+  assert.deepEqual({ title: one.title, artist: one.artist, pinned: one.pinned }, { title: "Title1x", artist: "Artist1x", pinned: false });
+  assert.match(one.cover!.sm, /imageproxy/);
+  // Explicit album 2, blocked Artist5x (as the artist, and as a guest on album 6), the explicit song on album 7.
+  for (const gone of ["album/2", "Title2x", "album/5", "Artist5x", "album/6", "album/7", "Song", "track/"]) assert.ok(!r.text.includes(gone), `${gone} left the server`);
+  assert.deepEqual(asked("music/playlists/playlist_tracks").map((c) => c.args), [
+    { item_id: "202", provider_instance_id_or_domain: "qobuz" }, { item_id: "101", provider_instance_id_or_domain: "qobuz" }]);
+  // Album 3 is on both playlists and was asked for once.
+  assert.equal(asked("music/item_by_uri", "qobuz://album/3").length, 1);
+  assert.equal(asked("player_queues/play_media").length, 0, "only read-only commands");
+});
+
+test("she may play and pin exactly what a row showed, and nothing else", async (t) => {
+  const { db, call } = await serve(t);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/101"]);
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "qobuz://album/1", step: 3, steps: 7 } })).status, 403, "not before it was shown");
+  await call("/api/playlists", { profile: SIS });
+  // No speaker is configured here, so a play that passes the gate is a 503 and a refused one a 403.
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "qobuz://album/1", step: 3, steps: 7 } })).status, 503);
+  for (const n of [2, 5, 6, 7]) {
+    assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: `qobuz://album/${n}`, step: 3, steps: 7 } })).status, 403, `album ${n}`);
+    assert.equal((await call("/api/pin", { profile: SIS, body: { uri: `qobuz://album/${n}` } })).status, 403, `album ${n}`);
+  }
+  assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "qobuz://playlist/101", step: 3, steps: 7 } })).status, 403, "the playlist itself is not hers to start");
+  assert.equal((await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/4" } })).status, 200);
+  assert.equal(rows(await call("/api/playlists", { profile: SIS }))[0].items[2].pinned, true);
+  assert.equal((await call("/api/speaker/play", { profile: KID, body: { uri: "qobuz://album/1", step: 3, steps: 7 } })).status, 403, "his kiosk cannot start it");
+});
+
+test("a playlist that fails is an empty row, and the others are whole", async (t) => {
+  const { db, ma, call } = await serve(t);
+  ma.broken.add("101");
+  setWallPlaylists(db, SIS, ["qobuz://playlist/101", "qobuz://playlist/303", "qobuz://playlist/202"]);
+  const r = await call("/api/playlists", { profile: SIS });
+  assert.equal(r.status, 200);
+  assert.deepEqual(shape(r), [["", ""], ["", ""], ["Lista Tox", "3,8"]]);
+});
+
+test("kept three hours; an album is asked for once whichever list needs it; the last good row stays when MA cannot say", async (t) => {
+  const { db, ma, call, clock, asked } = await serve(t);
+  // Topplista and a row from the same playlist: one lookup per album between them.
+  setChartPlaylist(db, SIS, "qobuz://playlist/101");
+  setWallPlaylists(db, SIS, ["qobuz://playlist/101", "qobuz://playlist/202"]);
+  await call("/api/chart", { profile: SIS });
+  const afterChart = asked("music/item_by_uri").length;
+  await call("/api/playlists", { profile: SIS });
+  const albumLookups = () => asked("music/item_by_uri").filter((c) => String(c.args.uri).includes("/album/")).length;
+  assert.equal(albumLookups(), 8, "albums 1–8, each once, for the chart and both rows");
+  assert.equal(asked("music/item_by_uri").length - afterChart, 2 + 1, "the rows added two names and album 8");
+
+  // A second load asks nothing.
+  const before = ma.calls.length;
+  await call("/api/playlists", { profile: SIS });
+  assert.equal(ma.calls.length, before);
+
+  // A parent blocks an artist: judged again on every request, without MA.
+  block(db, { kind: "artist", artist: "Artist3x", title: null, uri: null });
+  assert.deepEqual(shape(await call("/api/playlists", { profile: SIS })), [["Lista Enx", "1,4"], ["Lista Tox", "8"]]);
+  assert.equal(ma.calls.length, before);
+
+  // Three hours on: the playlists are read again, the albums are not.
+  clock.now += PLAYLIST_TTL_MS + 1;
+  await call("/api/playlists", { profile: SIS });
+  assert.equal(asked("music/playlists/playlist_tracks").length, 1 + 2 + 2);
+  assert.equal(albumLookups(), 8);
+
+  // MA hangs: the rows stay as they were, and the refresh stops at the first timeout.
+  clock.now += PLAYLIST_TTL_MS + 1;
+  ma.hang = true;
+  const hungFrom = ma.calls.length;
+  assert.deepEqual(shape(await call("/api/playlists", { profile: SIS })), [["Lista Enx", "1,4"], ["Lista Tox", "8"]]);
+  assert.equal(ma.calls.length - hungFrom, 1, "one command into a hung MA, not one per playlist");
+  // And it is not asked again on every load until the retry.
+  await call("/api/playlists", { profile: SIS });
+  assert.equal(ma.calls.length - hungFrom, 1);
+  ma.hang = false;
+  clock.now += PLAYLIST_RETRY_MS + 1;
+  await call("/api/playlists", { profile: SIS });
+  assert.ok(ma.calls.length - hungFrom > 1, "asked again at the retry");
+});
+
+test("at most 24 sleeves on a row", async (t) => {
+  const { db, call } = await serve(t);
+  LISTS["404"] = { name: "Mange", tracks: Array.from({ length: 40 }, (_, i) => maTrack(`m${i}`, 100 + i)) };
+  t.after(() => { delete LISTS["404"]; });
+  setWallPlaylists(db, SIS, ["qobuz://playlist/404"]);
+  assert.equal(rows(await call("/api/playlists", { profile: SIS }))[0].items.length, ROW_ALBUMS);
+});
+
+test("Mer fra: the artist of a record she may see, listed through her gate", async (t) => {
+  const { db, call, asked } = await serve(t);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/101"]);
+  // Not shown and not on her wall: nothing, and MA is not asked.
+  const none = await call("/api/search/artist?album=" + encodeURIComponent("qobuz://album/1"), { profile: SIS });
+  assert.deepEqual(none.json, { artist: null, results: [] });
+  assert.equal(asked("music/artists/artist_albums").length, 0);
+  await call("/api/playlists", { profile: SIS });
+  const before = asked("music/item_by_uri").length;
+  const r = await call("/api/search/artist?album=" + encodeURIComponent("qobuz://album/1"), { profile: SIS });
+  assert.deepEqual(r.json.artist, { uri: "qobuz://artist/a1", name: "Artist1x" });
+  assert.deepEqual(r.json.results.map((a: { uri: string }) => a.uri), ["qobuz://album/40"], "the explicit one is dropped");
+  assert.equal(asked("music/item_by_uri").length, before, "the album was kept from the row");
+  assert.deepEqual(asked("music/artists/artist_albums")[0].args, { item_id: "a1", provider_instance_id_or_domain: "qobuz" });
+  // The artist is now hers to list by uri too, as from a search.
+  assert.equal((await call("/api/search/artist?uri=" + encodeURIComponent("qobuz://artist/a1"), { profile: SIS })).json.results.length, 1);
+  // A record on her wall works the same; an explicit one in the store does not.
+  crateStore.upsertAlbum(db, crateStore.fromMassAlbum(maAlbum(11, false)));
+  assert.equal((await call("/api/search/artist?album=" + encodeURIComponent("qobuz://album/11"), { profile: SIS })).json.artist.name, "Artist11x");
+  crateStore.upsertAlbum(db, crateStore.fromMassAlbum(maAlbum(2, true)));
+  assert.equal((await call("/api/search/artist?album=" + encodeURIComponent("qobuz://album/2"), { profile: SIS })).json.artist, null);
+  // A blocked artist is not offered.
+  block(db, { kind: "artist", artist: "Artist11x", title: null, uri: null });
+  assert.equal((await call("/api/search/artist?album=" + encodeURIComponent("qobuz://album/11"), { profile: SIS })).json.artist, null);
+  // His kiosk: 403.
+  assert.equal((await call("/api/search/artist?album=" + encodeURIComponent("qobuz://album/1"), { profile: KID })).status, 403);
+});
