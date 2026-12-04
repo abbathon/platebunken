@@ -6,6 +6,58 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased: v0.9.19
+
+Not tagged yet. Do not deploy.
+
+- **Routine: yes**, by the rule (no compose, `.env` or schema change). Two things to say in the
+  request, both about Home Assistant's broker and neither about the server's host:
+  - the server publishes to, and subscribes on, MQTT topics it did not use before (below). If
+    the broker limits `platebunken-mqtt` by topic, it needs read and write on `platebunken/#`
+    (today it needs at least `platebunken/+/alarm/#` and `platebunken/status`). With a narrower
+    list the new entities stay unknown and the boot log says
+    `[mqtt] the broker refused a subscription (check the user's ACL)`; the alarm clock is not
+    affected.
+  - Home Assistant fetches the cover image itself, from Music Assistant, at the address the
+    server uses (`MA_HOST`:`MA_PORT`). If that name does not resolve from Home Assistant, the
+    image entity stays empty and everything else works.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none (everything is
+  read from tables and settings that exist; the kiosk reports are in memory, as before).
+- **Music Assistant:** no new command. The two sleep-timer buttons call what the moon on her
+  wall calls (`players/cmd/volume_set` and `players/cmd/pause` at the end of a running timer,
+  as today). Nothing in this release can start playback.
+- **What changes on the broker** (all retained, published only on change):
+  - `homeassistant/device/platebunken_<profile>/config`: the same topic, more components (9
+    before; now 24, and 28 for a wall). `homeassistant/device/platebunken_server/config`: one
+    more component. The existing entities keep their `unique_id`, so nothing is renamed.
+  - new state topics: `platebunken/<profile>/room/state`, `platebunken/<profile>/kiosk/state`,
+    `platebunken/<profile>/played/state`, `platebunken/<profile>/played/cover` (a URL, only
+    once something has been played) and `platebunken/server/review`.
+  - new subscription: `platebunken/+/sleep/set/+` (`start` and `cancel`, payload `PRESS`),
+    acted on only for a profile whose kiosk has the sleep timer.
+- **New entities** (names; Home Assistant makes the entity id from the device's name and these):
+  - per profile: sensor Maks volum, Sist spilt, Spilt i dag; image Sist spilt omslag;
+    binary_sensor Kiosk, Kiosk strøm, Kiosk lader, Kiosk trenger omstart; sensor Kiosk batteri,
+    Kiosk batterihelse, Kiosk sist meldt, Kiosk sist oppdatert, Kiosk ventende oppdateringer,
+    Kiosk siste frys, Kiosk frys siste 7 dager.
+  - for a wall also: sensor Sovetimer, Sovetimer slutter; button Start sovetimer, Avbryt
+    sovetimer.
+  - on the server's device: sensor Venter på godkjenning.
+- **After the deploy, without a sound** (do not press Start sovetimer while a child listens:
+  it makes the record that is on the last one):
+  - the boot log says `ha  the alarm, rooms and kiosks over MQTT` (the words changed), then
+    `[mqtt] connected to …`, and no `refused a subscription`.
+  - in HA → MQTT, each profile's device has the new entities; `Venter på godkjenning` shows
+    the number the boot log's `… in the review queue` and `/metrics` say; `Maks volum` shows each room's ceiling.
+  - the kiosk entities are unknown until each kiosk's next report, at most 15 minutes. After
+    that `Kiosk` is on and `Kiosk sist meldt` is recent.
+  - `Sist spilt` shows the last record from the play log at once (no play needed), and the
+    image shows its cover. An empty image with a filled `Sist spilt`: see the second point at
+    the top.
+- **Rollback:** the previous tag. The retained messages on the new topics stay on the broker
+  and harm nothing; the new entities then show as unavailable or stale and can be deleted in
+  Home Assistant. To clear a topic, publish an empty retained message to it.
+
 ## v0.9.18
 
 Tagged 2026-12-03.
