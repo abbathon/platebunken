@@ -26,7 +26,12 @@
  *                                             the places (10 at most) as attributes
  *   sensor         Spillelister               how many playlist rows her wall draws, each row's
  *                                             name, uri and first albums as attributes
- *                                             (These two only for a wall, as the sleep timer.
+ *   sensor         Samlekort                  how many cards her wall makes (an artist each), each
+ *                                             card's number, artist, records owned of its set,
+ *                                             and whether it is full, as attributes
+ *   sensor         Min topp 10                "Title — Artist" of her own number 1, her ten
+ *                                             places as attributes
+ *                                             (These four only for a wall, as the sleep timer.
  *                                             Both are what her page is shown, through her
  *                                             gate, read from the server's kept lists: HA never
  *                                             makes Music Assistant be asked anything.)
@@ -64,6 +69,8 @@ export const topics = (profileId: string) => {
     sleepSet: `${root}/sleep/set`,
     chart: `${root}/chart/state`,
     playlists: `${root}/playlists/state`,
+    cards: `${root}/cards/state`,
+    top10: `${root}/top10/state`,
   };
 };
 
@@ -123,6 +130,8 @@ export function profileComponents(id: string, profileId: string, opts: { sleep: 
     ...(opts.lists ? [
       c("chart", "sensor", "Topplista", { state_topic: t.chart, value_template: "{{ value_json.top }}", json_attributes_topic: t.chart, icon: "mdi:trophy-outline" }),
       c("playlists", "sensor", "Spillelister", { state_topic: t.playlists, value_template: "{{ value_json.count }}", json_attributes_topic: t.playlists, icon: "mdi:playlist-music" }),
+      c("cards", "sensor", "Samlekort", { state_topic: t.cards, value_template: "{{ value_json.count }}", json_attributes_topic: t.cards, unit_of_measurement: "kort", state_class: "measurement", icon: "mdi:cards-outline" }),
+      c("top10", "sensor", "Min topp 10", { state_topic: t.top10, value_template: "{{ value_json.top }}", json_attributes_topic: t.top10, icon: "mdi:podium-gold" }),
     ] : []),
   ];
 }
@@ -274,4 +283,29 @@ export function playlistsHaState(rows: readonly { uri: string; name: string; ite
     count: drawn.length,
     rows: drawn.map((r) => ({ name: short(r.name), uri: r.uri, albums: r.items.slice(0, HA_ROW_ALBUMS).map((a) => ({ title: short(a.title), artist: short(a.artist) })) })),
   });
+}
+
+/** Cards that ride along as attributes, and the length of a name there: the worst case stays near 4 KB. */
+export const HA_CARDS_MAX = 40;
+const HA_NAME_MAX = 40;
+
+/**
+ * Samlekort as her binder shows it: how many cards, each card's number, artist, records owned
+ * of its set and the set's size (null while the set is not known), how many are full, and the
+ * newest card. From the kept sets only: HA never makes Music Assistant be asked.
+ */
+export function cardsHaState(cards: readonly { nr: number; artist: string; at: string; have: number; total: number | null; full: boolean }[]): string {
+  const newest = cards.reduce<(typeof cards)[number] | null>((a, b) => (!a || b.at > a.at || (b.at === a.at && b.nr > a.nr) ? b : a), null);
+  return JSON.stringify({
+    count: cards.length,
+    full_sets: cards.filter((c) => c.full).length,
+    newest: newest ? { artist: short(newest.artist, HA_NAME_MAX), at: newest.at } : null,
+    cards: cards.slice(0, HA_CARDS_MAX).map((c) => ({ nr: c.nr, artist: short(c.artist, HA_NAME_MAX), owned: c.have, total: c.total, full: c.full })),
+  });
+}
+
+/** "Min topp 10": her number 1 as Title — Artist (unknown when the list is empty), and every place. */
+export function top10HaState(items: readonly { title: string; artist: string }[]): string {
+  const list = items.slice(0, 10).map((a, i) => ({ place: i + 1, title: short(a.title), artist: short(a.artist) }));
+  return JSON.stringify({ top: list.length ? named(list[0].title, list[0].artist) : null, items: list });
 }

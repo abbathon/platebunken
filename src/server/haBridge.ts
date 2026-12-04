@@ -35,7 +35,7 @@ import type { AlarmRunner, AlarmView } from "./alarmRunner.ts";
 import { ceilingFor } from "./ceiling.ts";
 import { config } from "./config.ts";
 import {
-  REVIEW_TOPIC, chartHaState, kioskFor, playlistsHaState, kioskState, parseSleepCommand, playedState, playedToday, profileComponents,
+  REVIEW_TOPIC, cardsHaState, top10HaState, chartHaState, kioskFor, playlistsHaState, kioskState, parseSleepCommand, playedState, playedToday, profileComponents,
   reviewComponent, reviewState, roomState, topics,
 } from "./haEntities.ts";
 import { homeFor } from "./home.ts";
@@ -43,6 +43,8 @@ import { machinesNow } from "./machine.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
 import { chartFor, type ChartSource } from "./chart.ts";
 import { playlistRowsFor, type PlaylistSource } from "./playlists.ts";
+import { cardsFor, type CardSets } from "./cards.ts";
+import { top10 } from "../store/top10.ts";
 import { policyFor } from "./gate.ts";
 import { chartPlaylist } from "../store/chart.ts";
 import { wallPlaylists } from "../store/playlists.ts";
@@ -188,7 +190,7 @@ export interface HaHouse {
    * The lists on her wall as the server keeps them (chart.ts, playlists.ts). Only ever peeked
    * at: HA never makes Music Assistant be asked. Absent: no Topplista or Spillelister entities.
    */
-  walls?: { chart: ChartSource; playlists: PlaylistSource };
+  walls?: { chart: ChartSource; playlists: PlaylistSource; cards?: Pick<CardSets, "peek"> };
 }
 
 /** How often the wall's lists are judged again for HA: they change a few times a day. */
@@ -198,13 +200,17 @@ const LISTS_EVERY_MS = 60_000;
  * Topplista and Spillelister for one wall, exactly as her page is shown them: the kept lists,
  * through her gate, judged now. Reads the store and memory only.
  */
-export async function wallListStates(db: DatabaseSync, p: Profile, walls: NonNullable<HaHouse["walls"]>): Promise<{ chart: string; playlists: string }> {
+export async function wallListStates(db: DatabaseSync, p: Profile, walls: NonNullable<HaHouse["walls"]>): Promise<{ chart: string; playlists: string; cards: string; top10: string }> {
   const policy = policyFor(p.gate, p.explicitFilter);
   const pinned = new Set(crateAlphabetical(db, p.id).map((a) => a.uri));
   const chart = await chartFor(db, p.id, policy, walls.chart.peek(chartPlaylist(db, p.id)), pinned);
   const uris = wallPlaylists(db, p.id);
   const rows = await playlistRowsFor(db, p.id, policy, uris, walls.playlists.peek(uris), pinned);
-  return { chart: chartHaState(chart), playlists: playlistsHaState(rows) };
+  // Samlekort from the kept sets only (`peek`): nothing is started for HA.
+  const cards = cardsFor(db, p, walls.cards ?? { peek: () => undefined }).cards;
+  const byUri = new Map(crateAlphabetical(db, p.id).map((a) => [a.uri, a]));
+  const mine = top10(db, p.id).map((u) => byUri.get(u)).filter((a): a is NonNullable<typeof a> => !!a);
+  return { chart: chartHaState(chart), playlists: playlistsHaState(rows), cards: cardsHaState(cards), top10: top10HaState(mine) };
 }
 
 export interface HaBridge {
@@ -249,7 +255,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     if (played.last?.cover) put(t.cover, played.last.cover);
     if (house.walls && hasSleepTimer(p) && !(now - (listsAt.get(p.id) ?? -Infinity) < LISTS_EVERY_MS)) {
       listsAt.set(p.id, now);
-      void wallListStates(db, p, house.walls).then((s) => { if (!mqtt.connected) return; put(t.chart, s.chart); put(t.playlists, s.playlists); })
+      void wallListStates(db, p, house.walls).then((s) => { if (!mqtt.connected) return; put(t.chart, s.chart); put(t.playlists, s.playlists); put(t.cards, s.cards); put(t.top10, s.top10); })
         .catch((e) => log(`${p.id} lists: ${(e as Error).message}`));
     }
   }
