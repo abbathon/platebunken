@@ -1365,3 +1365,43 @@ kbd {
 .vg-wakeset__name { max-width: 100%; font: 600 16px/1.2 Lexend, sans-serif; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .vg-wakeset__src[aria-checked="true"] .vg-wakeset__art { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ink); }
 .vg-wakeset__src[aria-checked="true"] .vg-wakeset__name { font-weight: 800; }
+
+/* ── record pages show their songs (0.9.24) ───────────────────────── */
+/* A record's page and the now sheet: the head, the play row, then the songs, which take the
+   room that is left and scroll inside it; what she can do with the record waits under them. */
+.vg-sheet__main--record { display: flex; flex-direction: column; max-height: calc(100vh - 200px); }
+.vg-sheet__main--record > * { flex: none; }
+.vg-sheet__main--record > .vg-tracks { flex: 1 1 auto; min-height: 132px; margin-top: 22px; }
+.vg-sheet__main--record > .vg-acts:first-of-type { margin-top: 18px; }
+.vg-tracks--wait { margin: 22px 0 0; padding-top: 14px; font: 500 17px/1.3 Lexend, sans-serif; color: var(--ink-2); animation: breathe 1.4s ease-in-out infinite; }
+.vg-sheet__play { --kbd: rgb(255 255 255 / .16); }
+.vg-sheet__play kbd { margin-left: 4px; }
+:root[data-lys="kveld"] .vg-sheet__play { --kbd: rgb(0 0 0 / .14); }
+.vg-sheet__owned { display: inline-flex; align-items: center; gap: 8px; margin: 0; font: 600 17px/1 Lexend, sans-serif; color: var(--pinned, var(--ink-2)); }
+.vg-sheet__owned svg { width: 22px; height: 22px; fill: currentColor; }
+.vg-sheet__ctl .vg-act--go { height: 56px; padding: 0 22px; font: 700 18px/1 Lexend, sans-serif; }
+/* Over Platebutikken: above the shop, and Esc goes back to it. */
+.vg-sheet-host--shop .vg-scrim { z-index: 104; }
+.vg-sheet-host--shop .vg-sheet { z-index: 105; }
+
+/* The record's label: Singel, EP, LP, Samling. Small, the same everywhere. */
+.vg-kind {
+  display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; flex: none;
+  font: 700 12px/1 Lexend, sans-serif; letter-spacing: .03em; white-space: nowrap;
+  background: color-mix(in oklab, var(--ink) 12%, transparent); color: var(--ink);
+}
+/* On a sleeve: a tab in the top left corner, out of the way of "Ny!" and the playing mark. */
+.vg-kind--sleeve, .vg-kind--small {
+  position: absolute; left: 6px; top: 6px; z-index: 2; pointer-events: none;
+  background: rgb(14 12 18 / .74); color: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3);
+}
+.vg-kind--small { left: 4px; top: 4px; height: 18px; padding: 0 6px; font-size: 11px; border-radius: 5px; }
+.vg-recent__art { position: relative; }
+.vg-top10__by { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vg-top10__by > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vg-top10__by .vg-kind { height: 18px; padding: 0 6px; font-size: 11px; border-radius: 5px; color: var(--ink); }
+/* A record's page: the sleeve, its story and what she can do with it on the left. */
+.vg-sheet__side { min-width: 0; display: flex; flex-direction: column; max-height: calc(100vh - 200px); overflow-y: auto; scrollbar-width: none; padding: 6px; margin: -6px; }
+.vg-sheet__side > * { flex: none; }
+.vg-sheet__side > .bk-story { margin-top: 22px; }
+.vg-sheet__side > .vg-acts--shelves { margin-top: 18px; }
