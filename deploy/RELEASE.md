@@ -6,6 +6,48 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased: v0.9.25
+
+Not tagged yet.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (two read/write
+  routes for her profile, a CLI option, two HA entities, a title rule for record labels) and her
+  wall's page. Everything new is kept in `profile_setting` rows that already exist as a table:
+  `wall.onboarding`, `wall.starter` (her profile) and `ha.week` (each profile).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant:** no new kind of command. The starter pack reads what Topplista and her rows
+  already keep, or with a parent's shortlist one `music/item_by_uri` per record through the album
+  lookup's lane (kept a day). HA's Radio uses her play path (`players/cmd/volume_set`, then
+  `player_queues/play_media` for the station, or `players/cmd/pause` for "Av"), and names its
+  options from her shelf's last resolution (`music/item_by_uri` per station, at most once a
+  minute, only after the shelf changed). Ukens musikk reads the store only.
+- **Home Assistant / the broker** (retained, published on change):
+  - new entities (the device's name is the profile's label; likely ids):
+    - every profile: sensor **Ukens musikk**, `sensor.<profile slug>_ukens_musikk`
+      (state topic `platebunken/<profile>/week/state`, about 1–8 KB);
+    - her wall: select **Radio**, `select.<wall slug>_radio`
+      (state topic `platebunken/<profile>/radio/state`, options her stations and "Av").
+  - **new subscription: `platebunken/+/radio/set`** (payload: the option's text exactly). If the
+    broker limits `platebunken-mqtt` by topic it needs read on it (it already has
+    `platebunken/#` if set up as for v0.9.19); with a narrower list the boot log says
+    `[mqtt] the broker refused a subscription` and Radio does nothing.
+  - **Choosing a station in HA plays music in her room.** Do not test Radio as a check.
+- **For the parent (optional):** `pb profile <wall id> --starter add qobuz://album/<id>` to choose
+  the pack's records (up to 16); with none it offers Topplista's and her rows' first LPs.
+- **After the deploy, without a sound:**
+  - `GET /api/onboarding` with her profile: `{"ok":true,"shopSeen":false,"starter":true}` (until
+    she has been in the shop); with her brother's: 403.
+  - `GET /api/starter` with her profile: `offer` true and up to 12 records, none on her wall,
+    none explicit. Do not POST it: that pins records to her wall.
+  - in HA → MQTT, both devices have Ukens musikk with a number and `last_week`; her device has
+    Radio with her stations and "Av", showing "Av" while nothing of the radio plays.
+  - `GET /api/cards`: no "Essential" or "Number Ones" in a set, no Super Deluxe twin of a
+    record she owns.
+  - kiosk-2 reloads: the invitation stands under Platebutikken. Do not press B on her behalf:
+    the round is hers once.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.24`, `docker compose up -d`. The new `profile_setting` rows
+  and retained topics stay and harm nothing; the two HA entities then show as unavailable.
+
 ## v0.9.24
 
 Tagged 2026-12-04.

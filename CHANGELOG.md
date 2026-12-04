@@ -5,6 +5,49 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.25] — 2026-12-04
+
+### Added
+- **Platebutikken's first visit.** Until she has been in, her wall shows "Platebutikken har
+  åpnet!" under the shop's door (which pulses), with "Trykk B"; a tap works too. The first time
+  the shop opens, a round of four steps lights one part of it at a time: flip the records (← →
+  or a swipe; the step moves on once she has tried), change crates (↑ ↓), hold to take home
+  (shown on the button, not done), Samlekort (a card filling). Neste is Enter or a tap; Esc skips.
+  Seen once per profile, kept on the server (profile_setting `wall.onboarding`), not per browser.
+- **Startpakken: "Velg 3 plater å starte med".** After the round, and on her wall as a tile while
+  she owns fewer than five records: up to twelve big sleeves, Enter or a tap chooses (numbered
+  1–3), a fourth is a gentle no, "Ta med hjem" at three. The three fly to her wall one after the
+  other. The server pins each through `/api/pin`'s own gate (explicit filter, block list) with
+  the story "Startpakken", and only records the pack showed her. Taken once, or put away twice
+  ("Ikke nå", Esc), it is not offered again. Routes `GET/POST /api/onboarding`,
+  `GET/POST /api/starter`, her profile only (403 for her brother's kiosk).
+- **`pb profile <id> --starter [list | add <uri> | remove <uri> | clear]`**: the parent's
+  shortlist for the pack (profile_setting `wall.starter`, at most 16 album uris). With none, the
+  pack is Topplista's first LPs and then her playlist rows', each once, never what she owns.
+- **Home Assistant: "Ukens musikk"** on every profile's device: records played this ISO week
+  (Monday 00:00 in Oslo, across the clock changes) as the state; plays, the five most played,
+  minutes heard (the listen log) and, for a wall, what she took home (with where from), new
+  cards and her top-10 number 1 and whether it changed, as attributes; last week's finished
+  summary as `last_week`, so Monday morning shows the week that ended. From the store only,
+  worked out at most once a minute, published retained on change.
+- **Home Assistant: "Radio"**, a select on her wall's device: her radio shelf's stations in her
+  wall's order, and "Av". A station plays on her own speaker through the play gate, at her room's
+  current level under its ceiling, in the play lane, as a tap on her wall does; "Av" pauses her
+  speaker only while one of her stations is what plays. The state is the station playing, else
+  "Av". The options follow `pb profile --shelf radio add|remove`.
+
+### Changed
+- **Compilations MA calls an album are Samling.** Qobuz through MA's full lookup calls "The
+  Essential Michael Jackson" and "Number Ones" albums. A title rule on top of MA's type
+  (greatest/biggest hits, best of, the essential(s), number ones, #1s, collection, anthology,
+  "Hits" at the end, "Singles" as the title) makes such an LP Samling everywhere, and keeps it out
+  of a card's set. Only an LP is overruled; a single keeps its label.
+- **Editions are one record in a card's set.** "Super Deluxe Edition", "25th Anniversary",
+  "Remastered 2009", "Expanded", "Special Edition" and the like are folded away, in brackets,
+  after a dash or in the title, so "Thriller 25 Super Deluxe Edition" is her "Thriller 25" and
+  "Bad 25th Anniversary" is "Bad". Her own copy stands in, else the shortest title. A bare number
+  stays: "Thriller 25" (the 2008 reissue) is not "Thriller".
+
 ## [0.9.24] — 2026-12-04
 
 ### Changed
