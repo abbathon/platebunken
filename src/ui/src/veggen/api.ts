@@ -253,7 +253,33 @@ export const next = () => post("/api/speaker/next");
 /** Ten seconds back (-10) or forward (10) in a story. The server refuses anything else. */
 export const seek = (by: -10 | 10) => post("/api/speaker/seek", { by });
 export const volume = (step: number) => post("/api/speaker/volume", { step, steps: VOLUME_STEPS });
-export const pin = (uri: string) => post("/api/pin", { uri });
+/**
+ * Hang a record on her wall. `from` is where she found it (a crate's name, or FROM_SEARCH), at
+ * most 40 characters; the server keeps it as the record's story (server store/found.ts).
+ */
+export const pin = (uri: string, from?: string) => post("/api/pin", from ? { uri, from: from.slice(0, 40) } : { uri });
+export const FROM_SEARCH = "søk";
+
+/** Where and when each record on her wall was found. `known` false: from before there were stories. */
+export interface Found { at: string; from: string | null; known: boolean }
+/** null = unreachable: the caller keeps what it had. */
+export const found = async () => (await get<{ items?: Record<string, Found> } | null>("/api/found", null))?.items ?? null;
+
+/** Samlekort (server/cards.ts): an artist on her wall, and the set to collect. */
+export interface CardAlbum extends SearchAlbum { owned: boolean }
+export interface Card { nr: number; artist: string; at: string; owned: string[]; set: CardAlbum[]; total: number | null; have: number; full: boolean }
+/** null = unreachable. `pending`: sets the server is still finding; ask again in a while. */
+export const cards = () => get<{ cards: Card[]; pending: number } | null>("/api/cards", null);
+
+/** "Min topp 10": her own chart, place 1 first. null = unreachable. */
+export const top10 = async () => (await get<{ uris?: string[] } | null>("/api/top10", null))?.uris ?? null;
+export async function setTop10(uris: string[]): Promise<string[] | null> {
+  try {
+    const r = await fetch("/api/top10", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uris }) });
+    const j = (await r.json().catch(() => null)) as { uris?: string[] } | null;
+    return Array.isArray(j?.uris) ? j!.uris! : null;
+  } catch { return null; }
+}
 /** Take a record down from her wall. Pinning it again hangs it back where it was, hearts and all. */
 export const unpin = (uri: string) => post("/api/unpin", { uri });
 /**

@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { ChartItem, PlaylistRow, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
+import type { Card, CardAlbum, Found, ChartItem, PlaylistRow, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note } from "./api.ts";
 import { IDLE } from "./api.ts";
 
 /**
@@ -832,3 +832,236 @@ export const moreFromName = (artist: string | null | undefined): string | null =
   const a = (artist ?? "").trim();
   return a && a !== "—" && !/^\[unknown\]$/i.test(a) ? a : null;
 };
+
+/* ── Platebutikken, Ta med hjem, Samlekort, Min topp 10 (0.9.22) ─────── */
+
+/** A sleeve in a crate in the shop: the record, its place on Topplista, the song a chart entry is. */
+export interface CrateItem { album: SearchAlbum; place?: number; from?: WallTrack; song?: string }
+export type CrateKind = "topp" | "liste" | "artist";
+export interface Crate { id: string; name: string; kind: CrateKind; items: CrateItem[] }
+
+export const TOPP_NAME = "Topplista";
+export const moreOfName = (artist: string) => `Mer av ${artist}`;
+
+/**
+ * The shop's crates, top down: "Mer av <artist>" when one is open, Topplista, then each
+ * playlist row a parent chose, under the row's own name. A crate with nothing in it is not
+ * drawn. A record is in a crate once (a chart can name two songs of one album: the first wins).
+ */
+export function shopCrates(chart: readonly ChartTile[], shelves: readonly PlaylistShelf[], artist?: { name: string; albums: readonly SearchAlbum[] } | null): Crate[] {
+  const once = (items: CrateItem[]) => { const seen = new Set<string>(); return items.filter((i) => !seen.has(i.album.uri) && !!seen.add(i.album.uri)); };
+  const out: Crate[] = [];
+  if (artist && artist.albums.length) out.push({ id: `artist:${artist.name}`, name: moreOfName(artist.name), kind: "artist", items: once(artist.albums.map((album) => ({ album }))) });
+  const top = once(chart.map((t) => ({ album: t.album, place: t.place, from: t.from, song: t.from ? t.title : undefined })));
+  if (top.length) out.push({ id: "topp", name: TOPP_NAME, kind: "topp", items: top });
+  for (const s of shelves) {
+    const items = once(s.tiles.map((t) => ({ album: t.album })));
+    if (items.length) out.push({ id: `pl:${s.uri}`, name: s.name, kind: "liste", items });
+  }
+  return out;
+}
+
+/** Where she was in the shop, kept across visits: the crate, and her place in each crate. */
+export interface ShopPlace { crate: string | null; at: Record<string, string> }
+export function parseShopPlace(raw: string | null): ShopPlace {
+  try {
+    const j = JSON.parse(raw ?? "null") as { crate?: unknown; at?: unknown } | null;
+    const at: Record<string, string> = {};
+    if (j?.at && typeof j.at === "object") for (const [k, v] of Object.entries(j.at)) if (typeof v === "string") at[k] = v;
+    return { crate: typeof j?.crate === "string" ? j.crate : null, at };
+  } catch { return { crate: null, at: {} }; }
+}
+/** The crate to open and the sleeve in it: the one she left, else the first; the record she left, else the first. */
+export function shopResume(crates: readonly Crate[], place: ShopPlace): { crate: number; index: number } {
+  const c = Math.max(0, crates.findIndex((x) => x.id === place.crate));
+  const items = crates[c]?.items ?? [];
+  return { crate: c, index: Math.max(0, items.findIndex((i) => i.album.uri === place.at[crates[c]?.id ?? ""])) };
+}
+
+/** Same record for "do I own it?": the same uri, or the same artist and title in another edition. */
+const recFold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s*[([{].*?[)\]}]\s*/g, " ").replace(/\s+[-–—]\s+.*$/, "").replace(/[^a-z0-9]+/g, " ").trim().replace(/^the /, "");
+export const artistFold = (s: string) => recFold(s);
+export function ownedOn(wall: readonly WallAlbum[], a: { uri: string; artist: string; title: string }): WallAlbum | null {
+  return wall.find((w) => w.uri === a.uri) ?? wall.find((w) => recFold(w.artist) === recFold(a.artist) && recFold(w.title) === recFold(a.title)) ?? null;
+}
+
+/** The label a pin carries from a crate: its name, as the story will say it. At most 40 characters. */
+export const crateFrom = (c: Pick<Crate, "name">): string => c.name.trim().slice(0, 40);
+
+/** "Ny!": pinned within the last week. */
+export const NY_DAYS = 7;
+export function isNy(f: Pick<Found, "at"> | null | undefined, now: Date): boolean {
+  if (!f) return false;
+  const t = Date.parse(f.at);
+  return Number.isFinite(t) && t <= now.getTime() + 60_000 && now.getTime() - t < NY_DAYS * 24 * 3600_000;
+}
+
+const longDay = (iso: string) => { const d = new Date(iso); return `${d.getDate()}. ${MONTHS[d.getMonth()]}`; };
+/**
+ * A record's story on its page: where and when she found it. "Funnet 4. desember på Topplista",
+ * "… i Bubblegum Pop", "… i kassa med Sigrid", "Funnet i søk", "På veggen din siden 2. desember"
+ * (a pin with no place), "På veggen din fra før" (from before there were stories).
+ */
+export function storyLine(f: Found | null | undefined): { text: string; found: boolean } {
+  if (!f || !f.known) return { text: "På veggen din fra før", found: false };
+  const from = f.from?.trim() ?? "";
+  if (from === "søk") return { text: "Funnet i søk", found: true };
+  if (!from) return { text: `På veggen din siden ${longDay(f.at)}`, found: false };
+  if (from === TOPP_NAME) return { text: `Funnet ${longDay(f.at)} på Topplista`, found: true };
+  const more = /^Mer av (.+)$/.exec(from);
+  return { text: `Funnet ${longDay(f.at)} ${more ? `i kassa med ${more[1]}` : `i ${from}`}`, found: true };
+}
+
+export const plater = (n: number) => `${n} ${n === 1 ? "plate" : "plater"}`;
+
+/* ── Samlekort ─────────────────────────────────────────────────────── */
+
+/** A card as the binder draws it: the server's card, made true to her wall this second (a pin a moment old counts). */
+export interface CardView { nr: number; artist: string; set: CardAlbum[]; total: number | null; have: number; full: boolean; mine: WallAlbum[] }
+export const CARD_SET_MAX = 12;
+
+export function cardViews(cards: readonly Card[] | null, wall: readonly WallAlbum[]): CardView[] {
+  const out: CardView[] = [];
+  const byArtist = new Map<string, WallAlbum[]>();
+  for (const a of wall) {
+    if (!a.artist || a.artist === "—") continue;
+    const k = recFold(a.artist);
+    byArtist.set(k, [...(byArtist.get(k) ?? []), a]);
+  }
+  const seen = new Set<string>();
+  for (const c of cards ?? []) {
+    const k = recFold(c.artist);
+    const mine = byArtist.get(k) ?? [];
+    if (!mine.length || seen.has(k)) continue; // taken down since: no card
+    seen.add(k);
+    out.push(viewOf(c.nr, c.artist, c.set, c.total !== null, mine));
+  }
+  // Artists the server has not made a card for yet (pinned a moment ago): a new card at the end.
+  let nr = out.reduce((m, c) => Math.max(m, c.nr), 0);
+  for (const [k, mine] of byArtist) if (!seen.has(k)) out.push(viewOf(++nr, mine[0].artist, [], false, mine));
+  return out;
+}
+
+function viewOf(nr: number, artist: string, set: readonly CardAlbum[], known: boolean, mine: readonly WallAlbum[]): CardView {
+  const owns = (a: { uri: string; artist: string; title: string }) => !!ownedOn(mine, a);
+  let s: CardAlbum[] = set.map((a) => ({ ...a, owned: owns(a) }));
+  for (const m of mine) {
+    if (s.some((x) => x.owned && (x.uri === m.uri || recFold(x.title) === recFold(m.title)))) continue;
+    if (s.length >= CARD_SET_MAX) { const i = s.map((x) => x.owned).lastIndexOf(false); if (i < 0) continue; s.splice(i, 1); }
+    s.push({ uri: m.uri, artist: m.artist, title: m.title, year: m.year, cover: m.cover, pinned: true, owned: true });
+  }
+  s = [...s.filter((x) => x.owned), ...s.filter((x) => !x.owned)];
+  const have = s.filter((x) => x.owned).length;
+  const total = known ? s.length : null;
+  return { nr, artist, set: s, total, have, full: total !== null && total > 0 && have === total, mine: [...mine] };
+}
+
+/** "2 av 9 plater", "Full samling!", or while the set is unknown, "2 plater". */
+export function cardCount(c: Pick<CardView, "have" | "total" | "full">): string {
+  if (c.full) return "Full samling!";
+  return c.total === null ? plater(c.have) : `${c.have} av ${plater(c.total)}`;
+}
+
+/** The binder: 6 cards a page, two pages open at once. */
+export const CARDS_PER_PAGE = 6;
+export const CARDS_PER_SPREAD = CARDS_PER_PAGE * 2;
+export function binderSpread(cards: number, spread: number): { spread: number; spreads: number; left: [number, number]; right: [number, number] } {
+  const spreads = Math.max(1, Math.ceil(cards / CARDS_PER_SPREAD));
+  const s = Math.max(0, Math.min(spreads - 1, Math.floor(spread)));
+  const from = s * CARDS_PER_SPREAD;
+  const cut = (a: number) => Math.min(cards, a);
+  return { spread: s, spreads, left: [cut(from), cut(from + CARDS_PER_PAGE)], right: [cut(from + CARDS_PER_PAGE), cut(from + CARDS_PER_SPREAD)] };
+}
+/** The spread a card is on. */
+export const spreadOf = (index: number) => Math.max(0, Math.floor(index / CARDS_PER_SPREAD));
+/**
+ * The arrows at the binder's edge turn the page: → from the right page's last column (or with
+ * nothing further right) goes to the next spread, ← from the left page's first column back.
+ * `col` is the card's column on its spread, 0..5 (3 a page). null: stay on this spread.
+ */
+export function binderTurn(col: number, dir: "left" | "right", spread: number, spreads: number): number | null {
+  if (dir === "right" && col >= 5 && spread < spreads - 1) return spread + 1;
+  if (dir === "left" && col <= 0 && spread > 0) return spread - 1;
+  return null;
+}
+
+/**
+ * A card's colour from its cover's pixels (RGBA, a small canvas): the hue that speaks loudest,
+ * weighted by saturation, with brown, olive and grey turned down so a warm-muddy cover does not
+ * make a muddy card. Always a saturated, mid-light colour; a cover with no colour at all gets
+ * one from `fallbackHue` (its title, say).
+ */
+export function cardColour(px: ArrayLike<number>, fallbackHue: number): { h: number; s: number; l: number } {
+  const bins = new Array(36).fill(0), hx = new Array(36).fill(0), hy = new Array(36).fill(0);
+  let total = 0;
+  for (let i = 0; i + 3 < px.length; i += 4) {
+    if (px[i + 3] < 128) continue;
+    const [h, s, l] = rgbHsl(px[i], px[i + 1], px[i + 2]);
+    if (s < 0.18 || l < 0.12 || l > 0.92) continue; // grey, black, white: no say
+    let w = s * s * (1 - Math.abs(l - 0.5) * 1.4);
+    // Brown and olive: a warm hue that is dark or dull. Kept quiet, not silent.
+    if (h >= 18 && h <= 75 && (l < 0.42 || s < 0.5)) w *= 0.12;
+    if (w <= 0) continue;
+    const b = Math.floor(h / 10) % 36;
+    bins[b] += w; hx[b] += Math.cos((h * Math.PI) / 180) * w; hy[b] += Math.sin((h * Math.PI) / 180) * w;
+    total += w;
+  }
+  if (total < 0.5) return { h: Math.round(fallbackHue) % 360, s: 62, l: 46 };
+  // The loudest bin with its neighbours, so a hue on a bin's edge is not split in two.
+  let best = 0, bestW = -1;
+  for (let b = 0; b < 36; b++) { const w = bins[(b + 35) % 36] * 0.5 + bins[b] + bins[(b + 1) % 36] * 0.5; if (w > bestW) { bestW = w; best = b; } }
+  let x = 0, y = 0;
+  for (const b of [(best + 35) % 36, best, (best + 1) % 36]) { x += hx[b]; y += hy[b]; }
+  let h = Math.round(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360);
+  // A card that would still read as brown is pushed to amber, which is warm and clean.
+  if (h >= 20 && h <= 45) h = 36;
+  if (h > 45 && h <= 70) h = 48;
+  return { h, s: 72, l: h >= 40 && h <= 70 ? 50 : 46 };
+}
+function rgbHsl(r: number, g: number, b: number): [number, number, number] {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+  const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+
+/* ── Min topp 10 ───────────────────────────────────────────────────── */
+
+export const TOP_MAX = 10;
+/**
+ * R on a record: not on her list yet → in at the bottom (refused when ten are there already);
+ * on it → one place up, so pressing R again and again climbs it to number 1.
+ */
+export function rankUp(list: readonly string[], uri: string): { list: string[]; full: boolean } {
+  const i = list.indexOf(uri);
+  if (i < 0) return list.length >= TOP_MAX ? { list: [...list], full: true } : { list: [...list, uri], full: false };
+  return { list: rankMove(list, uri, -1), full: false };
+}
+/** Shift+← / Shift+→ (or a drag): `by` places, -1 is towards number 1. */
+export function rankMove(list: readonly string[], uri: string, by: number): string[] {
+  const i = list.indexOf(uri);
+  if (i < 0) return [...list];
+  const to = Math.max(0, Math.min(list.length - 1, i + by));
+  const out = list.filter((u) => u !== uri);
+  out.splice(to, 0, uri);
+  return out;
+}
+/** Out of the list, and back where it was (Z). */
+export const rankOut = (list: readonly string[], uri: string): string[] => list.filter((u) => u !== uri);
+export function rankBack(list: readonly string[], uri: string, place: number): string[] {
+  const out = rankOut(list, uri);
+  out.splice(Math.max(0, Math.min(out.length, place)), 0, uri);
+  return out.slice(0, TOP_MAX);
+}
+/** Only what hangs on her wall, in her order. */
+export const rankOnWall = (list: readonly string[], wall: readonly WallAlbum[]): string[] => list.filter((u) => wall.some((a) => a.uri === u));
+
+/**
+ * A key in the shop that is both a tap and a hold. Enter: a tap plays (as everywhere on her
+ * wall), a hold takes the record home. The ring shows only once a press is clearly a hold.
+ */
+export const HOLD_MS = 800;
+export const TAP_MS = 220;
+export const holdProgress = (ms: number): number => Math.max(0, Math.min(1, (ms - TAP_MS) / (HOLD_MS - TAP_MS)));

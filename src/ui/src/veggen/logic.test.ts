@@ -806,3 +806,135 @@ test("Finn mer å feste is a tile only where the last row has room: never a row 
   assert.equal(ghostAsTile(12, 6), false);
   assert.equal(ghostAsTile(14, 0), true, "columns unknown: as before");
 });
+
+/* ── 0.9.22: Platebutikken, Samlekort, Min topp 10 ─────────────────── */
+import { binderSpread, binderTurn, cardColour, cardCount, cardViews, crateFrom, holdProgress, HOLD_MS, isNy, ownedOn, parseShopPlace, rankBack, rankMove, rankOut, rankUp, shopCrates, shopResume, spreadOf, storyLine, TAP_MS } from "./logic.ts";
+import type { Card, CardAlbum, SearchAlbum as SA, WallAlbum as WA } from "./api.ts";
+
+const sa = (id: string, artist = "Artist", title = `T${id}`): SA => ({ uri: `q://album/${id}`, artist, title, year: null, cover: null, pinned: false });
+const wa = (id: string, artist = "Artist", title = `T${id}`): WA => ({ uri: `q://album/${id}`, artist, title, year: null, cover: null });
+
+test("the shop's crates: Mer av first when open, Topplista with places, then each row by its name; none empty, a record once", () => {
+  const chart = chartTiles([
+    { place: 1, album: sa("1"), track: { uri: "q://track/s1", title: "Song", artist: "Artist", n: 3 } },
+    { place: 2, album: sa("1"), track: { uri: "q://track/s2", title: "Other", artist: "Artist", n: 5 } },
+    { place: 3, album: sa("2"), track: null },
+  ], []);
+  const rows = playlistShelves([{ uri: "q://pl/a", name: "Feel Good", items: [sa("3"), sa("4")] }, { uri: "q://pl/b", name: "Tom", items: [] }], []);
+  const c = shopCrates(chart, rows, { name: "Sigrid", albums: [sa("9", "Sigrid")] });
+  assert.deepEqual(c.map((x) => [x.id, x.name, x.kind, x.items.length]), [
+    ["artist:Sigrid", "Mer av Sigrid", "artist", 1], ["topp", "Topplista", "topp", 2], ["pl:q://pl/a", "Feel Good", "liste", 2]]);
+  assert.deepEqual([c[1].items[0].place, c[1].items[0].song, c[1].items[0].from?.n], [1, "Song", 3]);
+  assert.equal(c[1].items[1].place, 3);
+  assert.deepEqual(shopCrates([], [], null), []);
+  assert.deepEqual(shopCrates([], [], { name: "X", albums: [] }), []);
+  assert.equal(crateFrom({ name: "x".repeat(60) }).length, 40);
+});
+
+test("the shop remembers her crate and her place in each, and forgets what is gone", () => {
+  const c = shopCrates([], playlistShelves([{ uri: "q://pl/a", name: "A", items: [sa("1"), sa("2")] }, { uri: "q://pl/b", name: "B", items: [sa("3"), sa("4")] }], []));
+  assert.deepEqual(shopResume(c, parseShopPlace(JSON.stringify({ crate: "pl:q://pl/b", at: { "pl:q://pl/b": "q://album/4" } }))), { crate: 1, index: 1 });
+  assert.deepEqual(shopResume(c, parseShopPlace(JSON.stringify({ crate: "gone", at: { "pl:q://pl/a": "q://album/nope" } }))), { crate: 0, index: 0 });
+  assert.deepEqual(parseShopPlace("{not json"), { crate: null, at: {} });
+  assert.deepEqual(shopResume([], parseShopPlace(null)), { crate: 0, index: 0 });
+});
+
+test("owning a record: the same uri, or the same artist and title in another edition", () => {
+  const wall = [wa("1", "The Beatles", "Abbey Road (Remastered)")];
+  assert.ok(ownedOn(wall, sa("1", "x", "y")));
+  assert.ok(ownedOn(wall, sa("2", "Beatles", "Abbey Road")));
+  assert.equal(ownedOn(wall, sa("3", "Beatles", "Let It Be")), null);
+});
+
+test("Ny! is a week: pinned six days ago yes, eight days ago no, nothing known no", () => {
+  const now = new Date(2026, 11, 4, 12);
+  const ago = (d: number) => ({ at: new Date(now.getTime() - d * 24 * 3600_000).toISOString() });
+  assert.equal(isNy(ago(0), now), true);
+  assert.equal(isNy(ago(6.9), now), true);
+  assert.equal(isNy(ago(7.1), now), false);
+  assert.equal(isNy(null, now), false);
+  assert.equal(isNy({ at: "nonsense" }, now), false);
+});
+
+test("a record's story says where and when, or that it was there before", () => {
+  const at = new Date(2026, 11, 4, 12).toISOString();
+  assert.equal(storyLine({ at, from: "Bubblegum Pop", known: true }).text, "Funnet 4. desember i Bubblegum Pop");
+  assert.equal(storyLine({ at, from: "Topplista", known: true }).text, "Funnet 4. desember på Topplista");
+  assert.equal(storyLine({ at, from: "Mer av Sigrid", known: true }).text, "Funnet 4. desember i kassa med Sigrid");
+  assert.equal(storyLine({ at, from: "søk", known: true }).text, "Funnet i søk");
+  assert.equal(storyLine({ at, from: null, known: true }).text, "På veggen din siden 4. desember");
+  assert.equal(storyLine({ at, from: null, known: false }).text, "På veggen din fra før");
+  assert.equal(storyLine(undefined).text, "På veggen din fra før");
+});
+
+test("cards: true to her wall this second, a new artist a new card at the end, a full set only when the set is known", () => {
+  const ca = (id: string, artist: string, owned = false): CardAlbum => ({ ...sa(id, artist), owned });
+  const server: Card[] = [
+    { nr: 1, artist: "Sigrid", at: "", owned: ["q://album/1"], set: [ca("1", "Sigrid", true), ca("2", "Sigrid"), ca("3", "Sigrid")], total: 3, have: 1, full: false },
+    { nr: 2, artist: "Gone", at: "", owned: ["q://album/7"], set: [ca("7", "Gone", true)], total: 1, have: 1, full: true },
+  ];
+  // She took 2 home a moment ago; Gone was taken down; Astrid is new.
+  const v = cardViews(server, [wa("1", "Sigrid"), wa("2", "Sigrid"), wa("5", "Astrid S")]);
+  assert.deepEqual(v.map((c) => [c.nr, c.artist, c.have, c.total, c.full]), [[1, "Sigrid", 2, 3, false], [2, "Astrid S", 1, null, false]]);
+  assert.deepEqual(v[0].set.map((s) => s.owned), [true, true, false], "hers first");
+  assert.equal(cardCount(v[0]), "2 av 3 plater");
+  assert.equal(cardCount(v[1]), "1 plate");
+  const full = cardViews(server, [wa("1", "Sigrid"), wa("2", "Sigrid"), wa("3", "Sigrid")]);
+  assert.equal(full[0].full, true);
+  assert.equal(cardCount(full[0]), "Full samling!");
+});
+
+test("the binder: six a page, two pages open, the page turns at the edge", () => {
+  assert.deepEqual(binderSpread(0, 0), { spread: 0, spreads: 1, left: [0, 0], right: [0, 0] });
+  assert.deepEqual(binderSpread(15, 0), { spread: 0, spreads: 2, left: [0, 6], right: [6, 12] });
+  assert.deepEqual(binderSpread(15, 1), { spread: 1, spreads: 2, left: [12, 15], right: [15, 15] });
+  assert.deepEqual(binderSpread(15, 9).spread, 1);
+  assert.equal(spreadOf(11), 0);
+  assert.equal(spreadOf(12), 1);
+  assert.equal(binderTurn(5, "right", 0, 2), 1);
+  assert.equal(binderTurn(4, "right", 0, 2), null);
+  assert.equal(binderTurn(5, "right", 1, 2), null);
+  assert.equal(binderTurn(0, "left", 1, 2), 0);
+  assert.equal(binderTurn(0, "left", 0, 2), null);
+});
+
+/** A cover as a 10×10 canvas: `n` pixels of each colour. */
+const cover = (...parts: [number, [number, number, number]][]) => {
+  const px: number[] = [];
+  for (const [n, rgb] of parts) for (let i = 0; i < n; i++) px.push(...rgb, 255);
+  return px;
+};
+
+test("a card's colour: the saturated hue wins over a larger brown or olive, grey gets the fallback, never muddy", () => {
+  const brown: [number, number, number] = [110, 72, 40], olive: [number, number, number] = [110, 110, 50], blue: [number, number, number] = [40, 90, 220];
+  const c = cardColour(cover([70, brown], [30, blue]), 0);
+  assert.ok(c.h > 200 && c.h < 235, `blue, not brown: ${c.h}`);
+  const o = cardColour(cover([80, olive], [20, [220, 30, 60]]), 0);
+  assert.ok(o.h > 330 || o.h < 10, `red, not olive: ${o.h}`);
+  assert.deepEqual(cardColour(cover([100, [128, 128, 128]]), 200), { h: 200, s: 62, l: 46 });
+  const allBrown = cardColour(cover([100, [150, 90, 45]]), 0);
+  assert.ok(allBrown.h === 36 || allBrown.h === 48 || allBrown.h < 20, `brown becomes amber: ${allBrown.h}`);
+  assert.ok(allBrown.s >= 60);
+});
+
+test("Min topp 10: R puts a record in at the bottom and climbs it; ten is full; moves, out and back", () => {
+  let l: string[] = [];
+  for (const u of ["a", "b", "c"]) l = rankUp(l, u).list;
+  assert.deepEqual(l, ["a", "b", "c"]);
+  assert.deepEqual(rankUp(l, "c").list, ["a", "c", "b"]);
+  assert.deepEqual(rankUp(rankUp(l, "c").list, "c").list, ["c", "a", "b"]);
+  assert.deepEqual(rankUp(["c", "a"], "c").list, ["c", "a"], "number 1 stays number 1");
+  const ten = "abcdefghij".split("");
+  assert.deepEqual(rankUp(ten, "z"), { list: ten, full: true });
+  assert.deepEqual(rankMove(["a", "b", "c"], "a", 1), ["b", "a", "c"]);
+  assert.deepEqual(rankMove(["a", "b", "c"], "c", 5), ["a", "b", "c"]);
+  assert.deepEqual(rankOut(["a", "b", "c"], "b"), ["a", "c"]);
+  assert.deepEqual(rankBack(["a", "c"], "b", 1), ["a", "b", "c"]);
+});
+
+test("a press in the shop: a tap plays, the ring shows only once it is a hold", () => {
+  assert.equal(holdProgress(0), 0);
+  assert.equal(holdProgress(TAP_MS), 0);
+  assert.equal(holdProgress(HOLD_MS), 1);
+  assert.ok(holdProgress((TAP_MS + HOLD_MS) / 2) > 0.4);
+});
