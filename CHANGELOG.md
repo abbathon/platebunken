@@ -5,6 +5,35 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.19] — unreleased
+
+### Added
+- More of Platebunken in Home Assistant, over the MQTT bridge that carries the alarm clock
+  (`src/server/haEntities.ts`). Nothing new to configure; without `MQTT_HOST` nothing happens.
+  - On each profile's device: **Maks volum** (the room's volume ceiling, read-only), **Sist
+    spilt** ("title — artist", with today's records as attributes, at most 12, each once, newest
+    first; "today" is Oslo's day), **Spilt i dag** (how many), **Sist spilt omslag** (an image:
+    Home Assistant fetches the cover from Music Assistant), and the kiosk's health as diagnostic
+    entities: reporting or not, battery, on the charger, charging, battery health, last report,
+    last update, updates waiting, reboot needed, last freeze and freezes in seven days.
+  - A kiosk that has not reported for 45 minutes is shown as off, and its battery, charger and
+    update numbers become unknown instead of staying at their last value. When it last
+    reported, updated and froze stay.
+  - On a wall's device (the profile whose kiosk has the moon): **Sovetimer** (av / siste plate /
+    tid / dempes / sover), **Sovetimer slutter** (a time, for a station or a book; a record ends
+    when it ends) and two buttons, **Start sovetimer** and **Avbryt sovetimer**. They do what
+    the moon on her wall does and nothing else: with nothing on, start does nothing.
+  - On the server's device: **Venter på godkjenning**, the number of records in the review
+    queue (flagged ones as an attribute).
+  - Everything is published retained and only when it changes. Discovery too, so a profile
+    added with `pb profile` shows up in Home Assistant without a restart.
+
+### Not done, on purpose
+- The volume ceiling cannot be set from Home Assistant. It is set in `.env` from a measurement
+  at the pillow, and /admin cannot change it either.
+- The sleep timer takes no number of minutes: the server's timer has none to set.
+- The server's device has no link to /admin: the server is not told its own address.
+
 ## [0.9.18] — 2026-12-03
 
 ### Added
