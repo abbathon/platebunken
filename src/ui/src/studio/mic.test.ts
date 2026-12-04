@@ -9,7 +9,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MIC_HOLD_MS, gameClaim, micConstraints, openMic, pickMic, type InputDevice, type MicDeps } from "./mic.ts";
+import { MIC_HOLD_MS, gameClaim, inputLister, micConstraints, openMic, pickMic, type InputDevice, type MicDeps } from "./mic.ts";
 
 const input = (label: string, deviceId = label.toLowerCase().replace(/\W+/g, "-")): InputDevice => ({ kind: "audioinput", label, deviceId });
 
@@ -224,4 +224,45 @@ test("a run id is short and unguessable enough by default", () => {
   hold.start();
   assert.match(hold.run ?? "", /^[\w-]{8,64}$/);
   hold.stop();
+});
+
+// ── the list of inputs, with names ──────────────────────────────
+
+function fakeMedia(opts: { grant: boolean }) {
+  const log: string[] = [];
+  let granted = false;
+  const unnamed = [{ kind: "audioinput", label: "", deviceId: "" }];
+  const named = [DEFAULT, INTERNAL, USB];
+  return {
+    log,
+    media: {
+      async enumerateDevices() { log.push("enumerate"); return granted ? named : unnamed; },
+      async getUserMedia(c: { audio: true }) {
+        log.push(`getUserMedia ${JSON.stringify(c)}`);
+        if (!opts.grant) throw new Error("NotAllowedError");
+        granted = true;
+        return { getTracks: () => [{ stop: () => log.push("track.stop") }] };
+      },
+    },
+  };
+}
+
+test("before any permission the inputs have no names, so the microphone is opened once, let go, and listed again", async () => {
+  const f = fakeMedia({ grant: true });
+  const list = inputLister(f.media);
+  const got = await list();
+  assert.deepEqual(f.log, ["enumerate", 'getUserMedia {"audio":true}', "track.stop", "enumerate"]);
+  assert.equal(pickMic(got, "")?.deviceId, USB.deviceId);
+  f.log.length = 0;
+  await list();
+  assert.deepEqual(f.log, ["enumerate"], "names are there now: nothing is opened again");
+});
+
+test("a refused microphone is asked for once, and the nameless list is what there is", async () => {
+  const f = fakeMedia({ grant: false });
+  const list = inputLister(f.media);
+  assert.equal(pickMic(await list(), ""), null);
+  f.log.length = 0;
+  await list();
+  assert.deepEqual(f.log, ["enumerate"], "not asked again on every plug");
 });
