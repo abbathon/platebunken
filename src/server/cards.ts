@@ -41,6 +41,7 @@ import { MaTrouble, type AlbumLookup } from "./albumLookup.ts";
 import { wireCrate } from "./crate.ts";
 import { policyFor } from "./gate.ts";
 import { gateAlbums, type OpenSearchResult } from "./openSearch.ts";
+import { isCompilationTitle } from "./albumKind.ts";
 
 type Client = Pick<MassClient, "command">;
 
@@ -70,9 +71,28 @@ export function isAlbumType(t: unknown): boolean {
   return String(t).toLowerCase() === "album";
 }
 
-/** One record, whatever the edition: brackets and " - Deluxe…" tails go, then the curation fold. */
+/**
+ * Edition words (0.9.25): "Super Deluxe Edition", "Expanded", "25th Anniversary Edition",
+ * "Remastered 2009", "Special Edition" and the like, wherever they stand in the title. A
+ * number goes with them only when it is the edition's own ("25th Anniversary", "2009
+ * Remaster"); a bare number is part of the title. So "Thriller 25 Super Deluxe Edition" is
+ * "Thriller 25", and "Thriller 25" stays apart from "Thriller": it is its own release under
+ * its own title (the 2008 reissue with new tracks), and a rule that dropped bare numbers
+ * would also fold "21" and "25" into nothing and "1989" into any other "1989".
+ */
+const EDITION = new RegExp([
+  String.raw`\b\d+(st|nd|rd|th)\s+anniversary(\s+(super\s+)?(deluxe\s+)?edition)?\b`,
+  String.raw`\banniversary(\s+(super\s+)?(deluxe\s+)?edition)?\b`,
+  String.raw`\b(super\s+)?deluxe(\s+(edition|version))?\b`,
+  String.raw`\bexpanded(\s+(edition|version))?\b`,
+  String.raw`\b(\d{4}\s+)?(digital(ly)?\s+)?remaster(ed)?(\s+(edition|version))?(\s+\d{4})?\b`,
+  String.raw`\b(special|collector'?s|legacy|bonus\s+track|limited|tour)\s+(edition|version)\b`,
+].join("|"), "gi");
+
+/** One record, whatever the edition: brackets and " - Deluxe…" tails go, then edition words, then the curation fold. */
 export function titleKey(title: string): string {
-  return foldName(title.replace(/\s*[([{].*?[)\]}]\s*/g, " ").replace(/\s+[-–—]\s+.*$/, "")) || foldName(title);
+  const bare = title.replace(/\s*[([{].*?[)\]}]\s*/g, " ").replace(/\s+[-–—]\s+.*$/, "").replace(EDITION, " ");
+  return foldName(bare) || foldName(title.replace(/\s*[([{].*?[)\]}]\s*/g, " ")) || foldName(title);
 }
 
 /** The card an artist name belongs to. */
@@ -137,7 +157,8 @@ export function createCardSets(lookup: AlbumLookup, opts: { ttlMs?: number; miss
     for (const copies of groups.values()) {
       const rep = copies.find((c) => (c.metadata?.images ?? []).some((im) => im.proxy_id)) ?? copies[0];
       const full = await lookup.get(client, rep.uri);
-      if (!full || cardKind(full.album_type) !== "lp") continue;
+      // A compilation MA calls an album ("The Essential …", "Number Ones") is not one (albumKind.ts).
+      if (!full || cardKind(full.album_type) !== "lp" || isCompilationTitle(full.name)) continue;
       for (const c of copies) out.push(c === rep ? full : { ...c, album_type: full.album_type });
       if (out.length >= LIST_MAX) break;
     }
@@ -215,12 +236,15 @@ export function cardsFor(db: DatabaseSync, profile: Profile, sets: Pick<CardSets
     const ownedUris = new Set(c.owned.map((o) => o.uri));
     let set: CardAlbum[] = [];
     if (list) {
-      const seen = new Set<string>();
+      // One per title, editions together (titleKey): her own copy stands in, it is the one on
+      // her wall; else the shortest title, the original rather than a deluxe reissue.
+      const byTitle = new Map<string, OpenSearchResult>();
       for (const a of gateAlbums(db, profile.id, policy, list, pinned, LIST_MAX)) {
         const k = titleKey(a.title);
-        if (seen.has(k)) continue;
-        seen.add(k);
-        // Her own copy stands in for the catalogue's: it is the one on her wall.
+        const had = byTitle.get(k);
+        if (!had || a.title.length < had.title.length) byTitle.set(k, a);
+      }
+      for (const [k, a] of byTitle) {
         const own = ownedUris.has(a.uri) ? c.owned.find((o) => o.uri === a.uri)! : ownedKeys.get(k);
         set.push(own ? { ...own, owned: true } : { ...a, owned: false });
       }

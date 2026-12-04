@@ -119,7 +119,7 @@ const wireAlbum = (a: AlbumInput, pinnedUris: ReadonlySet<string>, type?: unknow
   year: a.year ?? null,
   cover: a.coverProxyId ? { sm: coverPath(a.coverProxyId, 256, 2), lg: coverPath(a.coverProxyId, 512, 2) } : null,
   pinned: pinnedUris.has(a.uri),
-  kind: kindOf(a.uri, type),
+  kind: kindOf(a.uri, type, undefined, a.title),
 });
 
 export async function openSearch(
