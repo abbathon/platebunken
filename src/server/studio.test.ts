@@ -451,3 +451,23 @@ test("the finished runs remembered are bounded", () => {
   assert.equal(hold.finished("r999"), true);
   assert.equal(hold.finished("r0"), false, "the oldest are forgotten");
 });
+
+test("a game that plays his record itself (its loop of the tape) pauses the record for the run, and gives it back", () => {
+  const r = routeRig("mix", ["ekko"]);
+  r.send({ playing: true, game: "record", run: "g" });
+  assert.equal(r.mode(), "pause", "one record at a time: the game's loop, not the speaker as well");
+  assert.deepEqual(r.log, ["reevaluate", "activity true"]);
+  r.tick(GAME_HOLD_MS - 1);
+  r.send({ playing: true, game: "record", run: "g" });   // the heartbeat
+  r.tick(GAME_HOLD_MS - 1);
+  assert.equal(r.mode(), "pause");
+  r.send({ playing: false, game: "none", run: "g" });
+  assert.equal(r.mode(), "mix");
+  assert.deepEqual(r.log.slice(-1), ["reset"], "the record comes back");
+});
+
+test("with no game switched on, a record game claims nothing", () => {
+  const r = routeRig("mix", []);
+  r.send({ playing: true, game: "record", run: "g" });
+  assert.equal(r.mode(), "mix");
+});

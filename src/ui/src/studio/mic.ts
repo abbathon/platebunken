@@ -142,7 +142,7 @@ export function openMic(deps: MicDeps, deviceId: string, onLevel: (rms: number) 
 export const MIC_HOLD_MS = 2000;
 
 /** What a game's claim on the record says to the server (POST /api/studio/activity). */
-export interface ClaimBody { playing?: boolean; game: "mic" | "venter" | "none"; run: string }
+export interface ClaimBody { playing?: boolean; game: "mic" | "venter" | "record" | "none"; run: string }
 
 export interface GameClaimDeps {
   send(body: ClaimBody): void;
@@ -169,12 +169,14 @@ const randomRun = (): string =>
  * anything from a run it has seen end (studio.ts, `createGameHold`). A page that dies simply
  * stops saying so, and the server's own timeout puts the record back.
  */
-export function gameClaim(game: "mic" | "venter", deps: GameClaimDeps) {
+export function gameClaim(game: "mic" | "venter" | "record", deps: GameClaimDeps) {
   const every = deps.setInterval ?? ((fn, ms) => setInterval(fn, ms));
   const clear = deps.clearInterval ?? ((id) => clearInterval(id as ReturnType<typeof setInterval>));
   const newRun = deps.newRun ?? randomRun;
   let timer: unknown = null, run: string | null = null;
-  const beat = (r: string) => deps.send(game === "mic" ? { playing: true, game, run: r } : { game, run: r });
+  // A game that holds the record quiet ("mic", "record") says he plays; Plata venter only renews its claim.
+  const quiet = game !== "venter";
+  const beat = (r: string) => deps.send(quiet ? { playing: true, game, run: r } : { game, run: r });
   return {
     get on() { return run !== null; },
     /** The run in force, or null. */
@@ -182,7 +184,7 @@ export function gameClaim(game: "mic" | "venter", deps: GameClaimDeps) {
     start(playing = true) {
       if (run !== null) return;
       const r = (run = newRun());
-      deps.send({ playing: game === "mic" ? true : playing, game, run: r });
+      deps.send({ playing: quiet ? true : playing, game, run: r });
       timer = every(() => beat(r), MIC_HOLD_MS);
     },
     stop() {
