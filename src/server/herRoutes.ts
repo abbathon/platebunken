@@ -344,13 +344,13 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     const stored = uri ? tracks(db, uri) : [];
     const pinned = uri && crateAlphabetical(db, profile.id).some((a) => a.uri === uri);
     if (pinned && stored.length) {
-      json(res, 200, { tracks: stored.map((t) => ({ n: t.n, title: t.title, uri: t.uri ?? null })), kind: kindOf(uri, undefined, stored.length) });
+      json(res, 200, { tracks: stored.map((t) => ({ n: t.n, title: t.title, uri: t.uri ?? null })), kind: kindOf(uri, undefined, stored.length, getAlbum(db, uri)?.title) });
       return true;
     }
     const shown = uri && profile.search ? shownAlbum(profile.id, uri) : undefined;
     const client = shown && !blockList(db).isBlocked({ artist: shown.artist, title: shown.title }) ? await c.ma() : null;
     const list = client && shown ? await c.albumTracks.get(client, shown, profile.explicitFilter === "off") : null;
-    json(res, 200, { tracks: list, kind: kindOf(uri, undefined, list?.length ?? null) });
+    json(res, 200, { tracks: list, kind: kindOf(uri, undefined, list?.length ?? null, shown?.title ?? getAlbum(db, uri)?.title) });
     return true;
   }
 

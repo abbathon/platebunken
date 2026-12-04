@@ -211,7 +211,7 @@ export async function wallListStates(db: DatabaseSync, p: Profile, walls: NonNul
   const cards = cardsFor(db, p, walls.cards ?? { peek: () => undefined }).cards;
   const byUri = new Map(crateAlphabetical(db, p.id).map((a) => [a.uri, a]));
   const mine = top10(db, p.id).map((u) => byUri.get(u)).filter((a): a is NonNullable<typeof a> => !!a)
-    .map((a) => ({ title: a.title, artist: a.artist, kind: kindOf(a.uri, undefined, storedTracks(db, a.uri).length) }));
+    .map((a) => ({ title: a.title, artist: a.artist, kind: kindOf(a.uri, undefined, storedTracks(db, a.uri).length, a.title) }));
   return { chart: chartHaState(chart), playlists: playlistsHaState(rows), cards: cardsHaState(cards), top10: top10HaState(mine) };
 }
 

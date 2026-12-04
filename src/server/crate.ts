@@ -107,7 +107,7 @@ const wire = (a: StoredAlbum, tracks: WireTrack[]): WireAlbum => ({
   explicit: a.explicit,
   cover: cover(a.coverProxyId),
   tracks,
-  kind: kindOf(a.uri, undefined, tracks.length),
+  kind: kindOf(a.uri, undefined, tracks.length, a.title),
 });
 
 export function wireCrate(db: DatabaseSync, profileId: string): WireCrate {

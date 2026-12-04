@@ -6,7 +6,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { albumKind, kindFromTracks, kindFromType, kindOf, useKeptTypes } from "./albumKind.ts";
+import { albumKind, isCompilationTitle, kindFromTracks, kindFromType, kindOf, useKeptTypes } from "./albumKind.ts";
+import { titleKey } from "./cards.ts";
 import type { Album } from "../ma/types.ts";
 
 test("MA's type when it says something: album LP, single, EP, compilation Samling, live and soundtrack LP", () => {
@@ -65,4 +66,39 @@ test("the gate's albums carry their label: from the answer, else the kept lookup
   } finally {
     useKeptTypes(() => undefined);
   }
+});
+
+test("a title that says compilation makes an LP Samling: the live Michael Jackson titles, and no false alarms", () => {
+  // The titles Qobuz's full lookup calls "album" (live, 2026-12-04).
+  assert.equal(albumKind("album", null, "The Essential Michael Jackson"), "samling");
+  assert.equal(albumKind("album", null, "Number Ones"), "samling");
+  assert.equal(kindOf("qobuz://album/x", "album", null, "Number Ones"), "samling");
+  assert.equal(kindOf("qobuz://album/x", undefined, 14, "The Essential Michael Jackson"), "samling", "by track count too");
+  for (const t of ["Greatest Hits", "Biggest Hits", "All the Hits", "Smash Hits", "Gold: Greatest Hits", "The Best of Bowie", "Best of the Beach Boys", "The Very Best of Elvis",
+    "Essentials", "#1's", "#1s", "The Collection", "The Ultimate Collection", "Anthology", "Singles", "The Singles 1992–2003", "Number Ones (Remastered)"]) {
+    assert.equal(isCompilationTitle(t), true, t);
+  }
+  for (const t of ["Thriller", "Thriller 25", "Bad", "Hits Different", "Gold", "Golden Hour", "Single Ladies", "Lonely Singles Club", "Collective Soul", "Essential Oils Are Fine"]) {
+    assert.equal(isCompilationTitle(t), false, t);
+  }
+  // Only an LP is overruled ("Best of You" reads as a compilation; as a single it keeps its label), and no label comes from a title alone.
+  assert.equal(albumKind("single", null, "Best of You"), "single");
+  assert.equal(albumKind("ep", null, "Greatest Hits"), "ep");
+  assert.equal(albumKind(undefined, null, "Greatest Hits"), null);
+  assert.equal(albumKind("album", null, "Thriller"), "lp");
+});
+
+test("editions are one record: Super Deluxe, Anniversary, Remastered, Expanded; a bare number stays in the title", () => {
+  assert.equal(titleKey("Thriller 25 Super Deluxe Edition"), titleKey("Thriller 25"));
+  assert.equal(titleKey("Bad 25th Anniversary"), titleKey("Bad"));
+  assert.equal(titleKey("Bad (25th Anniversary Edition)"), titleKey("Bad"));
+  assert.equal(titleKey("Off the Wall (Expanded Edition)"), titleKey("Off the Wall"));
+  assert.equal(titleKey("Dangerous - Special Edition"), titleKey("Dangerous"));
+  assert.equal(titleKey("Abbey Road (Remastered 2009)"), titleKey("Abbey Road"));
+  assert.equal(titleKey("Rumours 2004 Remaster"), titleKey("Rumours"));
+  assert.equal(titleKey("Thriller 40th Anniversary Super Deluxe Edition"), titleKey("Thriller"));
+  // "Thriller 25" is its own release under its own title (the 2008 reissue): not "Thriller".
+  assert.notEqual(titleKey("Thriller 25"), titleKey("Thriller"));
+  assert.notEqual(titleKey("21"), titleKey("25"));
+  assert.ok(titleKey("Deluxe").length > 0, "a title that is only an edition word keeps itself");
 });

@@ -69,7 +69,18 @@ const CATALOGUE: Record<string, Album[]> = {
   "ar-Artist C": [alb("c2", "Artist C", "Sea", { type: "album" })],
   "ar-Artist D": [alb("d2", "Artist D", "Dee", { type: "album" })],
   "ar-Artist E": [alb("e2", "Artist E", "Eee", { type: "album" })],
+  // The live set that showed the problem (2026-12-04): compilations and editions MA calls "album".
+  "ar-Michael Jackson": [
+    alb("mj1", "Michael Jackson", "Thriller", { type: "album" }),
+    alb("mj2", "Michael Jackson", "Thriller 25 Super Deluxe Edition", { type: "album" }),
+    alb("mj3", "Michael Jackson", "Bad 25th Anniversary", { type: "album" }),
+    alb("mj4", "Michael Jackson", "Bad", { type: "album" }),
+    alb("mj5", "Michael Jackson", "The Essential Michael Jackson", { type: "album" }),
+    alb("mj6", "Michael Jackson", "Number Ones", { type: "album" }),
+  ],
 };
+/** Her copy of Thriller 25, the one on her wall in the Michael Jackson test. */
+const MJ_OWNED = alb("mjw", "Michael Jackson", "Thriller 25", { type: "album" });
 /** Her wall, in the order she pinned it: two by A (one the catalogue lists, one a single), one each by B..E. */
 const WALL = [alb("w1", "Artist A", "First", { type: "album" }), alb("w2", "Artist B", "Bee", { type: "album" }), alb("w3", "Artist A", "Her Single", { type: "single" }),
   alb("w4", "Artist C", "Sea"), alb("w5", "Artist D", "Dee"), alb("w6", "Artist E", "Eee")];
@@ -81,7 +92,7 @@ async function serve(t: { after: (fn: () => void) => void }) {
   createProfile(db, { id: SIS, label: "child B", gate: "open-with-review", text: true, search: true });
   block(db, { kind: "album", artist: "Artist A", title: "Blocked One", uri: null });
   const ma = { calls: [] as { cmd: string; args: Record<string, unknown> }[], busy: 0, most: 0 };
-  const byUri = new Map([...WALL, ...Object.values(CATALOGUE).flat()].map((a) => [a.uri, a]));
+  const byUri = new Map([...WALL, MJ_OWNED, ...Object.values(CATALOGUE).flat()].map((a) => [a.uri, a]));
   const client = {
     async command<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       ma.calls.push({ cmd, args });
@@ -310,4 +321,16 @@ test("a record's songs for its page: hers from the store, one she was shown from
   assert.equal(ma.calls.length, n);
   // Her brother's kiosk: 403.
   assert.equal((await call(`/api/album-tracks?uri=${uri}`, { profile: KID })).status, 403);
+});
+
+test("a set holds no compilation MA calls an album, and one copy of each edition: hers, else the original", async (t) => {
+  const { call, cards, hang } = await serve(t);
+  hang(MJ_OWNED);
+  await call("/api/cards", { profile: SIS });
+  await cards.idle();
+  const mj = ((await call("/api/cards", { profile: SIS })).json.cards as CardJ[]).find((c) => c.artist === "Michael Jackson")!;
+  // Thriller 25 is hers (the Super Deluxe Edition is the same record); Bad is the original, not
+  // the 25th Anniversary; Thriller is a record of its own. No Essential, no Number Ones.
+  assert.deepEqual(mj.set.map((s) => [s.title, s.owned]), [["Thriller 25", true], ["Thriller", false], ["Bad", false]]);
+  assert.deepEqual([mj.have, mj.total], [1, 3]);
 });
