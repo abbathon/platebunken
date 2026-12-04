@@ -1,7 +1,8 @@
 /**
  * What she can do on her wall (Veggen) beyond playing and pinning: take a record down, step
  * back in a story, the sleep timer, her own shelves, sending a record to her brother's review
- * queue, having a title read aloud, and the pop chart ("Topplista", chart.ts).
+ * queue, having a title read aloud, the pop chart ("Topplista", chart.ts) and the playlists a
+ * parent chose ("Spillelister", playlists.ts).
  *
  * Their own file, called from one line in app.ts, so the routes that defend the approval gate
  * stay where they were. The rule for every route here: **her home only**. A profile that does
@@ -22,9 +23,12 @@ import { MAX_WALL_SHELVES, createWallShelf, placeOnShelf, removeWallShelf, renam
 import { config } from "./config.ts";
 import { policyFor } from "./gate.ts";
 import { requestAlbum } from "./manualAdd.ts";
-import { artistAlbums, shownTitle } from "./openSearch.ts";
+import { albumArtist, artistAlbums, shownTitle } from "./openSearch.ts";
 import { chartPlaylist } from "../store/chart.ts";
 import { chartFor, type ChartSource } from "./chart.ts";
+import { wallPlaylists } from "../store/playlists.ts";
+import { playlistRowsFor, type PlaylistSource } from "./playlists.ts";
+import type { AlbumLookup } from "./albumLookup.ts";
 import { questionPrompt } from "./gameQuestion.ts";
 import type { ListenShelves } from "./listenShelves.ts";
 import { announce, noteLevel, type SpeechVoice } from "./speech.ts";
@@ -34,7 +38,7 @@ import type { SleepRunner } from "./sleepRunner.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
-  route === "/api/unpin" || route === "/api/chart" || route === "/api/search/artist" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
+  route === "/api/unpin" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -61,6 +65,10 @@ export interface HerCtx {
   shelves: () => ListenShelves | null;
   /** The pop chart as Music Assistant last gave it (chart.ts): one list, kept for everyone. */
   chart: ChartSource;
+  /** Her playlists as Music Assistant last gave them (playlists.ts), kept per playlist. */
+  playlists: PlaylistSource;
+  /** Albums asked of MA by uri, kept and asked one at a time (albumLookup.ts). */
+  albums: AlbumLookup;
   /** Les opp's rate limit: true when this profile may be read to now (and marks that it was). */
   mayRead: () => boolean;
 }
@@ -106,7 +114,7 @@ const MINE = new Set([
   "POST /api/unpin", "GET /api/speaker/sleep", "POST /api/speaker/sleep", "POST /api/send-to-brother",
   "GET /api/wall-shelves", "POST /api/wall-shelves", "POST /api/wall-shelves/rename", "POST /api/wall-shelves/remove",
   "POST /api/wall-shelves/place", "GET /api/search/artist", "POST /api/speaker/say", "GET /api/speaker/say",
-  "GET /api/chart",
+  "GET /api/chart", "GET /api/playlists",
 ]);
 
 /** true when the request was one of these routes and has been answered. */
@@ -195,12 +203,27 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
    * empty, never an error, for anything else or when MA cannot say.
    */
   if (route === "/api/search/artist") {
-    const uri = new URL(req.url ?? "/", "http://localhost").searchParams.get("uri") ?? "";
-    const client = profile.search && uri ? await c.ma() : null;
+    const q = new URL(req.url ?? "/", "http://localhost").searchParams;
+    /*
+     * `album=<uri>` instead: "Mer fra <artist>" on a record's page (any record she may see:
+     * her wall, Topplista, a playlist row). The artist is taken from the album (openSearch.ts
+     * `albumArtist`) and named in the answer, and then listed exactly as above.
+     */
+    const albumUri = q.get("album") ?? "";
+    let uri = q.get("uri") ?? "";
+    const client = profile.search && (uri || albumUri) ? await c.ma() : null;
     if (!client) { json(res, 200, { results: [] }); return true; }
     try {
+      const policy = policyFor(profile.gate, profile.explicitFilter);
+      let artist: { uri: string; name: string } | null = null;
+      if (albumUri) {
+        artist = await albumArtist(db, client, c.albums, profile.id, policy, albumUri);
+        if (!artist) { json(res, 200, { artist: null, results: [] }); return true; }
+        uri = artist.uri;
+      }
       const pinned = new Set(crateAlphabetical(db, profile.id).map((a) => a.uri));
-      json(res, 200, { results: await artistAlbums(db, client, profile.id, policyFor(profile.gate, profile.explicitFilter), uri, pinned) });
+      const results = await artistAlbums(db, client, profile.id, policy, uri, pinned);
+      json(res, 200, artist ? { artist, results } : { results });
     } catch (e) {
       console.error(`[search] artist: ${(e as Error).message}`);
       json(res, 200, { results: [] });
@@ -222,6 +245,26 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     } catch (e) {
       console.error(`[chart] ${(e as Error).message}`);
       json(res, 200, { items: [] });
+    }
+    return true;
+  }
+
+  /**
+   * "Spillelister" (playlists.ts): each playlist a parent chose, as MA last gave it, and of it
+   * only what her explicit filter and the block list let through, judged now. A row is its
+   * albums, once each, in the playlist's order; what she is shown is remembered for her, so
+   * she may play and pin exactly that. A playlist that failed is an empty row and the page
+   * does not draw it; empty, never an error, when MA cannot say.
+   */
+  if (route === "/api/playlists") {
+    try {
+      const uris = wallPlaylists(db, profile.id);
+      const lists = uris.length ? await c.playlists.lists(c.ma, uris) : [];
+      const pinned = new Set(crateAlphabetical(db, profile.id).map((a) => a.uri));
+      json(res, 200, { rows: await playlistRowsFor(db, profile.id, policyFor(profile.gate, profile.explicitFilter), uris, lists, pinned) });
+    } catch (e) {
+      console.error(`[playlists] ${(e as Error).message}`);
+      json(res, 200, { rows: [] });
     }
     return true;
   }

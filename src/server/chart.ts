@@ -28,6 +28,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import type { Album, Track } from "../ma/types.ts";
 import { playlistRef } from "../store/chart.ts";
+import { createAlbumLookup, type AlbumLookup } from "./albumLookup.ts";
 import type { GatePolicy } from "./gate.ts";
 import { gateAlbums, gateTracks, type OpenSearchResult } from "./openSearch.ts";
 
@@ -68,7 +69,7 @@ async function mostStreamedPop(client: Client): Promise<ChartList | null> {
   return albums.length ? { kind: "albums", albums: albums.filter(isPop) } : null;
 }
 
-async function playlist(client: Client, uri: string): Promise<ChartList | null> {
+async function playlist(client: Client, albums: AlbumLookup, uri: string): Promise<ChartList | null> {
   const ref = playlistRef(uri);
   if (!ref) return null;
   const got = await client.command<Track[]>("music/playlists/playlist_tracks", { item_id: ref.itemId, provider_instance_id_or_domain: ref.provider });
@@ -76,18 +77,14 @@ async function playlist(client: Client, uri: string): Promise<ChartList | null> 
   if (!tracks.length) return null;
   // Each song's album, asked for whole: that is where its marking and its artwork are
   // (openSearch.ts does the same for a song in a search). One that MA cannot find is left
-  // out, and its songs with it.
-  const albums: Album[] = [];
-  const uris = [...new Set(tracks.map((t) => t.album!.uri!))];
-  for (let i = 0; i < uris.length; i += 6) {
-    await Promise.all(uris.slice(i, i + 6).map(async (u) => {
-      try {
-        const a = await client.command<Album | null>("music/item_by_uri", { uri: u });
-        if (a?.uri === u) albums.push(a);
-      } catch { /* left out */ }
-    }));
+  // out, and its songs with it. Asked one at a time and kept a day, shared with the
+  // playlists on her wall (albumLookup.ts); MA hanging stops the list here.
+  const found: Album[] = [];
+  for (const u of new Set(tracks.map((t) => t.album!.uri!))) {
+    const a = await albums.get(client, u);
+    if (a) found.push(a);
   }
-  return { kind: "tracks", tracks, albums };
+  return { kind: "tracks", tracks, albums: found };
 }
 
 export interface ChartSource {
@@ -97,12 +94,15 @@ export interface ChartSource {
    * Assistant is away. Never throws.
    */
   list(ma: () => Promise<Client | null>, playlistUri: string | null): Promise<ChartList | null>;
+  /** The kept list for this choice, without asking anyone (Home Assistant's sensor). */
+  peek(playlistUri: string | null): ChartList | null;
 }
 
-export function createChartSource(ttlMs = CHART_TTL_MS, clock: () => number = Date.now): ChartSource {
+export function createChartSource(ttlMs = CHART_TTL_MS, clock: () => number = Date.now, albums: AlbumLookup = createAlbumLookup({ clock })): ChartSource {
   const kept = new Map<string, { list: ChartList | null; goodAt: number; askedAt: number }>();
   const asking = new Map<string, Promise<ChartList | null>>();
   return {
+    peek: (playlistUri) => kept.get(playlistUri ?? "")?.list ?? null,
     async list(ma, playlistUri) {
       const key = playlistUri ?? "";
       const have = kept.get(key);
@@ -115,7 +115,7 @@ export function createChartSource(ttlMs = CHART_TTL_MS, clock: () => number = Da
           let got: ChartList | null = null;
           try {
             const client = await ma();
-            if (client) got = playlistUri ? await playlist(client, playlistUri) : await mostStreamedPop(client);
+            if (client) got = playlistUri ? await playlist(client, albums, playlistUri) : await mostStreamedPop(client);
           } catch (e) {
             console.warn(`[chart] ${(e as Error).message}`);
           }
