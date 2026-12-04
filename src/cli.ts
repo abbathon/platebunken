@@ -44,6 +44,7 @@ import {
 } from "./store/profiles.ts";
 import { shelfCommand } from "./store/shelves.ts";
 import { chartCommand } from "./store/chart.ts";
+import { playlistCommand } from "./store/playlists.ts";
 import { seedCrate, type SeedSource } from "./store/seed.ts";
 import { curate } from "./curate/worker.ts";
 import { config, maConfigured } from "./server/config.ts";
@@ -71,6 +72,10 @@ const USAGE = `platebunken maintenance
                              the playlist behind "Topplista · Pop" on her wall, as a Music
                              Assistant playlist uri (qobuz://playlist/<id>); with none, MA's
                              Qobuz most-streamed row is used when MA has one (2.11)
+  pb profile <id> --playlist [list | add <uri> | remove <uri> | move <uri> <pos> | clear]
+                             the playlists drawn as rows of sleeves under Topplista on her
+                             wall ("Spillelister"), at most 8, as Music Assistant playlist
+                             uris (qobuz://playlist/<id>); position 1 is the top row
   pb ma-check                ask Music Assistant, without a sound, whether a tap still works:
                              each profile's speaker exists, sampled records start at their
                              track. Run it after any MA or HA upgrade; exit 1 on a problem
@@ -276,6 +281,7 @@ function cmdProfile(): void {
   };
   if (argv.includes("--shelf")) return cmdShelf(id, argv.slice(argv.indexOf("--shelf") + 1));
   if (argv.includes("--chart")) return cmdShelf(id, argv.slice(argv.indexOf("--chart") + 1), chartCommand);
+  if (argv.includes("--playlist")) return cmdShelf(id, argv.slice(argv.indexOf("--playlist") + 1), playlistCommand);
   const label = opt("--label");
   const gate = opt("--gate") as Gate | undefined;
   const explicit = opt("--explicit") as ExplicitFilter | undefined;
@@ -318,7 +324,8 @@ function cmdProfile(): void {
 /**
  * The listening shelves on her wall (store/shelves.ts). An adapter like the rest: the rules —
  * which profile may have shelves, what a uri looks like — live in `shelfCommand`, tested.
- * `--chart` (store/chart.ts, `chartCommand`) is the same shape and comes through here too.
+ * `--chart` (store/chart.ts, `chartCommand`) and `--playlist` (store/playlists.ts,
+ * `playlistCommand`) are the same shape and come through here too.
  */
 function cmdShelf(id: string | undefined, rest: string[], command: typeof shelfCommand = shelfCommand): void {
   if (!id || id.startsWith("--")) die(`pb profile needs an id.\n\n${USAGE}`);
