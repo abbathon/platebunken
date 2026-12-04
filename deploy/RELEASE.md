@@ -6,9 +6,9 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased: v0.9.19
+## v0.9.19
 
-Not tagged yet. Do not deploy.
+Tagged 2026-12-04.
 
 - **Routine: yes**, by the rule (no compose, `.env` or schema change). Two things to say in the
   request, both about Home Assistant's broker and neither about the server's host:
