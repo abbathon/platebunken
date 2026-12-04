@@ -978,3 +978,24 @@ test("cards: her singles and EPs are extras, apart from the set and not counted"
   const only = cardViews([], [single]);
   assert.deepEqual([only[0].set.length, only[0].extras.length, cardCount(only[0])], [0, 1, "0 LP"]);
 });
+
+test("the starter pack: Enter chooses up to three, again unchooses, a fourth is a gentle no", async () => {
+  const { pickToggle } = await import("./logic.ts");
+  assert.deepEqual(pickToggle([], "a", 3), ["a"]);
+  assert.deepEqual(pickToggle(["a", "b"], "c", 3), ["a", "b", "c"]);
+  assert.equal(pickToggle(["a", "b", "c"], "d", 3), null);
+  assert.deepEqual(pickToggle(["a", "b", "c"], "b", 3), ["a", "c"], "unchoosing makes room");
+});
+
+test("the starter pack's grid: arrows stop at the edges, down from the last row leaves for the buttons", async () => {
+  const { starterGridMove } = await import("./logic.ts");
+  // 10 sleeves, 6 wide: row 0 is 0..5, row 1 is 6..9.
+  assert.equal(starterGridMove(0, 10, 6, "left"), 0);
+  assert.equal(starterGridMove(5, 10, 6, "right"), 5);
+  assert.equal(starterGridMove(9, 10, 6, "right"), 9);
+  assert.equal(starterGridMove(2, 10, 6, "down"), 8);
+  assert.equal(starterGridMove(5, 10, 6, "down"), 9, "above the short row's gap: its last sleeve");
+  assert.equal(starterGridMove(8, 10, 6, "down"), null);
+  assert.equal(starterGridMove(8, 10, 6, "up"), 2);
+  assert.equal(starterGridMove(1, 10, 6, "up"), 1);
+});

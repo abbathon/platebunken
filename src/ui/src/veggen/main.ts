@@ -47,6 +47,8 @@ import { CARDS_ICON, SHOP_ICON, backToShop, cardFor, cardHtml, countHtml, initSh
 import * as BS from "./butikkSound.ts";
 import { TOP_MAX, isNy, ownedOn, rankBack, rankMove, rankOnWall, rankOut, rankUp, storyLine, cardCount, type CrateItem } from "./logic.ts";
 import "./butikk.css";
+import "./forste.css";
+import { firstKey, initFirst, openPack, packTile, refreshFirst, shopOpened } from "./forste.ts";
 import { closeSpill, openSpill, spillClick, spillKey, spillOpen, spillStarsChanged, spillSubmit } from "./spill/ui.ts";
 
 // ── icons: drawn, one weight ─────────────────────────────────────────
@@ -295,7 +297,7 @@ function renderWall(): void {
   // A full last row: the ghost is a small button at the wall's end, not a sleeve-high row of its own (logic.ts, ghostAsTile).
   const tile = ghostAsTile(albums.length, wallColumns);
   keepFocus(grid, () => {
-    grid.innerHTML = albums.map(coverTile).join("") +
+    grid.innerHTML = albums.map(coverTile).join("") + packTile() +
       (tile
         ? `<button class="vg-ghost bk-ghost" type="button" data-nav data-key="ghost" data-open-shop>${SHOP_ICON}<span>Finn flere plater i Platebutikken</span></button>`
         : `<button class="vg-ghost vg-ghost--pill bk-ghost" type="button" data-nav data-key="ghost" data-open-shop>${SHOP_ICON}<span>Finn flere plater i Platebutikken</span><kbd>B</kbd></button>`) +
@@ -1447,8 +1449,9 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank],[data-take-home]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-starter]");
   if (!t) return;
+  if (t.dataset.starter !== undefined) { if (sheet) closeSheet(); return openPack(); }
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
   if (t.dataset.openCards !== undefined) return goShop(() => openCards());
   if (t.dataset.card) { const a = t.dataset.card; return goShop(() => openCards(a, true)); }
@@ -1550,6 +1553,8 @@ document.addEventListener("keydown", (e) => {
   if (!sceneOn() && wakeFromSleep()) { e.preventDefault(); herInput(); return; }
   herInput();
   if (alarmKey(e)) return;
+  // Her first visit (forste.ts): the shop's round, and the starter pack over the shop or the wall.
+  if (firstKey(e)) return;
   if (spillOpen()) return spillKey(e);
   // A record's page over the shop (0.9.24): its keys are the page's, and Esc goes back to the shop.
   if (sheet && shopOpen()) return sheetKey(e);
@@ -2811,6 +2816,7 @@ initShop({
     return r.artist ? { name: r.artist.name, albums: r.albums } : null;
   },
   cardsChanged() { if (sheet?.kind === "detail") renderSheet(); },
+  opened: shopOpened,
 }, document.getElementById("vg-shop-host")!);
 
 /** A line that says something and goes again, over the wall. */
@@ -3149,6 +3155,9 @@ void (async () => {
   setInterval(() => { if (!document.hidden) { void refreshWall(); void refreshFound(); void refreshTop10(); } }, 60_000);
   void refreshCards();
   setInterval(() => { if (!document.hidden && !shopOpen()) void refreshCards(); }, 15 * 60_000);
+  // Her first visit to the shop, and the starter pack while her wall is nearly empty (forste.ts).
+  void initFirst({ wall: wallAlbums, setInert(on) { home.inert = on; dock.inert = on; }, changed: () => renderWall() });
+  setInterval(() => { if (!document.hidden && !shopOpen()) void refreshFirst(); }, 5 * 60_000);
   void refreshHistory();
   setInterval(() => { if (!document.hidden) void refreshHistory(); }, 60_000);
   void refreshOwn();
