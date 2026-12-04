@@ -58,6 +58,19 @@ class Tape(unittest.TestCase):
         t.take(SIZE, 2, self.ring, 44100)
         self.assertEqual(self.samples(t), [12, 13, 14, 15, 0, 1])
 
+    def test_a_pause_does_not_bring_back_old_ring_audio(self):
+        # squeezelite stopped (Plata venter makes the record wait): ring() is None for a while,
+        # and its write index means nothing when it starts again. The first look after that only
+        # marks the place, as at the very start; nothing stale is copied into the chop.
+        t = vis.Tape(1)
+        t.take(SIZE, 2, self.ring, 44100)
+        t.take(SIZE, 6, self.ring, 44100)
+        t.lost()
+        t.take(SIZE, 12, self.ring, 44100)
+        self.assertEqual(self.samples(t), [2, 3, 4, 5], "nothing from the gap")
+        t.take(SIZE, 14, self.ring, 44100)
+        self.assertEqual(self.samples(t), [2, 3, 4, 5, 12, 13])
+
     def test_half_a_frame_waits(self):
         t = vis.Tape(1)
         t.take(SIZE, 0, self.ring, 44100)

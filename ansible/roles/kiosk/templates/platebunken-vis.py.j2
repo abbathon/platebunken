@@ -116,6 +116,9 @@ class Tape:
         if rate != self.rate:
             self.rate, self.last, self.data = rate, index, bytearray()
             return
+        if self.last is None:         # the first look after a gap only marks the place
+            self.last = index
+            return
         n = (index - self.last) % size
         if n % 2:
             n -= 1                    # a look mid-frame: wait for the right channel
@@ -132,6 +135,11 @@ class Tape:
         cap = self.seconds * rate * 2 * 2
         if len(self.data) > cap:
             del self.data[:len(self.data) - cap]
+
+    def lost(self):
+        """squeezelite stopped (paused, or between records). Its write index means nothing when it
+        starts again, so the next look marks the place instead of copying a ring of old audio."""
+        self.last = None
 
     def frame(self):
         return b"T" + struct.pack("<I", self.rate) + bytes(self.data)
@@ -253,6 +261,8 @@ async def record():
         got = shm.ring()
         if got is not None:
             tape.take(*got)
+        else:
+            tape.lost()
         await asyncio.sleep(1 / TAPE_HZ)
 
 
