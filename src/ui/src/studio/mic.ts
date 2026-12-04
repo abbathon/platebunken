@@ -38,6 +38,35 @@ export function pickMic(list: readonly InputDevice[], wanted: string): InputDevi
   return outside.find((d) => /usb/i.test(d.label)) ?? outside[0] ?? null;
 }
 
+export interface MediaLike {
+  enumerateDevices(): Promise<readonly InputDevice[]>;
+  getUserMedia(c: { audio: true }): Promise<{ getTracks(): { stop(): void }[] }>;
+}
+
+/**
+ * The browser's inputs, with their names. Chromium gives an input no label (and no id) until
+ * the page has been allowed the microphone, and the kiosk's policy (AudioCaptureAllowedUrls)
+ * allows it only when asked: so a list without names opens the microphone once, lets go of
+ * it at once, and lists again. Asked once per lister, granted or refused, never on every plug.
+ * The microphone is never listened to here.
+ */
+export function inputLister(media: MediaLike): () => Promise<readonly InputDevice[]> {
+  let asked = false;
+  return async () => {
+    const first = await media.enumerateDevices();
+    const nameless = first.some((d) => d.kind === "audioinput" && !d.label);
+    if (asked || !nameless) return first;
+    asked = true;
+    try {
+      const stream = await media.getUserMedia({ audio: true });
+      for (const t of stream.getTracks()) t.stop();
+    } catch {
+      return first;   // refused, or nothing to open: no names, so no studio microphone
+    }
+    return media.enumerateDevices();
+  };
+}
+
 export const micConstraints = (deviceId: string) => ({
   audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: false, autoGainControl: false },
 });

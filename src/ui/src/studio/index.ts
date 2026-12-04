@@ -15,7 +15,7 @@ import { StudioEngine } from "./engine.ts";
 import { studioConnection, type StudioConnection } from "./connection.ts";
 import { ActivityReporter } from "./activity.ts";
 import { PAD_MAP, roleOf, withKnobModes, type MidiDevice, type StudioEvent } from "./midi.ts";
-import { gameClaim, openMic, pickMic, type InputDevice } from "./mic.ts";
+import { gameClaim, inputLister, openMic, pickMic, type InputDevice } from "./mic.ts";
 import { createMonitorClient, type MonitorClient, type MonitorFacts } from "./monitor.ts";
 import { setExtraSource } from "../visualiser.ts";
 import { loadSamples } from "./samples.ts";
@@ -252,8 +252,17 @@ let config: StudioConfig = { mic: "", knobs: [] };
  * any input exists: the laptop has one of its own, switched off at the mixer, that would only
  * ever hear silence.
  */
+let listInputs: (() => Promise<readonly InputDevice[]>) | null = null;
 const checkMic = () => {
-  void navigator.mediaDevices?.enumerateDevices?.().then((list) => {
+  const media = navigator.mediaDevices;
+  if (!media?.enumerateDevices || !media.getUserMedia) return;
+  // Names first (mic.ts, inputLister): without them the studio's microphone cannot be told
+  // from the laptop's own. One lister for the page, so the microphone is asked for once.
+  listInputs ??= inputLister({
+    enumerateDevices: () => media.enumerateDevices(),
+    getUserMedia: (c) => media.getUserMedia(c),
+  });
+  void listInputs().then((list) => {
     if (!engine) return;
     micLabels = list.filter((d) => d.kind === "audioinput" && d.label).map((d) => d.label);
     micDevice = pickMic(list, config.mic);
