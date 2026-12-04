@@ -23,7 +23,7 @@ import { MAX_WALL_SHELVES, createWallShelf, placeOnShelf, removeWallShelf, renam
 import { config } from "./config.ts";
 import { policyFor } from "./gate.ts";
 import { requestAlbum } from "./manualAdd.ts";
-import { albumArtist, artistAlbums, shownTitle } from "./openSearch.ts";
+import { albumArtist, artistAlbums, shownAlbum, shownTitle } from "./openSearch.ts";
 import { chartPlaylist } from "../store/chart.ts";
 import { chartFor, type ChartSource } from "./chart.ts";
 import { wallPlaylists } from "../store/playlists.ts";
@@ -31,6 +31,8 @@ import { playlistRowsFor, type PlaylistSource } from "./playlists.ts";
 import type { AlbumLookup } from "./albumLookup.ts";
 import { questionPrompt } from "./gameQuestion.ts";
 import { cardsFor, type CardSets } from "./cards.ts";
+import type { AlbumTracks } from "./albumTracks.ts";
+import { kindOf } from "./albumKind.ts";
 import { forgetFound, foundOnWall } from "../store/found.ts";
 import { dropFromTop10, setTop10, top10 } from "../store/top10.ts";
 import type { ListenShelves } from "./listenShelves.ts";
@@ -41,7 +43,7 @@ import type { SleepRunner } from "./sleepRunner.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
-  route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
+  route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/album-tracks" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/");
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -74,6 +76,8 @@ export interface HerCtx {
   albums: AlbumLookup;
   /** Samlekort's sets, kept per artist and asked through the albums' lane (cards.ts). */
   cards: CardSets;
+  /** A shown record's songs for its page, kept a day and asked through the albums' lane (albumTracks.ts). */
+  albumTracks: AlbumTracks;
   /** Les opp's rate limit: true when this profile may be read to now (and marks that it was). */
   mayRead: () => boolean;
 }
@@ -119,7 +123,7 @@ const MINE = new Set([
   "POST /api/unpin", "GET /api/speaker/sleep", "POST /api/speaker/sleep", "POST /api/send-to-brother",
   "GET /api/wall-shelves", "POST /api/wall-shelves", "POST /api/wall-shelves/rename", "POST /api/wall-shelves/remove",
   "POST /api/wall-shelves/place", "GET /api/search/artist", "POST /api/speaker/say", "GET /api/speaker/say",
-  "GET /api/chart", "GET /api/playlists", "GET /api/cards", "GET /api/found", "GET /api/top10", "POST /api/top10",
+  "GET /api/chart", "GET /api/playlists", "GET /api/cards", "GET /api/found", "GET /api/top10", "POST /api/top10", "GET /api/album-tracks",
 ]);
 
 /** true when the request was one of these routes and has been answered. */
@@ -267,6 +271,27 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
       console.error(`[search] artist: ${(e as Error).message}`);
       json(res, 200, { results: [] });
     }
+    return true;
+  }
+
+  /**
+   * A record's songs, for its page (albumTracks.ts): one on her wall from the store, one she was
+   * shown through her gate (the shop, Topplista, a playlist row, a card, "Mer fra") from Music
+   * Assistant, once a day. Anything else, or MA away: `tracks: null`, never an error. `kind`
+   * is its label (albumKind.ts) with the number line known.
+   */
+  if (route === "/api/album-tracks") {
+    const uri = new URL(req.url ?? "/", "http://localhost").searchParams.get("uri") ?? "";
+    const stored = uri ? tracks(db, uri) : [];
+    const pinned = uri && crateAlphabetical(db, profile.id).some((a) => a.uri === uri);
+    if (pinned && stored.length) {
+      json(res, 200, { tracks: stored.map((t) => ({ n: t.n, title: t.title, uri: t.uri ?? null })), kind: kindOf(uri, undefined, stored.length) });
+      return true;
+    }
+    const shown = uri && profile.search ? shownAlbum(profile.id, uri) : undefined;
+    const client = shown && !blockList(db).isBlocked({ artist: shown.artist, title: shown.title }) ? await c.ma() : null;
+    const list = client && shown ? await c.albumTracks.get(client, shown, profile.explicitFilter === "off") : null;
+    json(res, 200, { tracks: list, kind: kindOf(uri, undefined, list?.length ?? null) });
     return true;
   }
 

@@ -90,6 +90,7 @@ async function serve(t: { after: (fn: () => void) => void }) {
         await new Promise((r) => setTimeout(r, 5));
         if (cmd === "music/item_by_uri") return (byUri.get(String(args.uri)) ?? null) as T;
         if (cmd === "music/artists/artist_albums") return (CATALOGUE[String(args.item_id)] ?? []) as T;
+        if (cmd === "music/albums/album_tracks") return Array.from({ length: 9 }, (_, i) => ({ item_id: `t${i}`, uri: `qobuz://track/${args.item_id}-${i + 1}`, name: i === 4 ? "Rude Song" : `Song ${i + 1}`, track_number: i + 1, metadata: { explicit: i === 4 } })) as T;
         throw new Error(`unexpected ${cmd}`);
       } finally { ma.busy--; }
     },
@@ -277,4 +278,35 @@ test("Min topp 10: her wall's records only, ten at most, each once; a record tak
   await call("/api/unpin", { profile: SIS, body: { uri: u[0] } });
   assert.deepEqual((await call("/api/top10", { profile: SIS })).json.uris, [u[2], u[4]]);
   assert.deepEqual(profileSettings(db, SIS)[TOP_KEY], [u[2], u[4]]);
+});
+
+test("a record's songs for its page: hers from the store, one she was shown from MA once a day, anything else nothing", async (t) => {
+  const { ma, call, cards, hang } = await serve(t);
+  for (const a of WALL) hang(a);
+  await call("/api/cards", { profile: SIS });
+  await cards.idle();
+  await call("/api/cards", { profile: SIS });
+  // Hers: the stored number line, and MA is not asked.
+  const before = ma.calls.length;
+  const mine = await call(`/api/album-tracks?uri=${encodeURIComponent("qobuz://album/w1")}`, { profile: SIS });
+  assert.equal(mine.json.tracks.length, 10);
+  assert.equal(mine.json.kind, "lp");
+  assert.equal(ma.calls.length, before);
+  // Shown in a card's set: asked once, the explicit song not listed, kept.
+  const uri = encodeURIComponent("qobuz://album/m0");
+  const shown = await call(`/api/album-tracks?uri=${uri}`, { profile: SIS });
+  assert.deepEqual(shown.json.tracks.map((x: { n: number }) => x.n), [1, 2, 3, 4, 6, 7, 8, 9]);
+  assert.ok(!shown.text.includes("Rude Song"));
+  assert.equal(shown.json.kind, "lp");
+  await call(`/api/album-tracks?uri=${uri}`, { profile: SIS });
+  assert.equal(ma.calls.filter((c) => c.cmd === "music/albums/album_tracks").length, 1, "kept");
+  // Never shown, or blocked: nothing, and MA is not asked.
+  const n = ma.calls.length;
+  for (const u of ["qobuz://album/zzz", "qobuz://album/b1", "qobuz://album/x1"]) {
+    const r = await call(`/api/album-tracks?uri=${encodeURIComponent(u)}`, { profile: SIS });
+    assert.equal(r.json.tracks, null, u);
+  }
+  assert.equal(ma.calls.length, n);
+  // Her brother's kiosk: 403.
+  assert.equal((await call(`/api/album-tracks?uri=${uri}`, { profile: KID })).status, 403);
 });

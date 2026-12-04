@@ -70,6 +70,7 @@ import { READ_GAP_MS, createReadLimiter, handleHer, isHerRoute } from "./herRout
 import { createChartSource, type ChartSource } from "./chart.ts";
 import { createAlbumLookup, type AlbumLookup } from "./albumLookup.ts";
 import { useKeptTypes } from "./albumKind.ts";
+import { createAlbumTracks } from "./albumTracks.ts";
 import { createPlaylistSource, type PlaylistSource } from "./playlists.ts";
 import { createCardSets, type CardSets } from "./cards.ts";
 import { fromLabel, recordFound } from "../store/found.ts";
@@ -187,6 +188,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const chart = deps.chart ?? createChartSource(undefined, undefined, albums);
   const playlists = deps.playlists ?? createPlaylistSource(albums);
   const cards = deps.cards ?? createCardSets(albums);
+  const albumTracks = createAlbumTracks(albums);
   const notePin = createPinGuard(config.notePin);
   /*
    * The parent's login (adminSession.ts). The signing secret lives in the store, created on
@@ -348,7 +350,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
       if (await handleHer({
-        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, albums, cards,
+        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, albums, cards, albumTracks,
         speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
       })) return;
 
