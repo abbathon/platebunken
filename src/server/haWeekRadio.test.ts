@@ -96,7 +96,7 @@ test("Ukens musikk: this week's records and plays, most played, minutes heard, w
   assert.equal(s.week, "2026-W49");
   assert.equal(s.count, 2, "two records, each once");
   assert.equal(s.plays, 5, "Monday 00:00 in Oslo is this week's");
-  assert.deepEqual(s.most_played, [{ title: "Title 3", artist: "Artist 3", plays: 3 }, { title: "Title 2", artist: "Artist 2", plays: 2 }]);
+  assert.deepEqual(s.most_played, [{ title: "Title 3", artist: "Artist 3", minutes: 30, plays: 3 }, { title: "Title 2", artist: "Artist 2", minutes: 0, plays: 2 }]);
   assert.equal(s.listening_minutes, 30);
   assert.deepEqual(s.taken_home!.map((x) => [x.title, x.from, x.kind]), [["Title 3", "Startpakken", "lp"], ["Title 4", "søk", "lp"]]);
   assert.deepEqual(s.new_cards, ["Artist 3"]);
@@ -336,4 +336,25 @@ test("on the wire: the parent changes her shelf and Radio's options are announce
   say(`platebunken/${SIS}/radio/set`, "NRK P3");
   await settle();
   assert.deepEqual(did, []);
+});
+
+test("Ukens musikk ranks by minutes heard, not presses: a record pressed twenty times in a minute is not the week's most played", () => {
+  const { db, album, play, sis } = weekStore();
+  const [mashed, heard] = [album(1), album(2)];
+  for (let i = 0; i < 20; i++) play(SIS, mashed, `2026-12-01T10:00:${String(i).padStart(2, "0")}.000Z`);
+  play(SIS, heard, "2026-12-02T10:00:00.000Z");
+  play(SIS, heard, "2026-12-03T10:00:00.000Z");
+  const listen = (albumUri: string, at: string, heardSec: number) =>
+    recordListen(db, SIS, { albumUri, trackUri: null, trackNumber: 1, startedAt: new Date(at), heardSec, durationSec: null, completed: false, deliberate: true });
+  listen(mashed, "2026-12-01T10:00:20Z", 60);
+  // Music Assistant names the instance; the store keeps the domain: the same record.
+  listen("qobuz--abc123://album/2", "2026-12-02T10:00:00Z", 25 * 60);
+  listen(heard, "2026-12-03T10:00:00Z", 15 * 60);
+  const s = weekState(db, sis(), iso("2026-12-04T12:00:00Z"), true);
+  assert.deepEqual(s.most_played, [
+    { title: "Title 2", artist: "Artist 2", minutes: 40, plays: 2 },
+    { title: "Title 1", artist: "Artist 1", minutes: 1, plays: 20 },
+  ]);
+  assert.equal(s.plays, 22, "presses, every one");
+  assert.equal(s.listening_minutes, 41);
 });
