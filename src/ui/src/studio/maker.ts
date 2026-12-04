@@ -200,7 +200,7 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
         const kit = await loadChop(meta);
         if (kit) {
           kitsById.set(meta.id, kit);
-          engine.setKit(1, kit);
+          engine.setChop(kit);
           chopId = meta.id;
           v.hasChop = true;
           changed();
@@ -306,7 +306,7 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
         const slices = chop(mono, tape.rate);
         if (slices.length !== 16) return false;
         const kit = chopKit(ctx, mono, tape.rate, slices);
-        engine.setKit(1, kit);
+        engine.setChop(kit);
         v.hasChop = true;
         const bpm = estimateBpm(mono, tape.rate);
         if (bpm) { v.bpm = bpm; transport.bpm.value = bpm; }

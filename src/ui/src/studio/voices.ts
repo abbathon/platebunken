@@ -161,3 +161,33 @@ export function toBands(bins: Uint8Array, sampleRate: number, out: Float32Array)
   }
   return any;
 }
+
+/**
+ * The three pad banks. Bank 2 (index 1) is the fun sounds until he makes a chop, and his chop
+ * from then on: the fun sounds' samples, decoding in the background when the studio starts,
+ * must not land on top of a chop that was loaded before them (studio/index.ts, maker.ts).
+ */
+export class BankSlots<K> {
+  readonly #kits: [K, K, K];
+  #chop = false;
+
+  constructor(kits: readonly [K, K, K]) {
+    this.#kits = [...kits] as [K, K, K];
+  }
+
+  get(bank: 0 | 1 | 2): K { return this.#kits[bank]; }
+
+  get hasChop(): boolean { return this.#chop; }
+
+  /** A bank's samples, arrived. Bank 2's are ignored once a chop is on it. */
+  setSamples(bank: 0 | 1 | 2, kit: K): void {
+    if (bank === 1 && this.#chop) return;
+    this.#kits[bank] = kit;
+  }
+
+  /** His chop, on bank 2, for good. */
+  setChop(kit: K): void {
+    this.#kits[1] = kit;
+    this.#chop = true;
+  }
+}

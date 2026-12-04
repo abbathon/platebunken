@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CEILING, KNOBS, MAX_KEY_VOICES, PENTATONIC, VoicePool, ceilingCurve, knobStep, mtof, toBands, velocityGain,
+  BankSlots, CEILING, KNOBS, MAX_KEY_VOICES, PENTATONIC, VoicePool, ceilingCurve, knobStep, mtof, toBands, velocityGain,
 } from "./voices.ts";
 
 test("the velocity curve: soft is soft but never silent, full is exactly one", () => {
@@ -125,4 +125,27 @@ test("a low tone lights the low bands, not the high ones", () => {
   toBands(bins, 48_000, out);
   const lit = [...out].map((v, i) => (v > 0 ? i : -1)).filter((i) => i >= 0);
   assert.ok(lit.length > 0 && Math.max(...lit) < 12, `lit bands ${lit}`);
+});
+
+/* ── the three banks, and his chop on bank 2 ─────────────────────────────── */
+
+test("a chop on bank 2 is not replaced by the fun sounds arriving after it", () => {
+  const kit = (name: string) => ({ name, pads: [] });
+  const banks = new BankSlots([kit("drums-synth"), kit("fun-synth"), kit("notes-synth")]);
+  banks.setSamples(0, kit("drums"));
+  banks.setChop(kit("chop-1"));            // his stored chop loaded first ...
+  banks.setSamples(1, kit("fun"));         // ... and the animal sounds decoded after it
+  assert.equal(banks.get(1).name, "chop-1", "bank 2 stays his chop");
+  assert.equal(banks.get(0).name, "drums");
+  banks.setChop(kit("chop-2"));            // a new chop replaces the old one
+  assert.equal(banks.get(1).name, "chop-2");
+});
+
+test("without a chop, samples replace the synthesised banks as they arrive", () => {
+  const kit = (name: string) => ({ name, pads: [] });
+  const banks = new BankSlots([kit("a"), kit("b"), kit("c")]);
+  assert.equal(banks.hasChop, false);
+  banks.setSamples(1, kit("fun"));
+  banks.setSamples(2, kit("marimba"));
+  assert.deepEqual([0, 1, 2].map((b) => banks.get(b as 0 | 1 | 2).name), ["a", "fun", "marimba"]);
 });

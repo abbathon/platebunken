@@ -25,7 +25,7 @@
 import type { Bank, StudioEvent } from "./midi.ts";
 import { DRUMS, FUN, NOTES, POLYSYNTH, type HeldVoice, type KeyInstrument, type PadKit, type VoiceKit } from "./synth.ts";
 import {
-  CEILING, KNOBS, MAX_KEY_VOICES, MAX_ONE_SHOTS, VoicePool, ceilingCurve, knobStep, toBands, velocityGain,
+  BankSlots, CEILING, KNOBS, MAX_KEY_VOICES, MAX_ONE_SHOTS, VoicePool, ceilingCurve, knobStep, toBands, velocityGain,
 } from "./voices.ts";
 
 export interface EngineOptions {
@@ -45,7 +45,7 @@ export class StudioEngine {
   /** After the limiter: exactly what the speaker gets from the studio. For the visualiser. */
   readonly analyser: AnalyserNode;
 
-  readonly #kits: [PadKit, PadKit, PadKit];
+  readonly #kits: BankSlots<PadKit>;
   #keys: KeyInstrument;
   readonly #inst: GainNode;
   readonly #filter: BiquadFilterNode;
@@ -61,7 +61,7 @@ export class StudioEngine {
   #closed = false;
 
   constructor(opts: EngineOptions = {}) {
-    this.#kits = [...(opts.kits ?? [DRUMS, FUN, NOTES])];
+    this.#kits = new BankSlots<PadKit>(opts.kits ?? [DRUMS, FUN, NOTES]);
     this.#keys = opts.keys ?? POLYSYNTH;
     // "interactive" asks for the smallest buffer the device allows; latency is the feel.
     const ctx = (this.ctx = opts.context ?? new AudioContext({ latencyHint: "interactive" }));
@@ -132,7 +132,7 @@ export class StudioEngine {
 
   /** A pad, now — or at `when` (context time), for the loop and a track playing back. */
   pad(bank: Bank, index: number, velocity: number, when?: number): void {
-    this.padWith(this.#kits[bank], index, velocity, when);
+    this.padWith(this.#kits.get(bank), index, velocity, when);
   }
 
   /** A pad of a kit that is not on a bank: an old track's chop. */
@@ -153,14 +153,19 @@ export class StudioEngine {
   }
 
   /** The kit on a bank now. */
-  kit(bank: Bank): PadKit { return this.#kits[bank]; }
+  kit(bank: Bank): PadKit { return this.#kits.get(bank); }
 
   /**
-   * Swap one bank's sounds (samples arriving, or a chop on bank 2). Sounds already ringing finish
-   * as they are; the next hit plays the new kit.
+   * A bank's samples, arrived. Sounds already ringing finish as they are; the next hit plays the
+   * new kit. Bank 2's are ignored once his chop is on it (voices.ts, BankSlots).
    */
   setKit(bank: Bank, kit: PadKit): void {
-    this.#kits[bank] = kit;
+    this.#kits.setSamples(bank, kit);
+  }
+
+  /** His chop on bank 2, which no sample arriving later replaces. */
+  setChop(kit: PadKit): void {
+    this.#kits.setChop(kit);
   }
 
   /** Swap the keyboard's instrument. Held notes are let go first, so none is left hanging. */
