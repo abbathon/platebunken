@@ -16,6 +16,8 @@ the kiosk part needs the owner's go.
   the studio's tables were renumbered from v8 to v9 when main was merged in. A dev database that
   ran this branch before the merge (at its old v8) must be deleted or reseeded. Two new settings
   (`studioMic`, `studioKnobs`) live in the existing settings rows.
+- **The studio's child routes answer only the default profile** (404 for any other); the
+  parent's `/api/studio/admin*` is unchanged.
 - **New routes:** `POST /api/studio/monitor` (the kiosk's report) and
   `GET /api/studio/admin/monitor` (the parent's login). In memory only.
 - **Kiosk (Ansible, owner's go, `--check --diff` first), only on the kiosk that gets the studio:**
