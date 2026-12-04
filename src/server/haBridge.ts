@@ -1,5 +1,7 @@
 /**
- * The alarm clock in Home Assistant, over MQTT discovery (plan §6, ARCHITECTURE §12.8).
+ * Platebunken in Home Assistant, over MQTT discovery (plan §6, ARCHITECTURE §12.8): the alarm
+ * clock, and since 0.9.19 what a parent's dashboard wants to see beside it (haEntities.ts: the
+ * room's volume ceiling, the sleep timer, the kiosk's health, the review queue, what was played).
  *
  * One HA device per profile, announced with device-based discovery
  * (`<prefix>/device/platebunken_<id>/config`, retained), holding:
@@ -18,14 +20,27 @@
  * so HA can never set what /admin could not. The device's name is the profile's label from
  * the database: it never appears in git (no-personal-data rule).
  *
+ * Everything is published retained and only when it changes (`sent`), discovery included, so a
+ * profile added while the server runs, or one that becomes a wall, is announced at the next tick.
+ *
  * HA is the control surface, never a dependency: the alarm rings whether or not the broker
  * or HA is up (§6). Off unless MQTT_HOST is set.
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { AlarmDays, AlarmPhase } from "../alarm/alarm.ts";
 import { RING_MINUTES, alarmParent, setAlarmParent, type AlarmParent } from "../alarm/store.ts";
-import { listProfiles } from "../store/profiles.ts";
+import { reviewCounts } from "../store/crate.ts";
+import { listProfiles, type Profile } from "../store/profiles.ts";
 import type { AlarmRunner, AlarmView } from "./alarmRunner.ts";
+import { ceilingFor } from "./ceiling.ts";
+import { config } from "./config.ts";
+import {
+  REVIEW_TOPIC, kioskFor, kioskState, parseSleepCommand, playedState, playedToday, profileComponents,
+  reviewComponent, reviewState, roomState, topics,
+} from "./haEntities.ts";
+import { homeFor } from "./home.ts";
+import { machinesNow } from "./machine.ts";
+import type { SleepRunner } from "./sleepRunner.ts";
 import { connectMqtt, topicMatches, type MqttClient } from "./mqtt.ts";
 
 export const STATUS_TOPIC = "platebunken/status";
@@ -44,8 +59,14 @@ export function discoveryTopic(prefix: string, profileId: string): string {
   return `${prefix}/device/${objectId(profileId)}/config`;
 }
 
-/** The device-based discovery payload for one profile (HA docs: `dev`, `o` and `cmps` are required). */
-export function discoveryPayload(profile: { id: string; label: string }, version: string): Record<string, unknown> {
+/** The sleep timer exists on a wall only (herRoutes.ts answers the other kiosk 403), so HA gets it there only. */
+export const hasSleepTimer = (p: Pick<Profile, "gate" | "text" | "search">): boolean => homeFor(p) === "veggen";
+
+/**
+ * The device-based discovery payload for one profile (HA docs: `dev`, `o` and `cmps` are required).
+ * `sleep`: this profile's kiosk has the sleep timer.
+ */
+export function discoveryPayload(profile: { id: string; label: string }, version: string, opts: { sleep?: boolean } = {}): Record<string, unknown> {
   const id = objectId(profile.id);
   const b = base(profile.id);
   const state = `${b}/state`;
@@ -68,6 +89,7 @@ export function discoveryPayload(profile: { id: string; label: string }, version
       c("phase", "sensor", "Tilstand", { state_topic: state, value_template: "{{ value_json.phase }}", device_class: "enum", options: PHASES }),
       c("next", "sensor", "Neste vekking", { state_topic: state, value_template: "{{ value_json.next or None }}", device_class: "timestamp" }),
       c("event", "event", "Vekking", { state_topic: `${b}/event`, event_types: [...EVENTS] }),
+      ...profileComponents(id, profile.id, { sleep: opts.sleep === true }),
     ]),
   };
 }
@@ -76,9 +98,12 @@ const HEALTH_ID = "platebunken_server";
 const HEALTH_TOPIC = "platebunken/server/health";
 
 /**
- * The server itself as an HA device with one problem sensor: ON when the silent check of
- * Music Assistant (maContract.ts) fails, with the reasons as attributes. It exists so that an
- * MA upgrade that breaks the walls says so in HA, before a child finds out (2026-12-02).
+ * The server itself as an HA device. A problem sensor: ON when the silent check of Music
+ * Assistant (maContract.ts) fails, with the reasons as attributes. It exists so that an MA
+ * upgrade that breaks the walls says so in HA, before a child finds out (2026-12-02). And the
+ * review queue's length (haEntities.ts): the queue is the household's, not a profile's.
+ *
+ * No `configuration_url`: the server is not told its own address as a browser sees it.
  */
 export function healthDiscoveryPayload(version: string): Record<string, unknown> {
   const key = `${HEALTH_ID}_ma`;
@@ -92,6 +117,7 @@ export function healthDiscoveryPayload(version: string): Record<string, unknown>
         state_topic: HEALTH_TOPIC, value_template: "{{ value_json.problem }}",
         json_attributes_topic: HEALTH_TOPIC, entity_category: "diagnostic",
       },
+      ...Object.fromEntries([reviewComponent(HEALTH_ID)]),
     },
   };
 }
@@ -147,6 +173,13 @@ export function parseCommand(topic: string, payload: string): Command | null {
 
 export interface MqttConfig { host: string; port: number; username: string; password: string; prefix: string }
 
+/** What the bridge reads beyond the alarm. */
+export interface HaHouse {
+  sleep: SleepRunner;
+  /** Music Assistant's address, for the cover HA fetches; null when MA is not configured. */
+  coverBase: string | null;
+}
+
 export interface HaBridge {
   /** Publish whatever changed; the server calls it after every alarm tick. */
   sync(): void;
@@ -155,28 +188,48 @@ export interface HaBridge {
   close(): void;
 }
 
-export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttConfig, version: string): HaBridge {
+export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttConfig, version: string, house: HaHouse): HaBridge {
+  /** What was last published, by topic. */
   const sent = new Map<string, string>();
   let lastHealth: string | null = null;
   const log = (l: string) => console.log(`[ha] ${l}`);
   const profiles = () => listProfiles(db);
+  const healthConfig = `${cfg.prefix}/device/${HEALTH_ID}/config`;
+
+  /** Retained, and only when it is not what the broker already has from us. */
+  function put(topic: string, payload: string): void {
+    if (sent.get(topic) === payload) return;
+    sent.set(topic, payload);
+    mqtt.publish(topic, payload, true);
+  }
 
   function announce(): void {
-    for (const p of profiles()) mqtt.publish(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version)), true);
-    mqtt.publish(`${cfg.prefix}/device/${HEALTH_ID}/config`, JSON.stringify(healthDiscoveryPayload(version)), true);
+    sent.clear(); // everything goes again, discovery first, so HA has it right after a restart
     if (lastHealth) mqtt.publish(HEALTH_TOPIC, lastHealth, true);
-    sent.clear(); // the state goes again too, so HA has it right after a restart
     sync();
   }
 
-  function sync(): void {
+  /** The rest of one profile's device (haEntities.ts). A fault here must not cost the alarm its state. */
+  function syncHouse(p: Profile, now: number): void {
+    const t = topics(p.id);
+    put(t.room, roomState(ceilingFor(db, p.id), house.sleep.view(p.id), house.sleep.endsAt(p.id)));
+    put(t.kiosk, kioskState(kioskFor(machinesNow(now), p.id, config.profile.id)));
+    const played = playedToday(db, p.id, now, house.coverBase);
+    put(t.played, playedState(played));
+    // Only a real address: HA would try to fetch anything else.
+    if (played.last?.cover) put(t.cover, played.last.cover);
+  }
+
+  function sync(now = Date.now()): void {
     if (!mqtt.connected) return;
-    for (const p of profiles()) {
-      const s = statePayload(alarmParent(db, p.id), alarm.view(p.id));
-      if (sent.get(p.id) === s) continue;
-      sent.set(p.id, s);
-      mqtt.publish(`${base(p.id)}/state`, s, true);
+    const all = profiles();
+    for (const p of all) put(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version, { sleep: hasSleepTimer(p) })));
+    put(healthConfig, JSON.stringify(healthDiscoveryPayload(version)));
+    for (const p of all) {
+      put(`${base(p.id)}/state`, statePayload(alarmParent(db, p.id), alarm.view(p.id)));
+      try { syncHouse(p, now); } catch (e) { log(`${p.id}: ${(e as Error).message}`); }
     }
+    try { put(REVIEW_TOPIC, reviewState(reviewCounts(db))); } catch (e) { log(`review: ${(e as Error).message}`); }
   }
 
   async function command(topic: string, payload: string): Promise<void> {
@@ -188,10 +241,24 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     sync();
   }
 
+  /**
+   * The moon, pressed from HA: the same two calls as her wall's own button
+   * (herRoutes.ts, /api/speaker/sleep), and refused for the same profiles. `start` with
+   * nothing on does nothing; it has no way to start a record.
+   */
+  async function sleepCommand(topic: string, payload: string): Promise<void> {
+    const c = parseSleepCommand(topic, payload);
+    const p = c ? profiles().find((x) => x.id === c.profileId) : undefined;
+    if (!c || !p || !hasSleepTimer(p)) return log(`ignored ${topic}`);
+    if (c.action === "start") await house.sleep.start(p.id);
+    else await house.sleep.cancel(p.id);
+    sync();
+  }
+
   const mqtt: MqttClient = connectMqtt({
     host: cfg.host, port: cfg.port, username: cfg.username || undefined, password: cfg.password || undefined,
     clientId: "platebunken-server", statusTopic: STATUS_TOPIC,
-    subscriptions: ["platebunken/+/alarm/set/+", HA_STATUS],
+    subscriptions: ["platebunken/+/alarm/set/+", "platebunken/+/sleep/set/+", HA_STATUS],
     onConnect: announce,
     onMessage(topic, payload) {
       // HA's birth message: it restarted and wants the devices again. A random pause, as its docs ask.
@@ -200,6 +267,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
         return;
       }
       if (topicMatches("platebunken/+/alarm/set/+", topic)) void command(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
+      else if (topicMatches("platebunken/+/sleep/set/+", topic)) void sleepCommand(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
     },
   });
 
@@ -209,7 +277,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
   });
 
   return {
-    sync,
+    sync: () => sync(),
     health(r) {
       lastHealth = healthState(r);
       mqtt.publish(HEALTH_TOPIC, lastHealth, true);
