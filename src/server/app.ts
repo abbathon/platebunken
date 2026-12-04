@@ -287,6 +287,35 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
     };
   }
 
+  /**
+   * The older child pinning a record to her own wall (`pin()` in the store): `/api/pin`, and the
+   * starter pack's records one by one (herRoutes.ts, `/api/starter`). The approval profile is
+   * refused before anything is read: his crate has one door and this is not it. 403 rather than
+   * 200-with-ok:false so a page cannot mistake the refusal for a hiccup.
+   */
+  function pinRecord(profile: Profile, uri: string, fromRaw: unknown): { status: number; body: Record<string, unknown> } {
+    const profileId = profile.id;
+    const policy = policyFor(profile.gate, profile.explicitFilter);
+    if (!uri) return { status: 400, body: { ok: false, error: "no album uri" } };
+    // Where she found it (store/found.ts): a crate's name, "søk", or nothing. Checked first.
+    const from = fromLabel(fromRaw);
+    if (!from.ok) return { status: 400, body: { ok: false, error: "from: a name of at most 40 characters" } };
+    // A record she found in search is written down now, and then judged like any other.
+    if (policy.gate !== "approval") admit(db, profileId, uri);
+    if (!policy.maySelfPin(getAlbum(db, uri), blockList(db))) {
+      return { status: 403, body: { ok: false, error: "not allowed on this wall" } };
+    }
+    const had = !!db.prepare(`SELECT 1 FROM approved WHERE profile_id = ? AND uri = ? AND withdrawn_at IS NULL AND position IS NOT NULL`).get(profileId, uri);
+    const out = pin(db, profileId, uri);
+    if (!out.ok) return { status: 403, body: out as unknown as Record<string, unknown> };
+    // Already on her wall: its story stays the one it has.
+    if (!had) try { recordFound(db, profileId, uri, from.from); } catch (e) { console.error(`[pin] story: ${(e as Error).message}`); }
+    // The wall draws only records with a number line, same as his crate. Fetch it now,
+    // not awaited; the half-hourly sweep is the retry.
+    if (maConfigured()) void cacheOne(db, speaker.ma, uri);
+    return { status: 200, body: out as unknown as Record<string, unknown> };
+  }
+
   return async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const route = routeOf(req.url);
     const method = req.method ?? "GET";
@@ -352,6 +381,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (await handleHer({
         db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, albums, cards, albumTracks,
         speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
+        pin: (uri, from) => pinRecord(profile, uri, from),
       })) return;
 
       /* ── health ──────────────────────────────────────────────────────
@@ -417,25 +447,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        */
       if (route === "/api/pin" && method === "POST") {
         const payload = await body(req);
-        const uri = String(payload.uri ?? "");
-        if (!uri) return json(res, 400, { ok: false, error: "no album uri" });
-        // Where she found it (store/found.ts): a crate's name, "søk", or nothing. Checked first.
-        const from = fromLabel(payload.from);
-        if (!from.ok) return json(res, 400, { ok: false, error: "from: a name of at most 40 characters" });
-        // A record she found in search is written down now, and then judged like any other.
-        if (policy.gate !== "approval") admit(db, profileId, uri);
-        if (!policy.maySelfPin(getAlbum(db, uri), blockList(db))) {
-          return json(res, 403, { ok: false, error: "not allowed on this wall" });
-        }
-        const had = !!db.prepare(`SELECT 1 FROM approved WHERE profile_id = ? AND uri = ? AND withdrawn_at IS NULL AND position IS NOT NULL`).get(profileId, uri);
-        const out = pin(db, profileId, uri);
-        if (!out.ok) return json(res, 403, out);
-        // Already on her wall: its story stays the one it has.
-        if (!had) try { recordFound(db, profileId, uri, from.from); } catch (e) { console.error(`[pin] story: ${(e as Error).message}`); }
-        // The wall draws only records with a number line, same as his crate. Fetch it now,
-        // not awaited; the half-hourly sweep is the retry.
-        if (maConfigured()) void cacheOne(db, speaker.ma, uri);
-        return json(res, 200, out);
+        const out = pinRecord(profile, String(payload.uri ?? ""), payload.from);
+        return json(res, out.status, out.body);
       }
 
       /**
