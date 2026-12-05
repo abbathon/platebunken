@@ -5,6 +5,21 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Changed
+- **The screen saver is now the weather window (Værvinduet).** Instead of her covers drifting,
+  the drift shows today's weather as a view through a window: a sky for the time of day (morning,
+  day, dusk, and night with the wall's own evening), three lines of hills, and the weather moving
+  slowly in it: a low sun, a moon and a few barely twinkling stars, soft clouds, fog lying in the
+  valleys, fine slanted rain, slow snow, sleet, and for thunder a soft paling of the sky at most
+  once a minute. Her clock face and the time stand on the near hill with the day and the weather
+  (degrees, the word, "Fra 0°C til 3°C i dag"), and still move every four minutes. Every shape is
+  drawn once into a layer that only slides or fades (`veggen/sky.ts`); rain and snow are one tiled
+  layer per depth; no filter, blur or blend. The text is checked for contrast on every sky.
+  Reduced motion gets the same window standing still. `?himmel=morgen|dag|skumring|natt` holds
+  the time of day for a look. The wall's animations under the window are paused too.
+- **Temperatures say °C.** Every temperature on her wall (the chip, her day, the window and the
+  listening corner) is written by one formatter: "3°C", "−2°C", with a real minus sign.
+
 ## [0.9.29] — 2026-12-05
 
 ### Fixed

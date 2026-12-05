@@ -642,53 +642,60 @@ kbd {
 .vg-tema__foot kbd { margin-right: 4px; }
 
 /* ── rest: the wall when she is away (logic.ts, restFor) ──────────── */
-/* Drift: her screen saver (main.ts startSaver, saver.ts). The room goes dark, her covers drift
-   through it at three depths, and the time and the weather stand large in a lower corner.
-   Kiosk 2 pays for every repaint (0.9.27): each cover is one layer the compositor slides, the
-   room is one flat colour painted once, and there is no filter, blur or blend anywhere in it.
-   Once the room is dark the wall under it is hidden and its own light stops moving. */
+/* Drift: her screen saver, Værvinduet (main.ts startSaver, sky.ts). The screen becomes a window
+   on today's weather: a sky for the hour, two hills, and the weather moving slowly in it, with
+   the clock, the day and the weather's words standing on the near hill.
+   Kiosk 2 pays for every repaint (0.9.27): each layer of the sky is drawn once and only slides
+   or fades, the sky itself is painted once, and there is no filter, blur or blend anywhere in
+   it. Once the window is up the wall under it is hidden and its own light stops moving. */
 .vg[data-rest="drift"] .vg-dock[data-state="idle"] { opacity: .0; translate: -50% 18px; }
 .vg[data-rest="drift"] { animation-play-state: paused; }
-.vg[data-rest="drift"] :is(.vg-aura i, .vg-weather i) { animation-play-state: paused; }
+.vg[data-rest="drift"] :is(.vg-aura i, .vg-weather i, .vg-home *, .vg-lytt *, .vg-dock *) { animation-play-state: paused; }
 .vg[data-rest="drift"] :is(.vg-home, .vg-aura, .vg-silk, .vg-weather, .vg-lytt, .vg-dock) { visibility: hidden; transition: visibility 0s 1.8s; }
 
 .vg-saver {
-  --ink: #e6eaf1; --ink-2: #8d97a8; --pal: #161b24; --wall: #0b0e14; --live: #e0687d;
+  --ink: #f6f3ed; --ink-2: #cfccc6; --wall: #0a0f1c; --live: #e88a6a;
   position: fixed; inset: 0; z-index: 65; overflow: hidden; pointer-events: none;
   background: var(--wall); color: var(--ink);
   opacity: 0; visibility: hidden; transition: opacity .7s cubic-bezier(.16, 1, .3, 1), visibility 0s .7s;
 }
 .vg[data-rest="drift"] .vg-saver { opacity: 1; visibility: visible; transition: opacity 1.8s ease-in-out, visibility 0s; }
-.vg-saver__rec {
-  position: absolute; left: 0; top: 0; border-radius: 4px; overflow: hidden;
-  background: #1a202b; will-change: transform; backface-visibility: hidden;
-}
-.vg-saver__rec[hidden] { display: none; }
-.vg-saver__rec img { display: block; width: 100%; height: 100%; object-fit: cover; }
-/* The dark over a cover is painted into its layer once: dim, yet opaque (saver.ts, light). */
-.vg-saver__rec::after { content: ""; position: absolute; inset: 0; background: var(--wall); opacity: var(--shade, 0); }
+.vg-saver__sky { position: absolute; inset: 0; }
+.vg-sky { position: absolute; display: block; will-change: transform, opacity; backface-visibility: hidden; }
+.vg-sky--hills { will-change: transform; }
 
-/* The clock: the time large, the day under it, the weather beside. Moves every few minutes. */
+/* The clock: her face and the time side by side, the day and the weather under the time, a
+   hairline between. Light type on the near hill, which is dark in every weather (sky.ts, textBg). */
 .vg-saver__clock {
-  position: absolute; left: 6vw; bottom: 8vh; z-index: 10;
-  display: grid; grid-template-columns: auto auto; align-items: center; column-gap: clamp(20px, 2.4vw, 44px); row-gap: 18px;
+  position: absolute; left: 6vw; bottom: 7.5vh; z-index: 20;
+  display: flex; align-items: center; gap: clamp(22px, 3vw, 52px);
   opacity: 1; transition: opacity 1.3s ease-in-out; will-change: opacity;
 }
 .vg-saver__clock[data-side="end"] { left: auto; right: 6vw; }
 .vg-saver__clock.is-moving { opacity: 0; }
-.vg-saver__face { display: block; width: clamp(100px, 19vh, 200px); aspect-ratio: 1; grid-row: span 2; }
+.vg-saver__face { display: block; flex: none; width: clamp(104px, 20vh, 210px); aspect-ratio: 1; }
 .vg-saver .vg-clock__face { filter: none; }
-.vg-saver .vg-clock__rim { fill: #141922; stroke: rgb(230 234 241 / .22); stroke-width: 1.2; }
+.vg-saver .vg-clock__rim { fill: rgb(255 255 255 / .05); stroke: color-mix(in srgb, var(--ink) 55%, transparent); stroke-width: 1; }
+.vg-saver .vg-clock__ring { stroke: color-mix(in srgb, var(--ink) 25%, transparent); }
+.vg-saver .vg-clock__tick { stroke: var(--ink); opacity: .45; }
+.vg-saver .vg-clock__tick.is-hour, .vg-saver .vg-clock__bar { stroke: var(--ink); opacity: .9; }
+.vg-saver .vg-clock__num { fill: var(--ink); }
+.vg-saver .vg-clock__h, .vg-saver .vg-clock__m { stroke: var(--ink); }
+.vg-saver .vg-clock__pin { fill: var(--live); }
 .vg-saver .vg-clock__s { display: none; }
-.vg-saver__time { margin: 0; display: grid; gap: 6px; }
-.vg-saver__time b { font: 400 clamp(64px, 15vh, 160px)/.9 Lexend, sans-serif; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
-.vg-saver__time span { font: 400 clamp(18px, 3.3vh, 34px)/1.1 Lexend, sans-serif; color: var(--ink-2); padding-left: .12em; }
-.vg-saver__wx { display: flex; align-items: center; gap: 14px; }
-.vg-saver__wx .vg-wx__icon { width: clamp(40px, 7.5vh, 76px); height: auto; aspect-ratio: 1; stroke-width: 2.2; }
-.vg-saver__wx p { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; row-gap: 2px; max-width: 32ch; }
-.vg-saver__wx b { font: 600 clamp(28px, 6vh, 60px)/1 Lexend, sans-serif; font-variant-numeric: tabular-nums; }
-.vg-saver__wx span { font: 400 clamp(17px, 3vh, 30px)/1.1 Lexend, sans-serif; }
-.vg-saver__wx small { flex-basis: 100%; font: 400 clamp(15px, 2.5vh, 24px)/1.2 Lexend, sans-serif; color: var(--ink-2); }
+.vg-saver__words { display: grid; gap: clamp(10px, 2vh, 20px); }
+.vg-saver__time { margin: 0; display: grid; gap: clamp(6px, 1.2vh, 12px); }
+.vg-saver__time b { font: 400 clamp(64px, 14.5vh, 156px)/.86 Lexend, sans-serif; letter-spacing: -.04em; font-variant-numeric: tabular-nums; margin-left: -.04em; }
+.vg-saver__time span { font: 600 clamp(13px, 2.05vh, 22px)/1.1 Lexend, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-2); }
+.vg-saver__wx {
+  display: flex; align-items: center; gap: clamp(10px, 1.4vw, 18px);
+  padding-top: clamp(10px, 2vh, 20px); border-top: 1px solid color-mix(in srgb, var(--ink) 28%, transparent);
+}
+.vg-saver__wx .vg-wx__icon { width: clamp(30px, 5.6vh, 58px); height: auto; aspect-ratio: 1; stroke: var(--ink); stroke-width: 2; }
+.vg-saver__wx p { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .6em; row-gap: 4px; max-width: 30ch; }
+.vg-saver__wx b { font: 400 clamp(24px, 4.6vh, 48px)/1 Lexend, sans-serif; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.vg-saver__wx span { font: 400 clamp(16px, 2.6vh, 27px)/1.1 Lexend, sans-serif; }
+.vg-saver__wx small { flex-basis: 100%; font: 400 clamp(13px, 2.05vh, 21px)/1.2 Lexend, sans-serif; color: var(--ink-2); }
 .vg-saver__wx[hidden] { display: none; }
 
 /* Lytt: a record is on and nobody is touching the wall. The wall steps back, the record comes

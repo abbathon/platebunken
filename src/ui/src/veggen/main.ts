@@ -30,7 +30,7 @@ import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { kindLabel, recordLine, trackToFocus } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
-import { degrees, favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
+import { dayRange, degrees, favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, ghostAsTile, gridColumns, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
@@ -42,7 +42,8 @@ import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logi
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
-import { clockSpot, saverDrift, saverPicks, saverStill } from "./saver.ts";
+import { clockSpot } from "./saver.ts";
+import { phaseFor, skyScene } from "./sky.ts";
 import { focusShop, takeHomeFromPage } from "./butikk.ts";
 import { CARDS_ICON, SHOP_ICON, backToShop, cardFor, cardHtml, countHtml, initShop, openCards, openShop, openToastCard, paintCard, refreshCards, shopKey, shopListsChanged, shopOpen } from "./butikk.ts";
 import * as BS from "./butikkSound.ts";
@@ -1802,6 +1803,8 @@ function checkRest(): void {
     setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
   }
   if (rest !== "awake") placeSaverClock(false);
+  // The hour turned to dusk, or the screen changed: the window follows.
+  if (rest === "drift") paintSky();
 }
 
 // ── the drift: her screen saver (saver.ts) ───────────────────────────
@@ -1812,47 +1815,64 @@ const cornerWx = corner.querySelector<HTMLElement>("[data-corner-wx]")!;
 let saverAnims: Animation[] = [];
 let saverGone = 0;
 let saverSpot = "";
-/** Which window of her wall drifts: the one for this ten minutes, so a drift that starts later shows the next ones. */
-const SAVER_ROUND_MS = 10 * 60_000;
+/** The weather, the time of day and the screen the window was drawn for: a change redraws it. */
+let skyKey = "";
 
 /**
- * The room goes dark and her covers drift through it, with the time and the weather. Each
- * cover is one layer moved by the compositor (saver.ts); nothing in here is drawn again while
- * it drifts, except the clock's digits once a minute.
+ * Værvinduet: the wall goes still and the screen becomes a window on today's weather (sky.ts),
+ * with the clock, the day and the weather's words standing on the hills. Each layer of the sky
+ * is drawn once and only slides or fades; nothing in here is drawn again while it rests, except
+ * the clock's digits once a minute.
  */
 function startSaver(): void {
   clearTimeout(saverGone);
-  for (const a of saverAnims) a.cancel();
-  saverAnims = [];
-  const round = Math.floor(Date.now() / SAVER_ROUND_MS);
-  const picks = saverPicks(wallAlbums(), round);
-  const w = innerWidth, h = innerHeight;
-  const stillNow = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // In the evening the covers lose a little more light, like the wall's own (--cover-light).
-  const dim = document.documentElement.dataset.lys === "kveld" ? 0.75 : 1;
-  const places = stillNow ? saverStill(picks.length, w, h, round) : saverDrift(picks.length, w, h, round);
-  saverHost.innerHTML = `<div class="vg-saver__room">${picks.map((a, i) => {
-    const p = places[i];
-    return `<div class="vg-saver__rec" style="width:${p.size}px;height:${p.size}px;--shade:${(1 - p.light * dim).toFixed(2)};z-index:${p.z}${"transform" in p ? `;transform:${p.transform}` : ""}"><img src="${esc(a.cover!.sm)}" alt="" draggable="false" decoding="async"></div>`;
-  }).join("")}</div>
+  saverHost.innerHTML = `<div class="vg-saver__sky" data-saver-sky></div>
     <div class="vg-saver__clock" data-saver-clock>
       <span class="vg-saver__face" data-clock-face="vg-saver__dial"></span>
-      <p class="vg-saver__time"><b data-clock-time></b><span data-clock-date></span></p>
-      <div class="vg-saver__wx" data-saver-wx></div>
+      <div class="vg-saver__words">
+        <p class="vg-saver__time"><b data-clock-time></b><span data-clock-date></span></p>
+        <div class="vg-saver__wx" data-saver-wx></div>
+      </div>
     </div>`;
   saverHost.querySelector<HTMLElement>("[data-clock-face]")!.innerHTML = clockSvg(klokke, "vg-saver__dial");
-  saverHost.querySelectorAll<HTMLElement>(".vg-saver__rec").forEach((el, i) => {
-    // A cover that will not load leaves the room rather than drift as a broken picture.
-    el.querySelector("img")!.addEventListener("error", () => { el.hidden = true; }, { once: true });
-    const p = places[i];
-    if ("frames" in p) {
-      saverAnims.push(el.animate(p.frames.map((transform) => ({ transform })), { duration: p.duration, delay: p.delay, iterations: Infinity, easing: "linear" }));
-    }
-  });
+  skyKey = "";
+  paintSky();
   paintSaverWeather();
   saverSpot = "";
   placeSaverClock(true);
   paintClock();
+}
+
+/** The window's sky, drawn for the weather and the hour; again only when one of them changes. */
+function paintSky(): void {
+  const box = saverHost.querySelector<HTMLElement>("[data-saver-sky]");
+  if (!box) return;
+  const w = innerWidth, h = innerHeight;
+  const phase = phaseFor(location.search, new Date(), document.documentElement.dataset.lys === "kveld" ? "kveld" : "dag");
+  const kind = wx?.kind ?? null;
+  const key = `${kind}|${phase}|${w}x${h}`;
+  if (key === skyKey) return;
+  skyKey = key;
+  for (const a of saverAnims) a.cancel();
+  saverAnims = [];
+  const scene = skyScene(kind, phase, w, h);
+  const p = scene.palette;
+  saverHost.style.background = scene.sky;
+  for (const [k, v] of [["--ink", p.ink], ["--ink-2", p.ink2], ["--wall", p.near]] as const) saverHost.style.setProperty(k, v);
+  saverHost.dataset.phase = phase;
+  box.innerHTML = scene.layers.map((l) =>
+    `<i class="vg-sky vg-sky--${l.name}" style="left:${l.left}px;top:${l.top}px;width:${l.width}px;height:${l.height}px;z-index:${l.z};opacity:${l.opacity};background:${esc(l.background)}"></i>`).join("");
+  // Reduced motion: the same window standing still, each layer where its first frame has it.
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  box.querySelectorAll<HTMLElement>(".vg-sky").forEach((el, i) => {
+    const l = scene.layers[i];
+    if (!l.frames) return;
+    if (still) {
+      if (l.frames[0].transform) el.style.transform = l.frames[0].transform;
+      return;
+    }
+    saverAnims.push(el.animate(l.frames as Keyframe[], { duration: l.duration, delay: l.delay ?? 0, iterations: Infinity, easing: l.easing ?? "linear", direction: l.alternate ? "alternate" : "normal" }));
+  });
 }
 
 /** The drift is over: the room fades (CSS), then its layers and their animations go. */
@@ -1863,6 +1883,7 @@ function endSaver(): void {
     for (const a of saverAnims) a.cancel();
     saverAnims = [];
     saverHost.innerHTML = "";
+    skyKey = "";
   }, 1000);
 }
 
@@ -1872,7 +1893,7 @@ function endSaver(): void {
  * Nothing when there is no weather.
  */
 function paintSaverWeather(): void {
-  const span = !wx ? "" : wx.high !== null && wx.low !== null ? `Fra ${degrees(wx.low)} til ${degrees(wx.high)} i dag` : wx.high !== null ? `Opptil ${degrees(wx.high)} i dag` : "";
+  const span = wx ? dayRange(wx) ?? "" : "";
   const now = !wx ? "" : `${wxIcon(wx.kind)}<p><b>${esc(wx.temp !== null ? degrees(wx.temp) : wx.word)}</b>${wx.temp !== null ? `<span>${esc(wx.word)}</span>` : ""}`;
   for (const [el, html] of [[saverHost.querySelector<HTMLElement>("[data-saver-wx]"), `${now}${span ? `<small>${esc(span)}</small>` : ""}</p>`], [cornerWx, `${now}</p>`]] as const) {
     if (!el) continue;
@@ -2824,6 +2845,7 @@ async function refreshPlan(): Promise<void> {
   [plan, wx] = await Promise.all([api.ukeplan(), api.weather()]);
   paintToday();
   paintSaverWeather();
+  if (rest === "drift") paintSky();
   if (sheet?.kind === "day") renderSheet();
 }
 
@@ -3226,7 +3248,7 @@ startSilk({
     return bottom > top ? (top + bottom) / 2 : innerHeight * 0.4;
   },
   palette: vg(),
-  // The shop, or the drift's dark room: both cover the whole wall.
+  // The shop, or the drift's weather window: both cover the whole wall.
   covered: () => shopOpen() || rest === "drift",
 });
 
