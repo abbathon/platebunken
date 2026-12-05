@@ -727,8 +727,12 @@ kbd {
 .vg-lytt[data-lyrics] .vg-lytt__txt { top: calc(var(--cy) + var(--L) / 2 + 26px); width: min(88vw, 1500px); gap: 6px; }
 .vg-lytt[data-lyrics] .vg-lytt__txt b { font-size: clamp(20px, 1.6vw, 30px); }
 .vg-lytt[data-lyrics] .vg-lytt__bar { margin-top: 8px; }
-.vg-lytt__lyr { display: none; width: 100%; margin-top: clamp(10px, 3vh, 34px); --now: clamp(34px, min(4.3vw, 7vh), 86px); }
+.vg-lytt__lyr { width: 100%; margin-top: clamp(10px, 3vh, 34px); --now: clamp(34px, min(4.3vw, 7vh), 86px); }
 .vg-lytt[data-lyrics] .vg-lytt__lyr { display: grid; animation: arrive .7s cubic-bezier(.16, 1, .3, 1) both; }
+/* Hidden unless the scene made room for it: `.vg-lyr2` (later in this file) sets display: grid at the
+   same weight, so the plain `display: none` lost and the words ran off the bottom under the big
+   record (kiosk 2, 2026-12-05). */
+.vg-lytt:not([data-lyrics]) .vg-lytt__lyr { display: none; }
 .vg-lytt__lyr .vg-lyr2__now { min-height: 2.24em; justify-items: center; }
 @media (prefers-reduced-motion: reduce) { .vg-lytt__rec, .vg-lytt__txt { transition: none; } .vg-lytt[data-lyrics] .vg-lytt__lyr { animation: none; } }
 .vg-lytt__txt b { max-width: 100%; font: 700 clamp(26px, 2.2vw, 42px)/1.15 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
