@@ -5,6 +5,19 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.29] — 2026-12-05
+
+### Fixed
+- **Song words ran off the bottom of the listening scene.** The two lyric lines are meant to
+  show only when she has asked for them (Y), with the record stepping up to make room. A later
+  rule for the lines' own layout (`.vg-lyr2 { display: grid }`) outweighed the one that hid
+  them, so once a song's words were loaded they showed under the big record, below the screen's
+  edge on kiosk 2. They are hidden again unless the scene has made room.
+
+### Kiosks (Ansible, applied 2026-12-05)
+- A tap on the touchpad is a click (`kiosk_touchpad_tap`, both kiosks).
+- Touchpad pointer speed per kiosk (`kiosk_touchpad_speed`; kiosk 2 runs 2).
+
 ## [0.9.28] — 2026-12-05
 
 ### Added
