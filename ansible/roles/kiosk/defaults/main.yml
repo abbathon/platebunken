@@ -1,7 +1,8 @@
 ---
 # Idle behaviour, per §4.3. The host owns all of this; the app implements no idle timer at all.
 #
-# xset blanks the screen at kiosk_screensaver_seconds. platebunken-idle-watch.sh can suspend
+# The screen turns off (DPMS, through xfce4-power-manager) at kiosk_screensaver_seconds, rounded
+# up to whole minutes; until then the wall shows its own resting scene. platebunken-idle-watch.sh can suspend
 # the machine at kiosk_suspend_seconds — but only if squeezelite's own ALSA state says nothing
 # is actually playing. 0 turns suspend off, which is the default: the base role masks the
 # sleep targets, and the two must agree (see the idle-watch tasks).

@@ -6,9 +6,10 @@
 # shutdown logged — correlated with xscreensaver's own session daemon, not proven against it,
 # but there was no coredump tool installed to get further and this runs a child's device. Back
 # to the plain xset blanking that had run for weeks without incident.
-xset s blank
-xset s {{ kiosk_screensaver_seconds }}
-xset dpms {{ kiosk_screensaver_seconds }} {{ kiosk_screensaver_seconds }} {{ kiosk_screensaver_seconds }}
+# Since 2026-12-05 the screen's power is xfce4-power-manager's (xfce4-power-manager.xml.j2):
+# it turns the screen off after kiosk_screensaver_seconds. X's own blank is off, so the wall's
+# resting scene (its screen saver) shows until the screen goes off, not a lit black screen.
+xset s off
 
 # §10 says a Chromium crash is "~2 s black, then the crate". Make that literally true: a
 # black root window means the gap shows nothing rather than a desktop he could poke at.
