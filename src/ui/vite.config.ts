@@ -50,6 +50,7 @@ export default defineConfig({
     proxy: {
       "/api": { target: SERVER, changeOrigin: true },
       "/imageproxy": { target: SERVER, changeOrigin: true },
+      "/nrkart": { target: SERVER, changeOrigin: true },
     },
   },
 });
