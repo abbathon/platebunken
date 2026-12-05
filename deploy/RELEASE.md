@@ -6,6 +6,19 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased: v0.9.27
+
+Not tagged yet.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Her wall's page only
+  (Platebutikken draws less; the silk pauses under the shop). No server code changes.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant / Home Assistant:** nothing new.
+- **After the deploy, without a sound:** kiosk 2's page picks up the new bundle at its next
+  reload. Open Platebutikken and flip: the sleeve in front, two or three on each side, and the
+  record's info look as before.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.26`, `docker compose up -d`. Nothing is stored differently.
+
 ## v0.9.26
 
 Tagged 2026-12-04.

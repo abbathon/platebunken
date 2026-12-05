@@ -50,6 +50,8 @@ export interface SilkOptions {
   wallLine: () => number;
   /** The element whose custom properties carry the colours (#vg: --tint lives there). */
   palette: HTMLElement;
+  /** True while something opaque covers the whole wall (Platebutikken): nothing is drawn under it (0.9.27). */
+  covered?: () => boolean;
 }
 
 /** True while the laptop itself is playing and the feed says so. */
@@ -166,6 +168,8 @@ export function startSilk(opts: SilkOptions): void {
     const dt = Math.min(0.1, Math.max(0, (now - lastT) / 1000));
     lastT = now;
 
+    // Covered by the shop: stop at once rather than fade, so the GPU is not drawing what no one sees.
+    if (opts.covered?.()) { if (level > 0) { level = 0; rings.length = 0; opts.canvas.style.opacity = "0"; g.clearRect(0, 0, opts.canvas.width, opts.canvas.height); } return; }
     const on = hearing() && !reduce.matches;
     // The whole layer fades in and out, rather than ribbons popping on the first frame.
     level += ((on ? 1 : 0) - level) * Math.min(1, dt * (on ? 1.2 : 0.8));

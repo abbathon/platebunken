@@ -24,6 +24,7 @@ import {
   type CardView, type ChartTile, type Crate, type CrateItem, type PlaylistShelf, type ShopPlace,
 } from "./logic.ts";
 import * as S from "./butikkSound.ts";
+import { sleevePlace } from "./rack.ts";
 
 export interface ShopHost {
   /** Her wall as the page has it, pins a moment old included. */
@@ -340,16 +341,16 @@ function renderRack(dir = 0): void {
 function layoutRack(instant = false): void {
   const f = idx();
   for (const el of $$(".bk-sleeve", shopEl())) {
-    const i = Number(el.dataset.sleeve), d = i - f, ad = Math.abs(d), sg = Math.sign(d);
-    if (instant) el.style.transition = "none";
-    const x = d === 0 ? 0 : sg * (330 + (ad - 1) * 112);
-    el.style.transform = d === 0 ? "translate3d(-50%, 0, 60px)" : `translate3d(calc(-50% + ${x}px), 0, ${-180 - ad * 8}px) rotateY(${-sg * 62}deg) scale(.86)`;
-    el.style.zIndex = String(100 - ad);
-    el.style.opacity = ad > 6 ? "0" : "1";
-    el.style.pointerEvents = ad > 6 ? "none" : "";
-    el.classList.toggle("is-focus", d === 0);
-    el.setAttribute("aria-selected", String(d === 0));
-    if (instant) { void el.offsetWidth; el.style.transition = ""; }
+    const p = sleevePlace(Number(el.dataset.sleeve) - f);
+    // Far sleeves are not drawn at all (rack.ts); one coming back takes its place without sliding.
+    const back = p.drawn && el.hidden;
+    if (instant || back) el.style.transition = "none";
+    el.hidden = !p.drawn;
+    el.style.transform = p.transform;
+    el.style.zIndex = String(p.z);
+    el.classList.toggle("is-focus", p.focus);
+    el.setAttribute("aria-selected", String(p.focus));
+    if (instant || back) { void el.offsetWidth; el.style.transition = ""; }
   }
   const it = item();
   if (it) void tint(it.album.cover, it.album.title).then((t) => {

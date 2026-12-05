@@ -3118,6 +3118,7 @@ startSilk({
     return bottom > top ? (top + bottom) / 2 : innerHeight * 0.4;
   },
   palette: vg(),
+  covered: shopOpen,
 });
 
 void (async () => {

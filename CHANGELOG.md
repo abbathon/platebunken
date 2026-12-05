@@ -5,6 +5,21 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.27] — 2026-12-05
+
+### Fixed
+- **Platebutikken was slow on kiosk 2.** The shop redrew far more than it showed: every record in
+  a crate was a 3D sleeve with its own mirror and brightness filter, a 90 px glow was repainted
+  on every frame of a flip, and the room's full-screen gradients and a blurred, blended spotlight
+  were repainted whenever anything above them moved. Now only the four sleeves on each side of
+  the one in front are drawn (`veggen/rack.ts`), the mirror is the front sleeve's alone, the
+  sleeves behind are darkened by a plain shade, the glow fades in as its own layer, the room's
+  light and the spotlight are layers of their own with no blur or blend, and the rack is flat
+  (its perspective still tilts the sleeves). It looks the same; flipping draws about 2.5 times
+  as many frames on a throttled test browser.
+- **The silk drew under the shop.** The visualiser behind her wall kept drawing every frame while
+  the shop covered it; it stops while the shop is open.
+
 ## [0.9.26] — 2026-12-04
 
 ### Fixed
