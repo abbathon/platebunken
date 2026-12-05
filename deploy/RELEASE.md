@@ -6,6 +6,19 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.29
+
+Tagged 2026-12-05.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Her wall's page only (one CSS
+  rule: the listening scene's song words stay hidden unless she asked for them).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant / Home Assistant:** nothing new.
+- **Kiosks:** the touchpad changes in this tag's commits (tap to click, kiosk 2's pointer speed)
+  are already applied to both kiosks by Ansible; nothing to do in the deploy.
+- **After the deploy, without a sound:** kiosk 2's page picks it up at its next reload.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.28`, `docker compose up -d`. Nothing is stored differently.
+
 ## v0.9.28
 
 Tagged 2026-12-05.
