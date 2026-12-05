@@ -71,10 +71,11 @@ test("each weather looks like itself", () => {
 test("every scene is cheap: few layers, only transform and opacity moving, nothing the GPU must repaint", () => {
   for (const ph of PHASES) for (const k of KINDS) {
     const s = skyScene(k, ph, 2560, 1440);
-    assert.ok(s.layers.length <= 10, `${ph}/${k}: ${s.layers.length} layers`);
+    // Thirteen at most; the clock and its sweeping second hand make fifteen.
+    assert.ok(s.layers.length <= 13, `${ph}/${k}: ${s.layers.length} layers`);
     for (const l of s.layers) {
       assert.doesNotMatch(l.background, /filter|blur|blend/i);
-      for (const f of l.frames ?? []) for (const key of Object.keys(f)) assert.ok(["transform", "opacity", "offset", "easing"].includes(key), key);
+      for (const f of [...(l.frames ?? []), ...(l.also?.frames ?? [])]) for (const key of Object.keys(f)) assert.ok(["transform", "opacity", "offset", "easing"].includes(key), key);
       if (l.frames) assert.ok(l.duration && l.duration > 0);
     }
   }
@@ -100,11 +101,59 @@ test("rain and snow are a tiled layer per depth, each moving whole tiles per loo
   }
 });
 
-test("clouds and haze slide by exactly their own width, for a seamless crossing", () => {
+test("a grey sky's band and the haze slide by exactly their own width, for a seamless crossing", () => {
   for (const l of skyScene("tåke", "dag", 1280, 720).layers.concat(skyScene("sky", "dag", 1280, 720).layers)) {
-    if (l.name !== "cloud" && l.name !== "haze") continue;
+    if (l.name !== "veil" && l.name !== "haze") continue;
     assert.equal(l.width, 2560);
     assert.match(l.frames![1].transform!, /translate3d\(-1280px, 0px, 0\)/);
+  }
+});
+
+test("clouds are single shapes that visibly cross the window, edge to edge, at staggered points", () => {
+  for (const k of ["delvis", "sky", "regn", "snø", "sludd", "torden", "vind"] as const) {
+    const cs = skyScene(k, "dag", 1280, 720).layers.filter((l) => l.name === "cloud");
+    assert.ok(cs.length >= 3, `${k}: ${cs.length} clouds`);
+    for (const c of cs) {
+      assert.ok(c.width < 1280 * 0.5, "a cloud, not a band");
+      assert.match(c.frames![0].transform!, /^translate3d\(1280px, /, "enters at the right edge");
+      assert.match(c.frames![1].transform!, new RegExp(`^translate3d\\(-${c.width}px, `), "leaves past the left edge");
+      assert.equal(c.easing, "linear");
+    }
+    const phases = cs.map((c) => -c.delay! / c.duration!);
+    assert.equal(new Set(phases.map((x) => x.toFixed(2))).size, phases.length, "never two starting together");
+  }
+  const crossing = (k: "sky" | "vind") => skyScene(k, "dag", 1280, 720).layers.filter((l) => l.name === "cloud").map((c) => c.duration! / 1000);
+  for (const d of crossing("sky")) assert.ok(d >= 60 && d <= 240, `${d} s`);
+  assert.ok(Math.min(...crossing("sky")) <= 90 && Math.max(...crossing("sky")) >= 120, "near and far");
+  assert.ok(Math.max(...crossing("vind")) < Math.min(...crossing("sky")) * 2 && Math.min(...crossing("vind")) < Math.min(...crossing("sky")), "wind hurries them");
+  // A grey sky keeps its soft band, behind the clouds.
+  const sky = skyScene("sky", "dag", 1280, 720).layers;
+  assert.ok(sky.findIndex((l) => l.name === "veil") < sky.findIndex((l) => l.name === "cloud"));
+  assert.ok(!skyScene("delvis", "dag", 1280, 720).layers.some((l) => l.name === "veil"));
+});
+
+test("small life: birds by day in calm weather every minute or two, a rare faint shooting star at night", () => {
+  const has = (k: WeatherKind | null, ph: (typeof PHASES)[number], n: string) => skyScene(k, ph, 1280, 720).layers.some((l) => l.name === n);
+  for (const k of ["sol", "delvis", "sky", "vind"] as const) assert.ok(has(k, "dag", "birds"), k);
+  for (const k of ["regn", "torden", "snø", "sludd", "tåke"] as const) assert.ok(!has(k, "dag", "birds"), k);
+  assert.ok(!has("sol", "natt", "birds"));
+  const birds = skyScene("sol", "dag", 1280, 720).layers.find((l) => l.name === "birds")!;
+  assert.ok(birds.duration! >= 60_000 && birds.duration! <= 120_000);
+  assert.ok(birds.width < 1280 * 0.2, "a small flock");
+  assert.ok(has("natt", "natt", "meteor") && has("delvis", "natt", "meteor"));
+  assert.ok(!has("sky", "natt", "meteor") && !has("sol", "dag", "meteor"));
+  const m = skyScene("natt", "natt", 1280, 720).layers.find((l) => l.name === "meteor")!;
+  assert.ok(m.duration! >= 60_000 && m.duration! <= 180_000);
+  assert.ok(Math.max(...m.frames!.map((f) => f.opacity ?? 0)) <= 0.7, "faint");
+  const lit = m.frames!.filter((f) => (f.opacity ?? 0) > 0).length;
+  assert.equal(lit, 1, "one short streak per loop");
+});
+
+test("the sun and the moon breathe, slowly", () => {
+  for (const [k, ph, n] of [["sol", "dag", "sun"], ["natt", "natt", "moon"]] as const) {
+    const l = skyScene(k, ph, 1280, 720).layers.find((x) => x.name === n)!;
+    assert.ok(l.also && l.also.duration >= 5000 && l.also.alternate);
+    assert.ok(l.also.frames.every((f) => Object.keys(f).every((key) => key === "opacity")));
   }
 });
 

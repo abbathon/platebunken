@@ -5,6 +5,17 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Changed
+- **The weather window moves.** It was too still. Clouds are now single soft shapes that
+  cross the window at three depths (near ones in about 80 seconds, far ones in nearly four
+  minutes, wind hurries them), entering and leaving at the edges and started at different
+  points so a few are always in view; a grey sky keeps its slow band behind them. By day in
+  fair or grey weather a small flock of birds glides across every minute and a half; on a clear
+  night a faint shooting star crosses every couple of minutes. The sun's and the moon's light
+  breathes slowly. Her clock face has a sweeping second hand again, on a layer of its own turned
+  by the compositor. Rain and snow fall faster and show more clearly. Still transform and
+  opacity only; reduced motion keeps the still window.
+
 ## [0.9.30] — 2026-12-05
 
 ### Added

@@ -1851,7 +1851,9 @@ function startSaver(): void {
       </div>
     </div>
     <section class="vg-saver__day" data-saver-day aria-label="Hva skjer i dag?"></section>`;
-  saverHost.querySelector<HTMLElement>("[data-clock-face]")!.innerHTML = clockSvg(klokke, "vg-saver__dial");
+  const face = saverHost.querySelector<HTMLElement>("[data-clock-face]")!;
+  face.innerHTML = clockSvg(klokke, "vg-saver__dial") + SWEEP;
+  startSweep(face.querySelector<HTMLElement>(".vg-saver__sweep")!);
   skyKey = "";
   dayKey = "";
   paintSky();
@@ -1861,6 +1863,22 @@ function startSaver(): void {
   placeSaverClock(true);
   paintClock();
   void document.fonts.ready.then(() => requestAnimationFrame(alignSaverDay));
+}
+
+/**
+ * The second hand, sweeping. The face's own second hand ticks by redrawing the face; this one is
+ * drawn once on a layer of its own over the face and turned by the compositor, a full turn a
+ * minute, set to the real second when the window opens. Reduced motion has none.
+ */
+const SWEEP = `<i class="vg-saver__sweep" aria-hidden="true"><svg viewBox="0 0 100 100"><line x1="50" y1="62" x2="50" y2="11"/><circle cx="50" cy="50" r="2.6"/></svg></i>`;
+let sweepAnim: Animation | null = null;
+function startSweep(el: HTMLElement): void {
+  sweepAnim?.cancel();
+  sweepAnim = null;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { el.hidden = true; return; }
+  const now = new Date();
+  sweepAnim = el.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
+    { duration: 60_000, iterations: Infinity, easing: "linear", delay: -(now.getSeconds() * 1000 + now.getMilliseconds()) });
 }
 
 /** What the day card last said: it is redrawn only when that changes. */
@@ -1926,6 +1944,7 @@ function paintSky(): void {
       return;
     }
     saverAnims.push(el.animate(l.frames as Keyframe[], { duration: l.duration, delay: l.delay ?? 0, iterations: Infinity, easing: l.easing ?? "linear", direction: l.alternate ? "alternate" : "normal" }));
+    if (l.also) saverAnims.push(el.animate(l.also.frames as Keyframe[], { duration: l.also.duration, iterations: Infinity, easing: l.also.easing, direction: l.also.alternate ? "alternate" : "normal", composite: "replace" }));
   });
 }
 
@@ -1936,6 +1955,8 @@ function endSaver(): void {
     if (rest === "drift") return;
     for (const a of saverAnims) a.cancel();
     saverAnims = [];
+    sweepAnim?.cancel();
+    sweepAnim = null;
     saverHost.innerHTML = "";
     skyKey = "";
   }, 1000);
