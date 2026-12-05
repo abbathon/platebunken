@@ -125,8 +125,9 @@ export function temaFor(saved: string | null, search: string, parent: string | n
 }
 
 /**
- * Rest. After a quiet minute the wall stops waiting for her: with nothing on it drifts, like
- * a screensaver that is still her wall; with a record on it turns to the listening scene. Never
+ * Rest. After a quiet minute the wall stops waiting for her: with nothing on it drifts (the
+ * dark room with her covers, the time and the weather: saver.ts); with a record on it turns to
+ * the listening scene. Never
  * while a palette or picker is open — that is her in the middle of something, not away.
  */
 export const IDLE_MS = 60_000;

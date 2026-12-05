@@ -5,6 +5,17 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- **A screen saver on her wall.** After a quiet minute with nothing playing, the room goes dark
+  and the covers on her wall drift slowly across it at three depths (nine at most; a bigger wall
+  shows the next nine each time it drifts, ten minutes on), with the time large, her own clock face, the day, and the
+  weather (degrees, the word, today's lowest and highest) in a lower corner. The clock moves to
+  another place every four minutes so nothing marks the screen. It is cheap to draw: each cover
+  is one layer the compositor slides (`veggen/saver.ts`), the room is one flat colour, there is
+  no filter, blur or blend, and the wall under it is hidden and its light paused. Reduced motion
+  gets the same room standing still. Any key or touch wakes the wall as before. The listening
+  scene has the time and the weather, small, in a top corner.
+
 ## [0.9.27] — 2026-12-05
 
 ### Fixed
