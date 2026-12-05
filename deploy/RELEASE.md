@@ -6,9 +6,9 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased: v0.9.27
+## v0.9.27
 
-Not tagged yet.
+Tagged 2026-12-05.
 
 - **Routine: yes**, by the rule: no compose, `.env` or schema change. Her wall's page only
   (Platebutikken draws less; the silk pauses under the shop). No server code changes.
@@ -17,6 +17,10 @@ Not tagged yet.
 - **After the deploy, without a sound:** kiosk 2's page picks up the new bundle at its next
   reload. Open Platebutikken and flip: the sleeve in front, two or three on each side, and the
   record's info look as before.
+- **Kiosks (Ansible, already applied to both on 2026-12-05, not part of the image):** the screen
+  now really turns off after `kiosk_screensaver_seconds` (xfce4-power-manager owns DPMS; X's own
+  blank is off). A role run writes the XML for the next login; on a running session xfpm only
+  applies the timer after a value changes (seen on both kiosks).
 - **Rollback:** `PLATEBUNKEN_TAG=0.9.26`, `docker compose up -d`. Nothing is stored differently.
 
 ## v0.9.26
