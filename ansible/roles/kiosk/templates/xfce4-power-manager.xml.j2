@@ -1,12 +1,20 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Managed by Ansible — platebunken/ansible/roles/kiosk.
-     §4.3 gives blanking to xset. Two things owning it means neither is predictable. -->
+     The screen's power is xfpm's (2026-12-05): with dpms-enabled false, xfpm switched DPMS
+     off at login, after kiosk.sh had set it, so the screen only went black with its backlight on
+     and never actually turned off. Now xfpm turns it off after kiosk_screensaver_seconds (in
+     whole minutes) and kiosk.sh no longer blanks, so the wall's own resting scene shows until
+     then. One owner, as before; it is xfpm now, not xset. -->
 <channel name="xfce4-power-manager" version="1.0">
   <property name="xfce4-power-manager" type="empty">
-    <property name="dpms-enabled" type="bool" value="false"/>
+{% set off_min = ((kiosk_screensaver_seconds | int + 59) // 60) %}
+    <property name="dpms-enabled" type="bool" value="{{ 'true' if off_min > 0 else 'false' }}"/>
     <property name="blank-on-ac" type="int" value="0"/>
-    <property name="dpms-on-ac-sleep" type="int" value="0"/>
-    <property name="dpms-on-ac-off" type="int" value="0"/>
+    <property name="blank-on-battery" type="int" value="0"/>
+    <property name="dpms-on-ac-sleep" type="int" value="{{ off_min }}"/>
+    <property name="dpms-on-ac-off" type="int" value="{{ off_min }}"/>
+    <property name="dpms-on-battery-sleep" type="int" value="{{ off_min }}"/>
+    <property name="dpms-on-battery-off" type="int" value="{{ off_min }}"/>
     <property name="lock-screen-suspend-hibernate" type="bool" value="false"/>
     <property name="logind-handle-lid-switch" type="bool" value="false"/>
     <!-- A short press of the power button does nothing. On 2026-12-03 one press logged the
