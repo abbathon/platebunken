@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.32] — 2026-12-05
+
 ### Added
 - **Her room light (plan §10).** She controls her own lights from her wall. A bulb by the
   clock glows in the colour her lights have (an outline when they are off); it or **F** opens

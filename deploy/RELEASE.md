@@ -6,9 +6,9 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased (feature/room-light)
+## v0.9.32
 
-Not tagged. Her room light (plan §10, docs/ROOM-LIGHT.md).
+Tagged 2026-12-05. Her room light (plan §10, docs/ROOM-LIGHT.md).
 
 - **Routine: yes**, by the rule: no compose, `.env` or schema change. The parent's light setup is
   a new `profile_setting` key (`light.parent`), written only from /admin; nothing to migrate.
@@ -23,7 +23,8 @@ Not tagged. Her room light (plan §10, docs/ROOM-LIGHT.md).
   narrowed later, include that topic.
 - **After the deploy:** nothing changes until the owner picks her lights in /admin. Then her
   wall shows the bulb; try on/off once while someone is in the room.
-- **Rollback:** the previous tag, `docker compose up -d`. The stored `light.parent` key is
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.31`, `docker compose up -d`. The stored `light.parent` key is
   ignored by older images.
 
 ## v0.9.31
