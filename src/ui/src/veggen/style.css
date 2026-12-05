@@ -698,6 +698,28 @@ kbd {
 .vg-saver__wx small { flex-basis: 100%; font: 400 clamp(13px, 2.05vh, 21px)/1.2 Lexend, sans-serif; color: var(--ink-2); }
 .vg-saver__wx[hidden] { display: none; }
 
+/* "Hva skjer i dag?" (main.ts paintSaverDay): across the near hill from the clock, its foot on
+   the same line, trading sides with it every four minutes. A heading in the time's ink and a few
+   short lines; the hour school ends is quieter. */
+.vg-saver__day {
+  position: absolute; left: 6vw; bottom: 7.5vh; z-index: 20; width: min(34vw, 460px);
+  display: grid; align-content: start; gap: clamp(10px, 2vh, 18px);
+  opacity: 1; transition: opacity 1.3s ease-in-out; will-change: opacity;
+}
+/* Nothing on today: the day itself, said large ("Det er lørdag!"), level with the time. */
+.vg-saver__day.is-solo { align-content: center; }
+.vg-saver__day.is-solo .vg-saver__dayhead { font-size: clamp(32px, 7vh, 76px); letter-spacing: -.03em; }
+.vg-saver__day[data-side="end"] { left: auto; right: 6vw; justify-items: end; text-align: right; }
+.vg-saver__day.is-moving { opacity: 0; }
+.vg-saver__dayhead { margin: 0; font: 400 clamp(24px, 4.6vh, 48px)/1.05 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
+.vg-saver__daylines {
+  list-style: none; margin: 0; padding: clamp(10px, 2vh, 20px) 0 0; display: grid; gap: clamp(4px, .9vh, 9px);
+  border-top: 1px solid color-mix(in srgb, var(--ink) 28%, transparent); width: 100%;
+  font: 400 clamp(15px, 2.5vh, 26px)/1.25 Lexend, sans-serif;
+}
+.vg-saver__daylines li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vg-saver__daylines li.is-end { color: var(--ink-2); font-size: .85em; }
+
 /* Lytt: a record is on and nobody is touching the wall. The wall steps back, the record comes
    forward and hangs on the silk, and the light carries on around it. */
 .vg-home { transition: opacity 1.2s cubic-bezier(.16, 1, .3, 1), transform 1.6s cubic-bezier(.16, 1, .3, 1); }

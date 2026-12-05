@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { WeatherKind } from "./api.ts";
-import { PHASES, contrast, moodOf, palette, phaseAt, phaseFor, seeded, skyScene, type Mood } from "./sky.ts";
+import { PHASES, SAVER_TEXT, contrast, moodOf, palette, phaseAt, phaseFor, seeded, skyScene, type Mood } from "./sky.ts";
 
 const KINDS: (WeatherKind | null)[] = ["sol", "natt", "delvis", "sky", "tåke", "regn", "sludd", "snø", "torden", "vind", null];
 const MOODS: Mood[] = ["klar", "lett", "grå", "tåke", "storm"];
@@ -27,6 +27,17 @@ test("every weather has a mood, and no weather is a clear sky, never a made-up s
   assert.equal(moodOf("tåke"), "tåke");
   assert.equal(moodOf("torden"), "storm");
   for (const k of ["sky", "regn", "sludd", "snø", "vind"] as const) assert.equal(moodOf(k), "grå");
+});
+
+test("every line the window writes (clock, weather, the day) meets its contrast bar on every sky", () => {
+  for (const ph of PHASES) for (const m of MOODS) {
+    const p = palette(ph, m);
+    for (const [role, t] of Object.entries(SAVER_TEXT)) {
+      const c = contrast(p[t.ink], p.textBg);
+      // Main text 7:1; small, quieter text 4.5:1; and the main ink is held to 7:1 even when small.
+      assert.ok(c >= (t.ink === "ink" ? 7 : 4.5), `${ph}/${m} ${role} ${c.toFixed(2)}`);
+    }
+  }
 });
 
 test("the time and the words can be read on every sky, at every hour", () => {

@@ -125,25 +125,28 @@ export function temaFor(saved: string | null, search: string, parent: string | n
 }
 
 /**
- * Rest. After a quiet minute the wall stops waiting for her: with nothing on it drifts (the
- * window on today's weather, with the time: sky.ts, saver.ts); with a record on it turns to
- * the listening scene. Never
- * while a palette or picker is open — that is her in the middle of something, not away.
+ * Rest. After a quiet minute with a record on, the wall turns to the listening scene. With
+ * nothing on it waits five minutes, then drifts: the screen saver, a window on today's weather
+ * with the time and her day (sky.ts, saver.ts). The kiosk turns its screen off at ten, so the
+ * window shows for the five minutes before that. Never while a palette or picker is open —
+ * that is her in the middle of something, not away.
  */
 export const IDLE_MS = 60_000;
+export const SAVER_MS = 5 * 60_000;
 export type Rest = "awake" | "drift" | "lytt";
 
 export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
-  if (busy || idleMs < IDLE_MS) return "awake";
-  return playing ? "lytt" : "drift";
+  if (busy) return "awake";
+  if (playing) return idleMs < IDLE_MS ? "awake" : "lytt";
+  return idleMs < SAVER_MS ? "awake" : "drift";
 }
 
 /**
  * What counts as her being in the middle of something. The palette, the theme picker, a game
  * and the alarm always do. A sheet does only when it is one she works in: a record's page, her
  * day. The now sheet, the clock and her history are things she looks at and walks away from,
- * and an open one must not keep the screen lit all night: after the idle minute they close and
- * the wall rests like any other time.
+ * and an open one must not keep the screen lit all night: they close when the wall rests,
+ * like any other time.
  *
  * One exception: a song's words without timing can only be read on the now sheet (the
  * listening scene shows timed lines only), so that sheet stays while they are up. It ends with
@@ -371,6 +374,47 @@ export function dayHeadline(plan: Ukeplan | null, now: Date): string | null {
   }
   const first = day.lessons.find((l) => !l.pause);
   return `${f.label}: ${event ? event.title : first ? `${first.title} først` : "skole"}`;
+}
+
+/**
+ * "Hva skjer i dag?" in the drift (saver.ts): a heading and a few calm lines. A school day shows
+ * its events (a trip, a reminder from the plan), its subjects, homework due and when school is
+ * over; after school the next school day takes over, as on the wall (focusDay). A weekend says
+ * so with joy ("Det er lørdag!"), with tomorrow's school day on a Sunday evening (dayHeadline). A
+ * weekday the plan does not cover says only that.
+ */
+export interface DayCard { head: string; lines: string[] }
+const DAY_LINES = 4;
+/** From this hour on a Sunday, the drift's day also says what tomorrow brings. */
+const SUNDAY_AHEAD = 15;
+
+function schoolLines(plan: Ukeplan, date: string, now: Date): string[] {
+  const day = plan.days.find((d) => d.date === date);
+  const events = upcoming(plan, now, 30).filter((e) => e.date === date).map((e) => `${e.title}${e.time ? ` kl. ${e.time}` : ""}`);
+  const subjects = [...new Set(day?.lessons.filter((l) => !l.pause).map((l) => l.title) ?? [])];
+  const lekse = plan.homework.find((h) => h.due === date);
+  return [
+    ...events,
+    ...(subjects.length ? [subjects.slice(0, 5).join(" · ") + (subjects.length > 5 ? " …" : "")] : []),
+    ...(lekse ? [`Lekse: ${lekse.text}`] : []),
+    ...(day?.ends ? [`Ferdig kl. ${day.ends}`] : []),
+  ].slice(0, DAY_LINES);
+}
+
+export function saverDay(plan: Ukeplan | null, now: Date): DayCard {
+  const today = isoOf(now);
+  const f = focusDay(plan, now);
+  if (plan && f?.label === "I dag") return { head: "Hva skjer i dag?", lines: schoolLines(plan, today, now) };
+  const todays = upcoming(plan, now, 0).filter((e) => e.date === today).map((e) => e.title);
+  const wd = now.getDay();
+  if (wd === 0 || wd === 6) {
+    // Sunday afternoon and evening only: the morning is the weekend's own.
+    const next = f?.label === "I morgen" && now.getHours() >= SUNDAY_AHEAD ? dayHeadline(plan, now) : null;
+    return { head: `Det er ${dayName(now).toLocaleLowerCase("nb")}!`, lines: [...todays, ...(next ? [next] : [])].slice(0, DAY_LINES) };
+  }
+  // A weekday after school: the next school day, by the wall's own name for it.
+  if (plan && f && plan.days.some((d) => d.date === today)) return { head: f.label, lines: schoolLines(plan, f.date, now) };
+  return { head: "Ingen plan i dag", lines: todays.slice(0, DAY_LINES) };
 }
 
 /* ── her weather, in words (plan §7a) ─────────────────────────────── */
