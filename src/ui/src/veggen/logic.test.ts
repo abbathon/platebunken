@@ -63,7 +63,7 @@ test("the bar moves between polls only while playing, and stops at the end", () 
 });
 
 // ── themes and rest (2026-11-29) ─────────────────────────────────────
-import { IDLE_MS, TEMA, restFor, temaFor } from "./logic.ts";
+import { IDLE_MS, SAVER_MS, TEMA, restFor, temaFor } from "./logic.ts";
 
 test("her saved theme wins over the parent's default, and nonsense falls back to Puss", () => {
   assert.equal(temaFor(null, ""), "puss");
@@ -79,12 +79,25 @@ test("her saved theme wins over the parent's default, and nonsense falls back to
   assert.equal(new Set(TEMA.map((t) => t.id)).size, TEMA.length);
 });
 
-test("the wall rests after a quiet minute: it drifts, or listens if something is playing", () => {
+test("with a record on, the wall listens after a quiet minute", () => {
+  assert.equal(IDLE_MS, 60_000);
   assert.equal(restFor(IDLE_MS - 1, true, false), "awake");
-  assert.equal(restFor(IDLE_MS, false, false), "drift");
   assert.equal(restFor(IDLE_MS, true, false), "lytt");
-  // Never while she is in the middle of something: the palette or the theme picker.
-  assert.equal(restFor(IDLE_MS * 5, true, true), "awake");
+  assert.equal(restFor(SAVER_MS * 2, true, false), "lytt");
+});
+
+test("with nothing on, the wall waits five minutes before the screen saver", () => {
+  assert.equal(SAVER_MS, 5 * 60_000);
+  assert.equal(restFor(IDLE_MS, false, false), "awake");
+  assert.equal(restFor(3 * 60_000, false, false), "awake");
+  assert.equal(restFor(SAVER_MS - 1, false, false), "awake");
+  assert.equal(restFor(SAVER_MS, false, false), "drift");
+  assert.equal(restFor(SAVER_MS * 3, false, false), "drift");
+});
+
+test("never at rest while she is in the middle of something: the palette or the theme picker", () => {
+  assert.equal(restFor(SAVER_MS * 5, true, true), "awake");
+  assert.equal(restFor(SAVER_MS * 5, false, true), "awake");
 });
 
 // ── her name, the clock, the seasons, the volume (2026-11-30) ────────
@@ -181,7 +194,7 @@ test("the time in words, the way a Norwegian second-grader learns it", () => {
 });
 
 // ── her day and week from the school plan (2026-11-30) ───────────────
-import { countdown, dayHeadline, focusDay, homeworkFor, lessonNow, upcoming } from "./logic.ts";
+import { countdown, dayHeadline, focusDay, homeworkFor, lessonNow, saverDay, upcoming } from "./logic.ts";
 import type { Ukeplan } from "./api.ts";
 
 const L = (start: string, end: string, title: string, pause = false) => ({ start, end, title, parts: [title], pause });
@@ -229,6 +242,35 @@ test("coming up: the plan's events and julaften, soonest first, with a countdown
     ["Turdag", "i morgen"], ["Juleavslutning", "om 15 dager"], ["Julaften", "om 24 dager"],
   ]);
   assert.equal(countdown("2026-11-30", at2(30, 18)), "i dag");
+});
+
+test("the drift's day: a school day says its events, subjects, homework and when it ends", () => {
+  assert.deepEqual(saverDay(PLAN, at2(30, 7)), { head: "Hva skjer i dag?", lines: ["Norsk · Tema", "Ferdig kl. 13:00"] });
+  assert.deepEqual(saverDay(PLAN, new Date(2026, 11, 1, 8)), { head: "Hva skjer i dag?", lines: ["Turdag", "Engelsk", "Lekse: Les side 120", "Ferdig kl. 13:00"] });
+});
+
+test("the drift's day after school is the next school day, by the wall's name for it", () => {
+  assert.deepEqual(saverDay(PLAN, at2(30, 15)), { head: "I morgen", lines: ["Turdag", "Engelsk", "Lekse: Les side 120", "Ferdig kl. 13:00"] });
+  assert.equal(saverDay(PLAN, new Date(2026, 11, 1, 15)).head, "Fredag");
+});
+
+test("a weekend says so with joy, and a Sunday afternoon adds tomorrow", () => {
+  assert.deepEqual(saverDay(PLAN, new Date(2026, 10, 28, 11)), { head: "Det er lørdag!", lines: [] });
+  assert.deepEqual(saverDay(null, new Date(2026, 11, 6, 11)), { head: "Det er søndag!", lines: [] });
+  // Sunday 29 November, late: Monday is in the plan.
+  assert.deepEqual(saverDay(PLAN, at2(29, 18)), { head: "Det er søndag!", lines: ["I morgen: Norsk først"] });
+  assert.deepEqual(saverDay(PLAN, at2(29, 10)), { head: "Det er søndag!", lines: [] }, "a Sunday morning is the weekend's own");
+  // A school event on a weekend day is said under the joy.
+  const sat: typeof PLAN = { ...PLAN, events: [{ date: "2026-11-28", time: "12:00", title: "Julemarked" }] };
+  assert.deepEqual(saverDay(sat, new Date(2026, 10, 28, 9)), { head: "Det er lørdag!", lines: ["Julemarked"] });
+});
+
+test("a weekday the plan does not cover is calm about it", () => {
+  assert.deepEqual(saverDay(null, at2(30, 9)), { head: "Ingen plan i dag", lines: [] });
+  // Wednesday 2 December is not in the plan; Friday is.
+  assert.equal(saverDay(PLAN, new Date(2026, 11, 2, 9)).head, "Ingen plan i dag");
+  // Julaften, a Thursday with no school, says what the day is.
+  assert.deepEqual(saverDay(null, new Date(2026, 11, 24, 10)), { head: "Ingen plan i dag", lines: ["Julaften"] });
 });
 
 test("the headline on the wall says the one thing worth knowing now", () => {
@@ -473,7 +515,7 @@ test("the words of a song with no timing live only on the now sheet, so it stays
   assert.equal(restBusy({ ...s, sheet: "clock" }), false, "only the now sheet shows them");
   // and so an open now sheet with a record on falls to the listening scene after the idle minute
   assert.equal(restFor(IDLE_MS, true, restBusy({ ...s, readingLyrics: false })), "lytt");
-  assert.equal(restFor(IDLE_MS, false, restBusy({ ...s, sheet: "clock", readingLyrics: false })), "drift");
+  assert.equal(restFor(SAVER_MS, false, restBusy({ ...s, sheet: "clock", readingLyrics: false })), "drift");
 });
 
 /* ── the games door sleeps with the wall ──────────────────────────────── */

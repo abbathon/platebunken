@@ -104,6 +104,17 @@ const STORM: Record<Phase, [string, string]> = {
 const INK = "#f6f3ed";
 const INK2 = "#cfccc6";
 
+/**
+ * Every line of words the window writes, and the ink it is written in (style.css, .vg-saver__*).
+ * Large words (the time, the degrees, the day's heading and its lines) take `ink`; the small,
+ * quieter ones `ink2`. The contrast test holds each to its bar on every sky.
+ */
+export const SAVER_TEXT: Readonly<Record<string, { ink: "ink" | "ink2"; large: boolean }>> = {
+  time: { ink: "ink", large: true }, date: { ink: "ink2", large: false },
+  degrees: { ink: "ink", large: true }, word: { ink: "ink", large: false }, range: { ink: "ink2", large: false },
+  dayHead: { ink: "ink", large: true }, dayLine: { ink: "ink", large: false }, dayEnd: { ink: "ink2", large: false },
+};
+
 export function palette(phase: Phase, mood: Mood): Palette {
   const b = CLEAR[phase];
   const toward = mood === "tåke" ? FOG[phase] : mood === "storm" ? STORM[phase] : GREY[phase];

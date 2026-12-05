@@ -5,7 +5,20 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- **"Hva skjer i dag?" in the weather window.** Across the near hill from the clock, trading
+  sides with it every four minutes, the window says what the day holds from her school plan:
+  the day's events and reminders (a trip day, "Ta med gymtøy"), its subjects, homework due and
+  when school is over. After school it shows the next school day ("I morgen"), as the wall
+  does. A weekend says so with joy ("Det er lørdag!", "Det er søndag!"), with tomorrow's first
+  thing on a Sunday afternoon; a weekday the plan does not cover says "Ingen plan i dag". The
+  words are written only when they change, and meet the same contrast bar as the clock.
+
 ### Changed
+- **The screen saver waits five minutes.** With nothing playing, the weather window comes after
+  five quiet minutes instead of one (`SAVER_MS`); the kiosk turns its screen off at ten, so it
+  shows for the five minutes before that. With a record on, the listening scene still comes
+  after one minute.
 - **The screen saver is now the weather window (Værvinduet).** Instead of her covers drifting,
   the drift shows today's weather as a view through a window: a sky for the time of day (morning,
   day, dusk, and night with the wall's own evening), three lines of hills, and the weather moving

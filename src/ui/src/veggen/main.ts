@@ -22,7 +22,8 @@
 //
 // The wall is never quite still (2026-11-29, the parent's ask): the theme's light drifts over
 // the paint, the sun crosses the room and the sleeves' shadows turn with it (style.css). After a
-// quiet minute it rests — drifting, or with a record on, the listening scene: the record hangs
+// quiet minute with a record on it turns to the listening scene, and after five with nothing on
+// to the weather window (sky.ts): with a record on, the record hangs
 // on silk drawn from the music itself (sound.ts). Any key brings her wall straight back, except
 // Y, which shows the song's words under the record and leaves the scene as it is.
 import * as api from "./api.ts";
@@ -33,7 +34,7 @@ import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
 import { dayRange, degrees, favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, ghostAsTile, gridColumns, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
-import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
+import { lyricPair, parseSearches, rememberSearch, restBusy, saverDay, wallArtists } from "./logic.ts";
 import { UNDO_MS, hangBack, stepIn, takeDown } from "./logic.ts";
 import { ownRows, shelfOf } from "./logic.ts";
 import { chartShape, chartTiles, type ChartTile } from "./logic.ts";
@@ -1803,8 +1804,8 @@ function checkRest(): void {
     setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
   }
   if (rest !== "awake") placeSaverClock(false);
-  // The hour turned to dusk, or the screen changed: the window follows.
-  if (rest === "drift") paintSky();
+  // The hour turned to dusk, or the screen changed: the window follows; so does the day card.
+  if (rest === "drift") { paintSky(); paintSaverDay(); }
 }
 
 // ── the drift: her screen saver (saver.ts) ───────────────────────────
@@ -1833,14 +1834,52 @@ function startSaver(): void {
         <p class="vg-saver__time"><b data-clock-time></b><span data-clock-date></span></p>
         <div class="vg-saver__wx" data-saver-wx></div>
       </div>
-    </div>`;
+    </div>
+    <section class="vg-saver__day" data-saver-day aria-label="Hva skjer i dag?"></section>`;
   saverHost.querySelector<HTMLElement>("[data-clock-face]")!.innerHTML = clockSvg(klokke, "vg-saver__dial");
   skyKey = "";
+  dayKey = "";
   paintSky();
   paintSaverWeather();
+  paintSaverDay();
   saverSpot = "";
   placeSaverClock(true);
   paintClock();
+  void document.fonts.ready.then(() => requestAnimationFrame(alignSaverDay));
+}
+
+/** What the day card last said: it is redrawn only when that changes. */
+let dayKey = "";
+
+/**
+ * "Hva skjer i dag?" (logic.ts, saverDay), on the near hill opposite the clock. Checked every
+ * second while the window is up; the words are written again only when they change (after school,
+ * at midnight, a new plan).
+ */
+function paintSaverDay(): void {
+  const el = saverHost.querySelector<HTMLElement>("[data-saver-day]");
+  if (!el) return;
+  const card = saverDay(plan, new Date());
+  const key = JSON.stringify(card);
+  if (key === dayKey) return;
+  dayKey = key;
+  const end = (l: string) => l.startsWith("Ferdig kl.");
+  el.classList.toggle("is-solo", !card.lines.length);
+  requestAnimationFrame(alignSaverDay);
+  el.innerHTML = `<h2 class="vg-saver__dayhead">${esc(card.head)}</h2>${card.lines.length
+    ? `<ul class="vg-saver__daylines">${card.lines.map((l) => `<li${end(l) ? ` class="is-end"` : ""}>${esc(l)}</li>`).join("")}</ul>` : ""}`;
+}
+
+/**
+ * The day card's top meets the clock's, so the words make one band across the hill. Measured
+ * only when the words change (the weather, the day, the fonts arriving), never every second.
+ */
+function alignSaverDay(): void {
+  const card = saverHost.querySelector<HTMLElement>("[data-saver-day]");
+  const big = saverHost.querySelector<HTMLElement>("[data-saver-clock]");
+  if (!card || !big) return;
+  const h = `${big.offsetHeight}px`;
+  if (card.style.height !== h) card.style.height = h;
 }
 
 /** The window's sky, drawn for the weather and the hour; again only when one of them changes. */
@@ -1900,6 +1939,7 @@ function paintSaverWeather(): void {
     el.hidden = !wx;
     el.innerHTML = wx ? html : "";
   }
+  if (rest === "drift") requestAnimationFrame(alignSaverDay);
 }
 
 /**
@@ -1916,9 +1956,12 @@ function placeSaverClock(now: boolean): void {
   const els: [HTMLElement, number][] = [[corner, 0]];
   const big = saverHost.querySelector<HTMLElement>("[data-saver-clock]");
   if (big) els.push([big, -Math.round(s.lift * innerHeight)]);
+  // The day card stands across from the clock, and trades sides with it.
+  const card = saverHost.querySelector<HTMLElement>("[data-saver-day]");
+  if (card) els.push([card, -Math.round(s.lift * innerHeight)]);
   const put = () => {
     for (const [el, y] of els) {
-      el.dataset.side = s.side;
+      el.dataset.side = el === card ? (s.side === "start" ? "end" : "start") : s.side;
       el.style.transform = y ? `translate3d(0, ${y}px, 0)` : "";
     }
   };
@@ -2845,7 +2888,7 @@ async function refreshPlan(): Promise<void> {
   [plan, wx] = await Promise.all([api.ukeplan(), api.weather()]);
   paintToday();
   paintSaverWeather();
-  if (rest === "drift") paintSky();
+  if (rest === "drift") { paintSky(); paintSaverDay(); }
   if (sheet?.kind === "day") renderSheet();
 }
 
