@@ -7,3 +7,14 @@ Section "ServerFlags"
     # Ctrl+Alt+Backspace kills the X server outright.
     Option "DontZap" "true"
 EndSection
+{% if kiosk_touchpad_tap | bool %}
+
+# Tap to click on the touchpad (owner, 2026-12-05): a light tap is a click, as a child expects
+# from a tablet. libinput leaves it off by default.
+Section "InputClass"
+    Identifier "platebunken touchpad tap"
+    MatchIsTouchpad "on"
+    MatchDriver "libinput"
+    Option "Tapping" "on"
+EndSection
+{% endif %}

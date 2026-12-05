@@ -9,6 +9,9 @@
 kiosk_screensaver_seconds: 600
 kiosk_suspend_seconds: 0
 
+# A tap on the touchpad is a click (Xorg InputClass in 10-kiosk.conf; libinput's default is off).
+kiosk_touchpad_tap: true
+
 # Chromium's DevTools protocol on 127.0.0.1 only, for inspecting a frozen page over SSH.
 # While on, the policy relaxes DeveloperToolsAvailability to 1 (see chromium-policy.json.j2),
 # so F12 works on the kiosk too. 0 turns both off — do that once the freeze is found.
