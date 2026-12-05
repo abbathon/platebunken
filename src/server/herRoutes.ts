@@ -44,11 +44,12 @@ import {
 } from "../store/onboarding.ts";
 import { starterItems } from "./starter.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
+import { parseAction, type RoomLight } from "./roomLight.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
   route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/album-tracks" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/")
-    || route === "/api/onboarding" || route === "/api/starter";
+    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light";
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -85,6 +86,8 @@ export interface HerCtx {
   albumTracks: AlbumTracks;
   /** Les opp's rate limit: true when this profile may be read to now (and marks that it was). */
   mayRead: () => boolean;
+  /** Her room light (roomLight.ts): her own lights, as the parent set them up. */
+  light: RoomLight;
   /** `/api/pin` for this profile (app.ts `pinRecord`): the starter pack pins through it. */
   pin: (uri: string, from: unknown) => { status: number; body: Record<string, unknown> };
 }
@@ -131,7 +134,7 @@ const MINE = new Set([
   "GET /api/wall-shelves", "POST /api/wall-shelves", "POST /api/wall-shelves/rename", "POST /api/wall-shelves/remove",
   "POST /api/wall-shelves/place", "GET /api/search/artist", "POST /api/speaker/say", "GET /api/speaker/say",
   "GET /api/chart", "GET /api/playlists", "GET /api/cards", "GET /api/found", "GET /api/top10", "POST /api/top10", "GET /api/album-tracks",
-  "GET /api/onboarding", "POST /api/onboarding", "GET /api/starter", "POST /api/starter",
+  "GET /api/onboarding", "POST /api/onboarding", "GET /api/starter", "POST /api/starter", "GET /api/light", "POST /api/light",
 ]);
 
 /** true when the request was one of these routes and has been answered. */
@@ -437,6 +440,23 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     if (typeof on !== "boolean") { json(res, 400, { ok: false, error: "on must be a boolean" }); return true; }
     if (on) await c.sleep.start(profile.id); else await c.sleep.cancel(profile.id);
     json(res, 200, c.sleep.view(profile.id));
+    return true;
+  }
+
+  /**
+   * Her room light (roomLight.ts, plan §10): the light sheet reads it, and her presses change
+   * it. A refusal (Lysstyring off, Fest not allowed, no light) is a 200 with `refused`: the
+   * sheet just shows the light as it is, it never shows her an error.
+   */
+  if (route === "/api/light" && method === "GET") {
+    json(res, 200, await c.light.view(profile.id));
+    return true;
+  }
+  if (route === "/api/light") {
+    const a = parseAction(await body(req));
+    if (!a) { json(res, 400, { ok: false, error: "unknown light action" }); return true; }
+    const r = await c.light.act(profile.id, a);
+    json(res, 200, { ok: r.ok, ...(r.refused ? { refused: r.refused } : {}), ...r.view });
     return true;
   }
   return false;

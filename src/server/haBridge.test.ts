@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { discoveryPayload, discoveryTopic, parseCommand, statePayload } from "./haBridge.ts";
+import { discoveryPayload, discoveryTopic, lightStatePayload, parseCommand, parseLightCommand, statePayload } from "./haBridge.ts";
 
 const PARENT = { enabled: true, time: "06:45", days: "alle" as const, maxRingMinutes: 3 };
 const VIEW = { phase: "venter" as const, nextRing: Date.parse("2026-12-07T05:45:00Z"), lightFullAt: null, chimedAt: null };
@@ -8,8 +8,33 @@ const VIEW = { phase: "venter" as const, nextRing: Date.parse("2026-12-07T05:45:
 test("HA sees one retained state per profile: the switch as ON/OFF, the time with seconds, the days as HA's labels", () => {
   assert.deepEqual(JSON.parse(statePayload(PARENT, VIEW)), {
     enabled: "ON", time: "06:45:00", days: "alle dager", minutes: 3, phase: "venter", next: "2026-12-07T05:45:00.000Z",
+    sunrise_start: null, sunrise_full: null,
   });
   assert.equal(JSON.parse(statePayload({ ...PARENT, enabled: false }, { ...VIEW, phase: "av", nextRing: null })).next, null);
+});
+
+test("while the wall's sunrise runs, HA is told its window, so the room's lamps can follow it", () => {
+  const full = Date.parse("2026-12-07T05:45:00Z");
+  const s = JSON.parse(statePayload(PARENT, { ...VIEW, phase: "lyser", lightFullAt: full }));
+  assert.equal(s.sunrise_full, "2026-12-07T05:45:00.000Z");
+  assert.equal(s.sunrise_start, "2026-12-07T05:35:00.000Z");
+});
+
+test("her light switches from HA: ON/OFF only, control or fest only", () => {
+  const t = (what: string) => `platebunken/kid_b/light/set/${what}`;
+  assert.deepEqual(parseLightCommand(t("control"), "OFF"), { profileId: "kid_b", patch: { control: false } });
+  assert.deepEqual(parseLightCommand(t("fest"), "ON"), { profileId: "kid_b", patch: { fest: true } });
+  assert.equal(parseLightCommand(t("control"), "on"), null);
+  assert.equal(parseLightCommand(t("lights"), "ON"), null);
+  assert.equal(lightStatePayload({ control: true, fest: false }), JSON.stringify({ control: "ON", fest: "OFF" }));
+});
+
+test("a wall with lights gets Lysstyring, Fest tillatt and the Lys event; one without gets none", () => {
+  const withLight = discoveryPayload({ id: "kid_b", label: "x" }, "0", { light: true }).cmps as Record<string, { name: string }>;
+  const names = Object.values(withLight).map((c) => c.name);
+  for (const n of ["Lysstyring", "Fest tillatt", "Lys"]) assert.ok(names.includes(n), n);
+  const without = Object.values(discoveryPayload({ id: "kid_b", label: "x" }, "0").cmps as Record<string, { name: string }>).map((c) => c.name);
+  assert.equal(without.includes("Lysstyring"), false);
 });
 
 test("commands from HA become the same patches /admin makes, and nonsense is ignored", () => {

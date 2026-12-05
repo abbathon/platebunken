@@ -16,6 +16,8 @@ import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
 import { createSleepRunner, maSleepRoom, SLEEP_TICK_MS } from "./sleepRunner.ts";
 import { createSpeech } from "./speech.ts";
 import { startHaBridge } from "./haBridge.ts";
+import { createHaLights } from "./haLights.ts";
+import { createRoomLight } from "./roomLight.ts";
 import { checkMaContract, contractInput, type ContractReport } from "./maContract.ts";
 import { VERSION } from "./metrics.ts";
 import { createServer } from "node:http";
@@ -93,7 +95,20 @@ const playlists = createPlaylistSource(albums);
 const cards = createCardSets(albums);
 /** NRK's pictures for her NRK stations (nrkArt.ts), kept beside the store so a restart need not ask NRK. */
 const nrk = createNrkArt({ dir: join(dirname(config.databasePath), "nrk") });
-const server = createServer(createApp(db, { alarm, gate, sleep, chart, playlists, albums, cards, nrk, contract: () => contract }));
+/**
+ * Her room light (roomLight.ts, plan §10): one live connection to HA's lights for every wall,
+ * and Fest's clock. Fest asks whether her own speaker is playing, from what MA last said.
+ */
+const haLights = createHaLights(config.haLights);
+const light = createRoomLight(db, haLights, {
+  playing: (pid) => {
+    const player = playerOf(pid);
+    return !!player && nowFrom(queueNow(player), Date.now() / 1000).state === "playing";
+  },
+});
+const server = createServer(createApp(db, {
+  alarm, gate, sleep, chart, playlists, albums, cards, nrk, light, contract: () => contract,
+}));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 /**
  * "Radio" in HA (haRadio.ts): her wall's play path, the one `/api/speaker/play` takes for a
@@ -130,6 +145,7 @@ const ha = config.mqtt.host
   ? startHaBridge(db, alarm, config.mqtt, VERSION, {
     sleep, coverBase: maConfigured() ? config.ma.baseUrl : null, walls: { chart, playlists, cards },
     radio: { room: radioRoom, stations: (pid) => radioStations(pid) },
+    light,
   })
   : null;
 
@@ -150,6 +166,7 @@ function announce(): void {
   console.log(`  notes    ${validPin(config.notePin) ? "writing takes NOTE_PIN" : "cannot be written (NOTE_PIN is not set, or not 6-12 digits)"}`);
   console.log(`  speech   ${config.haSpeech ? "notes read aloud by Home Assistant's Piper" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_TTS_VOICE)"}`);
   console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_WEATHER_ENTITY)"}`);
+  console.log(`  light    ${config.haLights ? "her room light through Home Assistant (lights chosen per wall in /admin)" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN)"}`);
   console.log(`  ha       ${config.mqtt.host ? `the alarm, rooms and kiosks over MQTT${config.mqtt.username ? "" : " (no MQTT_USER: the broker will likely refuse)"}` : "off (MQTT_HOST)"}`);
   console.log(`  crate    ${c.inCrate} albums, ${c.waitingToRelease} waiting to release, ${c.pending} in the review queue`);
   if (c.inCrate === 0) {
@@ -424,6 +441,7 @@ server.listen(config.port, config.host, () => {
   setInterval(wake, CHECK_INTERVAL_MS).unref();
   setInterval(() => void alarm.tick().then(() => ha?.sync()), ALARM_TICK_MS).unref();
   setInterval(() => void sleep.tick(), SLEEP_TICK_MS).unref();
+  setInterval(() => void light.tick(), 1000).unref();
   setTimeout(() => void checkContract(), CONTRACT_FIRST_MS).unref();
   setInterval(() => void checkContract(), CONTRACT_EVERY_MS).unref();
 });

@@ -144,7 +144,7 @@ export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
 /**
  * What counts as her being in the middle of something. The palette, the theme picker, a game
  * and the alarm always do. A sheet does only when it is one she works in: a record's page, her
- * day. The now sheet, the clock and her history are things she looks at and walks away from,
+ * day. The now sheet, the clock, her history and her light are things she looks at and walks away from,
  * and an open one must not keep the screen lit all night: they close when the wall rests,
  * like any other time.
  *
@@ -152,8 +152,8 @@ export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
  * listening scene shows timed lines only), so that sheet stays while they are up. It ends with
  * the record.
  */
-export type SheetKind = "detail" | "now" | "clock" | "day" | "history" | "shelf";
-const RESTING_SHEETS: ReadonlySet<SheetKind> = new Set(["now", "clock", "history"]);
+export type SheetKind = "detail" | "now" | "clock" | "day" | "history" | "shelf" | "light";
+const RESTING_SHEETS: ReadonlySet<SheetKind> = new Set(["now", "clock", "history", "light"]);
 
 export function restBusy(s: { palette: boolean; tema: boolean; games: boolean; alarm: boolean; sheet: SheetKind | null; readingLyrics: boolean }): boolean {
   if (s.palette || s.tema || s.games || s.alarm) return true;

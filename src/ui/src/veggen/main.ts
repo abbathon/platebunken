@@ -69,6 +69,7 @@ const I = {
   heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13A4.9 4.9 0 0 1 12 6.6 4.9 4.9 0 0 1 19.4 13z"/></svg>`,
   history: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.4 5H7a6 6 0 1 0 1.2-2.3L10 8.5H4v-6l2.8 2.8A8 8 0 0 1 12 4Zm-1 4h2v4.6l3.2 1.9-1 1.7L11 13.7z"/></svg>`,
   bell: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1.5 1.5 0 0 1 1.5 1.5v.6A6 6 0 0 1 18 11v4.2l1.7 2.3a.8.8 0 0 1-.6 1.3H4.9a.8.8 0 0 1-.6-1.3L6 15.2V11a6 6 0 0 1 4.5-5.9v-.6A1.5 1.5 0 0 1 12 3Zm-2.2 17h4.4a2.2 2.2 0 0 1-4.4 0Z"/></svg>`,
+  bulb: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a6.5 6.5 0 0 1 3.9 11.7c-.6.5-.9 1.1-.9 1.8v.5H9v-.5c0-.7-.3-1.3-.9-1.8A6.5 6.5 0 0 1 12 2.5ZM9 18h6v1.2a1.8 1.8 0 0 1-1.8 1.8h-2.4A1.8 1.8 0 0 1 9 19.2V18Z"/></svg>`,
   sun: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17a5 5 0 0 1 10 0zM11 6h2v3h-2zM4.2 9.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 10.3l2.1-2.1 1.4 1.4-2.1 2.1zM2 17h3v2H2zM19 17h3v2h-3zM6 19h12v2H6z"/></svg>`,
   back10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8L7.6 5.5 12 9.2V6.5a6.5 6.5 0 1 1-6.5 6.5h-2A8.5 8.5 0 1 0 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
   fwd10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8l4.4 3.7L12 9.2V6.5a6.5 6.5 0 1 0 6.5 6.5h2A8.5 8.5 0 1 1 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
@@ -224,6 +225,9 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
         <span class="vg-today__dot" aria-hidden="true"></span><span data-today-line></span><kbd>D</kbd>
       </button>
       <div class="vg-top__end">
+        <button class="vg-lightchip" type="button" data-nav data-key="light" data-open-light hidden aria-label="Lyset">
+          <span class="vg-lightchip__bulb">${I.bulb}</span>
+        </button>
         <button class="vg-alarm" type="button" data-nav data-key="alarm" data-open-clock hidden aria-label="Vekkerklokka">
           ${I.bell}<span data-alarm-when></span>
         </button>
@@ -857,6 +861,7 @@ async function poll(): Promise<void> {
     if (state.hope && np.uri === state.hope.np.uri && np.state !== "idle") state.hope = null;
   }
   renderDock();
+  void refreshLight();
 }
 
 // ── doing things ─────────────────────────────────────────────────────
@@ -1472,7 +1477,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-starter]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
   if (!t) return;
   if (t.dataset.starter !== undefined) { if (sheet) closeSheet(); return openPack(); }
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
@@ -1496,6 +1501,12 @@ app.addEventListener("click", (e) => {
   if (t.dataset.detail) { e.stopPropagation(); return openRecord(t.dataset.detail); }
   if (t.dataset.openNow !== undefined) return openNowPage();
   if (t.dataset.openClock !== undefined) return openSheet({ kind: "clock" });
+  if (t.dataset.openLight !== undefined) return openSheet({ kind: "light" });
+  if (t.dataset.lightDo) { void pressLight({ do: t.dataset.lightDo as "on" | "off" | "brighter" | "darker" | "fest" }); return; }
+  if (t.dataset.lightMood) { void pressLight({ do: "mood", i: Number(t.dataset.lightMood) }); return; }
+  if (t.dataset.lightColour) { void pressLight({ do: "colour", rgb: t.dataset.lightColour.split(",").map(Number) as [number, number, number] }); return; }
+  if (t.dataset.lightWhite) { void pressLight({ do: "white", kelvin: Number(t.dataset.lightWhite) }); return; }
+  if (t.dataset.lightPlate !== undefined) { plateCover = ""; void pressLight({ do: "plate", rgb: coverRgb() }); return; }
   if (t.dataset.door === "spill") { openGames(); return; }
   if (t.dataset.door) { void openDoor(); return; }
   if (t.dataset.openDay !== undefined) return openSheet({ kind: "day", view: "dag" });
@@ -1622,6 +1633,7 @@ document.addEventListener("keydown", (e) => {
     if (t10 && (e.key === "x" || e.key === "X" || e.key === "Delete")) { e.preventDefault(); removeTop(t10); return; }
   }
   if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
+  if ((e.key === "f" || e.key === "F") && lightView?.lights) { e.preventDefault(); openSheet({ kind: "light" }); return; }
   if (e.key === "h" || e.key === "H") { e.preventDefault(); openHistory(); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
   // Backspace on a sleeve takes it down; Z hangs the last one up again while its line stands.
@@ -2107,7 +2119,7 @@ function paintClock(): void {
 }
 
 // ── sheets: an album's own page, and what is playing now ─────────────
-type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" } | { kind: "history" }
+type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" } | { kind: "history" } | { kind: "light" }
   /** A shelf's name: `id` null makes a new one, and `uri` is the record that then goes on it. */
   | { kind: "shelf"; id: number | null; uri?: string; bad?: boolean };
 let sheet: Sheet | null = null;
@@ -2309,6 +2321,8 @@ function renderSheet(): void {
     body = historyBody();
   } else if (sheet.kind === "shelf") {
     body = shelfBody(sheet);
+  } else if (sheet.kind === "light") {
+    body = lightBody();
   } else if (sheet.kind === "clock") {
     body = `<div class="vg-sheet__clock" data-clock-face="vg-clock__face--big"></div>
       <div class="vg-sheet__main vg-sheet__main--clock">
@@ -2413,7 +2427,7 @@ function renderSheet(): void {
   drawnSheet = sheetId;
   keepFocus(sheetHost, () => {
     sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
-      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsShown(np) ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : sheet!.kind === "shelf" ? "Hylle" : "Om"}">
+      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsShown(np) ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : sheet!.kind === "shelf" ? "Hylle" : sheet!.kind === "light" ? "Lyset" : "Om"}">
         <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" || (sheet!.kind === "history" && !historyItems.length) ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
         ${body}
       </section>`;
@@ -2452,6 +2466,7 @@ function sheetKey(e: KeyboardEvent): void {
   if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "h" || e.key === "H") && sheet?.kind === "history")) {
     e.preventDefault(); closeSheet(); return;
   }
+  if ((e.key === "f" || e.key === "F") && sheet?.kind === "light") { e.preventDefault(); closeSheet(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === " ") { e.preventDefault(); togglePause(); return; }
   if (e.key === "," || e.key === ".") { e.preventDefault(); stepStory(e.key === "," ? -10 : 10); return; }
@@ -3143,6 +3158,102 @@ async function refreshAlarm(): Promise<void> {
   if (changed && sheet?.kind === "clock") renderSheet();
 }
 
+// ── her room light (plan §10; server: roomLight.ts) ─────────────────
+/**
+ * Her own lights. The chip by the clock shows them (the bulb takes their colour, dark when off)
+ * and opens the sheet: on/off, lighter/darker, her moods, colours and whites, Plate (the
+ * colour lights follow the record's cover) and Fest. Asked with every poll, so a switch on the
+ * wall or the HA app shows here within seconds. Lysstyring off: the sheet shows them, locked.
+ */
+let lightView: api.LightView | null = null;
+let lightShape = "";
+/** The cover Plate last sent; a new one is sent once, when the record changes. */
+let plateCover = "";
+
+const COLOURS: [number, number, number][] = [
+  [255, 70, 60], [255, 140, 40], [255, 210, 60], [90, 210, 80], [40, 200, 190], [40, 140, 255], [130, 80, 255], [255, 80, 180],
+];
+const WHITES: { k: number; word: string }[] = [{ k: 2200, word: "Varm" }, { k: 3500, word: "Rolig" }, { k: 5500, word: "Dag" }];
+
+async function refreshLight(): Promise<void> {
+  const v = await api.light();
+  if (v) paintLight(v);
+}
+
+function paintLight(v: api.LightView): void {
+  lightView = v;
+  const chip = document.querySelector<HTMLElement>(".vg-lightchip")!;
+  chip.hidden = !v.lights;
+  chip.dataset.on = String(v.on);
+  chip.style.setProperty("--bulb", v.on ? (v.colour ?? "#ffd27a") : "transparent");
+  chip.setAttribute("aria-label", v.on ? `Lyset: ${v.mode === "fest" ? "fest" : v.mode === "plate" ? "følger platen" : `${v.level} prosent`}` : "Lyset: av");
+  followRecord();
+  const shape = JSON.stringify(v);
+  if (shape !== lightShape) { lightShape = shape; if (sheet?.kind === "light") renderSheet(); }
+}
+
+async function pressLight(p: api.LightPress): Promise<void> {
+  const v = await api.lightPress(p);
+  if (v) paintLight(v);
+}
+
+/** The playing record's cover colour, from the dock's picture (the same sampling as the tint). */
+function coverRgb(): [number, number, number] | null {
+  const img = dock.querySelector<HTMLImageElement>("img.vg-img");
+  const c = img && shown().state !== "idle" ? sample(img) : null;
+  const m = c?.match(/^rgb\((\d+) (\d+) (\d+)\)$/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** Plate: a new record's colour goes to her lights once, when its picture has loaded. */
+function followRecord(): void {
+  if (lightView?.mode !== "plate") { plateCover = ""; return; }
+  const src = dock.querySelector<HTMLImageElement>("img.vg-img")?.src ?? "";
+  if (!src || src === plateCover) return;
+  const rgb = coverRgb();
+  if (!rgb) return; // not loaded yet: the next poll tries again
+  plateCover = src;
+  void api.lightPress({ do: "plate", rgb, follow: true });
+}
+
+function lightBody(): string {
+  const v = lightView;
+  if (!v?.lights) return `<div class="vg-lightset"><p class="vg-lightset__note">Lyset er ikke satt opp.</p></div>`;
+  const locked = !v.control || !v.reachable;
+  const dis = locked ? " disabled" : "";
+  const pips = v.levels.map((l) => `<i class="${v.on && v.level >= l ? "on" : ""}"></i>`).join("");
+  const why = !v.reachable ? "Får ikke kontakt med lyset akkurat nå." : !v.control ? "Lyset er låst nå." : "";
+  const tile = (attrs: string, swatch: string, word: string, pressed = false) =>
+    `<button class="vg-lightset__tile${pressed ? " is-on" : ""}" type="button" data-nav ${attrs} aria-pressed="${pressed}"${dis}>
+      <span class="vg-lightset__sw" style="--sw:${swatch}"></span><span>${esc(word)}</span></button>`;
+  const moods = v.moods.map((m, i) => tile(`data-key="l:m${i}" data-light-mood="${i}"`, m.swatch, m.label)).join("");
+  const colours = v.colourable ? COLOURS.map((c, i) =>
+    `<button class="vg-lightset__dot" type="button" data-nav data-key="l:c${i}" data-light-colour="${c.join(",")}" style="--sw:rgb(${c.join(" ")})" aria-label="Farge ${i + 1}"${dis}></button>`).join("") : "";
+  const whites = WHITES.map((w) => tile(`data-key="l:w${w.k}" data-light-white="${w.k}"`, `rgb(255 ${Math.round(150 + (w.k - 2000) / 4500 * 95)} ${Math.round(60 + (w.k - 2000) / 4500 * 180)})`, w.word)).join("");
+  const special = v.colourable ? [
+    tile(`data-key="l:plate" data-light-plate`, "conic-gradient(from 90deg, #ff9a3c, #ff4fa3, #6a8bff, #39d0b5, #ff9a3c)", "Plate", v.mode === "plate"),
+    v.fest ? tile(`data-key="l:fest" data-light-do="fest"`, "conic-gradient(#ffb03c, #ff4fa3, #9a5bff, #3c9bff, #3cdcae, #ffd23c, #ffb03c)", "Fest", v.mode === "fest") : "",
+  ].join("") : "";
+  return `<div class="vg-lightset">
+    <header class="vg-lightset__head">
+      <span class="vg-lightset__bulb" data-on="${v.on}" style="--bulb:${v.on ? (v.colour ?? "#ffd27a") : "transparent"}">${I.bulb}</span>
+      <div><h2 class="vg-sheet__h">Lyset</h2>${why ? `<p class="vg-lightset__note">${why}</p>` : ""}</div>
+    </header>
+    <div class="vg-lightset__main">
+      <button class="vg-lightset__power" type="button" data-nav data-key="l:power" data-light-do="${v.on ? "off" : "on"}" data-sheet-first aria-pressed="${v.on}"${dis}>
+        ${I.bulb}<span>${v.on ? "Slå av" : "Slå på"}</span></button>
+      <div class="vg-lightset__level" role="group" aria-label="Lysstyrke">
+        <button class="vg-lightset__step" type="button" data-nav data-key="l:down" data-light-do="darker" aria-label="Mørkere"${dis}>−</button>
+        <span class="vg-lightset__pips" aria-hidden="true">${pips}</span>
+        <button class="vg-lightset__step" type="button" data-nav data-key="l:up" data-light-do="brighter" aria-label="Lysere"${dis}>+</button>
+      </div>
+      ${special}
+    </div>
+    ${moods ? `<p class="vg-lightset__q">Stemning</p><div class="vg-lightset__row">${moods}</div>` : ""}
+    <p class="vg-lightset__q">${colours ? "Farge og hvitt" : "Hvitt"}</p><div class="vg-lightset__row">${colours}${whites}</div>
+  </div>`;
+}
+
 function paintAlarmChip(): void {
   const chip = document.querySelector<HTMLElement>(".vg-alarm")!;
   const on = !!alarm?.enabled && alarm.nextRing !== null;
@@ -3385,6 +3496,7 @@ void (async () => {
   void refreshNote();
   void refreshAlarm();
   setInterval(() => void refreshAlarm(), ALARM_POLL_MS);
+  // Her light is asked with every poll of the music (poll → refreshLight), every 2.5 s.
   void refreshSleep();
   setInterval(() => void refreshSleep(), ALARM_POLL_MS);
   setInterval(() => { if (!document.hidden) void refreshNote(); }, 60_000);
