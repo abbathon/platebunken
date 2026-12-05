@@ -50,6 +50,17 @@ export interface ListenItem {
   position: number;
   duration: number | null;
   cover: Cover | null;
+  /** NRK's own picture and the station's short name, for an NRK station (server/nrkArt.ts). */
+  brand?: Brand;
+}
+
+/** A station's brand picture, served from our own origin, and the name the tile says over it. */
+export interface Brand {
+  art: string;
+  name: string;
+  region?: string;
+  /** Where the picture's shapes sit, as CSS object-position, when not its middle. */
+  focus?: string;
 }
 
 export interface Shelves { radio: ListenItem[]; podcast: ListenItem[]; audiobook: ListenItem[] }
@@ -65,6 +76,8 @@ export interface NowPlaying {
   cover: Cover | null;
   /** A podcast episode or an audiobook: she may step ten seconds in it (server/nowPlaying.ts). */
   seek?: boolean;
+  /** An NRK station's own picture (server/nrkArt.ts), in place of MA's favicon. */
+  brand?: Brand;
 }
 
 /** Her school plan as the server keeps it (store/ukeplan.ts); null until a parent uploads one. */

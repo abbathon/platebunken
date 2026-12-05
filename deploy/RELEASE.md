@@ -6,6 +6,26 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.30
+
+Tagged 2026-12-05.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change.
+  - Her wall's page: the screen saver is a weather window with "Hva skjer i dag?", it starts
+    after 5 minutes, and temperatures say °C.
+  - Server: NRK stations get NRK's own channel pictures (`src/server/nrkArt.ts`).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **New on the host, made by the server itself:** a folder `/data/nrk/` (inside the existing
+  data volume) holding a few NRK channel pictures and a small JSON each.
+- **New outbound HTTPS:** `psapi.nrk.no` (channel metadata) and `gfx.nrk.no` (the pictures),
+  at most once a day per channel, the same way the server already calls other public services.
+- **Music Assistant / Home Assistant:** nothing new.
+- **After the deploy, without a sound:**
+  - `GET /api/listen-shelves` with her profile: NRK items carry `brand`.
+  - `/data/nrk/` fills after the first request.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.29`, `docker compose up -d`. Nothing is stored differently.
+  `/data/nrk/` can stay; the old image ignores it.
+
 ## v0.9.29
 
 Tagged 2026-12-05.
