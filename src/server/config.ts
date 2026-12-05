@@ -12,6 +12,7 @@
  * `docker history` reads it back. ARCHITECTURE.md §3.1.
  */
 import { haWeatherConfig } from "./weather.ts";
+import { haLightsConfig } from "./haLights.ts";
 import { haSpeechConfig } from "./speech.ts";
 
 const str = (k: string, fallback = ""): string => (process.env[k] ?? "").trim() || fallback;
@@ -192,6 +193,8 @@ export const config = {
   haWeather: haWeatherConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN"), HA_WEATHER_ENTITY: str("HA_WEATHER_ENTITY") }),
   /** Home Assistant's Piper, for reading her notes aloud (speech.ts). null unless HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE are set. */
   haSpeech: haSpeechConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN"), HA_TTS_VOICE: str("HA_TTS_VOICE"), HA_TTS_SPEAKER: str("HA_TTS_SPEAKER") }),
+  /** Home Assistant's lights, for her room light (haLights.ts). null unless HA_URL and PLATEBUNKEN_HA_TOKEN are set. */
+  haLights: haLightsConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN") }),
   /** The Home Assistant bridge over MQTT (haBridge.ts). Off unless MQTT_HOST is set. */
   mqtt: {
     host: str("MQTT_HOST"),

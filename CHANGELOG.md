@@ -5,6 +5,24 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- **Her room light (plan §10).** She controls her own lights from her wall. A bulb by the
+  clock glows in the colour her lights have (an outline when they are off); it or **F** opens
+  "Lyset": on/off, lighter/darker (two big buttons, six steps, never a slider), her moods,
+  eight colours and three whites, **Plate** (the colour lights follow the cover of the record
+  that plays) and **Fest** (a slow colour drift while music plays: one change per 4 s, no red,
+  no device effects, at most half brightness; it stops when the music does and puts her lights
+  back). Each light is driven on its own through Home Assistant, never a Hue or HA group, and
+  gets only what it can show. The wall shows the lights as they are, also when a switch or the
+  HA app changed them (one live websocket to HA).
+- **/admin → her Oppsett → "Lysene på rommet hennes":** pick her lights from HA's list, edit her
+  moods (name, level, colour or white), and the switches Lysstyring and Fest.
+- **In Home Assistant:** on her device, the switches **Lysstyring** (off: the wall shows her
+  lights but she cannot change them) and **Fest tillatt**, and the event **Lys** (what she
+  pressed). The alarm's **Tilstand** sensor carries the wall's sunrise window as attributes
+  (`sunrise_start`, `sunrise_full`), so an HA automation can ramp her lamps with it
+  (docs/ROOM-LIGHT.md has a starting point).
+
 ## [0.9.31] — 2026-12-05
 
 ### Changed

@@ -67,6 +67,9 @@ import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
 import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
+import { createHaLights } from "./haLights.ts";
+import { createRoomLight, type RoomLight } from "./roomLight.ts";
+import { lightParent, setLightParent } from "../store/light.ts";
 import { isRadioUri, NO_NRK_ART, type NrkArt } from "./nrkArt.ts";
 import { READ_GAP_MS, createReadLimiter, handleHer, isHerRoute } from "./herRoutes.ts";
 import { createChartSource, type ChartSource } from "./chart.ts";
@@ -170,6 +173,8 @@ export interface AppDeps {
   contract?: () => ContractReport | null;
   /** NRK's pictures for NRK's stations (nrkArt.ts). index.ts makes one; the tests' default has none. */
   nrk?: NrkArt;
+  /** Her room light (roomLight.ts). index.ts makes one and ticks Fest; the default never runs Fest. */
+  light?: RoomLight;
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -181,6 +186,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const gate = deps.gate ?? createPlayGate(db, maOrNull);
   const shelfCache = gate.shelves;
   const weather = deps.weather ?? createWeather(config.haWeather);
+  const light = deps.light ?? createRoomLight(db, createHaLights(config.haLights), { playing: () => false });
   const lyrics = createLyrics();
   const nrk = deps.nrk ?? NO_NRK_ART;
   const speech = deps.speech ?? createSpeech(config.haSpeech);
@@ -386,7 +392,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (await handleHer({
         db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, albums, cards, albumTracks,
         speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
-        pin: (uri, from) => pinRecord(profile, uri, from),
+        light, pin: (uri, from) => pinRecord(profile, uri, from),
       })) return;
 
       /* ── health ──────────────────────────────────────────────────────
@@ -898,6 +904,20 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         setAlarmParent(db, profileId, await body(req));
         await alarm.tick();
         return json(res, 200, { ...alarmParent(db, profileId), ...alarm.view(profileId), ringMinutes: RING_MINUTES });
+      }
+
+      /*
+       * Her room light, the parent's part (store/light.ts, plan §10): which HA lights are hers,
+       * her moods, Lysstyring and Fest tillatt. Behind the login like every /api/review route.
+       * GET also lists HA's lights for the picker; the ids are shown to the parent only.
+       */
+      if (route === "/api/review/light" && method === "GET") {
+        return json(res, 200, { ...lightParent(db, profileId), candidates: await light.all().catch(() => null) });
+      }
+      if (route === "/api/review/light" && method === "PUT") {
+        const stored = setLightParent(db, profileId, await body(req));
+        light.refresh();
+        return json(res, 200, stored);
       }
 
       /* ── the parent's note on her wall, read aloud (store/note.ts, speech.ts) ── */

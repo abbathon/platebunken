@@ -1526,3 +1526,65 @@ kbd {
 .vg-sheet__side > * { flex: none; }
 .vg-sheet__side > .bk-story { margin-top: 22px; }
 .vg-sheet__side > .vg-acts--shelves { margin-top: 18px; }
+
+/* ── her room light (main.ts, lightBody; plan §10) ───────────────────
+   The chip by the clock: the bulb glows in the colour her lights have, and is an outline when
+   they are off. The sheet: one column, big targets, no slider (two buttons, as the volume). */
+.vg-lightchip {
+  display: grid; place-items: center; width: 48px; height: 48px; padding: 0; margin-right: 4px;
+  border-radius: 999px; background: var(--chip); color: var(--ink);
+  font: 600 18px/1 Lexend, sans-serif; font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 2px var(--hang), inset 0 0 0 1px var(--chip-line); transition: background .2s;
+}
+.vg-lightchip:hover { background: var(--chip-focus); }
+.vg-lightchip:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+.vg-lightchip__bulb, .vg-lightset__bulb {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in oklab, var(--bulb) 55%, transparent) 0 40%, transparent 72%);
+}
+.vg-lightchip__bulb svg { width: 22px; height: 22px; fill: var(--ink); }
+.vg-lightchip[data-on="false"] .vg-lightchip__bulb svg, .vg-lightset__bulb[data-on="false"] svg { fill: none; stroke: var(--ink-2); stroke-width: 1.4; }
+
+.vg-sheet--light { grid-template-columns: minmax(0, 1fr); width: min(980px, calc(100vw - 96px)); overflow-y: auto; }
+.vg-lightset { display: grid; gap: 14px; min-width: 0; }
+.vg-lightset__head { display: flex; align-items: center; gap: 18px; padding-right: 72px; }
+.vg-lightset__head .vg-sheet__h { margin: 0; }
+.vg-lightset__bulb { width: 60px; height: 60px; }
+.vg-lightset__bulb svg { width: 38px; height: 38px; fill: var(--ink); }
+.vg-lightset__note { margin: 4px 0 0; font: 500 18px/1.35 Lexend, sans-serif; color: var(--ink-2); }
+.vg-lightset__main { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; padding: 2px 0 4px; }
+.vg-lightset__power {
+  display: flex; align-items: center; gap: 12px; height: 64px; padding: 0 28px 0 20px; border-radius: 999px;
+  background: var(--ink); color: var(--pal); font: 700 20px/1 Lexend, sans-serif;
+}
+.vg-lightset__power svg { width: 26px; height: 26px; fill: currentColor; }
+.vg-lightset__power[aria-pressed="false"] { background: color-mix(in oklab, var(--ink) 8%, transparent); color: var(--ink); }
+.vg-lightset__level { display: flex; align-items: center; gap: 14px; }
+.vg-lightset__step {
+  display: grid; place-items: center; padding: 0 0 3px; width: 64px; height: 64px; border-radius: 50%; background: color-mix(in oklab, var(--ink) 8%, transparent);
+  color: var(--ink); font: 700 32px/1 Lexend, sans-serif;
+}
+.vg-lightset__step:hover, .vg-lightset__tile:hover { background: color-mix(in oklab, var(--ink) 14%, transparent); }
+.vg-lightset__pips { display: flex; gap: 6px; align-items: end; }
+.vg-lightset__pips i { width: 14px; border-radius: 4px; background: color-mix(in oklab, var(--ink) 14%, transparent); }
+.vg-lightset__pips i:nth-child(1) { height: 12px; } .vg-lightset__pips i:nth-child(2) { height: 18px; }
+.vg-lightset__pips i:nth-child(3) { height: 24px; } .vg-lightset__pips i:nth-child(4) { height: 30px; }
+.vg-lightset__pips i:nth-child(5) { height: 36px; } .vg-lightset__pips i:nth-child(6) { height: 42px; }
+.vg-lightset__pips i.on { background: var(--ink); }
+.vg-lightset__q { margin: 6px 0 0; font: 600 16px/1.2 Lexend, sans-serif; color: var(--ink-2); }
+.vg-lightset__row { display: flex; flex-wrap: wrap; gap: 10px; }
+.vg-lightset__tile {
+  display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 20px 0 10px; border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 7%, transparent); color: var(--ink); font: 700 18px/1 Lexend, sans-serif;
+  transition: background .2s;
+}
+.vg-lightset__tile.is-on { background: var(--ink); color: var(--pal); }
+.vg-lightset__sw { width: 36px; height: 36px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 18%, transparent); }
+.vg-lightset__dot { width: 48px; height: 48px; margin: 4px 0; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 18%, transparent); }
+.vg-lightset__dot:hover { transform: scale(1.06); }
+.vg-lightset__power:focus, .vg-lightset__step:focus, .vg-lightset__tile:focus, .vg-lightset__dot:focus {
+  outline: none; box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring);
+}
+.vg-lightset button:disabled { opacity: .45; cursor: default; }
+.vg-lightset button:disabled:hover { transform: none; }
+@media (prefers-reduced-motion: no-preference) { .vg-lightset__dot { transition: transform .15s; } }

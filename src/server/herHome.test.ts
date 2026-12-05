@@ -112,7 +112,7 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
   });
 }
 
-async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}, deps: { nrk?: NrkArt; weather?: { get(): Promise<unknown> }; speech?: { configured: boolean; audioUrl(t: string, v?: unknown): Promise<string | null>; voices?(): Promise<unknown>; standard?: unknown } } = {}) {
+async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}, deps: { nrk?: NrkArt; weather?: { get(): Promise<unknown> }; speech?: { configured: boolean; audioUrl(t: string, v?: unknown): Promise<string | null>; voices?(): Promise<unknown>; standard?: unknown }; light?: (db: import("node:sqlite").DatabaseSync) => unknown } = {}) {
   forgetSearches();
   const db = openStore(":memory:");
   crateStore.ensureProfile(db, KID, "child A");
@@ -120,7 +120,7 @@ async function serve(t: { after: (fn: () => void) => void }, items: Record<strin
   createProfile(db, { id: QUIET, label: "child C", gate: "open-with-review" });
   block(db, { kind: "artist", artist: "Artist5x", title: null, uri: null });
   const ma: FakeMa = { calls: [], searchArgs: [] };
-  const server: Server = createServer(createApp(db, { ma: fakeMa(ma, items), ...deps } as never));
+  const server: Server = createServer(createApp(db, { ma: fakeMa(ma, items), ...deps, light: deps.light?.(db) } as never));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -859,4 +859,45 @@ test("shelves: a wrong kind, a podcast filed as radio, or his approval crate is 
   assert.equal((await call(`/api/review/shelves?profile=${KID}`)).status, 409);
   assert.equal((await call(`/api/review/shelves?profile=${KID}`, { body: { kind: "radio", action: "add", uri: P1.uri } })).status, 409);
   assert.equal((await call(`/api/review/shelves/search?profile=${SIS}&kind=tv&q=x`)).status, 400);
+});
+
+/* ── her room light (roomLight.ts, plan §10) ─────────────────────────── */
+
+test("her light: nothing until the parent picks lights; then her presses reach HA; his kiosk and a login-less parent call are refused", async (t) => {
+  const { createRoomLight } = await import("./roomLight.ts");
+  const calls: { service: string; data: Record<string, unknown> }[] = [];
+  const lamp = (id: string) => ({ id, on: false, available: true, brightness: null, modes: ["color_temp", "xy"], rgb: null, kelvin: null, colorMode: null });
+  const ha = {
+    async call(service: string, data: Record<string, unknown>) { calls.push({ service, data }); return true; },
+    async states(ids: readonly string[]) { return ids.map(lamp); },
+    watch() {}, onChange() {}, all: async () => [{ ...lamp("light.a"), name: "A" }, { ...lamp("light.b"), name: "B" }], live: true, close() {},
+  };
+  const { call } = await serve(t, {}, { light: (db) => createRoomLight(db, ha as never, { playing: () => false, log: () => {} }) });
+
+  assert.equal((await call("/api/light", { profile: SIS })).json.lights, 0);
+  assert.equal((await call("/api/light", { profile: SIS, body: { do: "on" } })).json.refused, "no light");
+
+  // The parent's part takes the login, and lists HA's lights for the picker.
+  assert.equal((await call(`/api/review/light?profile=${SIS}`, { pin: null })).status, 401);
+  assert.deepEqual((await call(`/api/review/light?profile=${SIS}`)).json.candidates.map((c: { id: string }) => c.id), ["light.a", "light.b"]);
+  const put = await call(`/api/review/light?profile=${SIS}`, { method: "PUT", body: { lights: ["light.a", "light.b"] } });
+  assert.deepEqual(put.json.lights, ["light.a", "light.b"]);
+
+  const v = await call("/api/light", { profile: SIS });
+  assert.equal(v.json.lights, 2);
+  assert.equal(v.text.includes("light.a"), false, "her page is never told the entity ids");
+  assert.equal((await call("/api/light", { profile: SIS, body: { do: "on" } })).json.ok, true);
+  assert.deepEqual(calls.at(-1), { service: "turn_on", data: { entity_id: ["light.a", "light.b"], transition: 1 } });
+  assert.equal((await call("/api/light", { profile: SIS, body: { do: "strobe" } })).status, 400);
+
+  // Her brother's kiosk has no light door.
+  assert.equal((await call("/api/light", { profile: KID, body: { do: "on" } })).status, 403);
+
+  // Lysstyring is the parent's: the kiosk's own settings route cannot turn it back on.
+  await call(`/api/review/light?profile=${SIS}`, { method: "PUT", body: { control: false } });
+  await call("/api/settings", { profile: SIS, method: "PUT", body: { "light.parent": { lights: ["light.a"], control: true } } });
+  const n = calls.length;
+  const r = await call("/api/light", { profile: SIS, body: { do: "off" } });
+  assert.equal(r.json.refused, "Lysstyring is off");
+  assert.equal(calls.length, n);
 });

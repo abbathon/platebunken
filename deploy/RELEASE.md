@@ -6,6 +6,26 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased (feature/room-light)
+
+Not tagged. Her room light (plan §10, docs/ROOM-LIGHT.md).
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. The parent's light setup is
+  a new `profile_setting` key (`light.parent`), written only from /admin; nothing to migrate.
+- **`.env` keys:** none new. It uses `HA_URL` and `PLATEBUNKEN_HA_TOKEN`, which are already set.
+  Checked 2026-12-05 against HA 2026.11.3: that non-admin token may call `light.turn_on` /
+  `light.turn_off` and subscribe to light state over HA's websocket.
+- **New outbound:** one long-lived websocket from the server to HA (`/api/websocket`), opened
+  only once a wall has lights chosen in /admin. It reconnects with back-off and is never in the
+  play path.
+- **MQTT:** her device gains `Lysstyring`, `Fest tillatt` and `Lys` once she has lights; the
+  bridge subscribes to `platebunken/+/light/set/+`. If the broker ACL for `platebunken/#` is
+  narrowed later, include that topic.
+- **After the deploy:** nothing changes until the owner picks her lights in /admin. Then her
+  wall shows the bulb; try on/off once while someone is in the room.
+- **Rollback:** the previous tag, `docker compose up -d`. The stored `light.parent` key is
+  ignored by older images.
+
 ## v0.9.31
 
 Tagged 2026-12-05.
