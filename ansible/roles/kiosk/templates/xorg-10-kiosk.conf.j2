@@ -18,3 +18,14 @@ Section "InputClass"
     Option "Tapping" "on"
 EndSection
 {% endif %}
+{% if (kiosk_touchpad_speed | float) != 1.0 %}
+
+# Touchpad pointer speed (kiosk_touchpad_speed): the pointer moves this many times as far,
+# libinput's own acceleration curve kept underneath. Kiosk 2: 2 (owner, 2026-12-05, "double it").
+Section "InputClass"
+    Identifier "platebunken touchpad speed"
+    MatchIsTouchpad "on"
+    MatchDriver "libinput"
+    Option "TransformationMatrix" "{{ kiosk_touchpad_speed }} 0 0 0 {{ kiosk_touchpad_speed }} 0 0 0 1"
+EndSection
+{% endif %}

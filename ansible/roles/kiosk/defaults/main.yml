@@ -11,6 +11,8 @@ kiosk_suspend_seconds: 0
 
 # A tap on the touchpad is a click (Xorg InputClass in 10-kiosk.conf; libinput's default is off).
 kiosk_touchpad_tap: true
+# How many times as far the pointer moves for the same touchpad stroke (1 = libinput's own).
+kiosk_touchpad_speed: 1
 
 # Chromium's DevTools protocol on 127.0.0.1 only, for inspecting a frozen page over SSH.
 # While on, the policy relaxes DeveloperToolsAvailability to 1 (see chromium-policy.json.j2),
