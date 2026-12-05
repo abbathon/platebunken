@@ -126,7 +126,7 @@ export function temaFor(saved: string | null, search: string, parent: string | n
 
 /**
  * Rest. After a quiet minute the wall stops waiting for her: with nothing on it drifts (the
- * dark room with her covers, the time and the weather: saver.ts); with a record on it turns to
+ * window on today's weather, with the time: sky.ts, saver.ts); with a record on it turns to
  * the listening scene. Never
  * while a palette or picker is open — that is her in the middle of something, not away.
  */
@@ -375,8 +375,18 @@ export function dayHeadline(plan: Ukeplan | null, now: Date): string | null {
 
 /* ── her weather, in words (plan §7a) ─────────────────────────────── */
 
-/** Whole degrees with a real minus sign, the way a weather report prints them. */
-export const degrees = (n: number) => `${n < 0 ? "\u2212" : ""}${Math.abs(n)}°`;
+/**
+ * Whole degrees Celsius with a real minus sign, "−2°C": every temperature on her wall is
+ * written by this one, so the chip, her day, the drift and the listening corner all agree.
+ */
+export const degrees = (n: number) => `${n < 0 ? "\u2212" : ""}${Math.abs(n)}°C`;
+
+/** The day's span, "Fra −4°C til 1°C i dag" or "Opptil 4°C i dag", or null when the forecast has none. */
+export function dayRange(w: Pick<Weather, "high" | "low">): string | null {
+  if (w.high !== null && w.low !== null) return `Fra ${degrees(w.low)} til ${degrees(w.high)} i dag`;
+  if (w.high !== null) return `Opptil ${degrees(w.high)} i dag`;
+  return null;
+}
 
 /** Wind under this is not worth a line: "lett bris" on the Beaufort scale ends at 3.3 m/s. */
 const WINDY_MS = 4;
@@ -387,8 +397,8 @@ const WINDY_MS = 4;
  */
 export function weatherWords(w: Weather): { now: string; word: string; lines: string[] } {
   const lines: string[] = [];
-  if (w.high !== null && w.low !== null) lines.push(`Fra ${degrees(w.low)} til ${degrees(w.high)} i dag`);
-  else if (w.high !== null) lines.push(`Opptil ${degrees(w.high)} i dag`);
+  const range = dayRange(w);
+  if (range) lines.push(range);
   const mm = w.precip !== null ? Math.round(w.precip) : 0;
   if (w.later) lines.push(`${w.later.word} senere i dag${mm > 0 ? `, ${mm} mm` : ""}`);
   else if (mm > 0) lines.push(`${mm} mm nedbør i dag`);
