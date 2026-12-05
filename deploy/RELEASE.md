@@ -6,6 +6,20 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.28
+
+Tagged 2026-12-05.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Her wall's page only (a
+  screen saver in the wall's resting scene). No server code changes.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant / Home Assistant:** nothing new.
+- **After the deploy, without a sound:** kiosk 2's page picks up the new bundle at its next
+  reload. After a minute untouched with nothing playing, her covers drift over a dark room with
+  the time and the weather in a lower corner; a key wakes the wall. 10 minutes untouched, the
+  screen turns off (the kiosk's own setting, 0.9.27).
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.27`, `docker compose up -d`. Nothing is stored differently.
+
 ## v0.9.27
 
 Tagged 2026-12-05.

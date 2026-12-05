@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.28] — 2026-12-05
+
 ### Added
 - **A screen saver on her wall.** After a quiet minute with nothing playing, the room goes dark
   and the covers on her wall drift slowly across it at three depths (nine at most; a bigger wall
