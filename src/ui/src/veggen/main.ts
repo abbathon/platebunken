@@ -30,7 +30,7 @@ import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { kindLabel, recordLine, trackToFocus } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
-import { favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
+import { degrees, favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, ghostAsTile, gridColumns, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
@@ -42,6 +42,7 @@ import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logi
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
+import { clockSpot, saverDrift, saverPicks, saverStill } from "./saver.ts";
 import { focusShop, takeHomeFromPage } from "./butikk.ts";
 import { CARDS_ICON, SHOP_ICON, backToShop, cardFor, cardHtml, countHtml, initShop, openCards, openShop, openToastCard, paintCard, refreshCards, shopKey, shopListsChanged, shopOpen } from "./butikk.ts";
 import * as BS from "./butikkSound.ts";
@@ -229,6 +230,11 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
     </main>
   </div>
   <div class="vg-lytt" id="vg-lytt" aria-hidden="true"></div>
+  <div class="vg-corner" id="vg-corner" aria-hidden="true" data-side="start">
+    <p class="vg-corner__time"><b data-clock-time></b><span data-clock-date></span></p>
+    <div class="vg-corner__wx" data-corner-wx hidden></div>
+  </div>
+  <div class="vg-saver" id="vg-saver" aria-hidden="true"></div>
   <div class="vg-dock" id="vg-dock"></div>
   <div id="vg-pal-host"></div>
   <div id="vg-tema-host"></div>
@@ -1766,18 +1772,12 @@ function setRest(r: Rest): void {
   // A sheet she was only looking at (now, the clock, her history) goes when the wall rests:
   // left open, it would hold the screen lit all night (logic.ts, restBusy).
   if (r !== "awake" && sheet) closeSheet();
-  if (from === "drift") settleHome();
+  if (r === "drift") startSaver();
+  else if (from === "drift") endSaver();
   if (r === "lytt") { renderLytt(); tintFromDock(); }
   vg().dataset.rest = r;
   paintLyttMode();
   if (r === "awake") tint();
-}
-
-/** Leaving the drift: ease the wall home from wherever the breath had it, never a jump. */
-function settleHome(): void {
-  const now = getComputedStyle(home).transform;
-  if (!now || now === "none") return;
-  home.animate([{ transform: now }, { transform: "none" }], { duration: 650, easing: "cubic-bezier(.16, 1, .3, 1)" });
 }
 
 /** The wall comes back from rest. Also called by the wall itself: the alarm's dawn and morning. */
@@ -1796,9 +1796,114 @@ function herInput(): void {
 const restPin = new URLSearchParams(location.search).get("hvile");
 
 function checkRest(): void {
-  if (restPin === "drift" || restPin === "lytt") return setRest(restPin);
-  const busy = restBusy({ palette: state.open || shopOpen(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
-  setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
+  if (restPin === "drift" || restPin === "lytt") setRest(restPin);
+  else {
+    const busy = restBusy({ palette: state.open || shopOpen(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
+    setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
+  }
+  if (rest !== "awake") placeSaverClock(false);
+}
+
+// ── the drift: her screen saver (saver.ts) ───────────────────────────
+const saverHost = document.getElementById("vg-saver")!;
+/** The time and the weather in a top corner of the listening scene. */
+const corner = document.getElementById("vg-corner")!;
+const cornerWx = corner.querySelector<HTMLElement>("[data-corner-wx]")!;
+let saverAnims: Animation[] = [];
+let saverGone = 0;
+let saverSpot = "";
+/** Which window of her wall drifts: the one for this ten minutes, so a drift that starts later shows the next ones. */
+const SAVER_ROUND_MS = 10 * 60_000;
+
+/**
+ * The room goes dark and her covers drift through it, with the time and the weather. Each
+ * cover is one layer moved by the compositor (saver.ts); nothing in here is drawn again while
+ * it drifts, except the clock's digits once a minute.
+ */
+function startSaver(): void {
+  clearTimeout(saverGone);
+  for (const a of saverAnims) a.cancel();
+  saverAnims = [];
+  const round = Math.floor(Date.now() / SAVER_ROUND_MS);
+  const picks = saverPicks(wallAlbums(), round);
+  const w = innerWidth, h = innerHeight;
+  const stillNow = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // In the evening the covers lose a little more light, like the wall's own (--cover-light).
+  const dim = document.documentElement.dataset.lys === "kveld" ? 0.75 : 1;
+  const places = stillNow ? saverStill(picks.length, w, h, round) : saverDrift(picks.length, w, h, round);
+  saverHost.innerHTML = `<div class="vg-saver__room">${picks.map((a, i) => {
+    const p = places[i];
+    return `<div class="vg-saver__rec" style="width:${p.size}px;height:${p.size}px;--shade:${(1 - p.light * dim).toFixed(2)};z-index:${p.z}${"transform" in p ? `;transform:${p.transform}` : ""}"><img src="${esc(a.cover!.sm)}" alt="" draggable="false" decoding="async"></div>`;
+  }).join("")}</div>
+    <div class="vg-saver__clock" data-saver-clock>
+      <span class="vg-saver__face" data-clock-face="vg-saver__dial"></span>
+      <p class="vg-saver__time"><b data-clock-time></b><span data-clock-date></span></p>
+      <div class="vg-saver__wx" data-saver-wx></div>
+    </div>`;
+  saverHost.querySelector<HTMLElement>("[data-clock-face]")!.innerHTML = clockSvg(klokke, "vg-saver__dial");
+  saverHost.querySelectorAll<HTMLElement>(".vg-saver__rec").forEach((el, i) => {
+    // A cover that will not load leaves the room rather than drift as a broken picture.
+    el.querySelector("img")!.addEventListener("error", () => { el.hidden = true; }, { once: true });
+    const p = places[i];
+    if ("frames" in p) {
+      saverAnims.push(el.animate(p.frames.map((transform) => ({ transform })), { duration: p.duration, delay: p.delay, iterations: Infinity, easing: "linear" }));
+    }
+  });
+  paintSaverWeather();
+  saverSpot = "";
+  placeSaverClock(true);
+  paintClock();
+}
+
+/** The drift is over: the room fades (CSS), then its layers and their animations go. */
+function endSaver(): void {
+  clearTimeout(saverGone);
+  saverGone = window.setTimeout(() => {
+    if (rest === "drift") return;
+    for (const a of saverAnims) a.cancel();
+    saverAnims = [];
+    saverHost.innerHTML = "";
+  }, 1000);
+}
+
+/**
+ * The weather in the drift (the picture, the degrees, the word, the day's lowest and highest)
+ * and in the listening scene's corner (no more than the picture, the degrees and the word).
+ * Nothing when there is no weather.
+ */
+function paintSaverWeather(): void {
+  const span = !wx ? "" : wx.high !== null && wx.low !== null ? `Fra ${degrees(wx.low)} til ${degrees(wx.high)} i dag` : wx.high !== null ? `Opptil ${degrees(wx.high)} i dag` : "";
+  const now = !wx ? "" : `${wxIcon(wx.kind)}<p><b>${esc(wx.temp !== null ? degrees(wx.temp) : wx.word)}</b>${wx.temp !== null ? `<span>${esc(wx.word)}</span>` : ""}`;
+  for (const [el, html] of [[saverHost.querySelector<HTMLElement>("[data-saver-wx]"), `${now}${span ? `<small>${esc(span)}</small>` : ""}</p>`], [cornerWx, `${now}</p>`]] as const) {
+    if (!el) continue;
+    el.hidden = !wx;
+    el.innerHTML = wx ? html : "";
+  }
+}
+
+/**
+ * Every few minutes the clock moves to another place (saver.ts, clockSpot), so no digit lights
+ * the same pixels all night. It fades out, moves, and fades in; with reduced motion it just moves.
+ */
+function placeSaverClock(now: boolean): void {
+  const s = clockSpot(Date.now());
+  const key = `${s.side}|${s.lift}`;
+  if (key === saverSpot) return;
+  const first = saverSpot === "";
+  saverSpot = key;
+  // The listening scene's corner goes from side to side with it; it sits at the top, so no lift.
+  const els: [HTMLElement, number][] = [[corner, 0]];
+  const big = saverHost.querySelector<HTMLElement>("[data-saver-clock]");
+  if (big) els.push([big, -Math.round(s.lift * innerHeight)]);
+  const put = () => {
+    for (const [el, y] of els) {
+      el.dataset.side = s.side;
+      el.style.transform = y ? `translate3d(0, ${y}px, 0)` : "";
+    }
+  };
+  if (now || first || matchMedia("(prefers-reduced-motion: reduce)").matches) return put();
+  for (const [el] of els) el.classList.add("is-moving");
+  setTimeout(() => { put(); for (const [el] of els) el.classList.remove("is-moving"); }, 1400);
 }
 
 let lyttShape = "";
@@ -1893,9 +1998,11 @@ function paintClock(): void {
   for (const el of Array.from(document.querySelectorAll<SVGElement>("[data-hand]"))) {
     el.setAttribute("transform", `rotate(${h[el.dataset.hand as "h" | "m" | "s"].toFixed(2)} 50 50)`);
   }
-  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-time]"))) el.textContent = digital(d);
+  // Only on a change: the drift's clock is a layer of its own, and a digit set again is drawn again.
+  const t = digital(d), day = dateLine(d);
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-time]"))) if (el.textContent !== t) el.textContent = t;
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-sec]"))) el.textContent = `:${String(d.getSeconds()).padStart(2, "0")}`;
-  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-date]"))) el.textContent = dateLine(d);
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-date]"))) if (el.textContent !== day) el.textContent = day;
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-words]"))) el.textContent = timeInWords(d);
 }
 
@@ -2716,6 +2823,7 @@ async function refreshNote(): Promise<void> {
 async function refreshPlan(): Promise<void> {
   [plan, wx] = await Promise.all([api.ukeplan(), api.weather()]);
   paintToday();
+  paintSaverWeather();
   if (sheet?.kind === "day") renderSheet();
 }
 
@@ -3118,7 +3226,8 @@ startSilk({
     return bottom > top ? (top + bottom) / 2 : innerHeight * 0.4;
   },
   palette: vg(),
-  covered: shopOpen,
+  // The shop, or the drift's dark room: both cover the whole wall.
+  covered: () => shopOpen() || rest === "drift",
 });
 
 void (async () => {
