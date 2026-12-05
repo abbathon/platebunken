@@ -147,11 +147,26 @@ function art(cover: api.Cover | null, title: string, size: Size = "wall"): strin
   return `<img class="vg-img" src="${esc(cover.lg)}" alt="" draggable="false" decoding="async" data-sleeve="${esc(sleeve)}">`;
 }
 
-// A cover that will not load becomes its sleeve, in place.
+/**
+ * An NRK station: NRK's own brand picture (server/nrkArt.ts) with the station's short name over
+ * it, since NRK's pictures carry none. Music Assistant's own picture for NRK is mostly a favicon.
+ * A small one (the dock) is the picture alone: the title is written beside it. Anything else,
+ * or a brand picture that will not load, is `art` as before.
+ */
+type Branded = { cover: api.Cover | null; title: string; brand?: api.Brand };
+function stationArt(it: Branded, size: Size): string {
+  const plain = art(it.cover, it.title, size);
+  const b = it.brand;
+  if (!b) return plain;
+  const name = size === "small" ? "" : `<span class="vg-brand__name${[...b.name].length > 4 ? " is-long" : ""}"><b>${esc(b.name)}</b>${b.region ? `<small>${esc(b.region)}</small>` : ""}</span>`;
+  return `<span class="vg-brand vg-brand--${size}"${b.focus ? ` style="--focus:${esc(b.focus)}"` : ""}><img class="vg-img" src="${esc(b.art)}" alt="" draggable="false" decoding="async" data-sleeve="${esc(plain)}">${name}</span>`;
+}
+
+// A cover that will not load becomes its sleeve, in place; a brand picture becomes MA's art.
 document.addEventListener("error", (e) => {
   const img = e.target;
   if (img instanceof HTMLImageElement && img.classList.contains("vg-img") && img.dataset.sleeve) {
-    img.outerHTML = img.dataset.sleeve;
+    (img.closest(".vg-brand") ?? img).outerHTML = img.dataset.sleeve;
   }
 }, true);
 
@@ -328,7 +343,7 @@ addEventListener("resize", () => { if (columnsNow() !== wallColumns) renderWall(
 function radioTile(it: ListenItem): string {
   byUri.set(it.uri, { kind: "listen", item: it });
   return `<button class="vg-radio" type="button" data-nav data-key="l:${esc(it.uri)}" data-play="${esc(it.uri)}"${isPlaying(it.uri) ? " data-playing" : ""}>
-    <span class="vg-radio__art">${art(it.cover, it.title, "round")}</span><span class="vg-radio__name" data-detail="${esc(it.uri)}">${esc(it.title)}</span></button>`;
+    <span class="vg-radio__art">${stationArt(it, "round")}</span><span class="vg-radio__name" data-detail="${esc(it.uri)}">${esc(it.title)}</span></button>`;
 }
 
 function listenTile(it: ListenItem): string {
@@ -777,7 +792,7 @@ let dockShape = "";
 function renderDock(): void {
   const np = shown();
   const hearted = np.state === "idle" ? null : isHearted(wallAlbums(), np.uri, np.track);
-  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.track}|${!!np.seek}|${hearted}`;
+  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.brand?.art ?? ""}|${np.track}|${!!np.seek}|${hearted}`;
   if (shape !== dockShape) {
     dockShape = shape;
     keepFocus(dock, () => {
@@ -785,7 +800,7 @@ function renderDock(): void {
       dock.innerHTML = np.state === "idle"
         ? `<span class="vg-dock__idle">Stille. Velg noe på veggen, eller trykk <kbd>S</kbd> for å søke.</span>${volumeControl("vol")}`
         : `<button class="vg-dock__open" type="button" data-nav data-key="np" data-open-now aria-label="Det som spilles nå: ${esc(np.title)}">
-          <span class="vg-dock__art">${art(np.cover, np.title, "small")}</span>
+          <span class="vg-dock__art">${stationArt(np, "small")}</span>
           <span class="vg-dock__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
             ${np.duration ? `<span class="vg-bar vg-bar--dock"><i data-np-bar></i></span>` : `<span class="vg-dock__live"><i></i>Direkte</span>`}</span>
           <span class="vg-dock__time" data-np-time></span></button>
@@ -855,7 +870,7 @@ function play(uri: string, from?: api.WallTrack): void {
   }
   const np: NowPlaying = it.kind === "album"
     ? { ...api.IDLE, state: "playing", uri, title: from?.title ?? it.album.title, sub: it.album.artist, cover: it.album.cover, track: from?.n ?? null }
-    : { ...api.IDLE, state: "playing", uri, title: it.item.title, sub: lineFor(it.item), cover: it.item.cover,
+    : { ...api.IDLE, state: "playing", uri, title: it.item.title, sub: lineFor(it.item), cover: it.item.cover, brand: it.item.brand,
         elapsed: it.item.position, duration: it.item.duration };
   state.hope = { np, until: Date.now() + 5000 };
   renderDock();
@@ -1973,13 +1988,13 @@ function placeSaverClock(now: boolean): void {
 let lyttShape = "";
 function renderLytt(): void {
   const np = shown();
-  const shape = `${np.uri}|${np.title}|${np.sub}|${np.cover?.lg ?? ""}|${!!np.duration}`;
+  const shape = `${np.uri}|${np.title}|${np.sub}|${np.cover?.lg ?? ""}|${np.brand?.art ?? ""}|${!!np.duration}`;
   if (shape === lyttShape) return;
   lyttShape = shape;
   // The two lyric lines are always in the scene, empty; Y gives them room (paintLyttMode), so
   // the record is never redrawn for them.
   lyttHost.innerHTML = np.state === "idle" ? "" : `
-    <div class="vg-lytt__rec">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
+    <div class="vg-lytt__rec">${np.brand ? stationArt(np, "wall") : art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
     <div class="vg-lytt__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
       ${np.duration ? `<span class="vg-lytt__bar"><i data-lytt-bar></i></span>` : `<span class="vg-lytt__live"><i></i>Direkte</span>`}
       ${twoLines(" vg-lytt__lyr")}</div>`;
@@ -2360,7 +2375,7 @@ function renderSheet(): void {
     } else {
       const x = it.item;
       const p = progressOf(x);
-      body = `<div class="vg-sheet__art${x.kind === "radio" ? " vg-sheet__art--round" : x.kind === "audiobook" ? " vg-sheet__art--book" : ""}">${art(x.cover, x.title, x.kind === "radio" ? "round" : x.cover ? "wall" : "small")}</div>
+      body = `<div class="vg-sheet__art${x.kind === "radio" ? " vg-sheet__art--round" : x.kind === "audiobook" ? " vg-sheet__art--book" : ""}">${x.kind === "radio" ? stationArt(x, "round") : art(x.cover, x.title, x.cover ? "wall" : "small")}</div>
         <div class="vg-sheet__main">
           <p class="vg-sheet__kind">${esc(KIND_NAME[x.kind])}${x.duration && x.kind !== "radio" ? ` · ${duration(x.duration)}` : ""}</p>
           <h2 class="vg-sheet__h">${esc(x.title)}</h2>
