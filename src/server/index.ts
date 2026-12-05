@@ -20,6 +20,7 @@ import { checkMaContract, contractInput, type ContractReport } from "./maContrac
 import { VERSION } from "./metrics.ts";
 import { createServer } from "node:http";
 import { lookup } from "node:dns/promises";
+import { dirname, join } from "node:path";
 import { openStore } from "../store/db.ts";
 import { ensureProfile, counts } from "../store/crate.ts";
 import { listProfiles } from "../store/profiles.ts";
@@ -32,6 +33,7 @@ import { validPin } from "./pinGuard.ts";
 import { config, listenbrainzTokens, maConfigured, roomCeilings } from "./config.ts";
 import { ceilingFor } from "./ceiling.ts";
 import { createApp } from "./app.ts";
+import { createNrkArt } from "./nrkArt.ts";
 import { createAlbumLookup } from "./albumLookup.ts";
 import { createCardSets } from "./cards.ts";
 import { createChartSource } from "./chart.ts";
@@ -89,7 +91,9 @@ const chart = createChartSource(undefined, undefined, albums);
 const playlists = createPlaylistSource(albums);
 /** Samlekort's sets (cards.ts), through the same lane; HA only peeks at them. */
 const cards = createCardSets(albums);
-const server = createServer(createApp(db, { alarm, gate, sleep, chart, playlists, albums, cards, contract: () => contract }));
+/** NRK's pictures for her NRK stations (nrkArt.ts), kept beside the store so a restart need not ask NRK. */
+const nrk = createNrkArt({ dir: join(dirname(config.databasePath), "nrk") });
+const server = createServer(createApp(db, { alarm, gate, sleep, chart, playlists, albums, cards, nrk, contract: () => contract }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 /**
  * "Radio" in HA (haRadio.ts): her wall's play path, the one `/api/speaker/play` takes for a

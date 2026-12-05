@@ -8,6 +8,7 @@
  *                         never without the play gate (playGate.ts), for either child.
  *   /api/speaker/players  the one call that asks MA what it has got — a PARENT surface.
  *   /imageproxy/*         cover bytes, so the page only ever talks to its own origin.
+ *   /nrkart/<id>          NRK's own picture for an NRK station (nrkArt.ts), kept here, same reason.
  *   /api/pin              the open gate's only way onto a wall. Refused for an approval profile.
  *   /api/blocks           the parent's block list, for both children. Behind the parent's login.
  *   /api/search           the open gate's catalogue search, filtered here (openSearch.ts).
@@ -66,6 +67,7 @@ import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
 import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
+import { isRadioUri, NO_NRK_ART, type NrkArt } from "./nrkArt.ts";
 import { READ_GAP_MS, createReadLimiter, handleHer, isHerRoute } from "./herRoutes.ts";
 import { createChartSource, type ChartSource } from "./chart.ts";
 import { createAlbumLookup, type AlbumLookup } from "./albumLookup.ts";
@@ -166,6 +168,8 @@ export interface AppDeps {
   cards?: CardSets;
   /** The last Music Assistant check (maContract.ts), for /metrics. */
   contract?: () => ContractReport | null;
+  /** NRK's pictures for NRK's stations (nrkArt.ts). index.ts makes one; the tests' default has none. */
+  nrk?: NrkArt;
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -178,6 +182,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const shelfCache = gate.shelves;
   const weather = deps.weather ?? createWeather(config.haWeather);
   const lyrics = createLyrics();
+  const nrk = deps.nrk ?? NO_NRK_ART;
   const speech = deps.speech ?? createSpeech(config.haSpeech);
   const alarm = deps.alarm ?? createAlarmRunner(db, speech, gate);
   const sleep = deps.sleep ?? createSleepRunner(db, maSleepRoom(maOrNull));
@@ -801,7 +806,13 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (homeFor(profile) !== "veggen") return json(res, 200, EMPTY_SHELVES);
         const chosen = chosenShelves(db, profileId);
         if (!chosen.radio.length && !chosen.podcast.length && !chosen.audiobook.length) return json(res, 200, EMPTY_SHELVES);
-        return json(res, 200, await shelfCache.get(profileId, await maOrNull(), chosen));
+        const shelves = await shelfCache.get(profileId, await maOrNull(), chosen);
+        // NRK's own picture beside MA's (nrkArt.ts); `cover` stays as MA gives it.
+        const radio = await Promise.all(shelves.radio.map(async (it) => {
+          const brand = await nrk.brandFor(it.title);
+          return brand ? { ...it, brand } : it;
+        }));
+        return json(res, 200, { ...shelves, radio });
       }
 
       /**
@@ -813,7 +824,10 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const client = out ? await maOrNull() : null;
         if (!client) return json(res, 200, IDLE);
         const coverFor = (uri: string) => getAlbum(db, uri)?.coverProxyId ?? null;
-        return json(res, 200, nowFrom(client.queue(out), Date.now() / 1000, coverFor));
+        const now = nowFrom(client.queue(out), Date.now() / 1000, coverFor);
+        // A station of NRK's gets the picture her shelf shows, from what is already kept.
+        const brand = now.uri && isRadioUri(now.uri) ? nrk.peek(now.title) : null;
+        return json(res, 200, brand ? { ...now, brand } : now);
       }
 
       /**
@@ -1239,6 +1253,16 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /* ── cover art ───────────────────────────────────────────────────── */
       if (route.startsWith("/imageproxy/") && method === "GET") {
         return await proxyCover(req, res);
+      }
+      if (route.startsWith("/nrkart/") && method === "GET") {
+        const pic = nrk.image(route.slice("/nrkart/".length));
+        if (!pic) return json(res, 404, { error: "no picture" });
+        res.statusCode = 200;
+        res.setHeader("content-type", pic.type);
+        // The path carries the bytes' version (`?v=`), so a versioned ask may be kept for good.
+        const v = new URL(req.url ?? "/", "http://localhost").searchParams.get("v");
+        res.setHeader("cache-control", v === pic.v ? "public, max-age=2592000, immutable" : "public, max-age=3600");
+        return void res.end(pic.bytes);
       }
 
       /* ── the page ────────────────────────────────────────────────────── */

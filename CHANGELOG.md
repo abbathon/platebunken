@@ -5,6 +5,18 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Fixed
+- **NRK stations' pictures.** Music Assistant's pictures for NRK are favicons (16 px for P3,
+  48 px for P1, P1's picture on mP3), so her radio shelf showed blurred circles. An NRK station
+  now shows NRK's own brand graphic for that channel, with its short name ("P1", "P3", "mP3",
+  "Klassisk", "Super") on a navy band across it; the listening scene, a station's sheet and the
+  now-playing dock use the same picture. The server recognises the station from MA's title
+  (`server/nrkArt.ts`), asks NRK's public playback metadata for the channel's poster (960 px),
+  and keeps the picture in memory and in `<data>/nrk/`, asking NRK again at most once a day.
+  The page loads it from our own origin (`/nrkart/<channel>`), never from NRK. NRK away keeps
+  the last picture; with none ever fetched the station shows MA's picture as before. Other
+  stations are unchanged.
+
 ## [0.9.29] — 2026-12-05
 
 ### Fixed
