@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.31] — 2026-12-05
+
 ### Changed
 - **The weather window moves.** It was too still. Clouds are now single soft shapes that
   cross the window at three depths (near ones in about 80 seconds, far ones in nearly four
