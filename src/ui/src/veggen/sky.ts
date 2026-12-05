@@ -266,7 +266,8 @@ export interface Frame { transform?: string; opacity?: number; offset?: number; 
 
 /** One layer of the window: a box on the screen, what is painted in it once, and how it moves. */
 export interface SkyLayer {
-  name: "stars" | "sun" | "moon" | "cloud" | "hills" | "haze" | "rain" | "snow" | "flash";
+  /** `veil` is a grey sky's slow band behind; `cloud` one cloud that crosses the window. */
+  name: "stars" | "sun" | "moon" | "veil" | "cloud" | "hills" | "haze" | "rain" | "snow" | "flash" | "birds" | "meteor";
   z: number;
   left: number; top: number; width: number; height: number;
   /** CSS `background`, painted once. */
@@ -278,6 +279,8 @@ export interface SkyLayer {
   delay?: number;
   easing?: string;
   alternate?: boolean;
+  /** A second, slower animation on the same layer (the sun's breath under its drift). */
+  also?: { frames: Frame[]; duration: number; easing: string; alternate: boolean };
 }
 
 export interface Scene { phase: Phase; mood: Mood; kind: WeatherKind | null; palette: Palette; sky: string; layers: SkyLayer[] }
@@ -285,7 +288,7 @@ export interface Scene { phase: Phase; mood: Mood; kind: WeatherKind | null; pal
 const t3 = (x: number, y: number) => `translate3d(${r1(x)}px, ${r1(y)}px, 0)`;
 
 /** Slides a strip `w` wide to the left by exactly its tile, for ever: a seamless crossing. */
-function pan(name: "cloud" | "haze", z: number, top: number, w: number, h: number, art: string, seconds: number, opacity: number, phaseShare: number): SkyLayer {
+function pan(name: "veil" | "haze", z: number, top: number, w: number, h: number, art: string, seconds: number, opacity: number, phaseShare: number): SkyLayer {
   const duration = seconds * 1000;
   return {
     name, z, left: 0, top, width: w * 2, height: h, opacity,
@@ -311,6 +314,67 @@ function fall(name: "rain" | "snow", z: number, w: number, h: number, tile: numb
   };
 }
 
+/**
+ * One cloud: a long soft base with round puffs heaped on it, the largest a little off centre.
+ * Each shape is a radial gradient, solid in its middle and fading only at its rim, and the whole
+ * cloud takes one group opacity, so where shapes overlap the cloud stays even and only its outer
+ * edge is soft: one billowy shape with no blur. Everything sits inside its box. A grey sky's
+ * clouds are flatter and wider.
+ */
+export function cloudShape(seed: number, cw: number, ch: number, heavy: boolean, color: string, alpha: number): string {
+  const rnd = seeded(seed);
+  const parts = [`<ellipse cx="${r1(cw / 2)}" cy="${r1(ch * 0.72)}" rx="${r1(cw * 0.48)}" ry="${r1(ch * (heavy ? 0.26 : 0.22))}"/>`];
+  const puffs = heavy ? 5 : 4 + Math.floor(rnd() * 2);
+  const peak = 0.35 + rnd() * 0.3;
+  for (let i = 0; i < puffs; i++) {
+    const t = (i + 0.5) / puffs;
+    const near = 1 - Math.min(1, Math.abs(t - peak) * (heavy ? 1.3 : 1.9));
+    const r = ch * (heavy ? 0.27 + near * 0.15 : 0.22 + near * 0.27) * (0.9 + rnd() * 0.2);
+    const cx = cw * (0.18 + t * 0.64) + (rnd() - 0.5) * cw * 0.03;
+    const cy = Math.max(r, ch * 0.68 - r * 0.5);
+    parts.push(`<circle cx="${r1(cx)}" cy="${r1(cy)}" r="${r1(r)}"/>`);
+  }
+  return svg(cw, ch, `<defs><radialGradient id="c"><stop offset="0" stop-color="${color}"/><stop offset=".72" stop-color="${color}"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient></defs><g fill="url(#c)" opacity="${alpha}">${parts.join("")}</g>`);
+}
+
+/** How long one cloud takes to cross the window, by depth: near, middle, far (seconds). */
+export const CROSSING = { near: 80, mid: 140, far: 220 } as const;
+/** Wind hurries every cloud by this much. */
+const WINDY = 0.45;
+/** Cloud boxes by depth: width as a share of the screen's width, height of its height. */
+const CLOUD_SIZE = { near: [0.4, 0.2], mid: [0.3, 0.15], far: [0.2, 0.1] } as const;
+
+/**
+ * One cloud crossing the window right to left, entering and leaving at the edges, for ever.
+ * `phase` (0–1) is how far across it is when the window opens, so a few are always in view.
+ */
+function drifter(seed: number, depth: keyof typeof CROSSING, top: number, phase: number, w: number, h: number, heavy: boolean, color: string, alpha: number, windy: boolean): SkyLayer {
+  const [sw, sh] = CLOUD_SIZE[depth];
+  const cw = Math.round(w * sw), ch = Math.round(h * sh);
+  const duration = Math.round(CROSSING[depth] * (windy ? WINDY : 1) * 1000);
+  return {
+    name: "cloud", z: 3, left: 0, top: Math.round(h * top), width: cw, height: ch, opacity: 1,
+    background: `${svgUrl(cloudShape(seed, cw, ch, heavy, color, alpha))} 0 0 / 100% 100% no-repeat`,
+    frames: [{ transform: t3(w, 0) }, { transform: t3(-cw, 0) }],
+    duration, delay: -Math.round(phase * duration), easing: "linear",
+  };
+}
+
+/** A few birds as simple chevrons, gliding. */
+function birdsSvg(bw: number, bh: number, color: string): string {
+  const birds = [[0.12, 0.55, 1], [0.42, 0.3, 0.8], [0.7, 0.6, 0.9], [0.9, 0.38, 0.7]];
+  const body = birds.map(([x, y, s]) => {
+    const cx = bw * x, cy = bh * y, r = bh * 0.22 * s;
+    return `<path d="M${r1(cx - r)} ${r1(cy - r * 0.35)} Q${r1(cx - r * 0.45)} ${r1(cy - r * 0.55)} ${r1(cx)} ${r1(cy + r * 0.1)} Q${r1(cx + r * 0.45)} ${r1(cy - r * 0.55)} ${r1(cx + r)} ${r1(cy - r * 0.35)}"/>`;
+  }).join("");
+  return svg(bw, bh, `<g fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${body}</g>`);
+}
+
+/** Birds cross once every this many seconds, and take this long about it. */
+export const BIRDS = { every: 95, crossing: 38 } as const;
+/** A shooting star at night: once every this many seconds, gone in under a second. */
+export const METEOR = { every: 130, peak: 0.6 } as const;
+
 /** Rain leans one tile across for every four down: about fourteen degrees. */
 const RAIN_STEPS = 4;
 
@@ -318,8 +382,8 @@ const RAIN_STEPS = 4;
 const SUN: Record<Exclude<Phase, "natt">, [number, number]> = { morgen: [0.24, 0.36], dag: [0.68, 0.2], skumring: [0.76, 0.42] };
 
 /**
- * The window for this weather at this time of day, on a `w` × `h` screen. Never more than ten
- * layers; the clock is the eleventh.
+ * The window for this weather at this time of day, on a `w` × `h` screen. Never more than
+ * thirteen layers; the clock and its second hand make it fifteen at most.
  */
 export function skyScene(kind: WeatherKind | null, phase: Phase, w: number, h: number): Scene {
   const mood = moodOf(kind);
@@ -350,6 +414,8 @@ export function skyScene(kind: WeatherKind | null, phase: Phase, w: number, h: n
       name: "sun", z: 2, left: fx * w - s / 2, top: fy * h - s / 2, width: s, height: s, opacity: mood === "tåke" ? 0.7 : 1,
       background: `radial-gradient(closest-side, ${core} ${disc * 100 * 2}%, ${rgba(p.glow, mood === "tåke" ? 0.18 : 0.42)} ${disc * 100 * 2 + 3}%, ${rgba(p.glow, 0.12)} 30%, ${rgba(p.glow, 0)} 100%)`,
       frames: [{ transform: t3(0, 0) }, { transform: t3(-w * 0.015, h * 0.012) }], duration: 600_000, easing: "ease-in-out", alternate: true,
+      // Its light breathes, slowly.
+      also: { frames: [{ opacity: mood === "tåke" ? 0.7 : 1 }, { opacity: mood === "tåke" ? 0.55 : 0.82 }], duration: 7000, easing: "ease-in-out", alternate: true },
     });
   }
   if (showLight && night) {
@@ -358,23 +424,62 @@ export function skyScene(kind: WeatherKind | null, phase: Phase, w: number, h: n
       name: "moon", z: 2, left: w * 0.74 - s / 2, top: h * 0.2 - s / 2, width: s, height: s, opacity: 1,
       background: `${svgUrl(moonSvg(s, p.glow))} 0 0 / 100% 100% no-repeat`,
       frames: [{ transform: t3(0, 0) }, { transform: t3(-w * 0.012, h * 0.01) }], duration: 600_000, easing: "ease-in-out", alternate: true,
+      also: { frames: [{ opacity: 1 }, { opacity: 0.85 }], duration: 9000, easing: "ease-in-out", alternate: true },
     });
   }
 
-  // Clouds, back to front: fair-weather puffs on a broken sky, long grey banks on a grey one;
-  // wind hurries them.
+  // Clouds. A grey sky keeps one slow soft band far behind; in front of it, single clouds cross
+  // the window at three depths (near in about 80 s, far in nearly four minutes), started at
+  // different points so a few are always in view. Wind hurries them.
   const windy = kind === "vind";
-  const banks = mood !== "lett";
-  const clouds: [number, number, number, number][] = // [seed, top share, height share, seconds]
-    mood === "lett" ? [[3, 0.02, 0.36, 420], [5, 0.16, 0.36, 300]]
-    : mood === "grå" && (kind === "sky" || windy) ? [[3, -0.04, 0.3, 560], [5, 0.1, 0.3, 400], [8, 0.24, 0.26, 290]]
-    : mood === "grå" || mood === "storm" ? [[3, -0.04, 0.32, 480], [5, 0.14, 0.3, 340]]
+  const heavy = mood !== "lett";
+  if (heavy && mood !== "klar" && mood !== "tåke") {
+    const ch = Math.round(h * 0.3);
+    L.push(pan("veil", 3, Math.round(h * -0.03), w, ch, cloudStrip(3, w, ch, 2, "banks", p.cloud, 0.4), windy ? 260 : 600, 0.7, 0));
+  }
+  // [seed, depth, top share, phase]
+  const crossing: [number, keyof typeof CROSSING, number, number][] =
+    mood === "lett" ? [[71, "far", 0.05, 0.15], [73, "far", 0.13, 0.65], [75, "near", 0.18, 0.35], [77, "near", 0.08, 0.85]]
+    : mood === "grå" && (kind === "sky" || windy) ? [[71, "far", 0.04, 0.1], [73, "far", 0.12, 0.6], [79, "mid", 0.08, 0.35], [75, "near", 0.17, 0.2], [77, "near", 0.1, 0.72]]
+    : mood === "grå" || mood === "storm" ? [[71, "far", 0.05, 0.3], [79, "mid", 0.1, 0.75], [75, "near", 0.16, 0.1]]
     : [];
-  clouds.forEach(([seed, top, hs, sec], i) => {
-    const ch = Math.round(h * hs);
-    const art = cloudStrip(seed, w, ch, banks ? 2 : 2, banks ? "banks" : "puffs", p.cloud, banks ? 0.5 : 0.8);
-    L.push(pan("cloud", 3, Math.round(h * top), w, ch, art, windy ? sec * 0.35 : sec, banks ? 0.8 : 0.92, i * 0.37));
-  });
+  const cloudInk = heavy ? mix(p.cloud, p.bottom, 0.15) : p.cloud;
+  for (const [seed, depth, top, phase] of crossing) {
+    L.push(drifter(seed, depth, top, phase, w, h, heavy, cloudInk, heavy ? (depth === "near" ? 0.75 : 0.6) : (depth === "near" ? 0.95 : 0.8), windy));
+  }
+
+  // Small life, now and then. By day in fair or grey weather a few birds glide across, lifting
+  // and dipping a little; on a clear night a faint shooting star, rarely.
+  const calm = mood === "klar" || mood === "lett" || (mood === "grå" && (kind === "sky" || windy));
+  if (!night && calm) {
+    const bw = Math.round(u * 0.16), bh = Math.round(u * 0.07), y = h * 0.2;
+    const ink = rgba(mix(p.near, p.top, 0.2), 0.75);
+    const c = BIRDS.crossing / BIRDS.every;
+    L.push({
+      name: "birds", z: 3, left: 0, top: Math.round(y), width: bw, height: bh, opacity: 1,
+      background: `${svgUrl(birdsSvg(bw, bh, ink))} 0 0 / 100% 100% no-repeat`,
+      frames: [
+        { transform: t3(w + 20, 0), offset: 0 }, { transform: t3(w * 0.66, -h * 0.03), offset: c * 0.33 },
+        { transform: t3(w * 0.33, h * 0.01), offset: c * 0.66 }, { transform: t3(-bw - 20, -h * 0.04), offset: c },
+        { transform: t3(-bw - 20, -h * 0.04), offset: 1 },
+      ],
+      duration: BIRDS.every * 1000, delay: -Math.round(BIRDS.every * 1000 * 0.8), easing: "linear",
+    });
+  }
+  if (night && (mood === "klar" || mood === "lett")) {
+    const len = Math.round(u * 0.22), x = w * 0.3, y = h * 0.12, run = u * 0.18, rot = "rotate(24deg) ";
+    const at = 0.6;
+    L.push({
+      name: "meteor", z: 2, left: Math.round(x), top: Math.round(y), width: len, height: 2, opacity: 0,
+      background: `linear-gradient(90deg, rgba(255,255,255,0), rgba(240,244,255,.9))`,
+      frames: [
+        { transform: rot + t3(0, 0), opacity: 0, offset: 0 }, { transform: rot + t3(0, 0), opacity: 0, offset: at },
+        { transform: rot + t3(run * 0.3, 0), opacity: METEOR.peak, offset: at + 0.0015 },
+        { transform: rot + t3(run, 0), opacity: 0, offset: at + 0.006 }, { transform: rot + t3(run, 0), opacity: 0, offset: 1 },
+      ],
+      duration: METEOR.every * 1000, delay: 0, easing: "linear",
+    });
+  }
 
   // The hills, three lines of them. They lean a few pixels over many minutes, so no ridge stands
   // on the same pixels all night. Fog lies in the valleys between them.
@@ -407,12 +512,12 @@ export function skyScene(kind: WeatherKind | null, phase: Phase, w: number, h: n
   if (rainy) {
     const c = night ? "#b9c4dc" : p.air;
     const slant = 1 / RAIN_STEPS;
-    L.push(fall("rain", 7, w, h, 440, RAIN_STEPS, rainTile(51, 440, 440, 22, 26, 1.1, c, slant), 520, night ? 0.3 : 0.34));
-    if (kind !== "sludd") L.push(fall("rain", 7, w, h, 380, RAIN_STEPS, rainTile(57, 380, 380, 9, 44, 1.5, c, slant), 820, night ? 0.36 : 0.42));
+    L.push(fall("rain", 7, w, h, 440, RAIN_STEPS, rainTile(51, 440, 440, 22, 28, 1.3, c, slant), 560, night ? 0.42 : 0.48));
+    if (kind !== "sludd") L.push(fall("rain", 7, w, h, 380, RAIN_STEPS, rainTile(57, 380, 380, 10, 46, 1.8, c, slant), 900, night ? 0.5 : 0.58));
   }
   if (snowy) {
-    L.push(fall("snow", 7, w, h, 380, 0, snowTile(61, 380, 34, 1.4, 2.6, p.air), 22, 0.7));
-    if (kind !== "sludd") L.push(fall("snow", 7, w, h, 460, 0, snowTile(67, 460, 14, 3, 5.2, p.air), 38, 0.9));
+    L.push(fall("snow", 7, w, h, 380, 0, snowTile(61, 380, 34, 1.6, 2.8, p.air), 30, 0.8));
+    if (kind !== "sludd") L.push(fall("snow", 7, w, h, 460, 0, snowTile(67, 460, 14, 3.2, 5.6, p.air), 55, 0.95));
   }
 
   // Thunder: a soft paling of the whole sky, twice in quick succession, once in a long while.
