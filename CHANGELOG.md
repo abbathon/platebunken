@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.33] — 2026-12-06
+
+### Added
+- **A mood can be a Home Assistant scene.** In /admin → her Oppsett → the moods, pick "Scene i HA"
+  and the scene; on her wall it is a tile like the other moods, and pressing it runs the scene
+  (`scene.turn_on`). The tile's colour is the parent's choice; her page is never told the scene id.
+
 ## [0.9.32] — 2026-12-05
 
 ### Added

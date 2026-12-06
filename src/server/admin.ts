@@ -3257,16 +3257,29 @@ const ADMIN_HTML = `<!doctype html>
     var row = el("div", "mood-row", "");
     var label = document.createElement("input"); label.type = "text"; label.maxLength = 20; label.value = m.label; label.setAttribute("aria-label", "Navn");
     var level = document.createElement("input"); level.type = "number"; level.min = 1; level.max = 100; level.value = m.level; level.setAttribute("aria-label", "Styrke i prosent");
-    var kind = document.createElement("select"); kind.innerHTML = "<option value=farge>Farge</option><option value=hvit>Hvitt</option>"; kind.value = m.rgb ? "farge" : "hvit";
+    var kind = document.createElement("select"); kind.innerHTML = "<option value=farge>Farge</option><option value=hvit>Hvitt</option><option value=scene>Scene i HA</option>"; kind.value = m.scene ? "scene" : m.rgb ? "farge" : "hvit";
+    // A scene from HA: HA sets her lights; the colour is only the tile's on her wall.
+    var scene = document.createElement("select"); scene.setAttribute("aria-label", "Scene i Home Assistant");
+    var known = (lightNow && lightNow.scenes) || [];
+    if (m.scene && !known.some(function (s) { return s.id === m.scene; })) known = [{ id: m.scene, name: m.scene + " (finnes ikke nå)" }].concat(known);
+    known.forEach(function (s) { var o = document.createElement("option"); o.value = s.id; o.textContent = s.name + " · " + s.id; scene.appendChild(o); });
+    if (m.scene) scene.value = m.scene;
     var colour = document.createElement("input"); colour.type = "color"; colour.value = rgbHex(m.rgb || [255, 160, 80]); colour.setAttribute("aria-label", "Farge");
     var kelvin = document.createElement("input"); kelvin.type = "number"; kelvin.min = 2000; kelvin.max = 6500; kelvin.step = 100; kelvin.value = m.kelvin || 2700; kelvin.setAttribute("aria-label", "Kelvin");
-    function show() { colour.hidden = kind.value !== "farge"; kelvin.hidden = kind.value === "farge"; }
+    var pct = el("span", "sub", "%");
+    function show() {
+      var k = kind.value;
+      colour.hidden = k === "hvit"; kelvin.hidden = k !== "hvit"; scene.hidden = k !== "scene";
+      level.hidden = pct.hidden = k === "scene";
+      colour.title = k === "scene" ? "Fargen på flisen på veggen hennes" : "";
+    }
     kind.addEventListener("change", show); show();
     var del = document.createElement("button"); del.type = "button"; del.className = "btn"; del.textContent = "Fjern";
     del.addEventListener("click", function () { row.remove(); });
-    [label, level, el("span", "sub", "%"), kind, colour, kelvin, del].forEach(function (x) { row.appendChild(x); });
+    [label, level, pct, kind, scene, colour, kelvin, del].forEach(function (x) { row.appendChild(x); });
     row.read = function () {
       var f = kind.value === "farge";
+      if (kind.value === "scene") return { label: label.value.trim(), level: 100, rgb: hexRgb(colour.value), kelvin: null, scene: scene.value || null };
       return { label: label.value.trim(), level: Math.round(Number(level.value)), rgb: f ? hexRgb(colour.value) : null, kelvin: f ? null : Math.round(Number(kelvin.value)) };
     };
     return row;
@@ -3307,8 +3320,11 @@ const ADMIN_HTML = `<!doctype html>
   });
   $("light-moods-save").addEventListener("click", function () {
     var moods = Array.prototype.map.call($("light-moods").children, function (r) { return r.read(); });
-    var bad = moods.filter(function (m) { return !m.label || !(m.level >= 1 && m.level <= 100) || (m.kelvin !== null && !(m.kelvin >= 2000 && m.kelvin <= 6500)); });
-    if (bad.length) { lightStatus.textContent = "Hver stemning trenger et navn, styrke 1–100 og hvitt mellom 2000 og 6500 K."; return; }
+    var bad = moods.filter(function (m) {
+      if (m.scene !== undefined) return !m.label || !m.scene;
+      return !m.label || !(m.level >= 1 && m.level <= 100) || (m.kelvin !== null && !(m.kelvin >= 2000 && m.kelvin <= 6500));
+    });
+    if (bad.length) { lightStatus.textContent = "Hver stemning trenger et navn, styrke 1–100 og hvitt mellom 2000 og 6500 K, eller en scene."; return; }
     saveLight({ moods: moods });
   });
 

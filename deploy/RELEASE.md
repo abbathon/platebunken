@@ -6,6 +6,17 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.33
+
+Tagged 2026-12-06.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. A mood in her room light can
+  be an HA scene (`scene.turn_on` with the same token; the mood is stored in the existing
+  `light.parent` key).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.32`, `docker compose up -d`. An older image drops a scene mood from
+  her list when it reads it (the other moods stay).
+
 ## v0.9.32
 
 Tagged 2026-12-05. Her room light (plan §10, docs/ROOM-LIGHT.md).

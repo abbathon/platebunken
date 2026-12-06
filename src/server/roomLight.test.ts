@@ -137,9 +137,9 @@ function fakeHa(states: LightState[]): HaLights & { sent: Call[] } {
   const sent: Call[] = [];
   return {
     sent,
-    async call(service, data) { sent.push({ service, data }); return true; },
+    async call(service, data, domain) { sent.push(domain ? { service, data, domain: domain as "scene" } : { service, data }); return true; },
     async states(ids) { return ids.map((id) => states.find((s) => s.id === id) ?? L(id, [], { available: false })); },
-    watch() {}, onChange() {}, all: async () => null, live: true, close() {},
+    watch() {}, onChange() {}, all: async () => null, scenes: async () => [{ id: "scene.chill", name: "Chill" }], live: true, close() {},
   };
 }
 
@@ -217,4 +217,21 @@ test("an event per press for HA, but not for each record Plate follows", async (
   await light.act("p2", { do: "plate", rgb: [2, 2, 2], follow: true });
   await light.act("p2", { do: "darker" });
   assert.deepEqual(seen, ["plate", "darker"]);
+});
+
+test("a scene mood: HA's scene sets her lights, its tile has the parent's colour, and a bad scene id is dropped", async () => {
+  const { db, light, ha } = setup();
+  const p = setLightParent(db, "p2", { lights: ALL, moods: [
+    { label: "Chill", scene: "scene.chill", rgb: [120, 80, 200] },
+    { label: "Plain", scene: "scene.plain" },
+    { label: "Bad", scene: "scene.Nope!" },
+    { label: "Light", scene: "light.strip_a" },
+  ] });
+  assert.deepEqual(p.moods.map((m) => m.label), ["Chill", "Plain"]);
+  const r = await light.act("p2", { do: "mood", i: 0 });
+  assert.equal(r.ok, true);
+  assert.deepEqual(ha.sent, [{ domain: "scene", service: "turn_on", data: { entity_id: "scene.chill" } }]);
+  assert.deepEqual(r.view.moods.map((m) => m.swatch), ["rgb(120 80 200)", "rgb(170 140 255)"]);
+  assert.equal(JSON.stringify(r.view).includes("scene."), false, "her page is never told the scene id");
+  assert.deepEqual(await light.scenes(), [{ id: "scene.chill", name: "Chill" }]);
 });

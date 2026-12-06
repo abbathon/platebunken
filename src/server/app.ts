@@ -912,7 +912,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        * GET also lists HA's lights for the picker; the ids are shown to the parent only.
        */
       if (route === "/api/review/light" && method === "GET") {
-        return json(res, 200, { ...lightParent(db, profileId), candidates: await light.all().catch(() => null) });
+        return json(res, 200, { ...lightParent(db, profileId), candidates: await light.all().catch(() => null), scenes: await light.scenes().catch(() => null) });
       }
       if (route === "/api/review/light" && method === "PUT") {
         const stored = setLightParent(db, profileId, await body(req));

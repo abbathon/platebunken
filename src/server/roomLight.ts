@@ -3,7 +3,8 @@
  *
  *   on / off            all her lights
  *   brighter / darker   one step on LEVELS, two big buttons (never a slider)
- *   mood                one of the parent's moods (store/light.ts): a level and a colour or a white
+ *   mood                one of the parent's moods (store/light.ts): a level and a colour or a white,
+ *                       or an HA scene (scene.turn_on)
  *   colour / white      a colour for the lights that take one, a white for those that take one
  *   plate               "Plate": the colour lights follow the playing record's cover; the page
  *                       sends the cover's colour (it already samples it) each time it changes
@@ -51,7 +52,7 @@ export type LightAction =
 
 export type LightMode = "plate" | "fest" | null;
 
-export interface Call { service: "turn_on" | "turn_off"; data: Record<string, unknown> }
+export interface Call { service: "turn_on" | "turn_off"; data: Record<string, unknown>; domain?: "scene" }
 
 /** The level her lights are at now: the brightest lit one, as a percentage. 0 when all are off. */
 export function levelNow(lights: readonly LightState[]): number {
@@ -96,6 +97,7 @@ export function callsFor(a: LightAction, lights: readonly LightState[], mood: Li
     }
     case "mood": {
       if (!mood) return [];
+      if (mood.scene) return [{ domain: "scene", service: "turn_on", data: { entity_id: mood.scene } }];
       const shade = mood.rgb ? { rgb_color: [...mood.rgb] } : { color_temp_kelvin: mood.kelvin };
       const shaded = mood.rgb ? colour : white;
       const rest = dim.filter((l) => !shaded.includes(l));
@@ -157,6 +159,8 @@ export function kelvinRgb(k: number): Rgb {
   return [255, mix(150, 245), mix(60, 240)];
 }
 
+/** A scene's tile when the parent gave it no colour. */
+const SCENE_SWATCH: Rgb = [170, 140, 255];
 const css = (c: Rgb) => `rgb(${c[0]} ${c[1]} ${c[2]})`;
 
 /** What her wall is told. No entity ids: the page never needs them. */
@@ -192,7 +196,7 @@ export function viewFrom(parent: { lights: string[]; moods: LightMood[]; control
     colour: lit?.rgb ? css(lit.rgb) : null,
     colourable: states.some(canColour),
     mode,
-    moods: parent.moods.map((m) => ({ label: m.label, swatch: css(m.rgb ?? kelvinRgb(m.kelvin ?? 3000)) })),
+    moods: parent.moods.map((m) => ({ label: m.label, swatch: css(m.rgb ?? (m.scene ? SCENE_SWATCH : kelvinRgb(m.kelvin ?? 3000))) })),
     control: parent.control,
     fest: parent.fest,
     levels: LEVELS,
@@ -223,6 +227,8 @@ export interface RoomLight {
   tick(now?: number): Promise<void>;
   /** Every light HA has, for /admin's picker (ids shown to the parent only). Null when HA will not answer. */
   all(): Promise<{ id: string; name: string; modes: string[]; available: boolean }[] | null>;
+  /** Every HA scene, for /admin's mood editor. Null when HA will not answer. */
+  scenes(): Promise<{ id: string; name: string }[] | null>;
   /** Watch the lights every wall has now; call after the parent changed them. */
   refresh(): void;
   /** Called after each of her presses that changed something (the MQTT bridge's `Lys` event). */
@@ -251,7 +257,7 @@ export function createRoomLight(db: DatabaseSync, ha: HaLights, deps: RoomLightD
   const parentOf = (pid: string) => lightParent(db, pid);
   async function send(calls: Call[]): Promise<boolean> {
     let ok = true;
-    for (const c of calls) ok = (await ha.call(c.service, c.data)) && ok;
+    for (const c of calls) ok = (await (c.domain ? ha.call(c.service, c.data, c.domain) : ha.call(c.service, c.data))) && ok;
     return ok;
   }
 
@@ -333,6 +339,7 @@ export function createRoomLight(db: DatabaseSync, ha: HaLights, deps: RoomLightD
       const list = await ha.all();
       return list?.map((l) => ({ id: l.id, name: l.name, modes: l.modes, available: l.available })) ?? null;
     },
+    scenes: () => ha.scenes(),
     onEvent(fn) { events.push(fn); },
     onChange(fn) { changes.push(fn); },
   };

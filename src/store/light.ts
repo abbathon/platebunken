@@ -20,8 +20,12 @@ const KEY = "light.parent";
 
 export type Rgb = readonly [number, number, number];
 
-/** A mood: a name she reads, how bright, and either a colour or a white (kelvin). */
-export interface LightMood { label: string; level: number; rgb: Rgb | null; kelvin: number | null }
+/**
+ * A mood: a name she reads, how bright, and either a colour or a white (kelvin). Or an HA scene
+ * (`scene`, owner 2026-12-06): then HA sets her lights, `level` is not used, and `rgb`, when
+ * given, is only the tile's colour on her wall.
+ */
+export interface LightMood { label: string; level: number; rgb: Rgb | null; kelvin: number | null; scene?: string }
 
 export interface LightParent {
   /** HA light entity ids, one by one. Empty: no light on this wall. */
@@ -50,19 +54,22 @@ export const DEFAULT_MOODS: readonly LightMood[] = [
 export const PARENT_DEFAULTS: LightParent = { lights: [], moods: [...DEFAULT_MOODS], control: true, fest: true };
 
 export const isLightEntity = (v: unknown): v is string => typeof v === "string" && /^light\.[a-z0-9_]{1,80}$/.test(v);
+export const isSceneEntity = (v: unknown): v is string => typeof v === "string" && /^scene\.[a-z0-9_]{1,80}$/.test(v);
 const byte = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 255;
 export const isRgb = (v: unknown): v is Rgb => Array.isArray(v) && v.length === 3 && v.every(byte);
 export const isKelvin = (v: unknown): v is number =>
   typeof v === "number" && Number.isInteger(v) && v >= KELVIN.min && v <= KELVIN.max;
 const isLevel = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 100;
 
-/** A mood as stored, or null. Exactly one of rgb and kelvin; a label she can read on a tile. */
+/** A mood as stored, or null. A scene, or exactly one of rgb and kelvin; a label she can read on a tile. */
 export function moodFrom(v: unknown): LightMood | null {
   if (!v || typeof v !== "object") return null;
   const m = v as Record<string, unknown>;
   const label = typeof m.label === "string" ? m.label.trim() : "";
-  if (!label || label.length > 20 || !isLevel(m.level)) return null;
+  if (!label || label.length > 20) return null;
   const rgb = isRgb(m.rgb) ? ([...m.rgb] as unknown as Rgb) : null;
+  if (isSceneEntity(m.scene)) return { label, level: isLevel(m.level) ? m.level : 100, rgb, kelvin: null, scene: m.scene };
+  if (!isLevel(m.level)) return null;
   const kelvin = isKelvin(m.kelvin) ? m.kelvin : null;
   if ((rgb === null) === (kelvin === null)) return null;
   return { label, level: m.level, rgb, kelvin };

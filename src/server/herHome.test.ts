@@ -870,7 +870,7 @@ test("her light: nothing until the parent picks lights; then her presses reach H
   const ha = {
     async call(service: string, data: Record<string, unknown>) { calls.push({ service, data }); return true; },
     async states(ids: readonly string[]) { return ids.map(lamp); },
-    watch() {}, onChange() {}, all: async () => [{ ...lamp("light.a"), name: "A" }, { ...lamp("light.b"), name: "B" }], live: true, close() {},
+    watch() {}, onChange() {}, all: async () => [{ ...lamp("light.a"), name: "A" }, { ...lamp("light.b"), name: "B" }], scenes: async () => [{ id: "scene.chill", name: "Chill" }], live: true, close() {},
   };
   const { call } = await serve(t, {}, { light: (db) => createRoomLight(db, ha as never, { playing: () => false, log: () => {} }) });
 
@@ -879,7 +879,9 @@ test("her light: nothing until the parent picks lights; then her presses reach H
 
   // The parent's part takes the login, and lists HA's lights for the picker.
   assert.equal((await call(`/api/review/light?profile=${SIS}`, { pin: null })).status, 401);
-  assert.deepEqual((await call(`/api/review/light?profile=${SIS}`)).json.candidates.map((c: { id: string }) => c.id), ["light.a", "light.b"]);
+  const parent = (await call(`/api/review/light?profile=${SIS}`)).json;
+  assert.deepEqual(parent.candidates.map((c: { id: string }) => c.id), ["light.a", "light.b"]);
+  assert.deepEqual(parent.scenes, [{ id: "scene.chill", name: "Chill" }]);
   const put = await call(`/api/review/light?profile=${SIS}`, { method: "PUT", body: { lights: ["light.a", "light.b"] } });
   assert.deepEqual(put.json.lights, ["light.a", "light.b"]);
 
