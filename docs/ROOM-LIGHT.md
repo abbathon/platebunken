@@ -10,6 +10,9 @@ address appears in this file**; every `light.<…>` and `sensor.<…>` below is 
    can show, and that only works light by light.
 2. Leave **Lysstyring** on if she may change them, and **Fest** on if the Fest tile may run.
 3. Edit the moods (name, level 1–100 %, and a colour or a white of 2000–6500 K). At most eight.
+   A mood can also be a **scene in HA** ("Scene i HA"): HA sets her lights the way the scene
+   says, and the colour you pick is only the tile's colour on her wall. Make the scene over her
+   lights one by one, not over a group.
 
 The server needs nothing new in `.env`: it uses `HA_URL` and `PLATEBUNKEN_HA_TOKEN`, as the
 weather and the voice do. That token's user is not an admin; on 2026-12-05 it was checked that

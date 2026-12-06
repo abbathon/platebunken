@@ -88,8 +88,8 @@ export function applyEntityEvent(known: Map<string, Compressed>, ev: unknown): v
 }
 
 export interface HaLights {
-  /** A light service on these entities. True when HA accepted it. */
-  call(service: "turn_on" | "turn_off", data: Record<string, unknown>): Promise<boolean>;
+  /** A light service (or, with `domain`, `scene.turn_on`) on these entities. True when HA accepted it. */
+  call(service: "turn_on" | "turn_off", data: Record<string, unknown>, domain?: "light" | "scene"): Promise<boolean>;
   /** What these lights are doing now: live when the socket is up, else read over REST. */
   states(ids: readonly string[]): Promise<LightState[]>;
   /** Keep these lights live (the union of every wall's). Reconnects only when the set changed. */
@@ -98,6 +98,8 @@ export interface HaLights {
   onChange(fn: (id: string) => void): void;
   /** Every light HA has, for /admin's picker. Null when HA will not answer. */
   all(): Promise<(LightState & { name: string })[] | null>;
+  /** Every scene HA has, for /admin's mood editor. Null when HA will not answer. */
+  scenes(): Promise<{ id: string; name: string }[] | null>;
   readonly live: boolean;
   close(): void;
 }
@@ -123,7 +125,7 @@ const REST_KEEP_MS = 3000;
 
 /** No HA configured: every call is a quiet no. */
 export const NO_HA_LIGHTS: HaLights = {
-  call: async () => false, states: async () => [], watch() {}, onChange() {}, all: async () => null, live: false, close() {},
+  call: async () => false, states: async () => [], watch() {}, onChange() {}, all: async () => null, scenes: async () => null, live: false, close() {},
 };
 
 export function createHaLights(cfg: HaConfig | null, deps: HaLightsDeps = {}): HaLights {
@@ -194,14 +196,14 @@ export function createHaLights(cfg: HaConfig | null, deps: HaLightsDeps = {}): H
   }
 
   return {
-    async call(service, data) {
+    async call(service, data, domain = "light") {
       try {
-        const r = await f(`${cfg.url}/api/services/light/${service}`, { method: "POST", headers, body: JSON.stringify(data) });
-        if (!r.ok) log(`light.${service}: HTTP ${r.status}`);
+        const r = await f(`${cfg.url}/api/services/${domain}/${service}`, { method: "POST", headers, body: JSON.stringify(data) });
+        if (!r.ok) log(`${domain}.${service}: HTTP ${r.status}`);
         restKept.clear();
         return r.ok;
       } catch (e) {
-        log(`light.${service}: ${(e as Error).message}`);
+        log(`${domain}.${service}: ${(e as Error).message}`);
         return false;
       }
     },
@@ -229,6 +231,18 @@ export function createHaLights(cfg: HaConfig | null, deps: HaLightsDeps = {}): H
         const rows = (await r.json()) as { entity_id: string; state: string; attributes: Record<string, unknown> }[];
         return rows.filter((x) => typeof x.entity_id === "string" && x.entity_id.startsWith("light."))
           .map((x) => ({ ...lightFrom(x.entity_id, x.state, x.attributes), name: String(x.attributes?.friendly_name ?? x.entity_id) }))
+          .sort((a, b) => a.name.localeCompare(b.name, "nb"));
+      } catch {
+        return null;
+      }
+    },
+    async scenes() {
+      try {
+        const r = await f(`${cfg.url}/api/states`, { headers });
+        if (!r.ok) return null;
+        const rows = (await r.json()) as { entity_id: string; attributes: Record<string, unknown> }[];
+        return rows.filter((x) => typeof x.entity_id === "string" && x.entity_id.startsWith("scene."))
+          .map((x) => ({ id: x.entity_id, name: String(x.attributes?.friendly_name ?? x.entity_id) }))
           .sort((a, b) => a.name.localeCompare(b.name, "nb"));
       } catch {
         return null;
