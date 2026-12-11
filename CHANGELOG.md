@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.35] — 2026-12-11
+
 ### Fixed
 - /admin → his Oppsett showed **her** settings (her speaker, her theme, no studio card), and saved
   there, in a browser that had once opened her wall's address: his settings were asked for
