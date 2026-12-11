@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.36] — 2026-12-11
+
 ### Fixed
 - **The pads were far louder than the record** (kiosk-1, 2026-12-11). Under PipeWire, Music
   Assistant's volume turns down the record's own stream only; the studio played at the full
