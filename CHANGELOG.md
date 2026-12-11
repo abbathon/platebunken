@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.34] — 2026-12-11
+
 ### Added
 - The studio plays real sounds: CC0 drums, animal and toy sounds, a marimba on bank 3 and an
   upright piano on the keyboard (`src/ui/public/studio/samples/`, fetched by

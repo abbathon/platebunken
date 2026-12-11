@@ -6,10 +6,13 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased (the studio, branch `fix/studio-review`; not tagged, do not deploy)
+## v0.9.34
 
-Notes for whoever writes this release's entry. **Routine: no** — it has a schema migration, and
-the kiosk part needs the owner's go.
+Tagged 2026-12-11. The studio (plan §2c, §9), behind `studioEnabled`, which is **off**: nothing
+changes for either child until the parent turns it on in /admin. The owner said go for this
+release, its migration and the kiosk-1 part on 2026-12-11.
+
+- **Routine: no** — it has a schema migration, and the kiosk part needs the owner's go.
 
 - **Compose changes:** none. **`.env` keys:** none. **Schema migration: yes, v9** (`studio_chop`,
   `studio_track`; additive, two new tables). v8 is main's `wall_shelf`, already live since 0.9.24;
@@ -31,6 +34,8 @@ the kiosk part needs the owner's go.
      "something else holds the rest"; `wpctl status` shows no `Midi-Bridge`; in /admin → Oppsett →
      Studio the monitor lists the cables and shows a line per pad hit.
   4. `kiosk_audio_buffer_size` stays unset until the latency has been measured.
+- **Rollback (server):** `PLATEBUNKEN_TAG=0.9.33`, `docker compose up -d`. The v9 tables are
+  additive; 0.9.33 runs on a v9 store and ignores them (no restore needed).
 - **Rollback (kiosk):** `kiosk_studio: false` and apply `--tags audio,kiosk`: the helper and the
   WirePlumber drop-in are removed. `audio_stack: alsa` undoes the PipeWire switch as before.
 ## v0.9.33
