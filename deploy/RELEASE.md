@@ -6,6 +6,16 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.37
+
+Tagged 2026-12-11.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. The studio screen gains the
+  mix (pads against the record), stored as the setting `studioMix` in the existing settings row.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **After the deploy:** kiosk-1's page picks it up at its next reload.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.36`, `docker compose up -d`. An older image ignores `studioMix`.
+
 ## v0.9.36
 
 Tagged 2026-12-11.

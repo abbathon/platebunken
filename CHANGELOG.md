@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.37] — 2026-12-11
+
 ### Added
 - **The mix on the studio screen** (owner, 2026-12-11): top right, a record at one end and a pad
   at the other with five steps between. A tap moves the pads 6 dB a step against the record
