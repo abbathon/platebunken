@@ -5,6 +5,22 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.40] — 2026-12-11
+
+The same code as the tag v0.9.39, which was built without its release notes and with the
+version still saying 0.9.38; v0.9.39 was never deployed.
+
+### Added
+- **"Again!"** (owner, 2026-12-11: "he likes to repeat sections of tracks"). The JP-1's **‹**, or
+  the new key beside the record key, loops the last two bars of the record playing on this kiosk
+  (one bar if two would be longer than 10 s; 5 s without a clear beat), starting on a hit. The
+  record waits while it loops (a game claim, "again") and comes back when ‹ is pressed again, or
+  after three minutes with nobody playing. No record on this kiosk: the key shakes once.
+- **His clips:** every "again" is kept on the server (schema v10, `studio_clip`: the record's own
+  audio, mono, a few seconds; his newest 12; his kiosk only). They lie first on his shelf ("Mine
+  låter") as their record's cover; a tap loops one, a second tap stops it. /admin counts them and
+  clears them with his chop and tracks.
+
 ## [0.9.38] — 2026-12-11
 
 ### Added
