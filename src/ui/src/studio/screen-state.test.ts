@@ -182,3 +182,17 @@ test("safe flashing: the disc pulses at most three times a second", () => {
   assert.ok(PULSE_GAP_MS >= 1000 / 3);
   assert.ok(MAX_BURSTS > 0 && MAX_BURSTS <= 32);
 });
+
+test("the transport keys: ▶ starts the loop, ■ ends a recording and then the loop, ● records", async () => {
+  const { studioKey } = await import("./screen-state.ts");
+  const calls: string[] = [];
+  const m = (looping: boolean, recording: boolean) => ({
+    view: () => ({ looping, recording }),
+    toggleLoop: () => calls.push("loop"), toggleRecord: () => calls.push("record"),
+  });
+  studioKey(2, m(false, false)); studioKey(2, m(true, false));          // ▶: on, and on stays on
+  studioKey(3, m(true, true)); studioKey(3, m(true, false)); studioKey(3, m(false, false));   // ■
+  studioKey(4, m(false, false));                                         // ●
+  studioKey(0, m(true, true)); studioKey(1, m(true, true));             // ‹ › have nothing yet
+  assert.deepEqual(calls, ["loop", "record", "loop", "record"]);
+});

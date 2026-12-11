@@ -228,3 +228,15 @@ export class PulseGate {
  * pads makes a lot of hits; past this many in the air, the oldest goes first.
  */
 export const MAX_BURSTS = 30;
+
+/**
+ * The JP-1's transport keys (studio/midi.ts: 0 ‹, 1 ›, 2 ▶, 3 ■, 4 ●) work the studio's own
+ * machine, only while it is on screen and no game runs: ▶ starts the loop, ■ ends a recording
+ * and then the loop, ● records (again: stops). ‹ and › have nothing yet.
+ */
+export function studioKey(index: number, m: { view(): { looping: boolean; recording: boolean }; toggleLoop(): void; toggleRecord(): void }): void {
+  const v = m.view();
+  if (index === 2 && !v.looping) m.toggleLoop();
+  else if (index === 3) { if (v.recording) m.toggleRecord(); else if (v.looping) m.toggleLoop(); }
+  else if (index === 4) m.toggleRecord();
+}

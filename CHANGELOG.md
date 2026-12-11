@@ -41,7 +41,11 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
     cables and microphones it sees, and the audio latency the browser reports. For the checklist in
     `docs/research/12-jp1-midi.md`, without a terminal. The kiosk sends raw messages only while the
     monitor is open, and nothing is stored.
-- The JP-1's six keys arrive as a `button` event (short and long press). Nothing uses them yet.
+- **The JP-1 as measured** (kiosk-1, 2026-12-11, `docs/research/12-jp1-midi.md` §8): the knobs are
+  CC 30–37, and the KNOB BANK's 38–45 and 46–53 turn the same eight; the keys are ‹ 19, › 21,
+  ▶ 22, ■ 23, ● 24, and BT (20) is left out. With the studio on screen and no game running,
+  **▶ starts the loop, ■ ends a recording and then the loop, and ● records**. A key let go is not
+  a second press.
 - Kiosk (Ansible): `kiosk_audio_buffer_size` passes Chromium `--audio-buffer-size`. Off by
   default; 256 is to be tried only after measuring.
 

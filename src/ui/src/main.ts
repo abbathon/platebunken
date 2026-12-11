@@ -22,7 +22,7 @@ import {
   startGame, stopGame, studioActive, studioInput, studioMaker, syncStudio, type GameUi,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
-import { ScreenState, entersStudio, recordDisplay } from "./studio/screen-state.ts";
+import { ScreenState, entersStudio, recordDisplay, studioKey } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
@@ -1534,6 +1534,14 @@ function syncStudioScreen(): void {
 }
 
 onStudioEvent((ev) => {
+  if (ev.kind === "button") {
+    const m = studioMaker();
+    if (state.view.name === "studio" && studioScreen && m && !activeGame()) {
+      lastStudioAt = Date.now();
+      studioKey(ev.index, m);
+    }
+    return;
+  }
   lastStudioAt = Date.now();
   wakeVisualiser();   // a pad's sound has bars of its own, and the bars rest while nothing sounds
   const hit = studioState.apply(ev);
