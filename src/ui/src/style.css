@@ -1185,7 +1185,30 @@ body[data-vis] .np__art .cover {
 }
 
 /* Knobs: turned on the JP-1 and mirrored here. A value arc and a pointer, coloured by job. */
-.studio .sm-knobs { grid-area: knobs; display: flex; align-items: center; justify-content: center; gap: 48px; padding: 0 26px; }
+.studio .sm-knobs { grid-area: knobs; display: flex; align-items: center; justify-content: center; gap: 36px; padding: 0 26px; }
+.studio .knobrow { display: flex; align-items: center; gap: 48px; margin-left: auto; }
+
+/* The mix: the record at one end, a pad at the other, five steps that grow towards the pads.
+   Lit up to the step chosen, like the volume's blocks. Each step a full-height target. */
+.studio .mix { display: flex; align-items: center; gap: 6px; margin-left: auto; height: var(--knobs-h); padding: 10px 0; }
+.studio .mix__end { width: 34px; height: 34px; color: var(--print); flex: none; }
+.studio .mix__end svg { width: 100%; height: 100%; fill: currentColor; }
+.studio .mix__end--rec .disc__vinyl { fill: var(--print); }
+.studio .mix__end--rec .disc__grooves, .studio .mix__end--rec .disc__shine { display: none; }
+.studio .mix__end--rec .disc__label { fill: var(--body); }
+.studio .mix__end--rec .disc__hole { fill: var(--print); }
+.studio .mix__end--pad { color: var(--k1); }
+.studio .mix__step {
+  display: flex; align-items: flex-end; justify-content: center;
+  width: 44px; height: 100%; min-height: 76px; border: 0; padding: 0 6px; background: none;
+}
+.studio .mix__step i {
+  display: block; width: 100%; border-radius: 6px; background: var(--well);
+  height: calc(30% + var(--i) * 17%);
+  transition: background 160ms;
+}
+.studio .mix__step[data-on] i { background: var(--k1); }
+.studio .mix__step:active i { transform: scale(0.94); }
 .studio .knob { --kc: var(--print); --l: 0; --v: 0; width: calc(var(--ps) * 0.57); aspect-ratio: 1; }
 .studio .knob[data-tone="k1"] { --kc: var(--k1); }
 .studio .knob[data-tone="k2"] { --kc: var(--k2); }

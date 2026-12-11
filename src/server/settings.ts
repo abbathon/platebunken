@@ -82,6 +82,8 @@ export const STUDIO_MIC_GAMES: readonly StudioGame[] = ["gjok"];
 export const STUDIO_KNOB_MODES = ["absolute", "twos", "offset", "sign"] as const;
 export type StudioKnobMode = (typeof STUDIO_KNOB_MODES)[number];
 export const STUDIO_KNOBS = 8;
+/** studioMix runs -STUDIO_MIX_STEPS … +STUDIO_MIX_STEPS. */
+export const STUDIO_MIX_STEPS = 2;
 
 /** A Home Assistant light entity id. Stored, never committed: it names a room. */
 export const isLightEntity = (x: unknown): x is string => typeof x === "string" && /^light\.[a-z0-9_]{1,64}$/.test(x);
@@ -115,6 +117,11 @@ export interface StoredSettings {
   studioEnabled: boolean;
   studioRecordMode: StudioRecordMode;
   studioDuckPercent: DuckPercent;
+  /**
+   * The pads against the record, set on the studio screen (owner, 2026-12-11): -2 … +2 steps of
+   * 6 dB from "as loud as the record". The pads still follow the speaker's volume and ceiling.
+   */
+  studioMix: number;
   /** The games the parent switched on. Empty: free play only. */
   studioGames: StudioGame[];
   /** The room light some games may brighten and colour (HA), or null for none. */
@@ -174,6 +181,7 @@ export const DEFAULTS: StoredSettings = {
   studioEnabled: false,
   studioRecordMode: "mix",
   studioDuckPercent: 50,
+  studioMix: 0,
   studioGames: [],
   studioLight: null,
   studioMic: "",
@@ -219,6 +227,8 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
       ? s.studioRecordMode as StudioRecordMode : DEFAULTS.studioRecordMode,
     studioDuckPercent: (DUCK_PERCENTS as readonly number[]).includes(s.studioDuckPercent as number)
       ? s.studioDuckPercent as DuckPercent : DEFAULTS.studioDuckPercent,
+    studioMix: Number.isInteger(s.studioMix) && Math.abs(s.studioMix as number) <= STUDIO_MIX_STEPS
+      ? s.studioMix as number : DEFAULTS.studioMix,
     // Only known games, each once, in the canonical order: a stray value switches nothing on.
     studioGames: Array.isArray(s.studioGames)
       ? STUDIO_GAMES.filter((g) => (s.studioGames as unknown[]).includes(g)) : [],

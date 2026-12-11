@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- **The mix on the studio screen** (owner, 2026-12-11): top right, a record at one end and a pad
+  at the other with five steps between. A tap moves the pads 6 dB a step against the record
+  (`studioMix`, -2 … +2, saved for the kiosk). The pads still follow his volume buttons, and never
+  get louder than the record would at his ceiling. The pads' base level is louder than in
+  0.9.36 (`VOLUME_RANGE_DB` 50 → 30), which made them too quiet.
+
 ## [0.9.36] — 2026-12-11
 
 ### Fixed

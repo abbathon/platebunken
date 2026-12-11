@@ -60,6 +60,8 @@ export interface Settings {
   studioRecordMode: "mix" | "duck" | "pause";
   /** How far `duck` lowers the record, in percent of its volume. */
   studioDuckPercent: 25 | 50 | 75;
+  /** The pads against the record, -2 … +2 steps of 6 dB (studio screen; server settings.ts). */
+  studioMix?: number;
   /** The studio games the parent switched on (plan §9b), set from the phone's /admin. */
   studioGames?: string[];
   /** The studio's microphone, by part of its name; empty takes the plugged-in one. From /admin. */

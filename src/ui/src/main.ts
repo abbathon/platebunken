@@ -259,7 +259,7 @@ function adoptSpeaker(c: SpeakerConfig): void {
 /** The pads play as loud as the record: the level his blocks give the speaker (speaker.ts levelFor). */
 function syncStudioVolume(): void {
   if (!SPEAKER || !(SPEAKER.ceiling > 0)) return;
-  setStudioVolume(Math.round((state.volume / VOL_STEPS) * SPEAKER.ceiling) / 100);
+  setStudioVolume(Math.round((state.volume / VOL_STEPS) * SPEAKER.ceiling) / 100, state.settings.studioMix ?? 0, SPEAKER.ceiling / 100);
 }
 
 /**
@@ -284,6 +284,7 @@ let settingsLoaded = false;
   if (stored) {
     state.settings = { ...state.settings, ...(stored as Partial<Settings>) };
     settingsLoaded = true;
+    syncStudioVolume();
   }
 }
 
@@ -295,6 +296,8 @@ function adoptSettings(stored: Record<string, unknown>): void {
   // The numeral face keeps what boot gave it (below: `?font=` or the default), as at boot.
   state.settings = { ...state.settings, ...(stored as Partial<Settings>), numeralFace: state.settings.numeralFace };
   settingsLoaded = true;
+  syncStudioVolume();
+  studioScreen?.mix(state.settings.studioMix ?? 0);
   if (!new URLSearchParams(location.search).has("theme")) {
     THEME = themeById(state.settings.theme);
     applyTheme(THEME);
@@ -1497,6 +1500,12 @@ function studioView(): StudioScreen {
     onPad: (bank, index) => studioInput({ kind: "pad", bank, index, velocity: 0.85 }),
     onKey: (note, on) => studioInput({ kind: "key", note, velocity: on ? 0.8 : 0, on }),
     onCover: () => { if (state.now) openAlbum(state.now.album); },
+    // The mix: saved for the kiosk, heard at once.
+    onMix: (step) => {
+      state.settings = { ...state.settings, studioMix: step };
+      saveSettings({ studioMix: step });
+      syncStudioVolume();
+    },
     // Making music (plan §9). Each goes to the maker if it has loaded; before that, nothing.
     onMake: {
       chop: () => studioMaker()?.chopRecord() ?? Promise.resolve(false),
@@ -1512,6 +1521,7 @@ function studioView(): StudioScreen {
     },
   });
   paintGames();
+  studioScreen.mix(state.settings.studioMix ?? 0);
   studioScreen.maker(studioMaker()?.view() ?? null);
   // The quiet return to the crate (§4.4), started with the first studio screen and not before.
   setInterval(() => {
