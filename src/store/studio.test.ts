@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { openStore } from "./db.ts";
 import { ensureProfile } from "./crate.ts";
 import {
-  TRACKS_KEPT, chopAudio, chopById, clearStudio, currentChop, deleteTrack, saveChop, saveTrack, studioCounts, track, tracks,
+  CLIPS_KEPT, clipAudio, clips, saveClip, TRACKS_KEPT, chopAudio, chopById, clearStudio, currentChop, deleteTrack, saveChop, saveTrack, studioCounts, track, tracks,
   validEvents, validSlices,
 } from "./studio.ts";
 
@@ -76,9 +76,10 @@ test("the parent clears everything for one child", () => {
   const a = saveChop(db, HIM, 44100, SLICES, pcm());
   saveTrack(db, HIM, { chopId: a.id, bpm: 100, lengthS: 3, events: [] });
   saveChop(db, OTHER, 44100, SLICES, pcm());
-  assert.deepEqual(studioCounts(db, HIM), { chop: true, tracks: 1 });
-  assert.deepEqual(clearStudio(db, HIM), { chops: 1, tracks: 1 });
-  assert.deepEqual(studioCounts(db, HIM), { chop: false, tracks: 0 });
+  saveClip(db, HIM, { rate: 44100, bpm: null, albumUri: null }, pcm());
+  assert.deepEqual(studioCounts(db, HIM), { chop: true, tracks: 1, clips: 1 });
+  assert.deepEqual(clearStudio(db, HIM), { chops: 1, tracks: 1, clips: 1 });
+  assert.deepEqual(studioCounts(db, HIM), { chop: false, tracks: 0, clips: 0 });
   assert.ok(currentChop(db, OTHER));
 });
 
@@ -96,4 +97,16 @@ test("events are checked one by one", () => {
   assert.equal(validEvents([{ t: 1, k: "pad", b: 3, i: 1, v: 1 }], 2), null, "no bank 4");
   assert.equal(validEvents([{ t: 1, k: "key", n: 60, v: 1 }], 2), null, "a key needs on/off");
   assert.equal(validEvents([{ t: 1, k: "boom" }], 2), null);
+});
+
+test("his newest clips are kept, newest first, each with its own audio, and only his", () => {
+  const db = store();
+  for (let i = 0; i < CLIPS_KEPT + 3; i++) saveClip(db, HIM, { rate: 44100 + i, bpm: 100 + i, albumUri: `a${i}` }, pcm());
+  saveClip(db, OTHER, { rate: 48000, bpm: null, albumUri: null }, pcm());
+  const list = clips(db, HIM);
+  assert.equal(list.length, CLIPS_KEPT);
+  assert.equal(list[0].albumUri, `a${CLIPS_KEPT + 2}`, "newest first");
+  assert.equal(clipAudio(db, HIM, list[0].id)?.rate, 44100 + CLIPS_KEPT + 2);
+  assert.equal(clipAudio(db, OTHER, list[0].id), null, "not hers to read");
+  assert.equal(clips(db, OTHER).length, 1);
 });

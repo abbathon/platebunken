@@ -765,7 +765,7 @@ const ADMIN_HTML = `<!doctype html>
         </div>
         <div id="kset-made" hidden>
           <p class="kset-fact" id="kset-made-fact"></p>
-          <button class="btn" type="button" id="kset-made-clear">Slett klippet og låtene hans</button>
+          <button class="btn" type="button" id="kset-made-clear">Slett klippet, låtene og bitene hans</button>
         </div>
       </div>
       <p class="kset-fact" id="kset-volume"></p>
@@ -2689,20 +2689,23 @@ const ADMIN_HTML = `<!doctype html>
     if (!on) return;
     getJSON(ksetPath("/api/studio/admin")).then(function (c) {
       var f = $("kset-made-fact");
-      f.textContent = (c.chop ? "Han har klippet en plate til pad-bank 2" : "Ingen klipp ennå") + ", og " +
-        (c.tracks === 1 ? "én egen låt" : c.tracks + " egne låter") + ". Lagret på serveren, aldri delt.";
-      $("kset-made-clear").hidden = !c.chop && !c.tracks;
+      var clips = c.clips || 0;
+      f.textContent = (c.chop ? "Han har klippet en plate til pad-bank 2" : "Ingen klipp ennå") + ", " +
+        (c.tracks === 1 ? "én egen låt" : c.tracks + " egne låter") + " og " +
+        (clips === 1 ? "én bit han ville høre igjen" : clips + " biter han ville høre igjen") +
+        " (platens egen lyd, noen sekunder hver, høyst 12). Lagret på serveren, aldri delt.";
+      $("kset-made-clear").hidden = !c.chop && !c.tracks && !clips;
     }, function () { box.hidden = true; });
   }
   $("kset-made-clear").addEventListener("click", function () {
     var b = $("kset-made-clear");
     if (!madeArmed) {
       b.textContent = "Trykk igjen for å slette";
-      madeArmed = setTimeout(function () { madeArmed = null; b.textContent = "Slett klippet og låtene hans"; }, 4000);
+      madeArmed = setTimeout(function () { madeArmed = null; b.textContent = "Slett klippet, låtene og bitene hans"; }, 4000);
       return;
     }
     clearTimeout(madeArmed); madeArmed = null;
-    b.textContent = "Slett klippet og låtene hans";
+    b.textContent = "Slett klippet, låtene og bitene hans";
     fetch(ksetPath("/api/studio/admin"), { method: "DELETE" }).then(function (r) {
       kset.status.textContent = r.ok ? "Slettet. Bank 2 har dyrelydene igjen når siden lastes på nytt." : sayError("Ikke slettet. ", "HTTP " + r.status);
       paintMade(true);

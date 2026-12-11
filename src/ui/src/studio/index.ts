@@ -25,6 +25,11 @@ import { createMaker, type Maker } from "./maker.ts";
 import { GAMES, type Devices, type Game, type GameDef, type GameHost, type GameId } from "./games/games.ts";
 
 let engine: StudioEngine | null = null;
+/** The JP-1's ‹: "again!" (maker.ts). The album playing names the clip's cover on his shelf. */
+export function studioAgain(albumUri: string | null): Promise<boolean> {
+  return maker ? maker.again(albumUri) : Promise.resolve(false);
+}
+
 /** Each bank's loaded kits by slot (samples.ts KITS), for › to step through. */
 let kitSlots: PadKit[][] = [[], [], []];
 
@@ -116,6 +121,8 @@ const listening = gameClaim("mic", { send: sendActivity });
  * the server lets a game it has not heard from go: studio.ts, GAME_HOLD_MS).
  */
 const waiting = gameClaim("venter", { send: sendActivity });
+/** A bit of the record looping ("again", his clips): the record waits until it stops (maker.ts). */
+const againHold = gameClaim("again", { send: sendActivity });
 
 /** Fire and forget, like every speaker call: the child never waits on the server. */
 function report(playing: boolean): void {
@@ -386,7 +393,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
       kitSlots[s.bank][s.slot] = s.kit;
       if (s.slot === 0) e.setKit(s.bank, s.kit);
     });
-    void createMaker(e).then((m) => {
+    void createMaker(e, { hold: (on) => (on ? againHold.start() : againHold.stop()) }).then((m) => {
       if (engine !== e) { m.stop(); return; }
       maker = m;
       m.onEcho((ev) => { for (const fn of echoListeners) fn(ev); });
@@ -424,6 +431,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     // A game ends its own claims; these only make sure no claim outlives the studio.
     waiting.stop();
     listening.stop();
+    againHold.stop();
     navigator.mediaDevices?.removeEventListener?.("devicechange", checkMic);
     if (premiereTimer) { clearInterval(premiereTimer); premiereTimer = null; }
     conn?.stop();

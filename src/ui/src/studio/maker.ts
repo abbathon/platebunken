@@ -16,7 +16,7 @@
 import type { StudioEngine } from "./engine.ts";
 import type { Bank, StudioEvent } from "./midi.ts";
 import { samplePads, type PadKit } from "./synth.ts";
-import { chop, decodeTape, render, CHOP_SECONDS, type Slice } from "./chop.ts";
+import { chop, decodeTape, loopSamples, loopSpan, render, CHOP_SECONDS, type Slice } from "./chop.ts";
 import { DEFAULT_BPM, Pattern, STEPS, Take, estimateBpm, quantize, stepSeconds, type TakeEvent } from "./pattern.ts";
 import { createTrackPlayer, type LoadedTrack } from "./playback.ts";
 import { toneAdopter } from "./tone-context.ts";
@@ -27,6 +27,8 @@ const TAPE_URL = "ws://127.0.0.1:8786";
 const TAPE_TIMEOUT_MS = 4000;
 
 export interface TrackMeta { id: string; madeAt: string; chopId: string | null; bpm: number; lengthS: number }
+/** A bit he asked to hear again (store/studio.ts ClipMeta). */
+export interface ClipMeta { id: string; madeAt: string; rate: number; bpm: number | null; albumUri: string | null }
 
 /** What the screen draws of all this. */
 export interface MakerView {
@@ -45,6 +47,11 @@ export interface MakerView {
   /** The track playing back, or null. */
   playing: string | null;
   bpm: number;
+  /** His clips, newest first, and the one looping ("again" is the newest, looping). */
+  clips: ClipMeta[];
+  clipping: string | null;
+  /** "Again" is cutting the tape. */
+  againBusy: boolean;
 }
 
 type ToneModule = typeof import("tone");
@@ -70,8 +77,18 @@ export interface Maker {
   setGrid(on: boolean): void;
   /** Seconds since he last played, while a loop with something in it keeps playing; else -1. */
   loopLeftFor(): number;
+  /**
+   * The JP-1's ‹: the last two bars of the record, looping, kept as a clip; again while one
+   * loops: stop it, and the record carries on. False when there is nothing to take.
+   */
+  again(albumUri: string | null): Promise<boolean>;
+  /** One of his clips: loop it, or stop it if it is the one looping. */
+  playClip(id: string): void;
   stop(): void;
 }
+
+/** What the maker needs from the studio core: holding the record quiet while a clip loops. */
+export interface MakerDeps { hold?: (on: boolean) => void }
 
 /** Sixteen slices as a pad kit. */
 function chopKit(ctx: BaseAudioContext, mono: Float32Array, rate: number, slices: Slice[]): PadKit {
@@ -107,7 +124,7 @@ function fetchTape(): Promise<ArrayBuffer | null> {
   });
 }
 
-export async function createMaker(engine: StudioEngine): Promise<Maker> {
+export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): Promise<Maker> {
   const Tone: ToneModule = await import("tone");
   // Tone wraps the engine's AudioContext in a Context of its own, with a ticker (a worker and
   // timers) that runs until it is disposed. One is made each time the studio is turned on, so
@@ -129,6 +146,25 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
   const v: MakerView = {
     chopping: false, hasChop: false, looping: false, grid: false, sound: { bank: 0, index: 0 },
     row: new Array(STEPS).fill(false), step: -1, recording: false, tracks: [], playing: null, bpm: DEFAULT_BPM,
+    clips: [], clipping: null, againBusy: false,
+  };
+  /** The clip looping, to stop it; and the record held quiet for it. */
+  let clipStop: (() => void) | null = null;
+  const stopClip = () => {
+    if (!clipStop) return;
+    clipStop();
+    clipStop = null;
+    v.clipping = null;
+    deps.hold?.(false);
+    changed();
+  };
+  const startClip = (id: string, samples: Float32Array<ArrayBuffer>, rate: number) => {
+    stopPlayback();
+    lastLive = ctx.currentTime;
+    clipStop = engine.loop(samples, rate);
+    v.clipping = id;
+    deps.hold?.(true);
+    changed();
   };
   let chopId: string | null = null;
   let take: Take | null = null;
@@ -186,6 +222,20 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
     } catch { return null; }
   }
   const kitsById = new Map<string, PadKit>();
+  /** Clips already heard on this page, by id, so a second play needs no fetch. */
+  const clipSamples = new Map<string, { samples: Float32Array<ArrayBuffer>; rate: number }>();
+
+  async function loadClips(): Promise<void> {
+    try {
+      const r = await fetch("/api/studio/clips");
+      if (r.ok) v.clips = ((await r.json()) as { clips: ClipMeta[] }).clips;
+      changed();
+    } catch { /* no server: no clips */ }
+  }
+  void loadClips();
+  // A clip left looping with nobody playing stops by itself, as a forgotten loop does, and the
+  // record comes back.
+  const clipWatch = setInterval(() => { if (clipStop && ctx.currentTime - lastLive > FORGOTTEN_S) stopClip(); }, 10_000);
 
   async function loadTracks(): Promise<void> {
     try {
@@ -365,7 +415,7 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
       changed();
     },
 
-    playTrack(id) { void player.toggle(id); },
+    playTrack(id) { stopClip(); void player.toggle(id); },
 
     addHits(hits) {
       if (!v.looping) { v.looping = true; startClock(); }
@@ -382,12 +432,70 @@ export async function createMaker(engine: StudioEngine): Promise<Maker> {
       if (v.grid !== on) api.toggleGrid();
     },
 
+    async again(albumUri) {
+      if (clipStop) { stopClip(); return true; }
+      if (v.againBusy) return false;
+      v.againBusy = true;
+      changed();
+      try {
+        const raw = await fetchTape();
+        const tape = raw && decodeTape(raw);
+        if (!tape) return false;
+        // The tempo from the last eight seconds, as the chop reads it; the bit is two bars of it.
+        const recent = tape.mono.subarray(Math.max(0, tape.mono.length - CHOP_SECONDS * tape.rate));
+        const bpm = estimateBpm(recent, tape.rate);
+        const span = loopSpan(tape.mono, tape.rate, bpm);
+        if (!span) return false;
+        const samples = loopSamples(tape.mono, span, tape.rate);
+        startClip("again", samples, tape.rate);
+        // Kept for him: fire and forget, it plays now either way.
+        void (async () => {
+          try {
+            const q = new URLSearchParams({ rate: String(tape.rate) });
+            if (bpm) q.set("bpm", String(Math.round(bpm * 10) / 10));
+            if (albumUri) q.set("album", albumUri);
+            const r = await fetch(`/api/studio/clips?${q}`, {
+              method: "POST", headers: { "content-type": "application/octet-stream" }, body: toS16(samples) as BodyInit,
+            });
+            if (r.ok) {
+              const clip = ((await r.json()) as { clip: ClipMeta }).clip;
+              clipSamples.set(clip.id, { samples, rate: tape.rate });
+              if (v.clipping === "again") v.clipping = clip.id;
+              await loadClips();
+            }
+          } catch { /* it loops now; it just is not kept */ }
+        })();
+        return true;
+      } finally {
+        v.againBusy = false;
+        changed();
+      }
+    },
+
+    playClip(id) {
+      if (v.clipping === id) { stopClip(); return; }
+      const have = clipSamples.get(id);
+      if (have) { startClip(id, have.samples, have.rate); return; }
+      void (async () => {
+        try {
+          const r = await fetch(`/api/studio/clips/${encodeURIComponent(id)}.pcm`);
+          if (!r.ok) return;
+          const rate = Number(r.headers.get("x-rate")) || v.clips.find((c) => c.id === id)?.rate || 44100;
+          const samples = fromS16(await r.arrayBuffer()) as Float32Array<ArrayBuffer>;
+          clipSamples.set(id, { samples, rate });
+          startClip(id, samples, rate);
+        } catch { /* no server: nothing plays */ }
+      })();
+    },
+
     loopLeftFor() {
       if (!v.looping || pattern.empty) return -1;
       return ctx.currentTime - lastLive;
     },
 
     stop() {
+      clearInterval(clipWatch);
+      stopClip();
       stopPlayback();
       if (take) void finishTake();
       stopClock();

@@ -73,6 +73,8 @@ export class StudioEngine {
   readonly #kits: BankSlots<PadKit>;
   #keys: KeyInstrument;
   readonly #inst: GainNode;
+  /** The loop playing (`loop`), to end it. */
+  #loopStop: (() => void) | null = null;
   /** A held pad's pressure, 0..1: closes the filter (`pressure`). */
   #pressure = 0;
   #pressureTimer: ReturnType<typeof setTimeout> | undefined;
@@ -208,6 +210,35 @@ export class StudioEngine {
     this.#kits.setSamples(bank, kit);
   }
 
+  /**
+   * A bit of a record, looping ("again", his clips): through the knobs, the limiter and the
+   * volume like a pad, until the returned stop. One at a time: a new one ends the old.
+   */
+  loop(samples: Float32Array<ArrayBuffer>, rate: number): () => void {
+    this.#loopStop?.();
+    if (this.#closed || samples.length === 0) return () => {};
+    const buf = this.ctx.createBuffer(1, samples.length, rate);
+    buf.copyToChannel(samples, 0);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.9;
+    src.connect(g).connect(this.#inst);
+    src.start();
+    let done = false;
+    const stop = () => {
+      if (done) return;
+      done = true;
+      if (this.#loopStop === stop) this.#loopStop = null;
+      const t = this.ctx.currentTime;
+      g.gain.setTargetAtTime(0, t, 0.02);
+      try { src.stop(t + 0.15); } catch { /* the context is gone */ }
+    };
+    this.#loopStop = stop;
+    return stop;
+  }
+
   /** A kit chosen with ›: plays from the next hit, his chop or not. */
   selectKit(bank: Bank, kit: PadKit): void {
     this.#kits.select(bank, kit);
@@ -275,6 +306,7 @@ export class StudioEngine {
     if (this.#closed) return;
     this.allOff();
     clearTimeout(this.#pressureTimer);
+    this.#loopStop?.();
     this.#closed = true;
     await this.ctx.close().catch(() => {});
   }

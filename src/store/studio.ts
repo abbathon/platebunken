@@ -8,7 +8,10 @@
  * A **track** is what he played, as timed events. It holds no audio, so the record he played
  * along to is never in it, and it is a few kilobytes.
  *
- * The parent can clear both (`clearStudio`, from /admin).
+ * A **clip** is the bit of a record he asked to hear again (the JP-1's ‹): the record's own
+ * audio, a few seconds of it. His newest CLIPS_KEPT are kept, for him alone.
+ *
+ * The parent can clear all of it (`clearStudio`, from /admin).
  */
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
@@ -154,14 +157,54 @@ export function deleteTrack(db: DatabaseSync, profileId: string, id: string): bo
   return Number(n) > 0;
 }
 
+/** A clip is at most ~12 s of mono s16 at 48 kHz; the page sends two bars, ≤ 10 s. */
+export const CLIP_MAX_BYTES = 1_200_000;
+/** His newest clips are kept; the oldest go beyond this. */
+export const CLIPS_KEPT = 12;
+
+export interface ClipMeta { id: string; madeAt: string; rate: number; bpm: number | null; albumUri: string | null }
+
+export function saveClip(db: DatabaseSync, profileId: string,
+  c: { rate: number; bpm: number | null; albumUri: string | null }, pcm: Uint8Array): ClipMeta {
+  const meta: ClipMeta = { id: randomUUID(), madeAt: now(), rate: c.rate, bpm: c.bpm, albumUri: c.albumUri };
+  db.exec("BEGIN");
+  try {
+    db.prepare("INSERT INTO studio_clip (id, profile_id, made_at, rate, bpm, album_uri, pcm) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(meta.id, profileId, meta.madeAt, c.rate, c.bpm, c.albumUri, pcm);
+    db.prepare(`
+      DELETE FROM studio_clip WHERE profile_id = ? AND id NOT IN
+        (SELECT id FROM studio_clip WHERE profile_id = ? ORDER BY made_at DESC, rowid DESC LIMIT ?)
+    `).run(profileId, profileId, CLIPS_KEPT);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return meta;
+}
+
+type ClipRow = { id: string; made_at: string; rate: number; bpm: number | null; album_uri: string | null };
+
+/** His clips, newest first. */
+export function clips(db: DatabaseSync, profileId: string): ClipMeta[] {
+  return (db.prepare("SELECT id, made_at, rate, bpm, album_uri FROM studio_clip WHERE profile_id = ? ORDER BY made_at DESC, rowid DESC")
+    .all(profileId) as ClipRow[]).map((r) => ({ id: r.id, madeAt: r.made_at, rate: r.rate, bpm: r.bpm, albumUri: r.album_uri }));
+}
+
+export function clipAudio(db: DatabaseSync, profileId: string, id: string): { rate: number; pcm: Uint8Array } | null {
+  const r = db.prepare("SELECT rate, pcm FROM studio_clip WHERE profile_id = ? AND id = ?").get(profileId, id) as { rate: number; pcm: Uint8Array } | undefined;
+  return r ? { rate: r.rate, pcm: r.pcm } : null;
+}
+
 /** Everything the studio keeps for this child. For /admin. */
-export function clearStudio(db: DatabaseSync, profileId: string): { chops: number; tracks: number } {
+export function clearStudio(db: DatabaseSync, profileId: string): { chops: number; tracks: number; clips: number } {
   db.exec("BEGIN");
   try {
     const tracksGone = Number(db.prepare("DELETE FROM studio_track WHERE profile_id = ?").run(profileId).changes);
     const chopsGone = Number(db.prepare("DELETE FROM studio_chop WHERE profile_id = ?").run(profileId).changes);
+    const clipsGone = Number(db.prepare("DELETE FROM studio_clip WHERE profile_id = ?").run(profileId).changes);
     db.exec("COMMIT");
-    return { chops: chopsGone, tracks: tracksGone };
+    return { chops: chopsGone, tracks: tracksGone, clips: clipsGone };
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;
@@ -169,7 +212,8 @@ export function clearStudio(db: DatabaseSync, profileId: string): { chops: numbe
 }
 
 /** Counts, for /admin. */
-export function studioCounts(db: DatabaseSync, profileId: string): { chop: boolean; tracks: number } {
+export function studioCounts(db: DatabaseSync, profileId: string): { chop: boolean; tracks: number; clips: number } {
   const t = db.prepare("SELECT COUNT(*) AS n FROM studio_track WHERE profile_id = ?").get(profileId) as { n: number };
-  return { chop: currentChop(db, profileId) !== null, tracks: Number(t.n) };
+  const c = db.prepare("SELECT COUNT(*) AS n FROM studio_clip WHERE profile_id = ?").get(profileId) as { n: number };
+  return { chop: currentChop(db, profileId) !== null, tracks: Number(t.n), clips: Number(c.n) };
 }

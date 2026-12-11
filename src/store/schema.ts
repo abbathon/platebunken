@@ -416,4 +416,21 @@ export const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX studio_track_profile ON studio_track (profile_id, made_at);
   `,
+
+  /* v10 ────────────────────────────────────────────────────────────────── */ `
+  -- His clips (owner, 2026-12-11: "he likes to repeat sections of tracks"). A clip is the bit of
+  -- a record he asked to hear again (the JP-1's ‹): the last two bars from the kiosk's tape, raw
+  -- mono s16 at its own rate, about 8 s at most. Kept on this server for him alone, never shared,
+  -- never in the crate; his newest twelve are kept (studio.ts), and the parent can clear them.
+  CREATE TABLE studio_clip (
+    id         TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL REFERENCES profile(id) ON DELETE CASCADE,
+    made_at    TEXT NOT NULL,
+    rate       INTEGER NOT NULL CHECK (rate BETWEEN 8000 AND 192000),
+    bpm        REAL,
+    album_uri  TEXT,
+    pcm        BLOB NOT NULL
+  ) STRICT;
+  CREATE INDEX studio_clip_profile ON studio_clip (profile_id, made_at);
+  `,
 ];

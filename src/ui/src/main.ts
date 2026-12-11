@@ -19,7 +19,7 @@ import { createPress } from "./press";
 import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setPremiere,
-  nextStudioKit, setStudioVolume, startGame, stopGame, studioActive, studioInput, studioMaker, syncStudio, type GameUi,
+  nextStudioKit, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio, type GameUi,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from "./studio/screen-state.ts";
@@ -1508,6 +1508,11 @@ function studioView(): StudioScreen {
     onPad: (bank, index) => studioInput({ kind: "pad", bank, index, velocity: 0.85 }),
     onKey: (note, on) => studioInput({ kind: "key", note, velocity: on ? 0.8 : 0, on }),
     onCover: () => { if (state.now) openAlbum(state.now.album); },
+    // A clip's cover: its record from his crate, if it is still there.
+    clipSleeve: (uri) => {
+      const a = uri ? (state.now?.album.uri === uri ? state.now.album : slots().find((x) => x?.uri === uri) ?? undefined) : undefined;
+      return a ? studioSleeve(a) : null;
+    },
     // The mix: saved for the kiosk, heard at once.
     onMix: (step) => setStudioMix(step),
     // Making music (plan §9). Each goes to the maker if it has loaded; before that, nothing.
@@ -1518,6 +1523,8 @@ function studioView(): StudioScreen {
       record: () => studioMaker()?.toggleRecord(),
       track: (id) => studioMaker()?.playTrack(id),
       step: (i) => studioMaker()?.gridTap(i),
+      again: () => studioAgain(state.now?.album.uri ?? null),
+      clip: (id) => studioMaker()?.playClip(id),
       game: (id) => {
         if (activeGame() === id) stopGame();
         else if (studioScreen) startGame(id as GameId, gameUi(studioScreen));
@@ -1562,6 +1569,11 @@ onStudioEvent((ev) => {
       if (ev.index === 1) {
         const at = nextStudioKit(studioState.bank);
         if (at) studioScreen.kit(studioState.bank, at.at, at.of);
+      } else if (ev.index === 0) {
+        // "Again!": the bit he just heard loops and is kept; again stops it. Nothing to take
+        // (no record on this kiosk) shakes the key, as the scissors do.
+        const screen = studioScreen;
+        void studioAgain(state.now?.album.uri ?? null).then((ok) => { if (!ok) screen.nothing("again"); });
       } else if (m) studioKey(ev.index, m);
     }
     return;

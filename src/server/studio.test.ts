@@ -471,3 +471,11 @@ test("with no game switched on, a record game claims nothing", () => {
   r.send({ playing: true, game: "record", run: "g" });
   assert.equal(r.mode(), "mix");
 });
+
+test("a bit of the record looping (again, his clips) pauses the record for the run, with or without games", () => {
+  const r = routeRig("mix", []);
+  r.send({ playing: true, game: "again", run: "c" });
+  assert.equal(r.mode(), "pause");
+  r.send({ playing: false, game: "none", run: "c" });
+  assert.equal(r.mode(), "mix");
+});

@@ -84,7 +84,7 @@ import { SEEK_STEP_SEC, seekStory } from "./storySeek.ts";
 import { createSleepRunner, maSleepRoom, type SleepRunner } from "./sleepRunner.ts";
 import { createStudioLight, type StudioLight } from "./studioLight.ts";
 import {
-  CHOP_MAX_BYTES, TRACK_MAX_S, chopAudio, chopById, clearStudio, currentChop, saveChop, saveTrack, studioCounts, track as studioTrack,
+  CHOP_MAX_BYTES, CLIP_MAX_BYTES, TRACK_MAX_S, chopAudio, clipAudio, clips as studioClips, saveClip, chopById, clearStudio, currentChop, saveChop, saveTrack, studioCounts, track as studioTrack,
   tracks as studioTracks, validEvents, validSlices,
 } from "../store/studio.ts";
 
@@ -1188,6 +1188,36 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           // A chop never changes once made: its id names one recording.
           res.writeHead(200, { "content-type": "application/octet-stream", "content-length": pcm.length, "cache-control": "private, max-age=31536000, immutable" });
           res.end(pcm);
+          return;
+        }
+      }
+      /*
+       * His clips: the bits he asked to hear again (‹ on the JP-1). The record's own audio, a few
+       * seconds each, kept here for him and served back only to his own kiosk, like the chop.
+       */
+      if (route === "/api/studio/clips" && method === "GET") {
+        return json(res, 200, { clips: studioClips(db, profileId) });
+      }
+      if (route === "/api/studio/clips" && method === "POST") {
+        const q = new URL(req.url ?? "/", "http://x").searchParams;
+        const rate = Number(q.get("rate"));
+        if (!Number.isInteger(rate) || rate < 8000 || rate > 192000) return json(res, 400, { ok: false, error: "rate" });
+        const bpmRaw = q.get("bpm");
+        const bpm = bpmRaw === null || bpmRaw === "" ? null : Number(bpmRaw);
+        if (bpm !== null && !(bpm >= 40 && bpm <= 240)) return json(res, 400, { ok: false, error: "tempo" });
+        const album = q.get("album");
+        const albumUri = album && album.length <= 300 ? album : null;
+        const pcm = await rawBody(req, CLIP_MAX_BYTES);
+        if (!pcm || pcm.length < rate || pcm.length % 2) return json(res, 400, { ok: false, error: "audio" });
+        return json(res, 200, { ok: true, clip: saveClip(db, profileId, { rate, bpm, albumUri }, pcm) });
+      }
+      {
+        const m = /^\/api\/studio\/clips\/([\w-]{1,64})\.pcm$/.exec(route);
+        if (m && method === "GET") {
+          const c = clipAudio(db, profileId, m[1]!);
+          if (!c) return json(res, 404, { ok: false });
+          res.writeHead(200, { "content-type": "application/octet-stream", "content-length": c.pcm.length, "x-rate": String(c.rate), "cache-control": "private, max-age=31536000, immutable" });
+          res.end(c.pcm);
           return;
         }
       }
