@@ -1042,8 +1042,15 @@ const ADMIN_HTML = `<!doctype html>
   /** han/hun, hans/hennes: the copy follows the kiosk. Only the default profile is "him". */
   function hn() { return herScope() ? "hun" : "han"; }
   function hns() { return herScope() ? "hennes" : "hans"; }
-  /** ?profile= for the routes that serve either child; nothing for his, as always. */
-  function forScope(path) { return herScope() ? path + (path.indexOf("?") < 0 ? "?" : "&") + "profile=" + encodeURIComponent(scope) : path; }
+  /**
+   * ?profile= for the routes that serve either child, his named too: a child route without one
+   * falls back to the pb_profile cookie, and a parent's browser that once opened her wall's
+   * address carries hers (profile.ts), so his Oppsett would show her settings.
+   */
+  function forScope(path) {
+    var id = herScope() ? scope : defaultId;
+    return id ? path + (path.indexOf("?") < 0 ? "?" : "&") + "profile=" + encodeURIComponent(id) : path;
+  }
 
   function show(tab, byHand) {
     var mine = scopeTabs();
@@ -1066,7 +1073,7 @@ const ADMIN_HTML = `<!doctype html>
     if (tab === "stats") loadStats();
     if (tab === "setup") loadKset();
     // Her voice and her shelves belong to her wall; his Oppsett is the kiosk card alone.
-    if (!herScope()) { $("voice-box").hidden = true; $("shelf-box").hidden = true; $("light-box").hidden = true; }
+    if (!herScope()) { $("voice-box").hidden = true; $("shelf-box").hidden = true; $("light-box").hidden = true; $("alarm-box").hidden = true; }
     nowFollow();
     if (herScope()) { weekProfile = scope; loadWeek(); }
     // Lazily: most visits are for the queue, and this list is every record he owns.
