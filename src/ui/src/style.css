@@ -1233,6 +1233,17 @@ body[data-vis] .np__art .cover {
 .studio[data-bank="1"] .pad__glyph { clip-path: polygon(50% 4%, 98% 92%, 2% 92%); }
 .studio[data-bank="2"] .pad__glyph { clip-path: inset(4% round 16%); }
 
+/* Which of a bank's kits is on (the JP-1's ›): a row of dots on its key, the one on lit. */
+.studio .bank { position: relative; }
+.studio .bank__kits { position: absolute; left: 0; right: 0; bottom: 7px; display: flex; justify-content: center; gap: 5px; pointer-events: none; }
+.studio .bank__kits i { width: 7px; height: 7px; border-radius: 50%; background: var(--seam); }
+.studio .bank__kits i[data-on] { background: var(--print); }
+.studio .bank[data-on] .bank__kits i { background: color-mix(in oklab, var(--on-k) 30%, var(--bk)); }
+.studio .bank[data-on] .bank__kits i[data-on] { background: var(--on-k); }
+.studio .bank[data-kit] { animation: bank-kit 360ms var(--ease); }
+@keyframes bank-kit { 40% { transform: scale(1.08); } }
+@media (prefers-reduced-motion: reduce) { .studio .bank[data-kit] { animation: none; } }
+
 .studio .sm-pads { grid-area: pads; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 0 20px; }
 .studio .banks { display: flex; flex-direction: column; gap: var(--pg); }
 .studio .bank {

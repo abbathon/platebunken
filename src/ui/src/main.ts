@@ -19,10 +19,10 @@ import { createPress } from "./press";
 import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setPremiere,
-  setStudioVolume, startGame, stopGame, studioActive, studioInput, studioMaker, syncStudio, type GameUi,
+  nextStudioKit, setStudioVolume, startGame, stopGame, studioActive, studioInput, studioMaker, syncStudio, type GameUi,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
-import { ScreenState, entersStudio, recordDisplay, studioKey } from "./studio/screen-state.ts";
+import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
@@ -254,6 +254,14 @@ function adoptSpeaker(c: SpeakerConfig): void {
   // and "−" then made it louder.
   state.volume = blocksFor(typeof c.level === "number" ? c.level : c.start, c.ceiling, VOL_STEPS);
   syncStudioVolume();
+}
+
+/** The mix (the steps on screen, or KNOB BANK 2's first knob): saved for the kiosk, heard and shown at once. */
+function setStudioMix(step: number): void {
+  state.settings = { ...state.settings, studioMix: step };
+  saveSettings({ studioMix: step });
+  syncStudioVolume();
+  studioScreen?.mix(step);
 }
 
 /** The pads play as loud as the record: the level his blocks give the speaker (speaker.ts levelFor). */
@@ -1501,11 +1509,7 @@ function studioView(): StudioScreen {
     onKey: (note, on) => studioInput({ kind: "key", note, velocity: on ? 0.8 : 0, on }),
     onCover: () => { if (state.now) openAlbum(state.now.album); },
     // The mix: saved for the kiosk, heard at once.
-    onMix: (step) => {
-      state.settings = { ...state.settings, studioMix: step };
-      saveSettings({ studioMix: step });
-      syncStudioVolume();
-    },
+    onMix: (step) => setStudioMix(step),
     // Making music (plan §9). Each goes to the maker if it has loaded; before that, nothing.
     onMake: {
       chop: () => studioMaker()?.chopRecord() ?? Promise.resolve(false),
@@ -1553,10 +1557,19 @@ function syncStudioScreen(): void {
 onStudioEvent((ev) => {
   if (ev.kind === "button") {
     const m = studioMaker();
-    if (state.view.name === "studio" && studioScreen && m && !activeGame()) {
+    if (state.view.name === "studio" && studioScreen && !activeGame()) {
       lastStudioAt = Date.now();
-      studioKey(ev.index, m);
+      if (ev.index === 1) {
+        const at = nextStudioKit(studioState.bank);
+        if (at) studioScreen.kit(studioState.bank, at.at, at.of);
+      } else if (m) studioKey(ev.index, m);
     }
+    return;
+  }
+  if (ev.kind === "knob" && ev.bank === 1 && ev.index === 0) {
+    // KNOB BANK 2's first knob is the mix, the same as the steps on screen.
+    const step = "value" in ev ? mixFromKnob(ev.value) : Math.max(-2, Math.min(2, (state.settings.studioMix ?? 0) + Math.sign(ev.delta)));
+    if (step !== (state.settings.studioMix ?? 0)) setStudioMix(step);
     return;
   }
   lastStudioAt = Date.now();

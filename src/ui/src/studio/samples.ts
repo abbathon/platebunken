@@ -28,12 +28,33 @@ export const FUN_FILES = [
   "rooster", "elephant", "boing", "horn", "whistle", "bell", "splash", "laugh",
 ].map((f) => `fun/${f}.mp3`);
 
+/** More kits for › on the JP-1 (owner, 2026-12-11), Sonic Pi's CC0 samples, in pad order. */
+const piFiles = (dir: string, names: string[]) => names.map((n) => `${dir}/${n}.flac`);
+export const ELEKTRO_FILES = piFiles("elektro", [
+  "bd_808", "elec_snare", "hat_tap", "hat_zap", "elec_hi_snare", "elec_fuzz_tom", "elec_hollow_kick", "elec_lo_snare",
+  "bd_boom", "elec_cymbal", "elec_blip", "elec_ping", "elec_tick", "elec_pop", "elec_twip", "elec_bell",
+]);
+export const TABLA_FILES = piFiles("tabla", [
+  "tabla_ghe1", "tabla_na", "tabla_tas1", "tabla_ke1", "tabla_ghe4", "tabla_te1", "tabla_tun1", "tabla_re",
+  "tabla_ghe6", "tabla_na_o", "tabla_tas2", "tabla_ke2", "tabla_dhec", "tabla_te_ne", "tabla_tun3", "tabla_na_s",
+]);
+export const ROBOT_FILES = piFiles("robots", [
+  "mehackit_robot1", "mehackit_robot2", "mehackit_robot3", "mehackit_robot4", "mehackit_robot5", "mehackit_robot6",
+  "mehackit_robot7", "mehackit_phone1", "mehackit_phone2", "mehackit_phone3", "mehackit_phone4", "vinyl_scratch",
+  "vinyl_rewind", "vinyl_backspin", "misc_burp", "glitch_robot1",
+]);
+
 const NOTE_NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-/** "C4" → 60. */
-export const noteNumber = (name: string): number => 12 * (Number(name.slice(1)) + 1) + NOTE_NAMES[name[0]];
+/** "C4" → 60; a sharp as "#" or "s" ("Cs3", as a file name has it) → 49. */
+export const noteNumber = (name: string): number => {
+  const sharp = name[1] === "#" || name[1] === "s" ? 1 : 0;
+  return 12 * (Number(name.slice(1 + sharp)) + 1) + NOTE_NAMES[name[0]] + sharp;
+};
 
 export const MARIMBA_ROOTS = ["G2", "B2", "F3", "C4", "G4", "B4", "F5", "C6"];
 export const PIANO_ROOTS = ["C2", "G2", "C3", "G3", "C4", "G4", "C5", "G5", "C6"];
+export const KALIMBA_ROOTS = ["B2", "Cs3", "Ds3", "Fs3", "Gs3", "B3", "Cs4", "Ds4", "Fs4", "A4", "B4"];
+export const GLOCK_ROOTS = ["G4", "C5", "G5", "C6", "G6", "C7"];
 
 /**
  * The recording to play `note` from, and the playback rate that tunes it there. The nearest
@@ -81,11 +102,12 @@ class Pitched {
   }
 }
 
-function marimbaKit(m: Pitched): PadKit {
+/** Bank 3's notes on a pitched instrument; `transpose` moves them into its range (the glockenspiel sits an octave up). */
+function pitchedKit(name: string, m: Pitched, transpose = 0): PadKit {
   return {
-    name: "marimba",
+    name,
     pads: PENTATONIC.map((note) => (k, dest, t, gain) => {
-      const s = m.source(k.ctx, note, k.detune);
+      const s = m.source(k.ctx, note + transpose, k.detune);
       const g = k.ctx.createGain();
       g.gain.value = gain;
       s.connect(g).connect(dest);
@@ -118,29 +140,36 @@ function pianoKeys(p: Pitched): KeyInstrument {
   };
 }
 
-export interface LoadedSounds {
-  drums?: PadKit;
-  fun?: PadKit;
-  marimba?: PadKit;
-  piano?: KeyInstrument;
-}
+/** The kits on each bank, in the order › steps through them. Slot 0 is the one a bank starts with. */
+export const KITS = [["drums", "elektro", "tabla"], ["fun", "robots"], ["marimba", "kalimba", "glockenspiel"]] as const;
+
+export type LoadedSounds =
+  | { bank: 0 | 1 | 2; slot: number; kit: PadKit }
+  | { piano: KeyInstrument };
 
 /**
- * Load every bank, handing each to `ready` as it arrives. A bank that fails is logged and left
- * synthesised; the others still arrive.
+ * Load every kit, handing each to `ready` as it arrives. A kit that fails is logged and left out
+ * (a bank's first kit failing leaves it synthesised); the others still arrive.
  */
 export function loadSamples(ctx: BaseAudioContext, ready: (s: LoadedSounds) => void): Promise<void> {
-  const bank = async (what: string, load: () => Promise<LoadedSounds>) => {
+  const kit = async (what: string, load: () => Promise<LoadedSounds>) => {
     try {
       ready(await load());
     } catch (e) {
-      console.warn(`[studio] ${what} stays synthesised: ${(e as Error).message}`);
+      console.warn(`[studio] ${what} is not loaded: ${(e as Error).message}`);
     }
   };
-  return Promise.all([
-    bank("drums", async () => ({ drums: samplePads("drums", await Promise.all(DRUM_FILES.map((f) => decode(ctx, f)))) })),
-    bank("fun", async () => ({ fun: samplePads("fun", await Promise.all(FUN_FILES.map((f) => decode(ctx, f)))) })),
-    bank("marimba", async () => ({ marimba: marimbaKit(await Pitched.load(ctx, "marimba", MARIMBA_ROOTS)) })),
-    bank("piano", async () => ({ piano: pianoKeys(await Pitched.load(ctx, "piano", PIANO_ROOTS)) })),
-  ]).then(() => {});
+  const pads = (bank: 0 | 1 | 2, slot: number, files: string[]) => kit(KITS[bank][slot], async () =>
+    ({ bank, slot, kit: samplePads(KITS[bank][slot], await Promise.all(files.map((f) => decode(ctx, f)))) }));
+  const notes = (slot: number, dir: string, roots: string[], transpose = 0) => kit(KITS[2][slot], async () =>
+    ({ bank: 2 as const, slot, kit: pitchedKit(KITS[2][slot], await Pitched.load(ctx, dir, roots), transpose) }));
+  const first = Promise.all([
+    pads(0, 0, DRUM_FILES), pads(1, 0, FUN_FILES), notes(0, "marimba", MARIMBA_ROOTS),
+    kit("piano", async () => ({ piano: pianoKeys(await Pitched.load(ctx, "piano", PIANO_ROOTS)) })),
+  ]);
+  // The rest once the first ones are in, so the first hit's sounds never wait behind them.
+  return first.then(() => Promise.all([
+    pads(0, 1, ELEKTRO_FILES), pads(0, 2, TABLA_FILES), pads(1, 1, ROBOT_FILES),
+    notes(1, "kalimba", KALIMBA_ROOTS), notes(2, "glockenspiel", GLOCK_ROOTS, 12),
+  ])).then(() => {});
 }

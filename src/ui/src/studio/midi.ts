@@ -40,8 +40,10 @@ export type StudioEvent =
   | { kind: "pad"; bank: Bank; index: number; velocity: number }
   | { kind: "key"; note: number; velocity: number; on: boolean }
   /** `value` 0..1 from an absolute knob, or `delta` in detents from an endless (relative) one. */
-  | { kind: "knob"; index: number; value: number }
-  | { kind: "knob"; index: number; delta: number }
+  | { kind: "knob"; index: number; value: number; bank?: 1 | 2 }
+  | { kind: "knob"; index: number; delta: number; bank?: 1 | 2 }
+  /** A firm press held on a pad (the JP-1's polyphonic aftertouch), 0..1. */
+  | { kind: "pressure"; value: number }
   /** One of the pad controller's six keys, pressed. They send no release (research/12 §4). */
   | { kind: "button"; index: number; long: boolean };
 
@@ -82,6 +84,8 @@ export interface PadMap {
    * press. `short[i]` is key i; `long` is for a controller with a separate long-press CC.
    */
   buttons: { short: readonly number[]; long: readonly number[] };
+  /** The raw velocity that already counts as a full hit: a child rarely reaches 127. */
+  velocityFull: number;
 }
 
 /**
@@ -107,6 +111,8 @@ export const PAD_MAP: PadMap = {
   bank: { by: "offset", size: 16 },
   knobs: { firstCC: 30, count: 8, mode: "absolute", banks: 3 },
   buttons: { short: [19, 21, 22, 23, 24], long: [] },
+  // Measured: his firm hits were 100–119, a soft one 34–56 (2026-12-11).
+  velocityFull: 105,
 };
 
 export const isKnobMode = (x: unknown): x is KnobMode => (KNOB_MODES as readonly unknown[]).includes(x);
@@ -176,12 +182,15 @@ export function knobEvent(cc: number, raw: number, map: PadMap = PAD_MAP): Studi
   const rel = cc - map.knobs.firstCC;
   if (rel < 0 || rel >= map.knobs.count * (map.knobs.banks ?? 1)) return null;
   const index = rel % map.knobs.count;
+  // KNOB BANK 2 and 3 say which they are; bank 1 (the effects) says nothing, as before.
+  const bank = Math.floor(rel / map.knobs.count) as 0 | 1 | 2;
+  const tag = bank ? { bank } : {};
   const mode = map.knobs.modes?.[index] ?? map.knobs.mode;
-  if (mode === "absolute") return { kind: "knob", index, value: raw / 127 };
+  if (mode === "absolute") return { kind: "knob", index, value: raw / 127, ...tag };
   const delta = mode === "twos" ? (raw < 64 ? raw : raw - 128)
     : mode === "offset" ? raw - 64
     : raw < 64 ? raw : -(raw - 64);
-  return delta === 0 ? null : { kind: "knob", index, delta };
+  return delta === 0 ? null : { kind: "knob", index, delta, ...tag };
 }
 
 /** A control change from the pad controller, as a press of one of its six keys, or null. */
@@ -250,7 +259,11 @@ export class MidiRouter {
         const pad = padOf(channel, m.data1, this.#map);
         if (!pad) return [];
         if (this.#echo(m.device, `p:${pad.bank}:${pad.index}`, now)) return [];
-        return [{ kind: "pad", ...pad, velocity: m.data2 / 127 }];
+        return [{ kind: "pad", ...pad, velocity: Math.min(1, m.data2 / (this.#map.velocityFull || 127)) }];
+      }
+      if (type === 0xa0) {
+        if (this.#echo(m.device, `a:${m.data1}:${m.data2}`, now)) return [];
+        return [{ kind: "pressure", value: m.data2 / 127 }];
       }
       if (type === 0xb0) {
         const e = knobEvent(m.data1, m.data2, this.#map) ?? buttonEvent(m.data1, m.data2, this.#map);

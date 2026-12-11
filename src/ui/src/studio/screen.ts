@@ -91,6 +91,8 @@ export interface StudioScreen {
   setBank(b: Bank): void;
   /** Draw the mix, -2 … +2. */
   mix(step: number): void;
+  /** A bank's kit changed (the JP-1's ›): which of how many, drawn as dots on its bank key. */
+  kit(bank: Bank, at: number, of: number): void;
 }
 
 // ── drawings ──────────────────────────────────────────────────────
@@ -661,5 +663,17 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
       paintBank();
     },
     mix: paintMix,
+    kit(bank, at, of) {
+      const b = bankBtns[bank];
+      let dots = b.querySelector<HTMLElement>(".bank__kits");
+      if (!dots) { dots = h("span", "bank__kits"); b.append(dots); }
+      dots.innerHTML = Array.from({ length: of }, (_, i) => `<i${i === at ? " data-on" : ""}></i>`).join("");
+      S.setBank(bank);
+      paintBank();
+      // The key answers the press, as a hit does.
+      b.removeAttribute("data-kit");
+      void b.offsetWidth;
+      b.setAttribute("data-kit", "");
+    },
   };
 }

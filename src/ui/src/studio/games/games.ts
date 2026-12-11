@@ -175,7 +175,7 @@ const kjempe: GameDef = {
     let level = 0.4;
     return {
       input(e) {
-        if (e.kind === "knob" || e.kind === "button" || (e.kind === "key" && !e.on)) return;
+        if (e.kind === "knob" || e.kind === "button" || e.kind === "pressure" || (e.kind === "key" && !e.on)) return;
         const v = e.velocity, size = sizeOf(v);
         stage.dataset.size = size;
         stage.style.setProperty("--v", v.toFixed(2));

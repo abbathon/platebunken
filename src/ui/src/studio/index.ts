@@ -14,15 +14,33 @@
 import { StudioEngine } from "./engine.ts";
 import { studioConnection, type StudioConnection } from "./connection.ts";
 import { ActivityReporter } from "./activity.ts";
-import { PAD_MAP, roleOf, withKnobModes, type MidiDevice, type StudioEvent } from "./midi.ts";
+import { PAD_MAP, roleOf, withKnobModes, type Bank, type MidiDevice, type StudioEvent } from "./midi.ts";
 import { gameClaim, inputLister, openMic, pickMic, type InputDevice } from "./mic.ts";
 import { createMonitorClient, type MonitorClient, type MonitorFacts } from "./monitor.ts";
 import { setExtraSource } from "../visualiser.ts";
 import { loadSamples } from "./samples.ts";
+import { cycleKit } from "./voices.ts";
+import type { PadKit } from "./synth.ts";
 import { createMaker, type Maker } from "./maker.ts";
 import { GAMES, type Devices, type Game, type GameDef, type GameHost, type GameId } from "./games/games.ts";
 
 let engine: StudioEngine | null = null;
+/** Each bank's loaded kits by slot (samples.ts KITS), for › to step through. */
+let kitSlots: PadKit[][] = [[], [], []];
+
+/**
+ * The next kit on a bank (the JP-1's ›): its loaded kits in order, with his chop first on bank 2
+ * while there is one. Returns where it is now, for the screen, or null with nothing to step to.
+ */
+export function nextStudioKit(bank: Bank): { at: number; of: number } | null {
+  if (!engine) return null;
+  const options = [...(bank === 1 && engine.chopKit ? [engine.chopKit] : []), ...kitSlots[bank].filter(Boolean)];
+  const next = cycleKit(options, engine.kit(bank));
+  if (!next || options.length < 2) return null;
+  engine.selectKit(bank, next.kit);
+  return { at: next.at, of: options.length };
+}
+
 /** The speaker's volume and ceiling (0..1 of Music Assistant's 0..100) and the mix: the pads follow the record's. */
 let volume = { level: 0.15, mix: 0, ceiling: 0.5 };
 
@@ -113,6 +131,11 @@ function report(playing: boolean): void {
 
 function handle(ev: StudioEvent): void {
   if (!engine) return;
+  if (ev.kind === "knob" && ev.bank === 1 && ev.index === 0) {
+    // KNOB BANK 2's first knob is the mix (main.ts): no effect, no sound.
+    for (const fn of eventListeners) fn(ev);
+    return;
+  }
   if (ev.kind === "button") {
     // The JP-1's transport keys (midi.ts PAD_MAP): the page's listeners alone decide (main.ts,
     // the studio screen's loop and record). They never control Platebunken's records (plan §1),
@@ -356,12 +379,12 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
       return;
     }
     const e = engine;
+    kitSlots = [[], [], []];
     void loadSamples(e.ctx, (s) => {
       if (engine !== e) return;          // turned off (or on again) while loading
-      if (s.drums) e.setKit(0, s.drums);
-      if (s.fun) e.setKit(1, s.fun);
-      if (s.marimba) e.setKit(2, s.marimba);
-      if (s.piano) e.setKeys(s.piano);
+      if ("piano" in s) { e.setKeys(s.piano); return; }
+      kitSlots[s.bank][s.slot] = s.kit;
+      if (s.slot === 0) e.setKit(s.bank, s.kit);
     });
     void createMaker(e).then((m) => {
       if (engine !== e) { m.stop(); return; }
