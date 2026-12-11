@@ -22,7 +22,8 @@
 //
 // The wall is never quite still (2026-11-29, the parent's ask): the theme's light drifts over
 // the paint, the sun crosses the room and the sleeves' shadows turn with it (style.css). After a
-// quiet minute it rests — drifting, or with a record on, the listening scene: the record hangs
+// quiet minute with a record on it turns to the listening scene, and after five with nothing on
+// to the weather window (sky.ts): with a record on, the record hangs
 // on silk drawn from the music itself (sound.ts). Any key brings her wall straight back, except
 // Y, which shows the song's words under the record and leaves the scene as it is.
 import * as api from "./api.ts";
@@ -30,10 +31,10 @@ import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { kindLabel, recordLine, trackToFocus } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
-import { favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
+import { dayRange, degrees, favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, ghostAsTile, gridColumns, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
-import { lyricPair, parseSearches, rememberSearch, restBusy, wallArtists } from "./logic.ts";
+import { lyricPair, parseSearches, rememberSearch, restBusy, saverDay, wallArtists } from "./logic.ts";
 import { UNDO_MS, hangBack, stepIn, takeDown } from "./logic.ts";
 import { ownRows, shelfOf } from "./logic.ts";
 import { chartShape, chartTiles, type ChartTile } from "./logic.ts";
@@ -42,6 +43,8 @@ import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logi
 import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { startSilk } from "./sound.ts";
+import { clockSpot } from "./saver.ts";
+import { phaseFor, skyScene } from "./sky.ts";
 import { focusShop, takeHomeFromPage } from "./butikk.ts";
 import { CARDS_ICON, SHOP_ICON, backToShop, cardFor, cardHtml, countHtml, initShop, openCards, openShop, openToastCard, paintCard, refreshCards, shopKey, shopListsChanged, shopOpen } from "./butikk.ts";
 import * as BS from "./butikkSound.ts";
@@ -66,6 +69,7 @@ const I = {
   heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13A4.9 4.9 0 0 1 12 6.6 4.9 4.9 0 0 1 19.4 13z"/></svg>`,
   history: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.4 5H7a6 6 0 1 0 1.2-2.3L10 8.5H4v-6l2.8 2.8A8 8 0 0 1 12 4Zm-1 4h2v4.6l3.2 1.9-1 1.7L11 13.7z"/></svg>`,
   bell: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1.5 1.5 0 0 1 1.5 1.5v.6A6 6 0 0 1 18 11v4.2l1.7 2.3a.8.8 0 0 1-.6 1.3H4.9a.8.8 0 0 1-.6-1.3L6 15.2V11a6 6 0 0 1 4.5-5.9v-.6A1.5 1.5 0 0 1 12 3Zm-2.2 17h4.4a2.2 2.2 0 0 1-4.4 0Z"/></svg>`,
+  bulb: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a6.5 6.5 0 0 1 3.9 11.7c-.6.5-.9 1.1-.9 1.8v.5H9v-.5c0-.7-.3-1.3-.9-1.8A6.5 6.5 0 0 1 12 2.5ZM9 18h6v1.2a1.8 1.8 0 0 1-1.8 1.8h-2.4A1.8 1.8 0 0 1 9 19.2V18Z"/></svg>`,
   sun: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17a5 5 0 0 1 10 0zM11 6h2v3h-2zM4.2 9.6l1.4-1.4 2.1 2.1-1.4 1.4zM16.3 10.3l2.1-2.1 1.4 1.4-2.1 2.1zM2 17h3v2H2zM19 17h3v2h-3zM6 19h12v2H6z"/></svg>`,
   back10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8L7.6 5.5 12 9.2V6.5a6.5 6.5 0 1 1-6.5 6.5h-2A8.5 8.5 0 1 0 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
   fwd10: `<svg viewBox="0 0 24 24" aria-hidden="true" class="vg-ten"><path d="M12 4.5V1.8l4.4 3.7L12 9.2V6.5a6.5 6.5 0 1 0 6.5 6.5h2A8.5 8.5 0 1 1 12 4.5Z"/><text x="12" y="16.4">10</text></svg>`,
@@ -144,11 +148,26 @@ function art(cover: api.Cover | null, title: string, size: Size = "wall"): strin
   return `<img class="vg-img" src="${esc(cover.lg)}" alt="" draggable="false" decoding="async" data-sleeve="${esc(sleeve)}">`;
 }
 
-// A cover that will not load becomes its sleeve, in place.
+/**
+ * An NRK station: NRK's own brand picture (server/nrkArt.ts) with the station's short name over
+ * it, since NRK's pictures carry none. Music Assistant's own picture for NRK is mostly a favicon.
+ * A small one (the dock) is the picture alone: the title is written beside it. Anything else,
+ * or a brand picture that will not load, is `art` as before.
+ */
+type Branded = { cover: api.Cover | null; title: string; brand?: api.Brand };
+function stationArt(it: Branded, size: Size): string {
+  const plain = art(it.cover, it.title, size);
+  const b = it.brand;
+  if (!b) return plain;
+  const name = size === "small" ? "" : `<span class="vg-brand__name${[...b.name].length > 4 ? " is-long" : ""}"><b>${esc(b.name)}</b>${b.region ? `<small>${esc(b.region)}</small>` : ""}</span>`;
+  return `<span class="vg-brand vg-brand--${size}"${b.focus ? ` style="--focus:${esc(b.focus)}"` : ""}><img class="vg-img" src="${esc(b.art)}" alt="" draggable="false" decoding="async" data-sleeve="${esc(plain)}">${name}</span>`;
+}
+
+// A cover that will not load becomes its sleeve, in place; a brand picture becomes MA's art.
 document.addEventListener("error", (e) => {
   const img = e.target;
   if (img instanceof HTMLImageElement && img.classList.contains("vg-img") && img.dataset.sleeve) {
-    img.outerHTML = img.dataset.sleeve;
+    (img.closest(".vg-brand") ?? img).outerHTML = img.dataset.sleeve;
   }
 }, true);
 
@@ -206,6 +225,9 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
         <span class="vg-today__dot" aria-hidden="true"></span><span data-today-line></span><kbd>D</kbd>
       </button>
       <div class="vg-top__end">
+        <button class="vg-lightchip" type="button" data-nav data-key="light" data-open-light hidden aria-label="Lyset">
+          <span class="vg-lightchip__bulb">${I.bulb}</span>
+        </button>
         <button class="vg-alarm" type="button" data-nav data-key="alarm" data-open-clock hidden aria-label="Vekkerklokka">
           ${I.bell}<span data-alarm-when></span>
         </button>
@@ -229,6 +251,11 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
     </main>
   </div>
   <div class="vg-lytt" id="vg-lytt" aria-hidden="true"></div>
+  <div class="vg-corner" id="vg-corner" aria-hidden="true" data-side="start">
+    <p class="vg-corner__time"><b data-clock-time></b><span data-clock-date></span></p>
+    <div class="vg-corner__wx" data-corner-wx hidden></div>
+  </div>
+  <div class="vg-saver" id="vg-saver" aria-hidden="true"></div>
   <div class="vg-dock" id="vg-dock"></div>
   <div id="vg-pal-host"></div>
   <div id="vg-tema-host"></div>
@@ -320,7 +347,7 @@ addEventListener("resize", () => { if (columnsNow() !== wallColumns) renderWall(
 function radioTile(it: ListenItem): string {
   byUri.set(it.uri, { kind: "listen", item: it });
   return `<button class="vg-radio" type="button" data-nav data-key="l:${esc(it.uri)}" data-play="${esc(it.uri)}"${isPlaying(it.uri) ? " data-playing" : ""}>
-    <span class="vg-radio__art">${art(it.cover, it.title, "round")}</span><span class="vg-radio__name" data-detail="${esc(it.uri)}">${esc(it.title)}</span></button>`;
+    <span class="vg-radio__art">${stationArt(it, "round")}</span><span class="vg-radio__name" data-detail="${esc(it.uri)}">${esc(it.title)}</span></button>`;
 }
 
 function listenTile(it: ListenItem): string {
@@ -769,7 +796,7 @@ let dockShape = "";
 function renderDock(): void {
   const np = shown();
   const hearted = np.state === "idle" ? null : isHearted(wallAlbums(), np.uri, np.track);
-  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.track}|${!!np.seek}|${hearted}`;
+  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.brand?.art ?? ""}|${np.track}|${!!np.seek}|${hearted}`;
   if (shape !== dockShape) {
     dockShape = shape;
     keepFocus(dock, () => {
@@ -777,7 +804,7 @@ function renderDock(): void {
       dock.innerHTML = np.state === "idle"
         ? `<span class="vg-dock__idle">Stille. Velg noe på veggen, eller trykk <kbd>S</kbd> for å søke.</span>${volumeControl("vol")}`
         : `<button class="vg-dock__open" type="button" data-nav data-key="np" data-open-now aria-label="Det som spilles nå: ${esc(np.title)}">
-          <span class="vg-dock__art">${art(np.cover, np.title, "small")}</span>
+          <span class="vg-dock__art">${stationArt(np, "small")}</span>
           <span class="vg-dock__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
             ${np.duration ? `<span class="vg-bar vg-bar--dock"><i data-np-bar></i></span>` : `<span class="vg-dock__live"><i></i>Direkte</span>`}</span>
           <span class="vg-dock__time" data-np-time></span></button>
@@ -834,6 +861,7 @@ async function poll(): Promise<void> {
     if (state.hope && np.uri === state.hope.np.uri && np.state !== "idle") state.hope = null;
   }
   renderDock();
+  void refreshLight();
 }
 
 // ── doing things ─────────────────────────────────────────────────────
@@ -847,7 +875,7 @@ function play(uri: string, from?: api.WallTrack): void {
   }
   const np: NowPlaying = it.kind === "album"
     ? { ...api.IDLE, state: "playing", uri, title: from?.title ?? it.album.title, sub: it.album.artist, cover: it.album.cover, track: from?.n ?? null }
-    : { ...api.IDLE, state: "playing", uri, title: it.item.title, sub: lineFor(it.item), cover: it.item.cover,
+    : { ...api.IDLE, state: "playing", uri, title: it.item.title, sub: lineFor(it.item), cover: it.item.cover, brand: it.item.brand,
         elapsed: it.item.position, duration: it.item.duration };
   state.hope = { np, until: Date.now() + 5000 };
   renderDock();
@@ -1449,7 +1477,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-starter]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
   if (!t) return;
   if (t.dataset.starter !== undefined) { if (sheet) closeSheet(); return openPack(); }
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
@@ -1473,6 +1501,12 @@ app.addEventListener("click", (e) => {
   if (t.dataset.detail) { e.stopPropagation(); return openRecord(t.dataset.detail); }
   if (t.dataset.openNow !== undefined) return openNowPage();
   if (t.dataset.openClock !== undefined) return openSheet({ kind: "clock" });
+  if (t.dataset.openLight !== undefined) return openSheet({ kind: "light" });
+  if (t.dataset.lightDo) { void pressLight({ do: t.dataset.lightDo as "on" | "off" | "brighter" | "darker" | "fest" }); return; }
+  if (t.dataset.lightMood) { void pressLight({ do: "mood", i: Number(t.dataset.lightMood) }); return; }
+  if (t.dataset.lightColour) { void pressLight({ do: "colour", rgb: t.dataset.lightColour.split(",").map(Number) as [number, number, number] }); return; }
+  if (t.dataset.lightWhite) { void pressLight({ do: "white", kelvin: Number(t.dataset.lightWhite) }); return; }
+  if (t.dataset.lightPlate !== undefined) { plateCover = ""; void pressLight({ do: "plate", rgb: coverRgb() }); return; }
   if (t.dataset.door === "spill") { openGames(); return; }
   if (t.dataset.door) { void openDoor(); return; }
   if (t.dataset.openDay !== undefined) return openSheet({ kind: "day", view: "dag" });
@@ -1599,6 +1633,7 @@ document.addEventListener("keydown", (e) => {
     if (t10 && (e.key === "x" || e.key === "X" || e.key === "Delete")) { e.preventDefault(); removeTop(t10); return; }
   }
   if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
+  if ((e.key === "f" || e.key === "F") && lightView?.lights) { e.preventDefault(); openSheet({ kind: "light" }); return; }
   if (e.key === "h" || e.key === "H") { e.preventDefault(); openHistory(); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
   // Backspace on a sleeve takes it down; Z hangs the last one up again while its line stands.
@@ -1766,18 +1801,12 @@ function setRest(r: Rest): void {
   // A sheet she was only looking at (now, the clock, her history) goes when the wall rests:
   // left open, it would hold the screen lit all night (logic.ts, restBusy).
   if (r !== "awake" && sheet) closeSheet();
-  if (from === "drift") settleHome();
+  if (r === "drift") startSaver();
+  else if (from === "drift") endSaver();
   if (r === "lytt") { renderLytt(); tintFromDock(); }
   vg().dataset.rest = r;
   paintLyttMode();
   if (r === "awake") tint();
-}
-
-/** Leaving the drift: ease the wall home from wherever the breath had it, never a jump. */
-function settleHome(): void {
-  const now = getComputedStyle(home).transform;
-  if (!now || now === "none") return;
-  home.animate([{ transform: now }, { transform: "none" }], { duration: 650, easing: "cubic-bezier(.16, 1, .3, 1)" });
 }
 
 /** The wall comes back from rest. Also called by the wall itself: the alarm's dawn and morning. */
@@ -1796,21 +1825,209 @@ function herInput(): void {
 const restPin = new URLSearchParams(location.search).get("hvile");
 
 function checkRest(): void {
-  if (restPin === "drift" || restPin === "lytt") return setRest(restPin);
-  const busy = restBusy({ palette: state.open || shopOpen(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
-  setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
+  if (restPin === "drift" || restPin === "lytt") setRest(restPin);
+  else {
+    const busy = restBusy({ palette: state.open || shopOpen(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
+    setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
+  }
+  if (rest !== "awake") placeSaverClock(false);
+  // The hour turned to dusk, or the screen changed: the window follows; so does the day card.
+  if (rest === "drift") { paintSky(); paintSaverDay(); }
+}
+
+// ── the drift: her screen saver (saver.ts) ───────────────────────────
+const saverHost = document.getElementById("vg-saver")!;
+/** The time and the weather in a top corner of the listening scene. */
+const corner = document.getElementById("vg-corner")!;
+const cornerWx = corner.querySelector<HTMLElement>("[data-corner-wx]")!;
+let saverAnims: Animation[] = [];
+let saverGone = 0;
+let saverSpot = "";
+/** The weather, the time of day and the screen the window was drawn for: a change redraws it. */
+let skyKey = "";
+
+/**
+ * Værvinduet: the wall goes still and the screen becomes a window on today's weather (sky.ts),
+ * with the clock, the day and the weather's words standing on the hills. Each layer of the sky
+ * is drawn once and only slides or fades; nothing in here is drawn again while it rests, except
+ * the clock's digits once a minute.
+ */
+function startSaver(): void {
+  clearTimeout(saverGone);
+  saverHost.innerHTML = `<div class="vg-saver__sky" data-saver-sky></div>
+    <div class="vg-saver__clock" data-saver-clock>
+      <span class="vg-saver__face" data-clock-face="vg-saver__dial"></span>
+      <div class="vg-saver__words">
+        <p class="vg-saver__time"><b data-clock-time></b><span data-clock-date></span></p>
+        <div class="vg-saver__wx" data-saver-wx></div>
+      </div>
+    </div>
+    <section class="vg-saver__day" data-saver-day aria-label="Hva skjer i dag?"></section>`;
+  const face = saverHost.querySelector<HTMLElement>("[data-clock-face]")!;
+  face.innerHTML = clockSvg(klokke, "vg-saver__dial") + SWEEP;
+  startSweep(face.querySelector<HTMLElement>(".vg-saver__sweep")!);
+  skyKey = "";
+  dayKey = "";
+  paintSky();
+  paintSaverWeather();
+  paintSaverDay();
+  saverSpot = "";
+  placeSaverClock(true);
+  paintClock();
+  void document.fonts.ready.then(() => requestAnimationFrame(alignSaverDay));
+}
+
+/**
+ * The second hand, sweeping. The face's own second hand ticks by redrawing the face; this one is
+ * drawn once on a layer of its own over the face and turned by the compositor, a full turn a
+ * minute, set to the real second when the window opens. Reduced motion has none.
+ */
+const SWEEP = `<i class="vg-saver__sweep" aria-hidden="true"><svg viewBox="0 0 100 100"><line x1="50" y1="62" x2="50" y2="11"/><circle cx="50" cy="50" r="2.6"/></svg></i>`;
+let sweepAnim: Animation | null = null;
+function startSweep(el: HTMLElement): void {
+  sweepAnim?.cancel();
+  sweepAnim = null;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { el.hidden = true; return; }
+  const now = new Date();
+  sweepAnim = el.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
+    { duration: 60_000, iterations: Infinity, easing: "linear", delay: -(now.getSeconds() * 1000 + now.getMilliseconds()) });
+}
+
+/** What the day card last said: it is redrawn only when that changes. */
+let dayKey = "";
+
+/**
+ * "Hva skjer i dag?" (logic.ts, saverDay), on the near hill opposite the clock. Checked every
+ * second while the window is up; the words are written again only when they change (after school,
+ * at midnight, a new plan).
+ */
+function paintSaverDay(): void {
+  const el = saverHost.querySelector<HTMLElement>("[data-saver-day]");
+  if (!el) return;
+  const card = saverDay(plan, new Date());
+  const key = JSON.stringify(card);
+  if (key === dayKey) return;
+  dayKey = key;
+  const end = (l: string) => l.startsWith("Ferdig kl.");
+  el.classList.toggle("is-solo", !card.lines.length);
+  requestAnimationFrame(alignSaverDay);
+  el.innerHTML = `<h2 class="vg-saver__dayhead">${esc(card.head)}</h2>${card.lines.length
+    ? `<ul class="vg-saver__daylines">${card.lines.map((l) => `<li${end(l) ? ` class="is-end"` : ""}>${esc(l)}</li>`).join("")}</ul>` : ""}`;
+}
+
+/**
+ * The day card's top meets the clock's, so the words make one band across the hill. Measured
+ * only when the words change (the weather, the day, the fonts arriving), never every second.
+ */
+function alignSaverDay(): void {
+  const card = saverHost.querySelector<HTMLElement>("[data-saver-day]");
+  const big = saverHost.querySelector<HTMLElement>("[data-saver-clock]");
+  if (!card || !big) return;
+  const h = `${big.offsetHeight}px`;
+  if (card.style.height !== h) card.style.height = h;
+}
+
+/** The window's sky, drawn for the weather and the hour; again only when one of them changes. */
+function paintSky(): void {
+  const box = saverHost.querySelector<HTMLElement>("[data-saver-sky]");
+  if (!box) return;
+  const w = innerWidth, h = innerHeight;
+  const phase = phaseFor(location.search, new Date(), document.documentElement.dataset.lys === "kveld" ? "kveld" : "dag");
+  const kind = wx?.kind ?? null;
+  const key = `${kind}|${phase}|${w}x${h}`;
+  if (key === skyKey) return;
+  skyKey = key;
+  for (const a of saverAnims) a.cancel();
+  saverAnims = [];
+  const scene = skyScene(kind, phase, w, h);
+  const p = scene.palette;
+  saverHost.style.background = scene.sky;
+  for (const [k, v] of [["--ink", p.ink], ["--ink-2", p.ink2], ["--wall", p.near]] as const) saverHost.style.setProperty(k, v);
+  saverHost.dataset.phase = phase;
+  box.innerHTML = scene.layers.map((l) =>
+    `<i class="vg-sky vg-sky--${l.name}" style="left:${l.left}px;top:${l.top}px;width:${l.width}px;height:${l.height}px;z-index:${l.z};opacity:${l.opacity};background:${esc(l.background)}"></i>`).join("");
+  // Reduced motion: the same window standing still, each layer where its first frame has it.
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  box.querySelectorAll<HTMLElement>(".vg-sky").forEach((el, i) => {
+    const l = scene.layers[i];
+    if (!l.frames) return;
+    if (still) {
+      if (l.frames[0].transform) el.style.transform = l.frames[0].transform;
+      return;
+    }
+    saverAnims.push(el.animate(l.frames as Keyframe[], { duration: l.duration, delay: l.delay ?? 0, iterations: Infinity, easing: l.easing ?? "linear", direction: l.alternate ? "alternate" : "normal" }));
+    if (l.also) saverAnims.push(el.animate(l.also.frames as Keyframe[], { duration: l.also.duration, iterations: Infinity, easing: l.also.easing, direction: l.also.alternate ? "alternate" : "normal", composite: "replace" }));
+  });
+}
+
+/** The drift is over: the room fades (CSS), then its layers and their animations go. */
+function endSaver(): void {
+  clearTimeout(saverGone);
+  saverGone = window.setTimeout(() => {
+    if (rest === "drift") return;
+    for (const a of saverAnims) a.cancel();
+    saverAnims = [];
+    sweepAnim?.cancel();
+    sweepAnim = null;
+    saverHost.innerHTML = "";
+    skyKey = "";
+  }, 1000);
+}
+
+/**
+ * The weather in the drift (the picture, the degrees, the word, the day's lowest and highest)
+ * and in the listening scene's corner (no more than the picture, the degrees and the word).
+ * Nothing when there is no weather.
+ */
+function paintSaverWeather(): void {
+  const span = wx ? dayRange(wx) ?? "" : "";
+  const now = !wx ? "" : `${wxIcon(wx.kind)}<p><b>${esc(wx.temp !== null ? degrees(wx.temp) : wx.word)}</b>${wx.temp !== null ? `<span>${esc(wx.word)}</span>` : ""}`;
+  for (const [el, html] of [[saverHost.querySelector<HTMLElement>("[data-saver-wx]"), `${now}${span ? `<small>${esc(span)}</small>` : ""}</p>`], [cornerWx, `${now}</p>`]] as const) {
+    if (!el) continue;
+    el.hidden = !wx;
+    el.innerHTML = wx ? html : "";
+  }
+  if (rest === "drift") requestAnimationFrame(alignSaverDay);
+}
+
+/**
+ * Every few minutes the clock moves to another place (saver.ts, clockSpot), so no digit lights
+ * the same pixels all night. It fades out, moves, and fades in; with reduced motion it just moves.
+ */
+function placeSaverClock(now: boolean): void {
+  const s = clockSpot(Date.now());
+  const key = `${s.side}|${s.lift}`;
+  if (key === saverSpot) return;
+  const first = saverSpot === "";
+  saverSpot = key;
+  // The listening scene's corner goes from side to side with it; it sits at the top, so no lift.
+  const els: [HTMLElement, number][] = [[corner, 0]];
+  const big = saverHost.querySelector<HTMLElement>("[data-saver-clock]");
+  if (big) els.push([big, -Math.round(s.lift * innerHeight)]);
+  // The day card stands across from the clock, and trades sides with it.
+  const card = saverHost.querySelector<HTMLElement>("[data-saver-day]");
+  if (card) els.push([card, -Math.round(s.lift * innerHeight)]);
+  const put = () => {
+    for (const [el, y] of els) {
+      el.dataset.side = el === card ? (s.side === "start" ? "end" : "start") : s.side;
+      el.style.transform = y ? `translate3d(0, ${y}px, 0)` : "";
+    }
+  };
+  if (now || first || matchMedia("(prefers-reduced-motion: reduce)").matches) return put();
+  for (const [el] of els) el.classList.add("is-moving");
+  setTimeout(() => { put(); for (const [el] of els) el.classList.remove("is-moving"); }, 1400);
 }
 
 let lyttShape = "";
 function renderLytt(): void {
   const np = shown();
-  const shape = `${np.uri}|${np.title}|${np.sub}|${np.cover?.lg ?? ""}|${!!np.duration}`;
+  const shape = `${np.uri}|${np.title}|${np.sub}|${np.cover?.lg ?? ""}|${np.brand?.art ?? ""}|${!!np.duration}`;
   if (shape === lyttShape) return;
   lyttShape = shape;
   // The two lyric lines are always in the scene, empty; Y gives them room (paintLyttMode), so
   // the record is never redrawn for them.
   lyttHost.innerHTML = np.state === "idle" ? "" : `
-    <div class="vg-lytt__rec">${art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
+    <div class="vg-lytt__rec">${np.brand ? stationArt(np, "wall") : art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
     <div class="vg-lytt__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
       ${np.duration ? `<span class="vg-lytt__bar"><i data-lytt-bar></i></span>` : `<span class="vg-lytt__live"><i></i>Direkte</span>`}
       ${twoLines(" vg-lytt__lyr")}</div>`;
@@ -1893,14 +2110,16 @@ function paintClock(): void {
   for (const el of Array.from(document.querySelectorAll<SVGElement>("[data-hand]"))) {
     el.setAttribute("transform", `rotate(${h[el.dataset.hand as "h" | "m" | "s"].toFixed(2)} 50 50)`);
   }
-  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-time]"))) el.textContent = digital(d);
+  // Only on a change: the drift's clock is a layer of its own, and a digit set again is drawn again.
+  const t = digital(d), day = dateLine(d);
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-time]"))) if (el.textContent !== t) el.textContent = t;
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-sec]"))) el.textContent = `:${String(d.getSeconds()).padStart(2, "0")}`;
-  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-date]"))) el.textContent = dateLine(d);
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-date]"))) if (el.textContent !== day) el.textContent = day;
   for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-clock-words]"))) el.textContent = timeInWords(d);
 }
 
 // ── sheets: an album's own page, and what is playing now ─────────────
-type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" } | { kind: "history" }
+type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" } | { kind: "history" } | { kind: "light" }
   /** A shelf's name: `id` null makes a new one, and `uri` is the record that then goes on it. */
   | { kind: "shelf"; id: number | null; uri?: string; bad?: boolean };
 let sheet: Sheet | null = null;
@@ -2102,6 +2321,8 @@ function renderSheet(): void {
     body = historyBody();
   } else if (sheet.kind === "shelf") {
     body = shelfBody(sheet);
+  } else if (sheet.kind === "light") {
+    body = lightBody();
   } else if (sheet.kind === "clock") {
     body = `<div class="vg-sheet__clock" data-clock-face="vg-clock__face--big"></div>
       <div class="vg-sheet__main vg-sheet__main--clock">
@@ -2189,7 +2410,7 @@ function renderSheet(): void {
     } else {
       const x = it.item;
       const p = progressOf(x);
-      body = `<div class="vg-sheet__art${x.kind === "radio" ? " vg-sheet__art--round" : x.kind === "audiobook" ? " vg-sheet__art--book" : ""}">${art(x.cover, x.title, x.kind === "radio" ? "round" : x.cover ? "wall" : "small")}</div>
+      body = `<div class="vg-sheet__art${x.kind === "radio" ? " vg-sheet__art--round" : x.kind === "audiobook" ? " vg-sheet__art--book" : ""}">${x.kind === "radio" ? stationArt(x, "round") : art(x.cover, x.title, x.cover ? "wall" : "small")}</div>
         <div class="vg-sheet__main">
           <p class="vg-sheet__kind">${esc(KIND_NAME[x.kind])}${x.duration && x.kind !== "radio" ? ` · ${duration(x.duration)}` : ""}</p>
           <h2 class="vg-sheet__h">${esc(x.title)}</h2>
@@ -2206,7 +2427,7 @@ function renderSheet(): void {
   drawnSheet = sheetId;
   keepFocus(sheetHost, () => {
     sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
-      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsShown(np) ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : sheet!.kind === "shelf" ? "Hylle" : "Om"}">
+      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsShown(np) ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : sheet!.kind === "shelf" ? "Hylle" : sheet!.kind === "light" ? "Lyset" : "Om"}">
         <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" || (sheet!.kind === "history" && !historyItems.length) ? " data-sheet-first" : ""}>${I.close}<kbd>Esc</kbd></button>
         ${body}
       </section>`;
@@ -2245,6 +2466,7 @@ function sheetKey(e: KeyboardEvent): void {
   if (e.key === "Escape" || ((e.key === "i" || e.key === "I") && sheet?.kind === "detail") || ((e.key === "n" || e.key === "N") && sheet?.kind === "now") || ((e.key === "h" || e.key === "H") && sheet?.kind === "history")) {
     e.preventDefault(); closeSheet(); return;
   }
+  if ((e.key === "f" || e.key === "F") && sheet?.kind === "light") { e.preventDefault(); closeSheet(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === " ") { e.preventDefault(); togglePause(); return; }
   if (e.key === "," || e.key === ".") { e.preventDefault(); stepStory(e.key === "," ? -10 : 10); return; }
@@ -2716,6 +2938,8 @@ async function refreshNote(): Promise<void> {
 async function refreshPlan(): Promise<void> {
   [plan, wx] = await Promise.all([api.ukeplan(), api.weather()]);
   paintToday();
+  paintSaverWeather();
+  if (rest === "drift") { paintSky(); paintSaverDay(); }
   if (sheet?.kind === "day") renderSheet();
 }
 
@@ -2934,6 +3158,102 @@ async function refreshAlarm(): Promise<void> {
   if (changed && sheet?.kind === "clock") renderSheet();
 }
 
+// ── her room light (plan §10; server: roomLight.ts) ─────────────────
+/**
+ * Her own lights. The chip by the clock shows them (the bulb takes their colour, dark when off)
+ * and opens the sheet: on/off, lighter/darker, her moods, colours and whites, Plate (the
+ * colour lights follow the record's cover) and Fest. Asked with every poll, so a switch on the
+ * wall or the HA app shows here within seconds. Lysstyring off: the sheet shows them, locked.
+ */
+let lightView: api.LightView | null = null;
+let lightShape = "";
+/** The cover Plate last sent; a new one is sent once, when the record changes. */
+let plateCover = "";
+
+const COLOURS: [number, number, number][] = [
+  [255, 70, 60], [255, 140, 40], [255, 210, 60], [90, 210, 80], [40, 200, 190], [40, 140, 255], [130, 80, 255], [255, 80, 180],
+];
+const WHITES: { k: number; word: string }[] = [{ k: 2200, word: "Varm" }, { k: 3500, word: "Rolig" }, { k: 5500, word: "Dag" }];
+
+async function refreshLight(): Promise<void> {
+  const v = await api.light();
+  if (v) paintLight(v);
+}
+
+function paintLight(v: api.LightView): void {
+  lightView = v;
+  const chip = document.querySelector<HTMLElement>(".vg-lightchip")!;
+  chip.hidden = !v.lights;
+  chip.dataset.on = String(v.on);
+  chip.style.setProperty("--bulb", v.on ? (v.colour ?? "#ffd27a") : "transparent");
+  chip.setAttribute("aria-label", v.on ? `Lyset: ${v.mode === "fest" ? "fest" : v.mode === "plate" ? "følger platen" : `${v.level} prosent`}` : "Lyset: av");
+  followRecord();
+  const shape = JSON.stringify(v);
+  if (shape !== lightShape) { lightShape = shape; if (sheet?.kind === "light") renderSheet(); }
+}
+
+async function pressLight(p: api.LightPress): Promise<void> {
+  const v = await api.lightPress(p);
+  if (v) paintLight(v);
+}
+
+/** The playing record's cover colour, from the dock's picture (the same sampling as the tint). */
+function coverRgb(): [number, number, number] | null {
+  const img = dock.querySelector<HTMLImageElement>("img.vg-img");
+  const c = img && shown().state !== "idle" ? sample(img) : null;
+  const m = c?.match(/^rgb\((\d+) (\d+) (\d+)\)$/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** Plate: a new record's colour goes to her lights once, when its picture has loaded. */
+function followRecord(): void {
+  if (lightView?.mode !== "plate") { plateCover = ""; return; }
+  const src = dock.querySelector<HTMLImageElement>("img.vg-img")?.src ?? "";
+  if (!src || src === plateCover) return;
+  const rgb = coverRgb();
+  if (!rgb) return; // not loaded yet: the next poll tries again
+  plateCover = src;
+  void api.lightPress({ do: "plate", rgb, follow: true });
+}
+
+function lightBody(): string {
+  const v = lightView;
+  if (!v?.lights) return `<div class="vg-lightset"><p class="vg-lightset__note">Lyset er ikke satt opp.</p></div>`;
+  const locked = !v.control || !v.reachable;
+  const dis = locked ? " disabled" : "";
+  const pips = v.levels.map((l) => `<i class="${v.on && v.level >= l ? "on" : ""}"></i>`).join("");
+  const why = !v.reachable ? "Får ikke kontakt med lyset akkurat nå." : !v.control ? "Lyset er låst nå." : "";
+  const tile = (attrs: string, swatch: string, word: string, pressed = false) =>
+    `<button class="vg-lightset__tile${pressed ? " is-on" : ""}" type="button" data-nav ${attrs} aria-pressed="${pressed}"${dis}>
+      <span class="vg-lightset__sw" style="--sw:${swatch}"></span><span>${esc(word)}</span></button>`;
+  const moods = v.moods.map((m, i) => tile(`data-key="l:m${i}" data-light-mood="${i}"`, m.swatch, m.label)).join("");
+  const colours = v.colourable ? COLOURS.map((c, i) =>
+    `<button class="vg-lightset__dot" type="button" data-nav data-key="l:c${i}" data-light-colour="${c.join(",")}" style="--sw:rgb(${c.join(" ")})" aria-label="Farge ${i + 1}"${dis}></button>`).join("") : "";
+  const whites = WHITES.map((w) => tile(`data-key="l:w${w.k}" data-light-white="${w.k}"`, `rgb(255 ${Math.round(150 + (w.k - 2000) / 4500 * 95)} ${Math.round(60 + (w.k - 2000) / 4500 * 180)})`, w.word)).join("");
+  const special = v.colourable ? [
+    tile(`data-key="l:plate" data-light-plate`, "conic-gradient(from 90deg, #ff9a3c, #ff4fa3, #6a8bff, #39d0b5, #ff9a3c)", "Plate", v.mode === "plate"),
+    v.fest ? tile(`data-key="l:fest" data-light-do="fest"`, "conic-gradient(#ffb03c, #ff4fa3, #9a5bff, #3c9bff, #3cdcae, #ffd23c, #ffb03c)", "Fest", v.mode === "fest") : "",
+  ].join("") : "";
+  return `<div class="vg-lightset">
+    <header class="vg-lightset__head">
+      <span class="vg-lightset__bulb" data-on="${v.on}" style="--bulb:${v.on ? (v.colour ?? "#ffd27a") : "transparent"}">${I.bulb}</span>
+      <div><h2 class="vg-sheet__h">Lyset</h2>${why ? `<p class="vg-lightset__note">${why}</p>` : ""}</div>
+    </header>
+    <div class="vg-lightset__main">
+      <button class="vg-lightset__power" type="button" data-nav data-key="l:power" data-light-do="${v.on ? "off" : "on"}" data-sheet-first aria-pressed="${v.on}"${dis}>
+        ${I.bulb}<span>${v.on ? "Slå av" : "Slå på"}</span></button>
+      <div class="vg-lightset__level" role="group" aria-label="Lysstyrke">
+        <button class="vg-lightset__step" type="button" data-nav data-key="l:down" data-light-do="darker" aria-label="Mørkere"${dis}>−</button>
+        <span class="vg-lightset__pips" aria-hidden="true">${pips}</span>
+        <button class="vg-lightset__step" type="button" data-nav data-key="l:up" data-light-do="brighter" aria-label="Lysere"${dis}>+</button>
+      </div>
+      ${special}
+    </div>
+    ${moods ? `<p class="vg-lightset__q">Stemning</p><div class="vg-lightset__row">${moods}</div>` : ""}
+    <p class="vg-lightset__q">${colours ? "Farge og hvitt" : "Hvitt"}</p><div class="vg-lightset__row">${colours}${whites}</div>
+  </div>`;
+}
+
 function paintAlarmChip(): void {
   const chip = document.querySelector<HTMLElement>(".vg-alarm")!;
   const on = !!alarm?.enabled && alarm.nextRing !== null;
@@ -3118,6 +3438,8 @@ startSilk({
     return bottom > top ? (top + bottom) / 2 : innerHeight * 0.4;
   },
   palette: vg(),
+  // The shop, or the drift's weather window: both cover the whole wall.
+  covered: () => shopOpen() || rest === "drift",
 });
 
 void (async () => {
@@ -3174,6 +3496,7 @@ void (async () => {
   void refreshNote();
   void refreshAlarm();
   setInterval(() => void refreshAlarm(), ALARM_POLL_MS);
+  // Her light is asked with every poll of the music (poll → refreshLight), every 2.5 s.
   void refreshSleep();
   setInterval(() => void refreshSleep(), ALARM_POLL_MS);
   setInterval(() => { if (!document.hidden) void refreshNote(); }, 60_000);

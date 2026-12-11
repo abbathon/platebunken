@@ -33,6 +33,130 @@ the kiosk part needs the owner's go.
   4. `kiosk_audio_buffer_size` stays unset until the latency has been measured.
 - **Rollback (kiosk):** `kiosk_studio: false` and apply `--tags audio,kiosk`: the helper and the
   WirePlumber drop-in are removed. `audio_stack: alsa` undoes the PipeWire switch as before.
+## v0.9.33
+
+Tagged 2026-12-06.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. A mood in her room light can
+  be an HA scene (`scene.turn_on` with the same token; the mood is stored in the existing
+  `light.parent` key).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.32`, `docker compose up -d`. An older image drops a scene mood from
+  her list when it reads it (the other moods stay).
+
+## v0.9.32
+
+Tagged 2026-12-05. Her room light (plan §10, docs/ROOM-LIGHT.md).
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. The parent's light setup is
+  a new `profile_setting` key (`light.parent`), written only from /admin; nothing to migrate.
+- **`.env` keys:** none new. It uses `HA_URL` and `PLATEBUNKEN_HA_TOKEN`, which are already set.
+  Checked 2026-12-05 against HA 2026.11.3: that non-admin token may call `light.turn_on` /
+  `light.turn_off` and subscribe to light state over HA's websocket.
+- **New outbound:** one long-lived websocket from the server to HA (`/api/websocket`), opened
+  only once a wall has lights chosen in /admin. It reconnects with back-off and is never in the
+  play path.
+- **MQTT:** her device gains `Lysstyring`, `Fest tillatt` and `Lys` once she has lights; the
+  bridge subscribes to `platebunken/+/light/set/+`. If the broker ACL for `platebunken/#` is
+  narrowed later, include that topic.
+- **After the deploy:** nothing changes until the owner picks her lights in /admin. Then her
+  wall shows the bulb; try on/off once while someone is in the room.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.31`, `docker compose up -d`. The stored `light.parent` key is
+  ignored by older images.
+
+## v0.9.31
+
+Tagged 2026-12-05.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Her wall's page only (the
+  weather window moves: clouds crossing, birds, a shooting star, a sweeping second hand).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **After the deploy, without a sound:** kiosk 2's page picks it up at its next reload.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.30`, `docker compose up -d`. Nothing is stored differently.
+
+## v0.9.30
+
+Tagged 2026-12-05.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change.
+  - Her wall's page: the screen saver is a weather window with "Hva skjer i dag?", it starts
+    after 5 minutes, and temperatures say °C.
+  - Server: NRK stations get NRK's own channel pictures (`src/server/nrkArt.ts`).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **New on the host, made by the server itself:** a folder `/data/nrk/` (inside the existing
+  data volume) holding a few NRK channel pictures and a small JSON each.
+- **New outbound HTTPS:** `psapi.nrk.no` (channel metadata) and `gfx.nrk.no` (the pictures),
+  at most once a day per channel, the same way the server already calls other public services.
+- **Music Assistant / Home Assistant:** nothing new.
+- **After the deploy, without a sound:**
+  - `GET /api/listen-shelves` with her profile: NRK items carry `brand`.
+  - `/data/nrk/` fills after the first request.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.29`, `docker compose up -d`. Nothing is stored differently.
+  `/data/nrk/` can stay; the old image ignores it.
+
+## v0.9.29
+
+Tagged 2026-12-05.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Her wall's page only (one CSS
+  rule: the listening scene's song words stay hidden unless she asked for them).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant / Home Assistant:** nothing new.
+- **Kiosks:** the touchpad changes in this tag's commits (tap to click, kiosk 2's pointer speed)
+  are already applied to both kiosks by Ansible; nothing to do in the deploy.
+- **After the deploy, without a sound:** kiosk 2's page picks it up at its next reload.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.28`, `docker compose up -d`. Nothing is stored differently.
+
+## v0.9.28
+
+Tagged 2026-12-05.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Her wall's page only (a
+  screen saver in the wall's resting scene). No server code changes.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant / Home Assistant:** nothing new.
+- **After the deploy, without a sound:** kiosk 2's page picks up the new bundle at its next
+  reload. After a minute untouched with nothing playing, her covers drift over a dark room with
+  the time and the weather in a lower corner; a key wakes the wall. 10 minutes untouched, the
+  screen turns off (the kiosk's own setting, 0.9.27).
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.27`, `docker compose up -d`. Nothing is stored differently.
+
+## v0.9.27
+
+Tagged 2026-12-05.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Her wall's page only
+  (Platebutikken draws less; the silk pauses under the shop). No server code changes.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant / Home Assistant:** nothing new.
+- **After the deploy, without a sound:** kiosk 2's page picks up the new bundle at its next
+  reload. Open Platebutikken and flip: the sleeve in front, two or three on each side, and the
+  record's info look as before.
+- **Kiosks (Ansible, already applied to both on 2026-12-05, not part of the image):** the screen
+  now really turns off after `kiosk_screensaver_seconds` (xfce4-power-manager owns DPMS; X's own
+  blank is off). A role run writes the XML for the next login; on a running session xfpm only
+  applies the timer after a value changes (seen on both kiosks).
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.26`, `docker compose up -d`. Nothing is stored differently.
+
+## v0.9.26
+
+Tagged 2026-12-04.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. Server code (the week
+  sensor's ranking, card sets, one HA state word) and her wall's page (a record's story line).
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Music Assistant:** nothing new is asked. Card sets kept from before are filtered on read, so
+  no cache has to be cleared.
+- **Home Assistant:** no new entity or topic. `sensor.<profile>_ukens_musikk`'s `most_played`
+  entries gain `minutes` and are ordered by it; `sensor.<wall>_min_topp_10` reads "Ingen ennå"
+  instead of unknown while her list is empty.
+- **After the deploy, without a sound:**
+  - `GET /api/cards` with her profile: Michael Jackson's set has one Thriller (hers, Thriller 25)
+    and no "Songs From The Motion Picture".
+  - in HA, Ukens musikk's `most_played` has `minutes`, and his list no longer starts with the
+    record pressed most.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.25`, `docker compose up -d`. Nothing is stored differently.
 
 ## v0.9.25
 

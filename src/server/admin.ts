@@ -322,6 +322,17 @@ const ADMIN_HTML = `<!doctype html>
                       display: flex; align-items: center; }
   .mini { display: flex; align-items: center; gap: 11px; padding: 7px 0; border-bottom: 1px solid var(--line); }
   .mini:last-child { border-bottom: 0; }
+  .light-list { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
+  .note .light-list label { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: 14px; font-weight: 400; border-bottom: 1px solid var(--line); }
+  .note .light-list label:last-child { border-bottom: 0; }
+  .note .light-list input { width: auto; padding: 0; margin: 0; accent-color: var(--yes); }
+  .light-list .sub { color: var(--dim); font-size: 12px; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+  .mood-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 2px 0; }
+  .note .mood-row > input, .note .mood-row > select { width: auto; flex: none; }
+  .note .mood-row input[type=text] { width: 10em; }
+  .note .mood-row input[type=number] { width: 5.5em; }
+  .note .mood-row input[type=color] { width: 44px; height: 40px; padding: 3px; }
+  .mood-row .sub { color: var(--dim); font-size: 13px; margin-left: -4px; }
   .mini .art { width: 40px; height: 40px; border-radius: 6px; font-size: 15px; }
   .mini .meta { font-size: 14px; }
   .mini .sub { font-size: 13px; }
@@ -797,6 +808,22 @@ const ADMIN_HTML = `<!doctype html>
       <p class="hint">Hun velger selv på veggen om lyd, lys eller begge vekker henne, og hvilken kanal eller plate. Lyset starter ti minutter før. Slumre gir ni minutter til.</p>
       <p class="plan-status" id="alarm-status" role="status"></p>
     </div>
+    <div class="note" id="light-box" hidden>
+      <label for="light-filter">Lysene på rommet hennes</label>
+      <p class="hint">Hvert lys for seg (aldri en gruppe). Farge går bare til lysene som kan vise farge, lysstyrke til alle.</p>
+      <input id="light-filter" type="search" placeholder="Søk i lysene i Home Assistant" autocomplete="off">
+      <div id="light-list" class="light-list"></div>
+      <label class="check"><input type="checkbox" id="light-control"> Hun kan styre lyset fra veggen (Lysstyring)</label>
+      <label class="check"><input type="checkbox" id="light-fest"> Fest er lov (sakte fargeskifte mens musikken spiller, maks halv styrke)</label>
+      <div class="field-label">Stemninger hun kan velge</div>
+      <div id="light-moods"></div>
+      <div class="note-row">
+        <button class="btn" type="button" id="light-mood-add">Ny stemning</button>
+        <button class="btn yes" type="button" id="light-moods-save">Lagre stemningene</button>
+      </div>
+      <p class="hint">Vekkerklokka styrer ikke lampene selv: lag en automasjon i Home Assistant på «Tilstand» = lyser (attributtene sunrise_start og sunrise_full). Se docs/ROOM-LIGHT.md.</p>
+      <p class="plan-status" id="light-status" role="status"></p>
+    </div>
     <form class="note" id="shelf-box" autocomplete="off" hidden>
       <label for="shelf-q">Hyllene hennes</label>
       <div class="seg" id="shelf-kind" role="group" aria-label="Hylle">
@@ -1039,7 +1066,7 @@ const ADMIN_HTML = `<!doctype html>
     if (tab === "stats") loadStats();
     if (tab === "setup") loadKset();
     // Her voice and her shelves belong to her wall; his Oppsett is the kiosk card alone.
-    if (!herScope()) { $("voice-box").hidden = true; $("shelf-box").hidden = true; }
+    if (!herScope()) { $("voice-box").hidden = true; $("shelf-box").hidden = true; $("light-box").hidden = true; }
     nowFollow();
     if (herScope()) { weekProfile = scope; loadWeek(); }
     // Lazily: most visits are for the queue, and this list is every record he owns.
@@ -3411,6 +3438,117 @@ const ADMIN_HTML = `<!doctype html>
     b.addEventListener("click", function () { saveAlarm({ days: b.getAttribute("data-v") }); });
   });
 
+  /* ── her room light (plan §10; roomLight.ts, store/light.ts) ── */
+  var lightBox = $("light-box"), lightStatus = $("light-status"), lightNow = null;
+  function lightKind(modes) {
+    var c = modes.some(function (m) { return ["rgb", "rgbw", "rgbww", "hs", "xy"].indexOf(m) >= 0; });
+    if (c) return "farge";
+    if (modes.indexOf("color_temp") >= 0) return "hvitt";
+    return modes.length === 1 && modes[0] === "onoff" ? "av/på" : "dimbar";
+  }
+  function paintLightList() {
+    var list = $("light-list"), q = $("light-filter").value.trim().toLowerCase();
+    list.textContent = "";
+    if (!lightNow) return;
+    if (!lightNow.candidates) { list.appendChild(el("p", "empty", "Får ikke kontakt med Home Assistant akkurat nå.")); return; }
+    var mine = lightNow.lights;
+    var rows = lightNow.candidates.slice().sort(function (a, b) {
+      return (mine.indexOf(b.id) >= 0) - (mine.indexOf(a.id) >= 0) || a.name.localeCompare(b.name, "nb");
+    });
+    rows.forEach(function (l) {
+      var on = mine.indexOf(l.id) >= 0;
+      if (q && !on && (l.name + " " + l.id).toLowerCase().indexOf(q) < 0) return;
+      var lab = document.createElement("label");
+      var box = document.createElement("input");
+      box.type = "checkbox"; box.checked = on;
+      box.addEventListener("change", function () {
+        var next = mine.filter(function (x) { return x !== l.id; });
+        if (box.checked) next.push(l.id);
+        saveLight({ lights: next });
+      });
+      lab.appendChild(box);
+      lab.appendChild(document.createTextNode(l.name + (l.available ? "" : " (utilgjengelig)")));
+      lab.appendChild(el("span", "sub", lightKind(l.modes) + " · " + l.id));
+      list.appendChild(lab);
+    });
+  }
+  function rgbHex(c) { return "#" + c.map(function (n) { return ("0" + n.toString(16)).slice(-2); }).join(""); }
+  function hexRgb(h) { return [1, 3, 5].map(function (i) { return parseInt(h.slice(i, i + 2), 16); }); }
+  function moodRow(m) {
+    var row = el("div", "mood-row", "");
+    var label = document.createElement("input"); label.type = "text"; label.maxLength = 20; label.value = m.label; label.setAttribute("aria-label", "Navn");
+    var level = document.createElement("input"); level.type = "number"; level.min = 1; level.max = 100; level.value = m.level; level.setAttribute("aria-label", "Styrke i prosent");
+    var kind = document.createElement("select"); kind.innerHTML = "<option value=farge>Farge</option><option value=hvit>Hvitt</option><option value=scene>Scene i HA</option>"; kind.value = m.scene ? "scene" : m.rgb ? "farge" : "hvit";
+    // A scene from HA: HA sets her lights; the colour is only the tile's on her wall.
+    var scene = document.createElement("select"); scene.setAttribute("aria-label", "Scene i Home Assistant");
+    var known = (lightNow && lightNow.scenes) || [];
+    if (m.scene && !known.some(function (s) { return s.id === m.scene; })) known = [{ id: m.scene, name: m.scene + " (finnes ikke nå)" }].concat(known);
+    known.forEach(function (s) { var o = document.createElement("option"); o.value = s.id; o.textContent = s.name + " · " + s.id; scene.appendChild(o); });
+    if (m.scene) scene.value = m.scene;
+    var colour = document.createElement("input"); colour.type = "color"; colour.value = rgbHex(m.rgb || [255, 160, 80]); colour.setAttribute("aria-label", "Farge");
+    var kelvin = document.createElement("input"); kelvin.type = "number"; kelvin.min = 2000; kelvin.max = 6500; kelvin.step = 100; kelvin.value = m.kelvin || 2700; kelvin.setAttribute("aria-label", "Kelvin");
+    var pct = el("span", "sub", "%");
+    function show() {
+      var k = kind.value;
+      colour.hidden = k === "hvit"; kelvin.hidden = k !== "hvit"; scene.hidden = k !== "scene";
+      level.hidden = pct.hidden = k === "scene";
+      colour.title = k === "scene" ? "Fargen på flisen på veggen hennes" : "";
+    }
+    kind.addEventListener("change", show); show();
+    var del = document.createElement("button"); del.type = "button"; del.className = "btn"; del.textContent = "Fjern";
+    del.addEventListener("click", function () { row.remove(); });
+    [label, level, pct, kind, scene, colour, kelvin, del].forEach(function (x) { row.appendChild(x); });
+    row.read = function () {
+      var f = kind.value === "farge";
+      if (kind.value === "scene") return { label: label.value.trim(), level: 100, rgb: hexRgb(colour.value), kelvin: null, scene: scene.value || null };
+      return { label: label.value.trim(), level: Math.round(Number(level.value)), rgb: f ? hexRgb(colour.value) : null, kelvin: f ? null : Math.round(Number(kelvin.value)) };
+    };
+    return row;
+  }
+  function paintLight(out) {
+    lightNow = Object.assign({}, lightNow || {}, out);
+    lightBox.hidden = false;
+    $("light-control").checked = lightNow.control;
+    $("light-fest").checked = lightNow.fest;
+    var moods = $("light-moods"); moods.textContent = "";
+    lightNow.moods.forEach(function (m) { moods.appendChild(moodRow(m)); });
+    paintLightList();
+    lightStatus.textContent = lightNow.lights.length ? lightNow.lights.length + " lys valgt." : "Ingen lys valgt: veggen viser ikke lyset.";
+  }
+  function loadLight() {
+    if (!weekProfile) return;
+    lightNow = null;
+    getJSON("/api/review/light?profile=" + encodeURIComponent(weekProfile)).then(paintLight).catch(function () { lightBox.hidden = true; });
+  }
+  function saveLight(patch) {
+    if (!weekProfile) return;
+    lightStatus.textContent = "Lagrer …";
+    fetch("/api/review/light?profile=" + encodeURIComponent(weekProfile), {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch),
+    }).then(function (r) {
+      return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (out) {
+        if (!r.ok) throw new Error(out.error || "HTTP " + r.status);
+        paintLight(out);
+      });
+    }).catch(function (e) { lightStatus.textContent = sayError("Ikke lagret. ", e.message); });
+  }
+  $("light-filter").addEventListener("input", paintLightList);
+  $("light-control").addEventListener("change", function () { saveLight({ control: $("light-control").checked }); });
+  $("light-fest").addEventListener("change", function () { saveLight({ fest: $("light-fest").checked }); });
+  $("light-mood-add").addEventListener("click", function () {
+    if ($("light-moods").children.length >= 8) { lightStatus.textContent = "Høyst åtte stemninger."; return; }
+    $("light-moods").appendChild(moodRow({ label: "", level: 50, rgb: [255, 160, 80], kelvin: null }));
+  });
+  $("light-moods-save").addEventListener("click", function () {
+    var moods = Array.prototype.map.call($("light-moods").children, function (r) { return r.read(); });
+    var bad = moods.filter(function (m) {
+      if (m.scene !== undefined) return !m.label || !m.scene;
+      return !m.label || !(m.level >= 1 && m.level <= 100) || (m.kelvin !== null && !(m.kelvin >= 2000 && m.kelvin <= 6500));
+    });
+    if (bad.length) { lightStatus.textContent = "Hver stemning trenger et navn, styrke 1–100 og hvitt mellom 2000 og 6500 K, eller en scene."; return; }
+    saveLight({ moods: moods });
+  });
+
   function loadVoice() {
     if (!weekProfile) return;
     getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(function (out) { voicePick.textContent = ""; voiceAll.checked = false; paintVoice(out); paintSettingsShown(); }).catch(function () { voiceBox.hidden = true; paintSettingsShown(); });
@@ -3449,6 +3587,7 @@ const ADMIN_HTML = `<!doctype html>
     loadPlan();
     loadVoice();
     loadAlarm();
+    loadLight();
     shelfResults.textContent = ""; shelfStatus.textContent = ""; $("shelf-hits-h").hidden = true;
     loadShelves();
     var seq = ++weekSeq;

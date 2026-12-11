@@ -15,6 +15,16 @@
  *   sensor  Neste vekking   a timestamp, unknown when off
  *   event   Vekking         ringing / snoozed / stopped, for HA automations (room lights)
  *
+ * The phase sensor carries the wall's sunrise as attributes (`sunrise_start`, `sunrise_full`,
+ * ISO times, null when no sunrise runs), so an HA automation can ramp her lamps in step with
+ * the wall (plan §10: "a combo, HA manages it").
+ *
+ * A wall with room lights (store/light.ts) also gets:
+ *
+ *   switch  Lysstyring      she may change her lights     → light/set/control  ON | OFF
+ *   switch  Fest tillatt    the Fest tile may run         → light/set/fest     ON | OFF
+ *   event   Lys             what she pressed (on, off, brighter, darker, mood, colour, white, plate, fest)
+ *
  * The state is one retained JSON message per profile (`platebunken/<id>/alarm/state`),
  * published when it changes. HA writes go through the same store and validation as /admin,
  * so HA can never set what /admin could not. The device's name is the profile's label from
@@ -27,7 +37,9 @@
  * or HA is up (§6). Off unless MQTT_HOST is set.
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { AlarmDays, AlarmPhase } from "../alarm/alarm.ts";
+import { LIGHT_LEAD_MS, type AlarmDays, type AlarmPhase } from "../alarm/alarm.ts";
+import { lightParent, setLightParent } from "../store/light.ts";
+import type { RoomLight } from "./roomLight.ts";
 import { RING_MINUTES, alarmParent, setAlarmParent, type AlarmParent } from "../alarm/store.ts";
 import { reviewCounts } from "../store/crate.ts";
 import { listProfiles, type Profile } from "../store/profiles.ts";
@@ -79,7 +91,10 @@ export const hasSleepTimer = (p: Pick<Profile, "gate" | "text" | "search">): boo
  * The device-based discovery payload for one profile (HA docs: `dev`, `o` and `cmps` are required).
  * `sleep`: this profile's kiosk has the sleep timer.
  */
-export function discoveryPayload(profile: { id: string; label: string }, version: string, opts: { sleep?: boolean; lists?: boolean; radio?: readonly string[] | null } = {}): Record<string, unknown> {
+export const LIGHT_EVENTS = ["on", "off", "brighter", "darker", "mood", "colour", "white", "plate", "fest"] as const;
+const lightBase = (profileId: string) => `platebunken/${profileId}/light`;
+
+export function discoveryPayload(profile: { id: string; label: string }, version: string, opts: { sleep?: boolean; lists?: boolean; radio?: readonly string[] | null; light?: boolean } = {}): Record<string, unknown> {
   const id = objectId(profile.id);
   const b = base(profile.id);
   const state = `${b}/state`;
@@ -99,11 +114,26 @@ export function discoveryPayload(profile: { id: string; label: string }, version
       }),
       c("snooze", "button", "Slumre", { command_topic: `${b}/set/snooze`, icon: "mdi:alarm-snooze" }),
       c("stop", "button", "Stopp", { command_topic: `${b}/set/stop`, icon: "mdi:alarm-off" }),
-      c("phase", "sensor", "Tilstand", { state_topic: state, value_template: "{{ value_json.phase }}", device_class: "enum", options: PHASES }),
+      c("phase", "sensor", "Tilstand", {
+        state_topic: state, value_template: "{{ value_json.phase }}", device_class: "enum", options: PHASES,
+        json_attributes_topic: state,
+        json_attributes_template: "{{ {'sunrise_start': value_json.sunrise_start, 'sunrise_full': value_json.sunrise_full} | tojson }}",
+      }),
       c("next", "sensor", "Neste vekking", { state_topic: state, value_template: "{{ value_json.next or None }}", device_class: "timestamp" }),
       c("event", "event", "Vekking", { state_topic: `${b}/event`, event_types: [...EVENTS] }),
       ...profileComponents(id, profile.id, { sleep: opts.sleep === true, lists: opts.lists === true }),
       ...(opts.radio ? [radioComponent(id, profile.id, opts.radio)] : []),
+      ...(opts.light ? [
+        c("light_control", "switch", "Lysstyring", {
+          state_topic: `${lightBase(profile.id)}/state`, value_template: "{{ value_json.control }}",
+          command_topic: `${lightBase(profile.id)}/set/control`, icon: "mdi:lightbulb-on-outline",
+        }),
+        c("light_fest", "switch", "Fest tillatt", {
+          state_topic: `${lightBase(profile.id)}/state`, value_template: "{{ value_json.fest }}",
+          command_topic: `${lightBase(profile.id)}/set/fest`, icon: "mdi:party-popper",
+        }),
+        c("light_event", "event", "Lys", { state_topic: `${lightBase(profile.id)}/event`, event_types: [...LIGHT_EVENTS] }),
+      ] : []),
     ]),
   };
 }
@@ -149,7 +179,22 @@ export function statePayload(parent: AlarmParent, view: AlarmView): string {
     minutes: parent.maxRingMinutes,
     phase: view.phase,
     next: view.nextRing === null ? null : new Date(view.nextRing).toISOString(),
+    sunrise_start: view.lightFullAt === null ? null : new Date(view.lightFullAt - LIGHT_LEAD_MS).toISOString(),
+    sunrise_full: view.lightFullAt === null ? null : new Date(view.lightFullAt).toISOString(),
   });
+}
+
+/** The retained state of a wall's light switches. */
+export function lightStatePayload(p: { control: boolean; fest: boolean }): string {
+  return JSON.stringify({ control: p.control ? "ON" : "OFF", fest: p.fest ? "ON" : "OFF" });
+}
+
+/** What a message on `platebunken/<id>/light/set/<control|fest>` asks for, or null. */
+export function parseLightCommand(topic: string, payload: string): { profileId: string; patch: { control?: boolean; fest?: boolean } } | null {
+  const m = /^platebunken\/([^/]+)\/light\/set\/(control|fest)$/.exec(topic);
+  const v = payload.trim();
+  if (!m || (v !== "ON" && v !== "OFF")) return null;
+  return { profileId: m[1], patch: { [m[2]]: v === "ON" } };
 }
 
 export type Command =
@@ -203,6 +248,8 @@ export interface HaHouse {
    * at most once a minute). Absent: no Radio entity.
    */
   radio?: { room: RadioRoom; stations(profileId: string, uris: readonly string[]): ListenItem[] | null };
+  /** Her room light (roomLight.ts). Absent: no light entities. */
+  light?: RoomLight;
 }
 
 /** How often "Ukens musikk" is worked out again per profile. */
@@ -308,7 +355,9 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     const all = profiles();
     for (const p of all) {
       const radio = radioFor(p);
-      put(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version, { sleep: hasSleepTimer(p), lists: hasSleepTimer(p) && !!house.walls, radio })));
+      const lit = !!house.light && lightParent(db, p.id).lights.length > 0;
+      put(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version, { sleep: hasSleepTimer(p), lists: hasSleepTimer(p) && !!house.walls, radio, light: lit })));
+      if (lit) put(`${lightBase(p.id)}/state`, lightStatePayload(lightParent(db, p.id)));
     }
     put(healthConfig, JSON.stringify(healthDiscoveryPayload(version)));
     for (const p of all) {
@@ -355,10 +404,20 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     sync();
   }
 
+  /** Lysstyring or Fest tillatt from HA: the same store /admin writes. */
+  function lightCommand(topic: string, payload: string): void {
+    const c = parseLightCommand(topic, payload);
+    if (!c || !house.light || !profiles().some((p) => p.id === c.profileId) || !lightParent(db, c.profileId).lights.length) return log(`ignored ${topic}`);
+    setLightParent(db, c.profileId, c.patch);
+    house.light.refresh();
+    void house.light.tick();
+    sync();
+  }
+
   const mqtt: MqttClient = connectMqtt({
     host: cfg.host, port: cfg.port, username: cfg.username || undefined, password: cfg.password || undefined,
     clientId: "platebunken-server", statusTopic: STATUS_TOPIC,
-    subscriptions: ["platebunken/+/alarm/set/+", "platebunken/+/sleep/set/+", "platebunken/+/radio/set", HA_STATUS],
+    subscriptions: ["platebunken/+/alarm/set/+", "platebunken/+/sleep/set/+", "platebunken/+/radio/set", "platebunken/+/light/set/+", HA_STATUS],
     onConnect: announce,
     onMessage(topic, payload) {
       // HA's birth message: it restarted and wants the devices again. A random pause, as its docs ask.
@@ -369,8 +428,11 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
       if (topicMatches("platebunken/+/alarm/set/+", topic)) void command(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
       else if (topicMatches("platebunken/+/sleep/set/+", topic)) void sleepCommand(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
       else if (topicMatches("platebunken/+/radio/set", topic)) void radioCommand(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
+      else if (topicMatches("platebunken/+/light/set/+", topic)) { try { lightCommand(topic, payload); } catch (e) { log(`${topic}: ${(e as Error).message}`); } }
     },
   });
+
+  house.light?.onEvent((pid, name) => mqtt.publish(`${lightBase(pid)}/event`, JSON.stringify({ event_type: name }), false));
 
   alarm.onEvent((pid, name) => {
     mqtt.publish(`${base(pid)}/event`, JSON.stringify({ event_type: name }), false);

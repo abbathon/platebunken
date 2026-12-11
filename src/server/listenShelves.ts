@@ -22,6 +22,7 @@ import type { MediaMetadata } from "../ma/types.ts";
 import { coverProxyId } from "../ma/images.ts";
 import { coverPath } from "../ma/images.ts";
 import type { ShelfKind } from "../store/shelves.ts";
+import type { Brand } from "./nrkArt.ts";
 
 /** The fields this file reads from MA's Radio, Podcast, PodcastEpisode and Audiobook models. */
 interface MaItem {
@@ -53,6 +54,8 @@ export interface ListenItem {
   /** Seconds. null when MA does not know, or for a live station. */
   duration: number | null;
   cover: { sm: string; lg: string } | null;
+  /** NRK's own picture and the station's short name, for an NRK station (nrkArt.ts). Added by the route. */
+  brand?: Brand;
 }
 
 export interface ListenShelves {

@@ -1,7 +1,7 @@
 /**
  * "Ukens musikk" (0.9.25): a profile's week of music for the parent's Home Assistant dashboard.
  * The sensor's state is how many records were played this week; its attributes say which were
- * played most, what she took home, which cards are new, her number 1 and how long was heard.
+ * heard longest, what she took home, which cards are new, her number 1 and how long was heard.
  *
  * The week is the ISO week in Oslo: Monday 00:00 to the next Monday 00:00, Oslo's wall time,
  * whatever the server's TZ and across the clock changes. Computed from the store only (the
@@ -18,6 +18,7 @@ import { tracks as storedTracks } from "../store/crate.ts";
 import { foundOnWall } from "../store/found.ts";
 import { profileSettings, setProfileSettings, type Profile } from "../store/profiles.ts";
 import { top10 } from "../store/top10.ts";
+import { sameUri } from "../ma/position.ts";
 import { kindOf } from "./albumKind.ts";
 import { cardsFor } from "./cards.ts";
 
@@ -57,9 +58,10 @@ export interface WeekSummary {
   week: string;
   /** Records played (each once), the sensor's state. */
   count: number;
-  /** Plays, every press. */
+  /** Presses, every one: a five-year-old can press a record twenty times in a minute. */
   plays: number;
-  most_played: { title: string; artist: string; plays: number }[];
+  /** The records heard longest (minutes from the listen log), presses breaking a tie. */
+  most_played: { title: string; artist: string; minutes: number; plays: number }[];
   /** Minutes heard, from the listen log. */
   listening_minutes: number;
   /** Walls only. */
@@ -74,18 +76,27 @@ export interface WeekSummary {
 export function summarize(db: DatabaseSync, profile: Profile, range: { week: string; start: number; end: number }, wall: boolean): WeekSummary {
   const from = new Date(range.start).toISOString(), to = new Date(range.end).toISOString();
   const rows = db.prepare(
-    `SELECT a.title, a.artist, COUNT(*) AS plays, MAX(p.played_at) AS last FROM play p JOIN album a ON a.uri = p.uri
+    `SELECT p.uri, a.title, a.artist, COUNT(*) AS plays, MAX(p.played_at) AS last FROM play p JOIN album a ON a.uri = p.uri
       WHERE p.profile_id = ? AND p.played_at >= ? AND p.played_at < ?
-      GROUP BY p.uri ORDER BY plays DESC, last DESC`,
-  ).all(profile.id, from, to) as { title: string; artist: string; plays: number }[];
+      GROUP BY p.uri`,
+  ).all(profile.id, from, to) as { uri: string; title: string; artist: string; plays: number; last: string }[];
+  const heardBy = db.prepare(
+    `SELECT album_uri AS uri, SUM(heard_sec) AS s FROM listen
+      WHERE profile_id = ? AND started_at >= ? AND started_at < ? AND album_uri IS NOT NULL GROUP BY album_uri`,
+  ).all(profile.id, from, to) as { uri: string; s: number }[];
+  // The listen log keeps Music Assistant's instance uri, the store may keep the domain one.
+  const secs = (uri: string) => heardBy.reduce((n, h) => n + (sameUri(h.uri, uri) ? Number(h.s) : 0), 0);
+  const ranked = rows
+    .map((r) => ({ ...r, sec: secs(r.uri), plays: Number(r.plays) }))
+    .sort((a, b) => b.sec - a.sec || b.plays - a.plays || b.last.localeCompare(a.last));
   const heard = db.prepare(
     `SELECT COALESCE(SUM(heard_sec), 0) AS s FROM listen WHERE profile_id = ? AND started_at >= ? AND started_at < ?`,
   ).get(profile.id, from, to) as { s: number };
   const out: WeekSummary = {
     week: range.week,
-    count: rows.length,
-    plays: rows.reduce((n, r) => n + Number(r.plays), 0),
-    most_played: rows.slice(0, MOST_PLAYED).map((r) => ({ title: short(r.title), artist: short(r.artist), plays: Number(r.plays) })),
+    count: ranked.length,
+    plays: ranked.reduce((n, r) => n + r.plays, 0),
+    most_played: ranked.slice(0, MOST_PLAYED).map((r) => ({ title: short(r.title), artist: short(r.artist), minutes: Math.round(r.sec / 60), plays: r.plays })),
     listening_minutes: Math.round(Number(heard.s) / 60),
   };
   if (!wall) return out;
