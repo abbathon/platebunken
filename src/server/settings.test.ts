@@ -72,3 +72,11 @@ test("a bad stored microphone or knob encoding falls back to the defaults", () =
   setSettings(db, { studioMic: "mic\u0000<script>" });
   assert.equal(load(db).studioMic, "mic<script>", "control characters go; the page escapes the rest");
 });
+
+test("studioMix: whole steps from -2 to +2, anything else is 0", async () => {
+  const db = openStore(":memory:");
+  assert.equal(load(db).studioMix, 0);
+  assert.equal(save(db, { studioMix: 2 }).studioMix, 2);
+  assert.equal(save(db, { studioMix: -2 }).studioMix, -2);
+  for (const bad of [3, -3, 1.5, "1", null]) assert.equal(save(db, { studioMix: bad }).studioMix, 0, String(bad));
+});

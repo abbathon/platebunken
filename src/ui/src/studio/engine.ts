@@ -41,21 +41,27 @@ const INST_LEVEL = 0.7;
 
 /**
  * How many dB below full Music Assistant's volume 1 (of 100) is, as the record hears it:
- * squeezelite under PipeWire does MA's volume itself, on a decibel scale. Approximate, and
- * tuned by ear on the kiosk against a record; the point is that the pads and the record move
- * together.
+ * squeezelite under PipeWire does MA's volume itself, on a decibel scale. Approximate: 50 made
+ * the pads too quiet on kiosk-1 (2026-12-11), and the mix on the studio screen corrects the rest
+ * by ear. The point is that the pads and the record move together.
  */
-export const VOLUME_RANGE_DB = 50;
+export const VOLUME_RANGE_DB = 30;
+/** One step of the studio screen's mix (settings `studioMix`, -2 … +2). */
+export const MIX_STEP_DB = 6;
+
+const dbGain = (db: number) => Math.pow(10, db / 20);
 
 /**
  * The studio's output gain for the speaker's volume (0..1 of Music Assistant's 0..100), so a
- * pad is as loud as the record at the same volume, and his volume ceiling holds for the pads
- * too (owner, 2026-12-11: the pads were far louder than the record). 0 is silent.
+ * pad is as loud as the record at the same volume and moves with it (owner, 2026-12-11: the
+ * pads were far louder than the record). `mix` (steps) moves the pads against the record; the
+ * result is never above what the record gets at `ceiling` (0..1), so his ceiling holds for the
+ * pads too. 0 is silent.
  */
-export function volumeGain(level: number): number {
+export function volumeGain(level: number, mix = 0, ceiling = 1): number {
   if (!(level > 0)) return 0;
-  const l = Math.min(1, level);
-  return Math.pow(10, (-VOLUME_RANGE_DB * (1 - l)) / 20);
+  const at = (l: number) => dbGain(-VOLUME_RANGE_DB * (1 - Math.min(1, l)));
+  return Math.min(at(level) * dbGain(mix * MIX_STEP_DB), at(ceiling > 0 ? ceiling : 1));
 }
 const ECHO_S = 0.28;
 
@@ -136,9 +142,9 @@ export class StudioEngine {
 
     for (let i = 0; i < KNOBS.length; i++) this.#applyKnob(i);
   }
-  /** The speaker's volume, 0..1 of Music Assistant's 0..100 (volumeGain). */
-  setVolume(level: number): void {
-    this.#out.gain.setTargetAtTime(volumeGain(level), this.ctx.currentTime, 0.05);
+  /** The speaker's volume and ceiling, 0..1 of Music Assistant's 0..100, and the mix (volumeGain). */
+  setVolume(level: number, mix = 0, ceiling = 1): void {
+    this.#out.gain.setTargetAtTime(volumeGain(level, mix, ceiling), this.ctx.currentTime, 0.05);
   }
 
 

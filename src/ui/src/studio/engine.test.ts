@@ -68,12 +68,18 @@ test("a track stopped while he holds a chord lets go of the track's keys only", 
   assert.equal(engine.held, true);
 });
 
-test("the studio's volume follows the speaker's: silent at 0, full at 100, 25 dB down at 50", async () => {
-  const { volumeGain } = await import("./engine.ts");
+test("the studio's volume follows the speaker's, moves with the mix, and never passes the ceiling", async () => {
+  const { volumeGain, VOLUME_RANGE_DB, MIX_STEP_DB } = await import("./engine.ts");
+  const db = (g: number) => 20 * Math.log10(g);
   assert.equal(volumeGain(0), 0);
   assert.equal(volumeGain(-1), 0);
   assert.equal(volumeGain(1), 1);
-  assert.equal(volumeGain(2), 1);
-  assert.ok(Math.abs(20 * Math.log10(volumeGain(0.5)) + 25) < 1e-9);
+  assert.ok(Math.abs(db(volumeGain(0.5)) + VOLUME_RANGE_DB / 2) < 1e-9);
   assert.ok(volumeGain(0.15) < volumeGain(0.5), "louder as it goes up");
+  // The mix: a step is MIX_STEP_DB, either way.
+  assert.ok(Math.abs(db(volumeGain(0.2, 1, 0.5)) - db(volumeGain(0.2, 0, 0.5)) - MIX_STEP_DB) < 1e-9);
+  assert.ok(Math.abs(db(volumeGain(0.2, -2, 0.5)) - db(volumeGain(0.2, 0, 0.5)) + 2 * MIX_STEP_DB) < 1e-9);
+  // Never above the record at his ceiling, however the mix is set.
+  assert.equal(volumeGain(0.5, 2, 0.5), volumeGain(0.5, 0, 0.5));
+  assert.ok(volumeGain(0.45, 2, 0.5) <= volumeGain(0.5, 0, 0.5));
 });

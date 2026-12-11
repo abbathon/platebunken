@@ -44,6 +44,8 @@ export interface StudioScreenOptions {
   onCover: () => void;
   /** A key on the screen's keyboard pressed or let go. */
   onKey?: (note: number, on: boolean) => void;
+  /** The mix was tapped: the pads against the record, -2 … +2 (settings `studioMix`). */
+  onMix?: (step: number) => void;
   /** The making-music keys (maker.ts). Missing until the maker has loaded. */
   onMake?: {
     chop(): Promise<boolean>;
@@ -87,6 +89,8 @@ export interface StudioScreen {
   stage(el: HTMLElement | null): void;
   bloom(): void;
   setBank(b: Bank): void;
+  /** Draw the mix, -2 … +2. */
+  mix(step: number): void;
 }
 
 // ── drawings ──────────────────────────────────────────────────────
@@ -213,14 +217,42 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
 
   // Knobs: turned on the JP-1, mirrored here. Never turned by a finger.
   const knobsM = h("section", "sm sm-knobs");
-  knobsM.setAttribute("aria-hidden", "true");
+  const knobRow = h("span", "knobrow");
+  knobRow.setAttribute("aria-hidden", "true");
+  knobsM.append(knobRow);
   // Only the knobs that do something; the JP-1's others have no job yet, so they are not drawn.
   const knobs = KNOBS.filter((k) => !k.name.startsWith("spare")).map((_, i) => {
     const k = h("span", "knob", KNOB);
     k.dataset.tone = knobTone(i);
-    knobsM.append(k);
+    knobRow.append(k);
     return k;
   });
+
+  // The mix (owner, 2026-12-11): the record at one end, a pad at the other, five steps between,
+  // lit up to the one chosen. Tapped, it moves the pads against the record; his volume buttons
+  // still turn both, and his ceiling holds.
+  const mixEl = h("div", "mix");
+  mixEl.setAttribute("role", "radiogroup");
+  mixEl.setAttribute("aria-label", "Padene mot platen");
+  mixEl.append(h("span", "mix__end mix__end--rec", DISC));
+  const mixBtns = [-2, -1, 0, 1, 2].map((step, i) => {
+    const b = h("button", "mix__step", "<i></i>");
+    b.type = "button";
+    b.style.setProperty("--i", String(i));
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-label", ["Padene mye lavere", "Padene lavere", "Like høyt", "Padene høyere", "Padene mye høyere"][i]);
+    onPress(b, () => o.onMix?.(step));
+    mixEl.append(b);
+    return b;
+  });
+  mixEl.append(h("span", "mix__end mix__end--pad", svg("0 0 64 64", `<rect x="8" y="8" width="48" height="48" rx="12"/>`)));
+  knobsM.append(mixEl);
+  const paintMix = (step: number) => mixBtns.forEach((b, i) => {
+    const s = i - 2;
+    b.toggleAttribute("data-on", s <= step);
+    b.setAttribute("aria-checked", s === step ? "true" : "false");
+  });
+  paintMix(0);
 
   // Pads and the bank buttons. The bank's shape and colour are both on every pad.
   const padsM = h("section", "sm sm-pads");
@@ -628,5 +660,6 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
       S.setBank(b);
       paintBank();
     },
+    mix: paintMix,
   };
 }
