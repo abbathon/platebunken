@@ -6,6 +6,25 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.40
+
+Tagged 2026-12-11. The owner said go for this release, its migration and keeping clips on the
+server (2026-12-11). **v0.9.39 is the same code, tagged without these notes and with
+package.json still at 0.9.38: never deploy v0.9.39.**
+
+- **Routine: no** — schema migration **v10** (one additive table, `studio_clip`). No compose or
+  `.env` change.
+- **What it stores:** his clips — a few seconds each of the record's own audio from the kiosk's
+  tape, mono s16, at most 12 (about 0.7 MB each, so under 10 MB). Never shared or put in the
+  crate; served only to his kiosk; the parent clears them in /admin. Backups contain them.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** yes, v10.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.38`, `docker compose up -d`. 0.9.38 runs on a v10 store and
+  ignores the table (migrations it does not know are left alone).
+
+## v0.9.39
+
+Not deployed: see v0.9.40.
+
 ## v0.9.38
 
 Tagged 2026-12-11.
