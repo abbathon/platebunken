@@ -163,6 +163,7 @@ export class ScreenState {
       return { kind: "key", key: i, velocity: e.velocity };
     }
     if (e.kind !== "knob" || e.index < 0 || e.index >= this.knobs.length) return null;
+    if (e.bank === 1 && e.index === 0) return null;   // the mix knob (mixFromKnob), not an effect
     this.knobs[e.index] = knobStep(this.knobs[e.index], e);
     this.knob[e.index] = 1;
     return null;
@@ -232,11 +233,17 @@ export const MAX_BURSTS = 30;
 /**
  * The JP-1's transport keys (studio/midi.ts: 0 ‹, 1 ›, 2 ▶, 3 ■, 4 ●) work the studio's own
  * machine, only while it is on screen and no game runs: ▶ starts the loop, ■ ends a recording
- * and then the loop, ● records (again: stops). ‹ and › have nothing yet.
+ * and then the loop, ● records (again: stops). › (the next kit) is main.ts's, through
+ * studio/index.ts `nextStudioKit`; ‹ has nothing yet.
  */
 export function studioKey(index: number, m: { view(): { looping: boolean; recording: boolean }; toggleLoop(): void; toggleRecord(): void }): void {
   const v = m.view();
   if (index === 2 && !v.looping) m.toggleLoop();
   else if (index === 3) { if (v.recording) m.toggleRecord(); else if (v.looping) m.toggleLoop(); }
   else if (index === 4) m.toggleRecord();
+}
+
+/** KNOB BANK 2's first knob as the mix, -2 … +2 (settings `studioMix`), from its 0..1 position. */
+export function mixFromKnob(value: number): number {
+  return Math.max(-2, Math.min(2, Math.round(value * 4) - 2));
 }

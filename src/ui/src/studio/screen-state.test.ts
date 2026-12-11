@@ -196,3 +196,8 @@ test("the transport keys: ▶ starts the loop, ■ ends a recording and then the
   studioKey(0, m(true, true)); studioKey(1, m(true, true));             // ‹ › have nothing yet
   assert.deepEqual(calls, ["loop", "record", "loop", "record"]);
 });
+
+test("KNOB BANK 2's first knob is the mix: five steps across its turn", async () => {
+  const { mixFromKnob } = await import("./screen-state.ts");
+  assert.deepEqual([0, 0.2, 0.5, 0.8, 1].map(mixFromKnob), [-2, -1, 0, 1, 2]);
+});

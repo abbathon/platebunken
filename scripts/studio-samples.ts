@@ -59,7 +59,41 @@ const piano: Item[] = ["C2", "G2", "C3", "G3", "C4", "G4", "C5", "G5", "C6"].map
   credit: `VCSL Upright Piano (Yamaha) Upright1_Sus_${n}_vl2 (CC0)`,
 }));
 
-const all = [...drums, ...fun, ...marimba, ...piano];
+/** More kits, one per press of the JP-1's › key (owner, 2026-12-11). Sonic Pi names, pad order. */
+const pi = (dir: string, names: string[]): Item[] => names.map((n) => ({
+  file: `${dir}/${n}.flac`, url: `${PI}${n}.flac`, credit: `Sonic Pi \`${n}\` (CC0)`,
+}));
+export const ELEKTRO = [
+  "bd_808", "elec_snare", "hat_tap", "hat_zap", "elec_hi_snare", "elec_fuzz_tom", "elec_hollow_kick", "elec_lo_snare",
+  "bd_boom", "elec_cymbal", "elec_blip", "elec_ping", "elec_tick", "elec_pop", "elec_twip", "elec_bell",
+];
+export const TABLA = [
+  "tabla_ghe1", "tabla_na", "tabla_tas1", "tabla_ke1", "tabla_ghe4", "tabla_te1", "tabla_tun1", "tabla_re",
+  "tabla_ghe6", "tabla_na_o", "tabla_tas2", "tabla_ke2", "tabla_dhec", "tabla_te_ne", "tabla_tun3", "tabla_na_s",
+];
+export const ROBOTS = [
+  "mehackit_robot1", "mehackit_robot2", "mehackit_robot3", "mehackit_robot4", "mehackit_robot5", "mehackit_robot6",
+  "mehackit_robot7", "mehackit_phone1", "mehackit_phone2", "mehackit_phone3", "mehackit_phone4", "vinyl_scratch",
+  "vinyl_rewind", "vinyl_backspin", "misc_burp", "glitch_robot1",
+];
+const elektro = pi("elektro", ELEKTRO), tabla = pi("tabla", TABLA), robots = pi("robots", ROBOTS);
+
+const kalimba: Item[] = ([
+  ["B2", "B2_k8"], ["C#3", "C#3_k7"], ["D#3", "D#3_k6"], ["F#3", "F#3_k5"], ["G#3", "G#3_k4"], ["B3", "B3_k3"],
+  ["C#4", "C#4_k2"], ["D#4", "D#4_k13"], ["F#4", "F#4_k14"], ["A4", "A4_k1"], ["B4", "B4_k15"],
+] as const).map(([n, f]) => ({
+  file: `kalimba/${n.replace("#", "s")}.ogg`,
+  url: `${VCSL}Plucked%20Idiophones/Kalimba,%20Kenya/Mbira6_Normal_MainSpirit_${encodeURIComponent(f)}_vl3_rr2.ogg`,
+  credit: `VCSL Kalimba (Kenya) Mbira6_Normal_MainSpirit_${f}_vl3 (CC0)`,
+}));
+
+const glock: Item[] = ["G4", "C5", "G5", "C6", "G6", "C7"].map((n) => ({
+  file: `glockenspiel/${n}.ogg`,
+  url: `${VCSL}Struck%20Idiophones/Glockenspiel/glock_medium_${n}_01.ogg`,
+  credit: `VCSL Glockenspiel glock_medium_${n} (CC0)`,
+}));
+
+const all = [...drums, ...fun, ...marimba, ...piano, ...elektro, ...tabla, ...robots, ...kalimba, ...glock];
 let bytes = 0;
 for (const it of all) {
   const res = await fetch(it.url);

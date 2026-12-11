@@ -169,7 +169,7 @@ export function toBands(bins: Uint8Array, sampleRate: number, out: Float32Array)
  */
 export class BankSlots<K> {
   readonly #kits: [K, K, K];
-  #chop = false;
+  #chop: K | null = null;
 
   constructor(kits: readonly [K, K, K]) {
     this.#kits = [...kits] as [K, K, K];
@@ -177,17 +177,32 @@ export class BankSlots<K> {
 
   get(bank: 0 | 1 | 2): K { return this.#kits[bank]; }
 
-  get hasChop(): boolean { return this.#chop; }
+  get hasChop(): boolean { return this.#chop !== null; }
+
+  /** His chop, while there is one. */
+  get chop(): K | null { return this.#chop; }
 
   /** A bank's samples, arrived. Bank 2's are ignored once a chop is on it. */
   setSamples(bank: 0 | 1 | 2, kit: K): void {
-    if (bank === 1 && this.#chop) return;
+    if (bank === 1 && this.#chop !== null) return;
     this.#kits[bank] = kit;
   }
 
   /** His chop, on bank 2, for good. */
   setChop(kit: K): void {
     this.#kits[1] = kit;
-    this.#chop = true;
+    this.#chop = kit;
   }
+
+  /** A kit chosen with › (cycleKit): it plays from the next hit, chop or not. */
+  select(bank: 0 | 1 | 2, kit: K): void {
+    this.#kits[bank] = kit;
+  }
+}
+
+/** The kit after `current` among `options`, wrapping round; the first when `current` is none of them. */
+export function cycleKit<K>(options: readonly K[], current: K): { kit: K; at: number } | null {
+  if (!options.length) return null;
+  const at = (options.indexOf(current) + 1) % options.length;
+  return { kit: options[at], at };
 }

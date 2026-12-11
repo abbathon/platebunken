@@ -162,6 +162,23 @@ the guesses above wherever they differ; `src/ui/src/studio/midi.ts` `PAD_MAP` fo
 - **Chromium in kiosk mode** hides the Web MIDI permission prompt, so a page using Web MIDI there
   waits for ever; the studio does not use Web MIDI (the helper reads ALSA).
 
+## 9. Christmas Eve checklist (the pad's own settings)
+
+He will find SHIFT. Before the pad is his, put it in a known state:
+1. **NOTE REPEAT off** (its key is dark). It was on when it arrived.
+2. **Aftertouch on** (SHIFT + PAD 13, "ATOUCH SW"): the studio's "wah" needs it.
+3. **Velocity curve 1** (SHIFT + PAD 9) and FULL LEVEL / 16 LEVEL off, so the studio's own curve
+   (`velocityFull`) is the only one.
+4. **PAD BANK 1 and KNOB BANK 1** showing.
+5. In /admin, the studio on, the mix in the middle, and a pad hit seen in the MIDI monitor.
+If he changes any of it later, nothing breaks: banks, both knob banks and repeated hits are handled.
+
+## 10. Still to measure on the kiosk
+
+- The delay from a hit to the sound on the X270 with PipeWire (quantum 128): the MIDI monitor in
+  /admin shows the browser's own figure; a phone recording of a tap and its sound shows the whole.
+- Whether SYNC on the pad follows a MIDI clock (so its NOTE REPEAT could run at the loop's tempo).
+
 ## What we still must measure on arrival
 
 1. `cat /proc/asound/cards`, `amidi -l`, `aconnect -l`, `lsusb -v` (VID:PID, manufacturer and

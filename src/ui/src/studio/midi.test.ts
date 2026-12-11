@@ -76,9 +76,9 @@ test("or there is one bank, whatever the pads send", () => {
 test("absolute knobs report a value 0..1; relative ones a signed step", () => {
   assert.deepEqual(knobEvent(30, 127, PAD_MAP), { kind: "knob", index: 0, value: 1 });
   assert.deepEqual(knobEvent(37, 0, PAD_MAP), { kind: "knob", index: 7, value: 0 });
-  // KNOB BANK 2 and 3 (measured: CC 38–45, 46–53) turn the same eight knobs.
-  assert.deepEqual(knobEvent(38, 127, PAD_MAP), { kind: "knob", index: 0, value: 1 });
-  assert.deepEqual(knobEvent(53, 0, PAD_MAP), { kind: "knob", index: 7, value: 0 });
+  // KNOB BANK 2 and 3 (measured: CC 38–45, 46–53): the same eight knobs, saying which bank.
+  assert.deepEqual(knobEvent(38, 127, PAD_MAP), { kind: "knob", index: 0, value: 1, bank: 1 });
+  assert.deepEqual(knobEvent(53, 0, PAD_MAP), { kind: "knob", index: 7, value: 0, bank: 2 });
   assert.equal(knobEvent(54, 10, PAD_MAP), null);
   assert.equal(knobEvent(29, 10, PAD_MAP), null);
   assert.equal(knobEvent(69, 10, PAD_MAP), null);
@@ -259,4 +259,24 @@ test("the keys are buttons, as measured: ‹ › ▶ ■ ●, BT left out, a rel
 
 test("a controller that is neither a knob nor a button is nothing", () => {
   assert.deepEqual(router().message({ device: 0, status: 0xb0, data1: 1, data2: 64 }, 0), []);
+});
+
+test("a hit at the JP-1's measured firm strength is full; a soft one about half", () => {
+  const r = router();
+  const hit = (v: number, at: number) => r.message({ device: 0, status: 0x99, data1: 36, data2: v }, at);
+  assert.deepEqual(hit(105, 0), [{ kind: "pad", bank: 0, index: 0, velocity: 1 }]);
+  assert.deepEqual(hit(127, 100), [{ kind: "pad", bank: 0, index: 0, velocity: 1 }]);
+  const soft = hit(52, 200)[0] as { velocity: number };
+  assert.ok(Math.abs(soft.velocity - 52 / 105) < 1e-9);
+});
+
+test("a firm press held on a pad is pressure, once, from the pads only", () => {
+  const r = router();
+  assert.deepEqual(r.message({ device: 0, status: 0xa9, data1: 36, data2: 127 }, 0), [{ kind: "pressure", value: 1 }]);
+  // Its echo on the sibling cable is nothing.
+  r.devices([{ index: 0, id: "1-0-0", name: "JP-1 Pad MIDI 1", card: "1", port: "" }, { index: 2, id: "1-0-1", name: "JP-1 Pad MIDI 2", card: "1", port: "" }, { index: 1, id: "2-0-0", name: "PSS-A50", card: "2", port: "" }]);
+  assert.deepEqual(r.message({ device: 0, status: 0xa9, data1: 36, data2: 90 }, 100), [{ kind: "pressure", value: 90 / 127 }]);
+  assert.deepEqual(r.message({ device: 2, status: 0xa9, data1: 36, data2: 90 }, 109), []);
+  // A keyboard's aftertouch is nothing.
+  assert.deepEqual(r.message({ device: 1, status: 0xa0, data1: 60, data2: 90 }, 200), []);
 });

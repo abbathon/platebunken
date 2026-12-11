@@ -73,6 +73,9 @@ export class StudioEngine {
   readonly #kits: BankSlots<PadKit>;
   #keys: KeyInstrument;
   readonly #inst: GainNode;
+  /** A held pad's pressure, 0..1: closes the filter (`pressure`). */
+  #pressure = 0;
+  #pressureTimer: ReturnType<typeof setTimeout> | undefined;
   /** The speaker's volume (volumeGain), last before the speaker. */
   readonly #out: GainNode;
   readonly #filter: BiquadFilterNode;
@@ -167,6 +170,7 @@ export class StudioEngine {
     if (e.kind === "pad") this.pad(e.bank, e.index, e.velocity);
     else if (e.kind === "key") e.on ? this.keyOn(e.note, e.velocity) : this.keyOff(e.note);
     else if (e.kind === "knob") this.knob(e);
+    else if (e.kind === "pressure") this.pressure(e.value);
     // A button makes no sound.
   }
 
@@ -204,6 +208,14 @@ export class StudioEngine {
     this.#kits.setSamples(bank, kit);
   }
 
+  /** A kit chosen with ›: plays from the next hit, his chop or not. */
+  selectKit(bank: Bank, kit: PadKit): void {
+    this.#kits.select(bank, kit);
+  }
+
+  /** His chop, while there is one. */
+  get chopKit(): PadKit | null { return this.#kits.chop; }
+
   /** His chop on bank 2, which no sample arriving later replaces. */
   setChop(kit: PadKit): void {
     this.#kits.setChop(kit);
@@ -222,6 +234,19 @@ export class StudioEngine {
   allOff(only?: "played"): void {
     const t = this.ctx.currentTime;
     for (const v of [...(only ? [] : this.#pool.clear()), ...this.#played.clear()]) v.stop(t);
+  }
+
+  /**
+   * A firm press held on a pad: the filter closes with it, a "wah" under his hand, and opens
+   * again as he lets go (the JP-1 sends the pressure falling to nothing before the note-off).
+   * At most 3 octaves down, from wherever the filter knob is.
+   */
+  pressure(value: number): void {
+    this.#pressure = Math.max(0, Math.min(1, value));
+    this.#applyKnob(KNOBS.findIndex((k) => k.name === "filter"));
+    clearTimeout(this.#pressureTimer);
+    // A note-off that never came, or a last value that was not 0: back to open by itself.
+    if (this.#pressure > 0) this.#pressureTimer = setTimeout(() => this.pressure(0), 400);
   }
 
   knob(e: Extract<StudioEvent, { kind: "knob" }>): void {
@@ -249,6 +274,7 @@ export class StudioEngine {
   async close(): Promise<void> {
     if (this.#closed) return;
     this.allOff();
+    clearTimeout(this.#pressureTimer);
     this.#closed = true;
     await this.ctx.close().catch(() => {});
   }
@@ -263,7 +289,7 @@ export class StudioEngine {
         break;
       case "filter":
         // 350 Hz to 18 kHz, exponential: closed is muffled but still clearly playing.
-        this.#filter.frequency.setTargetAtTime(350 * (18_000 / 350) ** v, t, 0.03);
+        this.#filter.frequency.setTargetAtTime(Math.max(120, 350 * (18_000 / 350) ** v / 8 ** this.#pressure), t, 0.03);
         break;
       case "pitch":
         // ±1 octave, applied to voices that start from now on.

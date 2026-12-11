@@ -54,3 +54,23 @@ test("the piano covers the PSS-A50's whole range within four semitones", () => {
   const roots = PIANO_ROOTS.map(noteNumber);
   for (let n = 36; n <= 84; n++) assert.ok(Math.abs(n - nearestRoot(n, roots).root) <= 4, String(n));
 });
+
+test("noteNumber reads sharps, as # or as the s a file name has", async () => {
+  const { noteNumber } = await import("./samples.ts");
+  assert.equal(noteNumber("C#3"), 49);
+  assert.equal(noteNumber("Cs3"), 49);
+  assert.equal(noteNumber("B4"), 71);
+});
+
+test("every kit's files are in public/studio/samples, sixteen to a pad kit", async () => {
+  const { existsSync } = await import("node:fs");
+  const m = await import("./samples.ts");
+  const dir = new URL("../../public/studio/samples/", import.meta.url);
+  for (const list of [m.DRUM_FILES, m.FUN_FILES, m.ELEKTRO_FILES, m.TABLA_FILES, m.ROBOT_FILES]) {
+    assert.equal(list.length, 16);
+    for (const f of list) assert.ok(existsSync(new URL(f, dir)), f);
+  }
+  for (const [d, roots] of [["marimba", m.MARIMBA_ROOTS], ["piano", m.PIANO_ROOTS], ["kalimba", m.KALIMBA_ROOTS], ["glockenspiel", m.GLOCK_ROOTS]] as const) {
+    for (const r of roots) assert.ok(existsSync(new URL(`${d}/${r}.ogg`, dir)), `${d}/${r}`);
+  }
+});

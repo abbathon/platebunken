@@ -5,6 +5,21 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- **More sounds, one key away:** the JP-1's **›** steps to the next kit of the bank showing, and
+  the bank's key shows which with a row of dots. Drums: the kit, **Elektro** and **Tabla**. Sounds:
+  animals and toys, **Robots and scratches**, and his chop when he has one. Notes: marimba,
+  **kalimba** and **glockenspiel**. All CC0 (Sonic Pi, VCSL; `samples/CREDITS.md`), loaded after
+  the first kits so the first hit never waits.
+- **A held, firm press is a "wah"**: the JP-1's pressure closes the filter while he presses.
+- **KNOB BANK 2's first knob is the mix**, the same as the steps on screen (and saved the same).
+- docs/research/12-jp1-midi.md: a Christmas Eve checklist for the pad's own settings, and what is
+  still to measure.
+
+### Changed
+- A firm hit is full: the JP-1's 105 already counts as full strength (his hardest were 100–119).
+- ‹ is kept free for "play that bit again" (the sampling evaluation, not built yet).
+
 ## [0.9.37] — 2026-12-11
 
 ### Added
