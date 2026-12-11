@@ -5,6 +5,8 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.38] — 2026-12-11
+
 ### Added
 - **More sounds, one key away:** the JP-1's **›** steps to the next kit of the bank showing, and
   the bank's key shows which with a row of dots. Drums: the kit, **Elektro** and **Tabla**. Sounds:
