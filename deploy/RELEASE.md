@@ -6,6 +6,16 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.35
+
+Tagged 2026-12-11.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. /admin only: his Oppsett
+  names his profile (it showed hers in a browser carrying her `pb_profile` cookie), and her alarm
+  card hides on his tab.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.34`, `docker compose up -d`.
+
 ## v0.9.34
 
 Tagged 2026-12-11. The studio (plan §2c, §9), behind `studioEnabled`, which is **off**: nothing
