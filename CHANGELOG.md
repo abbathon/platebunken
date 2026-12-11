@@ -5,6 +5,12 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Fixed
+- /admin → his Oppsett showed **her** settings (her speaker, her theme, no studio card), and saved
+  there, in a browser that had once opened her wall's address: his settings were asked for
+  without naming him, and the server took her `pb_profile` cookie. /admin now always names the
+  profile. Her alarm card is no longer left showing after switching to his tab.
+
 ## [0.9.34] — 2026-12-11
 
 ### Added
