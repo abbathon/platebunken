@@ -7,3 +7,25 @@ Section "ServerFlags"
     # Ctrl+Alt+Backspace kills the X server outright.
     Option "DontZap" "true"
 EndSection
+{% if kiosk_touchpad_tap | bool %}
+
+# Tap to click on the touchpad (owner, 2026-12-05): a light tap is a click, as a child expects
+# from a tablet. libinput leaves it off by default.
+Section "InputClass"
+    Identifier "platebunken touchpad tap"
+    MatchIsTouchpad "on"
+    MatchDriver "libinput"
+    Option "Tapping" "on"
+EndSection
+{% endif %}
+{% if (kiosk_touchpad_speed | float) != 1.0 %}
+
+# Touchpad pointer speed (kiosk_touchpad_speed): the pointer moves this many times as far,
+# libinput's own acceleration curve kept underneath. Kiosk 2: 2 (owner, 2026-12-05, "double it").
+Section "InputClass"
+    Identifier "platebunken touchpad speed"
+    MatchIsTouchpad "on"
+    MatchDriver "libinput"
+    Option "TransformationMatrix" "{{ kiosk_touchpad_speed }} 0 0 0 {{ kiosk_touchpad_speed }} 0 0 0 1"
+EndSection
+{% endif %}

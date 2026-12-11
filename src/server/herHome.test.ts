@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import type { Album, PlayerQueue } from "../ma/types.ts";
+import type { NrkArt } from "./nrkArt.ts";
 
 const pub = mkdtempSync(join(tmpdir(), "platebunken-her-"));
 writeFileSync(join(pub, "index.html"), "<!doctype html><title>crate</title>");
@@ -111,7 +112,7 @@ function fakeMa(state: FakeMa, items: Record<string, unknown> = {}) {
   });
 }
 
-async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}, deps: { weather?: { get(): Promise<unknown> }; speech?: { configured: boolean; audioUrl(t: string, v?: unknown): Promise<string | null>; voices?(): Promise<unknown>; standard?: unknown } } = {}) {
+async function serve(t: { after: (fn: () => void) => void }, items: Record<string, unknown> = {}, deps: { nrk?: NrkArt; weather?: { get(): Promise<unknown> }; speech?: { configured: boolean; audioUrl(t: string, v?: unknown): Promise<string | null>; voices?(): Promise<unknown>; standard?: unknown }; light?: (db: import("node:sqlite").DatabaseSync) => unknown } = {}) {
   forgetSearches();
   const db = openStore(":memory:");
   crateStore.ensureProfile(db, KID, "child A");
@@ -119,7 +120,7 @@ async function serve(t: { after: (fn: () => void) => void }, items: Record<strin
   createProfile(db, { id: QUIET, label: "child C", gate: "open-with-review" });
   block(db, { kind: "artist", artist: "Artist5x", title: null, uri: null });
   const ma: FakeMa = { calls: [], searchArgs: [] };
-  const server: Server = createServer(createApp(db, { ma: fakeMa(ma, items), ...deps } as never));
+  const server: Server = createServer(createApp(db, { ma: fakeMa(ma, items), ...deps, light: deps.light?.(db) } as never));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -381,6 +382,59 @@ const herQueue = (state: "playing" | "paused"): PlayerQueue => ({
     album: { item_id: "1", name: "Record", uri: "qobuz://album/1" }, artists: [{ item_id: "a", name: "Singer" }],
   } },
   next_item: null, flow_mode: false, shuffle_enabled: false, repeat_mode: "off",
+});
+
+/* ── NRK's own pictures for NRK's stations (nrkArt.ts) ───────────────── */
+
+const NRK_P3 = "radiobrowser://radio/nrkp3";
+const NRK_ITEMS = {
+  ...ITEMS,
+  [NRK_P3]: { item_id: "nrkp3", provider: "radiobrowser", uri: NRK_P3, name: "NRK P3", metadata: { images: [{ ...image, proxy_id: "fav" }] } },
+};
+const PIC = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
+/** NRK's pictures without NRK: a kept P3 and nothing else. */
+const fakeNrk: NrkArt = {
+  brandFor: async (title) => (title === "NRK P3" ? { art: "/nrkart/p3?v=abc", name: "P3" } : null),
+  peek: (title) => (title === "NRK P3" ? { art: "/nrkart/p3?v=abc", name: "P3" } : null),
+  image: (id) => (id === "p3" ? { bytes: PIC, type: "image/jpeg", v: "abc" } : null),
+};
+
+test("an NRK station on her shelf carries NRK's picture beside MA's; any other station is as MA gives it", async (t) => {
+  const { db, call } = await serve(t, NRK_ITEMS, { nrk: fakeNrk });
+  addToShelf(db, SIS, "radio", NRK_P3);
+  addToShelf(db, SIS, "radio", RADIO);
+  const r = (await call("/api/listen-shelves", { profile: SIS })).json;
+  assert.deepEqual(r.radio[0].brand, { art: "/nrkart/p3?v=abc", name: "P3" });
+  assert.match(r.radio[0].cover.sm, /imageproxy\/fav/, "MA's cover is left as it is");
+  assert.equal(r.radio[1].brand, undefined);
+
+  const pic = await call("/nrkart/p3?v=abc");
+  assert.equal(pic.status, 200);
+  assert.equal(pic.headers.get("content-type"), "image/jpeg");
+  assert.match(pic.headers.get("cache-control")!, /immutable/);
+  assert.equal((await call("/nrkart/p2")).status, 404);
+});
+
+test("without NRK's pictures (a server made without them), the shelf is exactly MA's", async (t) => {
+  const { db, call } = await serve(t, NRK_ITEMS);
+  addToShelf(db, SIS, "radio", NRK_P3);
+  const r = (await call("/api/listen-shelves", { profile: SIS })).json;
+  assert.equal(r.radio[0].brand, undefined);
+  assert.equal((await call("/nrkart/p3")).status, 404);
+});
+
+test("now playing: an NRK station carries its kept picture; a track never does", async (t) => {
+  const { db, ma, call } = await serve(t, {}, { nrk: fakeNrk });
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = {
+    ...herQueue("playing"),
+    current_item: { queue_item_id: "q", name: "x", media_item: { item_id: "nrkp3", provider: "radiobrowser", uri: NRK_P3, name: "NRK P3", metadata: {} } as never },
+  };
+  const now = (await call("/api/speaker/now", { profile: SIS })).json;
+  assert.equal(now.uri, NRK_P3);
+  assert.deepEqual(now.brand, { art: "/nrkart/p3?v=abc", name: "P3" });
+  ma.queue = herQueue("playing");
+  assert.equal((await call("/api/speaker/now", { profile: SIS })).json.brand, undefined);
 });
 
 test("/api/review/now: idle and untouched without a speaker; her own speaker's track and volume with one", async (t) => {
@@ -805,4 +859,47 @@ test("shelves: a wrong kind, a podcast filed as radio, or his approval crate is 
   assert.equal((await call(`/api/review/shelves?profile=${KID}`)).status, 409);
   assert.equal((await call(`/api/review/shelves?profile=${KID}`, { body: { kind: "radio", action: "add", uri: P1.uri } })).status, 409);
   assert.equal((await call(`/api/review/shelves/search?profile=${SIS}&kind=tv&q=x`)).status, 400);
+});
+
+/* ── her room light (roomLight.ts, plan §10) ─────────────────────────── */
+
+test("her light: nothing until the parent picks lights; then her presses reach HA; his kiosk and a login-less parent call are refused", async (t) => {
+  const { createRoomLight } = await import("./roomLight.ts");
+  const calls: { service: string; data: Record<string, unknown> }[] = [];
+  const lamp = (id: string) => ({ id, on: false, available: true, brightness: null, modes: ["color_temp", "xy"], rgb: null, kelvin: null, colorMode: null });
+  const ha = {
+    async call(service: string, data: Record<string, unknown>) { calls.push({ service, data }); return true; },
+    async states(ids: readonly string[]) { return ids.map(lamp); },
+    watch() {}, onChange() {}, all: async () => [{ ...lamp("light.a"), name: "A" }, { ...lamp("light.b"), name: "B" }], scenes: async () => [{ id: "scene.chill", name: "Chill" }], live: true, close() {},
+  };
+  const { call } = await serve(t, {}, { light: (db) => createRoomLight(db, ha as never, { playing: () => false, log: () => {} }) });
+
+  assert.equal((await call("/api/light", { profile: SIS })).json.lights, 0);
+  assert.equal((await call("/api/light", { profile: SIS, body: { do: "on" } })).json.refused, "no light");
+
+  // The parent's part takes the login, and lists HA's lights for the picker.
+  assert.equal((await call(`/api/review/light?profile=${SIS}`, { pin: null })).status, 401);
+  const parent = (await call(`/api/review/light?profile=${SIS}`)).json;
+  assert.deepEqual(parent.candidates.map((c: { id: string }) => c.id), ["light.a", "light.b"]);
+  assert.deepEqual(parent.scenes, [{ id: "scene.chill", name: "Chill" }]);
+  const put = await call(`/api/review/light?profile=${SIS}`, { method: "PUT", body: { lights: ["light.a", "light.b"] } });
+  assert.deepEqual(put.json.lights, ["light.a", "light.b"]);
+
+  const v = await call("/api/light", { profile: SIS });
+  assert.equal(v.json.lights, 2);
+  assert.equal(v.text.includes("light.a"), false, "her page is never told the entity ids");
+  assert.equal((await call("/api/light", { profile: SIS, body: { do: "on" } })).json.ok, true);
+  assert.deepEqual(calls.at(-1), { service: "turn_on", data: { entity_id: ["light.a", "light.b"], transition: 1 } });
+  assert.equal((await call("/api/light", { profile: SIS, body: { do: "strobe" } })).status, 400);
+
+  // Her brother's kiosk has no light door.
+  assert.equal((await call("/api/light", { profile: KID, body: { do: "on" } })).status, 403);
+
+  // Lysstyring is the parent's: the kiosk's own settings route cannot turn it back on.
+  await call(`/api/review/light?profile=${SIS}`, { method: "PUT", body: { control: false } });
+  await call("/api/settings", { profile: SIS, method: "PUT", body: { "light.parent": { lights: ["light.a"], control: true } } });
+  const n = calls.length;
+  const r = await call("/api/light", { profile: SIS, body: { do: "off" } });
+  assert.equal(r.json.refused, "Lysstyring is off");
+  assert.equal(calls.length, n);
 });

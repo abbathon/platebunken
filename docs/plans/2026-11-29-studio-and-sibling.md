@@ -719,3 +719,81 @@ Decided:
   monitor with the browser's audio latency.
 - **Still unmeasured, all of it:** nothing here has met the JP-1, the MIC VOX or PipeWire on the
   X270. `kiosk_audio_buffer_size` stays off until research note 15's stress test has been run.
+## 10. Her room light (asked 2026-12-05; live since 0.9.32, scene moods 0.9.33)
+
+The parent asked for light control on the older child's kiosk, tied to the alarm. **She controls
+her own lights.**
+
+**What is in her room (read from HA 2026-12-05; entity ids live in the database, never here):**
+five lights: a dimmable ceiling puck, a dimmable wall cabinet, two Hue lightstrips (colour +
+colour temperature) and a Govee strip (colour, effects). **No groups (owner, 2026-12-05):**
+Platebunken stores the five lights one by one and never uses the Hue rooms (whose names in HA
+are swapped between the two children's rooms anyway). Each light's own `supported_color_modes`
+decides what it gets: colour goes to the three strips, brightness to all five.
+
+**Everything goes through HA's light services on her own lights; no Hue groups, no Hue or HA
+scenes, no Hue automations (owner, 2026-12-05).**
+
+**Her control on the wall (all three asked):**
+- a light chip by the clock (beside the bell chip); key F (L is the games) opens a "Lyset" sheet;
+- **on/off, lighter/darker**: two big buttons, never a slider (as the volume);
+- **moods**: Platebunken presets (a name, a brightness, a colour or white temperature), edited
+  by the parent in /admin and sent as `light.turn_on` to her lights. She sees tiles with the
+  preset's own colour;
+- **free colour**: a ring of colour swatches plus warm↔cool white. It only moves the
+  colour-capable lights; the others keep their brightness.
+- one `light.turn_on` call takes a list of entities, so "all her lights" is still one call per
+  press, without an HA or Hue group.
+
+**Server:**
+- `roomLight.ts` (what each press sends; Fest) over `haLights.ts` (HA REST for calls, one
+  websocket for live state), with the existing `HA_URL` + `PLATEBUNKEN_HA_TOKEN`; every failure
+  swallowed (a dead light is never an error on her wall). `studioLight.ts` (fix/studio-review)
+  can move onto `haLights.ts` when that branch lands.
+- Per-profile settings (profile_setting): `light.entities` (her lights, a list) and `light.moods`
+  (`[{label, brightness, rgb | kelvin}]`). Set in /admin's Oppsett card. No light set = no chip.
+- Routes: `GET /api/light` (on, brightness, colour, moods; read from HA's `/api/states/<entity>`,
+  cached a few seconds; "on" = any of her lights on) and `POST /api/light` `{on|off|brighter|darker|mood|color|white}`.
+  Profile from `?profile=` as every wall route.
+
+**Alarm, "a combo, HA manages it":** Platebunken does not ramp the lamp. It keeps doing what it
+does (phase `lyser` 10 min before the sound, events ringing/snoozed/stopped), and adds the
+sunrise window (`sunrise_start`, `sunrise_full`) to the retained alarm state so HA can line up
+with the wall's sunrise. The parent's HA automation does the ramp, e.g. on phase → `lyser`:
+`light.turn_on` on her lights (listed one by one, no group) warm (2000 K) at 1 %, then 4000 K / 100 % with `transition: 600`. Her pressing
+the light during the sunrise simply wins (a new `turn_on` ends HA's transition). A sample
+automation goes in `docs/`, with placeholder entity ids.
+
+**HA entities (MQTT, on her existing device):**
+- `switch` **Lysstyring**: her control on/off. HA can turn it off at bedtime; the chip then
+  shows the light but she cannot change it;
+- `event` **Lys**: what she did (on / off / mood / colour), for HA automations and history.
+
+**Settled 2026-12-05:** the server's non-admin HA token may call light services (`light.turn_off`
+on her five lights, already off: HTTP 200, nothing changed). The Hue bridge's own automations are
+not Platebunken's concern.
+
+**Open:** the presets' names and colours (a first set is proposed when the sheet is designed);
+a brightness floor or ceiling at night is not asked for now (the Lysstyring switch covers bedtime).
+
+**Also in the first build (owner, 2026-12-05):**
+- **Live state.** Her wall shows her lights as they really are, also when the smart switch or the
+  HA app changed them: the server holds one HA websocket (`subscribe_trigger` on her lights'
+  state changes, same token), so its view is always current; the wall reads it in the poll it
+  already makes every 2.5 s (no new push channel). REST stays the fallback when the socket is down.
+- **Light follows the record.** A "Plate" tile in the sheet: while it is chosen, the colour
+  strips take the playing cover's main colour (the page samples the dock's cover, as it already
+  does for its tint, and sends it once per record), with a 3 s `transition` on each new record. Dimmable lights keep
+  their level. Ends when she picks anything else.
+- **Fest mode, safe.** A "Fest" tile: a slow colour drift on the strips while music plays, from
+  research/09's caps: at most 1 change per second, no strobe or device flash effects (the Govee
+  strip's own effects are not used), no alternating saturated red, brightness capped (≤ 50 %).
+  Stops when the music stops. A `switch` **Fest tillatt** on her HA device turns it off.
+
+**Backlog (owner, 2026-12-05):**
+- **Sleep timer dims too** (offered, not chosen for now): her lights fade with the music.
+- **A smart switch in her room** (the owner prepares it): a Zigbee wall switch or button that
+  works through HA, not the Hue bridge. HA automations map its presses to her lights (on/off,
+  dim), and optionally to the alarm's Slumre/Stopp entities. The switch always works, even when
+  Lysstyring is off (a child can always turn on her own light). Platebunken needs nothing new
+  for it, except that her wall should show changes made by the switch (live state, above).

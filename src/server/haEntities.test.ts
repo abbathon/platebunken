@@ -343,7 +343,7 @@ test("Samlekort's state: the cards, owned of each set (null while unknown), full
 });
 
 test("Min topp 10's state: her number 1 as Title — Artist, unknown when empty, ten places", () => {
-  assert.deepEqual(JSON.parse(top10HaState([])), { top: null, items: [] });
+  assert.deepEqual(JSON.parse(top10HaState([])), { top: "Ingen ennå", items: [] }, "a state, not HA's unknown");
   const s = JSON.parse(top10HaState(Array.from({ length: 12 }, (_, i) => ({ title: `Plate ${i + 1}`, artist: `Artist ${i + 1}`, kind: "lp" }))));
   assert.equal(s.top, "Plate 1 — Artist 1");
   assert.equal(s.items.length, 10);

@@ -77,6 +77,149 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - The studio's routes answered any profile; they are now his alone (404 for any other).
 - A chop made just after the record had been paused could start with a click of old audio.
 - A track playing the note he held cut his note off, and a stopped track let go of his chord.
+## [0.9.33] — 2026-12-06
+
+### Added
+- **A mood can be a Home Assistant scene.** In /admin → her Oppsett → the moods, pick "Scene i HA"
+  and the scene; on her wall it is a tile like the other moods, and pressing it runs the scene
+  (`scene.turn_on`). The tile's colour is the parent's choice; her page is never told the scene id.
+
+## [0.9.32] — 2026-12-05
+
+### Added
+- **Her room light (plan §10).** She controls her own lights from her wall. A bulb by the
+  clock glows in the colour her lights have (an outline when they are off); it or **F** opens
+  "Lyset": on/off, lighter/darker (two big buttons, six steps, never a slider), her moods,
+  eight colours and three whites, **Plate** (the colour lights follow the cover of the record
+  that plays) and **Fest** (a slow colour drift while music plays: one change per 4 s, no red,
+  no device effects, at most half brightness; it stops when the music does and puts her lights
+  back). Each light is driven on its own through Home Assistant, never a Hue or HA group, and
+  gets only what it can show. The wall shows the lights as they are, also when a switch or the
+  HA app changed them (one live websocket to HA).
+- **/admin → her Oppsett → "Lysene på rommet hennes":** pick her lights from HA's list, edit her
+  moods (name, level, colour or white), and the switches Lysstyring and Fest.
+- **In Home Assistant:** on her device, the switches **Lysstyring** (off: the wall shows her
+  lights but she cannot change them) and **Fest tillatt**, and the event **Lys** (what she
+  pressed). The alarm's **Tilstand** sensor carries the wall's sunrise window as attributes
+  (`sunrise_start`, `sunrise_full`), so an HA automation can ramp her lamps with it
+  (docs/ROOM-LIGHT.md has a starting point).
+
+## [0.9.31] — 2026-12-05
+
+### Changed
+- **The weather window moves.** It was too still. Clouds are now single soft shapes that
+  cross the window at three depths (near ones in about 80 seconds, far ones in nearly four
+  minutes, wind hurries them), entering and leaving at the edges and started at different
+  points so a few are always in view; a grey sky keeps its slow band behind them. By day in
+  fair or grey weather a small flock of birds glides across every minute and a half; on a clear
+  night a faint shooting star crosses every couple of minutes. The sun's and the moon's light
+  breathes slowly. Her clock face has a sweeping second hand again, on a layer of its own turned
+  by the compositor. Rain and snow fall faster and show more clearly. Still transform and
+  opacity only; reduced motion keeps the still window.
+
+## [0.9.30] — 2026-12-05
+
+### Added
+- **"Hva skjer i dag?" in the weather window.** Across the near hill from the clock, trading
+  sides with it every four minutes, the window says what the day holds from her school plan:
+  the day's events and reminders (a trip day, "Ta med gymtøy"), its subjects, homework due and
+  when school is over. After school it shows the next school day ("I morgen"), as the wall
+  does. A weekend says so with joy ("Det er lørdag!", "Det er søndag!"), with tomorrow's first
+  thing on a Sunday afternoon; a weekday the plan does not cover says "Ingen plan i dag". The
+  words are written only when they change, and meet the same contrast bar as the clock.
+
+### Changed
+- **The screen saver waits five minutes.** With nothing playing, the weather window comes after
+  five quiet minutes instead of one (`SAVER_MS`); the kiosk turns its screen off at ten, so it
+  shows for the five minutes before that. With a record on, the listening scene still comes
+  after one minute.
+- **The screen saver is now the weather window (Værvinduet).** Instead of her covers drifting,
+  the drift shows today's weather as a view through a window: a sky for the time of day (morning,
+  day, dusk, and night with the wall's own evening), three lines of hills, and the weather moving
+  slowly in it: a low sun, a moon and a few barely twinkling stars, soft clouds, fog lying in the
+  valleys, fine slanted rain, slow snow, sleet, and for thunder a soft paling of the sky at most
+  once a minute. Her clock face and the time stand on the near hill with the day and the weather
+  (degrees, the word, "Fra 0°C til 3°C i dag"), and still move every four minutes. Every shape is
+  drawn once into a layer that only slides or fades (`veggen/sky.ts`); rain and snow are one tiled
+  layer per depth; no filter, blur or blend. The text is checked for contrast on every sky.
+  Reduced motion gets the same window standing still. `?himmel=morgen|dag|skumring|natt` holds
+  the time of day for a look. The wall's animations under the window are paused too.
+- **Temperatures say °C.** Every temperature on her wall (the chip, her day, the window and the
+  listening corner) is written by one formatter: "3°C", "−2°C", with a real minus sign.
+
+### Fixed
+- **NRK stations' pictures.** Music Assistant's pictures for NRK are favicons (16 px for P3,
+  48 px for P1, P1's picture on mP3), so her radio shelf showed blurred circles. An NRK station
+  now shows NRK's own brand graphic for that channel, with its short name ("P1", "P3", "mP3",
+  "Klassisk", "Super") on a navy band across it; the listening scene, a station's sheet and the
+  now-playing dock use the same picture. The server recognises the station from MA's title
+  (`server/nrkArt.ts`), asks NRK's public playback metadata for the channel's poster (960 px),
+  and keeps the picture in memory and in `<data>/nrk/`, asking NRK again at most once a day.
+  The page loads it from our own origin (`/nrkart/<channel>`), never from NRK. NRK away keeps
+  the last picture; with none ever fetched the station shows MA's picture as before. Other
+  stations are unchanged.
+
+## [0.9.29] — 2026-12-05
+
+### Fixed
+- **Song words ran off the bottom of the listening scene.** The two lyric lines are meant to
+  show only when she has asked for them (Y), with the record stepping up to make room. A later
+  rule for the lines' own layout (`.vg-lyr2 { display: grid }`) outweighed the one that hid
+  them, so once a song's words were loaded they showed under the big record, below the screen's
+  edge on kiosk 2. They are hidden again unless the scene has made room.
+
+### Kiosks (Ansible, applied 2026-12-05)
+- A tap on the touchpad is a click (`kiosk_touchpad_tap`, both kiosks).
+- Touchpad pointer speed per kiosk (`kiosk_touchpad_speed`; kiosk 2 runs 2).
+
+## [0.9.28] — 2026-12-05
+
+### Added
+- **A screen saver on her wall.** After a quiet minute with nothing playing, the room goes dark
+  and the covers on her wall drift slowly across it at three depths (nine at most; a bigger wall
+  shows the next nine each time it drifts, ten minutes on), with the time large, her own clock face, the day, and the
+  weather (degrees, the word, today's lowest and highest) in a lower corner. The clock moves to
+  another place every four minutes so nothing marks the screen. It is cheap to draw: each cover
+  is one layer the compositor slides (`veggen/saver.ts`), the room is one flat colour, there is
+  no filter, blur or blend, and the wall under it is hidden and its light paused. Reduced motion
+  gets the same room standing still. Any key or touch wakes the wall as before. The listening
+  scene has the time and the weather, small, in a top corner.
+
+## [0.9.27] — 2026-12-05
+
+### Fixed
+- **Platebutikken was slow on kiosk 2.** The shop redrew far more than it showed: every record in
+  a crate was a 3D sleeve with its own mirror and brightness filter, a 90 px glow was repainted
+  on every frame of a flip, and the room's full-screen gradients and a blurred, blended spotlight
+  were repainted whenever anything above them moved. Now only the four sleeves on each side of
+  the one in front are drawn (`veggen/rack.ts`), the mirror is the front sleeve's alone, the
+  sleeves behind are darkened by a plain shade, the glow fades in as its own layer, the room's
+  light and the spotlight are layers of their own with no blur or blend, and the rack is flat
+  (its perspective still tilts the sleeves). It looks the same; flipping draws about 2.5 times
+  as many frames on a throttled test browser.
+- **The silk drew under the shop.** The visualiser behind her wall kept drawing every frame while
+  the shop covered it; it stops while the shop is open.
+
+## [0.9.26] — 2026-12-04
+
+### Fixed
+- **Ukens musikk ranked records by presses.** A row in the play log is one press, and a
+  five-year-old can press a record twenty times in a minute, so "most played" put the record he
+  hammered first (190 "plays" in a week of 146 minutes). `most_played` is now ordered by the
+  minutes heard (the listen log, Music Assistant's instance uri matched to the store's), presses
+  breaking a tie; each entry carries `minutes` beside `plays`, and `plays` is documented as
+  presses.
+- **Samlekort: one Thriller, no soundtracks.** An anniversary reissue under a round number
+  ("Thriller 25", "Thriller 40") is the bare title's record when the set has the bare title, so
+  her own copy stands in for all three; a sequel ("Frozen 2") or a title that is a number ("25",
+  "1989") stays apart. A film's or a show's music ("… Songs From The Motion Picture",
+  "Original Motion Picture Soundtrack", "OST") is no longer one of an artist's albums for a set,
+  including in a set kept from before; it is still labelled LP on her sleeves.
+- **"Ny!" beside "På veggen din fra før".** A record pinned before there were stories now says
+  "På veggen din siden 30. november" (the pin's own day, the one "Ny!" reads); "fra før" only
+  when no day is known.
+- **Home Assistant "Min topp 10" read `unknown` while her list was empty**: its state is now
+  "Ingen ennå".
 
 ## [0.9.25] — 2026-12-04
 

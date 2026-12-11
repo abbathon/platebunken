@@ -12,6 +12,7 @@
 import type { PlayerQueue } from "../ma/types.ts";
 import { coverProxyId } from "../ma/images.ts";
 import { coverPath } from "../ma/images.ts";
+import type { Brand } from "./nrkArt.ts";
 
 export interface WireNowPlaying {
   state: "playing" | "paused" | "idle";
@@ -28,6 +29,8 @@ export interface WireNowPlaying {
   cover: { sm: string; lg: string } | null;
   /** Present (true) only for a podcast episode or an audiobook: she may step ten seconds in it. */
   seek?: true;
+  /** NRK's own picture for an NRK station, added by the route (nrkArt.ts). */
+  brand?: Brand;
 }
 
 export const IDLE: WireNowPlaying = Object.freeze({

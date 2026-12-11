@@ -77,6 +77,9 @@ const CATALOGUE: Record<string, Album[]> = {
     alb("mj4", "Michael Jackson", "Bad", { type: "album" }),
     alb("mj5", "Michael Jackson", "The Essential Michael Jackson", { type: "album" }),
     alb("mj6", "Michael Jackson", "Number Ones", { type: "album" }),
+    alb("mj7", "Michael Jackson", "Thriller 40", { type: "album" }),
+    alb("mj8", "Michael Jackson", "Michael: Songs From The Motion Picture", { type: "album" }),
+    alb("mj9", "Michael Jackson", "Ben", { type: "album" }),
   ],
 };
 /** Her copy of Thriller 25, the one on her wall in the Michael Jackson test. */
@@ -330,7 +333,8 @@ test("a set holds no compilation MA calls an album, and one copy of each edition
   await cards.idle();
   const mj = ((await call("/api/cards", { profile: SIS })).json.cards as CardJ[]).find((c) => c.artist === "Michael Jackson")!;
   // Thriller 25 is hers (the Super Deluxe Edition is the same record); Bad is the original, not
-  // the 25th Anniversary; Thriller is a record of its own. No Essential, no Number Ones.
-  assert.deepEqual(mj.set.map((s) => [s.title, s.owned]), [["Thriller 25", true], ["Thriller", false], ["Bad", false]]);
+  // the 25th Anniversary; Thriller and Thriller 40 are the same record again under an
+  // anniversary number, so hers stands in. No Essential, no Number Ones, no soundtrack.
+  assert.deepEqual(mj.set.map((s) => [s.title, s.owned]), [["Thriller 25", true], ["Bad", false], ["Ben", false]]);
   assert.deepEqual([mj.have, mj.total], [1, 3]);
 });

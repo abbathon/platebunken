@@ -8,6 +8,7 @@
  *                         never without the play gate (playGate.ts), for either child.
  *   /api/speaker/players  the one call that asks MA what it has got — a PARENT surface.
  *   /imageproxy/*         cover bytes, so the page only ever talks to its own origin.
+ *   /nrkart/<id>          NRK's own picture for an NRK station (nrkArt.ts), kept here, same reason.
  *   /api/pin              the open gate's only way onto a wall. Refused for an approval profile.
  *   /api/blocks           the parent's block list, for both children. Behind the parent's login.
  *   /api/search           the open gate's catalogue search, filtered here (openSearch.ts).
@@ -67,6 +68,10 @@ import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
 import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
+import { createHaLights } from "./haLights.ts";
+import { createRoomLight, type RoomLight } from "./roomLight.ts";
+import { lightParent, setLightParent } from "../store/light.ts";
+import { isRadioUri, NO_NRK_ART, type NrkArt } from "./nrkArt.ts";
 import { READ_GAP_MS, createReadLimiter, handleHer, isHerRoute } from "./herRoutes.ts";
 import { createChartSource, type ChartSource } from "./chart.ts";
 import { createAlbumLookup, type AlbumLookup } from "./albumLookup.ts";
@@ -176,6 +181,10 @@ export interface AppDeps {
   contract?: () => ContractReport | null;
   /** The studio games' room light (studioLight.ts). The server reads HA_URL and PLATEBUNKEN_HA_TOKEN. */
   studioLight?: StudioLight;
+  /** NRK's pictures for NRK's stations (nrkArt.ts). index.ts makes one; the tests' default has none. */
+  nrk?: NrkArt;
+  /** Her room light (roomLight.ts). index.ts makes one and ticks Fest; the default never runs Fest. */
+  light?: RoomLight;
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -187,7 +196,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const gate = deps.gate ?? createPlayGate(db, maOrNull);
   const shelfCache = gate.shelves;
   const weather = deps.weather ?? createWeather(config.haWeather);
+  const light = deps.light ?? createRoomLight(db, createHaLights(config.haLights), { playing: () => false });
   const lyrics = createLyrics();
+  const nrk = deps.nrk ?? NO_NRK_ART;
   const speech = deps.speech ?? createSpeech(config.haSpeech);
   const alarm = deps.alarm ?? createAlarmRunner(db, speech, gate);
   const sleep = deps.sleep ?? createSleepRunner(db, maSleepRoom(maOrNull));
@@ -405,7 +416,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (await handleHer({
         db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, albums, cards, albumTracks,
         speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
-        pin: (uri, from) => pinRecord(profile, uri, from),
+        light, pin: (uri, from) => pinRecord(profile, uri, from),
       })) return;
 
       /* ── health ──────────────────────────────────────────────────────
@@ -825,7 +836,13 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (homeFor(profile) !== "veggen") return json(res, 200, EMPTY_SHELVES);
         const chosen = chosenShelves(db, profileId);
         if (!chosen.radio.length && !chosen.podcast.length && !chosen.audiobook.length) return json(res, 200, EMPTY_SHELVES);
-        return json(res, 200, await shelfCache.get(profileId, await maOrNull(), chosen));
+        const shelves = await shelfCache.get(profileId, await maOrNull(), chosen);
+        // NRK's own picture beside MA's (nrkArt.ts); `cover` stays as MA gives it.
+        const radio = await Promise.all(shelves.radio.map(async (it) => {
+          const brand = await nrk.brandFor(it.title);
+          return brand ? { ...it, brand } : it;
+        }));
+        return json(res, 200, { ...shelves, radio });
       }
 
       /**
@@ -837,7 +854,10 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const client = out ? await maOrNull() : null;
         if (!client) return json(res, 200, IDLE);
         const coverFor = (uri: string) => getAlbum(db, uri)?.coverProxyId ?? null;
-        return json(res, 200, nowFrom(client.queue(out), Date.now() / 1000, coverFor));
+        const now = nowFrom(client.queue(out), Date.now() / 1000, coverFor);
+        // A station of NRK's gets the picture her shelf shows, from what is already kept.
+        const brand = now.uri && isRadioUri(now.uri) ? nrk.peek(now.title) : null;
+        return json(res, 200, brand ? { ...now, brand } : now);
       }
 
       /**
@@ -908,6 +928,20 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         setAlarmParent(db, profileId, await body(req));
         await alarm.tick();
         return json(res, 200, { ...alarmParent(db, profileId), ...alarm.view(profileId), ringMinutes: RING_MINUTES });
+      }
+
+      /*
+       * Her room light, the parent's part (store/light.ts, plan §10): which HA lights are hers,
+       * her moods, Lysstyring and Fest tillatt. Behind the login like every /api/review route.
+       * GET also lists HA's lights for the picker; the ids are shown to the parent only.
+       */
+      if (route === "/api/review/light" && method === "GET") {
+        return json(res, 200, { ...lightParent(db, profileId), candidates: await light.all().catch(() => null), scenes: await light.scenes().catch(() => null) });
+      }
+      if (route === "/api/review/light" && method === "PUT") {
+        const stored = setLightParent(db, profileId, await body(req));
+        light.refresh();
+        return json(res, 200, stored);
       }
 
       /* ── the parent's note on her wall, read aloud (store/note.ts, speech.ts) ── */
@@ -1375,6 +1409,16 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /* ── cover art ───────────────────────────────────────────────────── */
       if (route.startsWith("/imageproxy/") && method === "GET") {
         return await proxyCover(req, res);
+      }
+      if (route.startsWith("/nrkart/") && method === "GET") {
+        const pic = nrk.image(route.slice("/nrkart/".length));
+        if (!pic) return json(res, 404, { error: "no picture" });
+        res.statusCode = 200;
+        res.setHeader("content-type", pic.type);
+        // The path carries the bytes' version (`?v=`), so a versioned ask may be kept for good.
+        const v = new URL(req.url ?? "/", "http://localhost").searchParams.get("v");
+        res.setHeader("cache-control", v === pic.v ? "public, max-age=2592000, immutable" : "public, max-age=3600");
+        return void res.end(pic.bytes);
       }
 
       /* ── the page ────────────────────────────────────────────────────── */

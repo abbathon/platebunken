@@ -95,6 +95,30 @@ export function titleKey(title: string): string {
   return foldName(bare) || foldName(title.replace(/\s*[([{].*?[)\]}]\s*/g, " ")) || foldName(title);
 }
 
+/**
+ * An anniversary reissue under a round number (0.9.26): "Thriller 25" and "Thriller 40" are
+ * Thriller again. Folded only when the same set has the bare title, and only for 10, 15, 20 …
+ * so a sequel ("Frozen 2"), a title that is a number ("25", "1989") or a record whose bare
+ * title the artist never released stays apart. `key` and `keys` are titleKeys.
+ */
+export function anniversaryBase(key: string, keys: ReadonlySet<string>): string {
+  const m = /^(.+) (\d{2})$/.exec(key);
+  if (!m) return key;
+  const n = Number(m[2]);
+  return n >= 10 && n % 5 === 0 && keys.has(m[1]) ? m[1] : key;
+}
+
+/** A film's or a show's music: labelled LP on her sleeves, but not one of an artist's albums for a card. */
+const SOUNDTRACK: readonly RegExp[] = [
+  /\bsoundtrack\b/i,
+  /\b(songs|music)\s+(from|inspired\s+by)\s+(the\s+)?(original\s+)?(motion\s+picture|film|movie|series|musical)\b/i,
+  /\bmotion\s+picture\b/i,
+  /\bOST\b/,
+];
+export function isSoundtrackTitle(title: unknown): boolean {
+  return typeof title === "string" && SOUNDTRACK.some((re) => re.test(title));
+}
+
 /** The card an artist name belongs to. */
 export const artistKey = (name: string): string => foldName(name) || name.trim().toLowerCase();
 
@@ -158,7 +182,7 @@ export function createCardSets(lookup: AlbumLookup, opts: { ttlMs?: number; miss
       const rep = copies.find((c) => (c.metadata?.images ?? []).some((im) => im.proxy_id)) ?? copies[0];
       const full = await lookup.get(client, rep.uri);
       // A compilation MA calls an album ("The Essential …", "Number Ones") is not one (albumKind.ts).
-      if (!full || cardKind(full.album_type) !== "lp" || isCompilationTitle(full.name)) continue;
+      if (!full || cardKind(full.album_type) !== "lp" || isCompilationTitle(full.name) || isSoundtrackTitle(full.name)) continue;
       for (const c of copies) out.push(c === rep ? full : { ...c, album_type: full.album_type });
       if (out.length >= LIST_MAX) break;
     }
@@ -232,15 +256,20 @@ export function cardsFor(db: DatabaseSync, profile: Profile, sets: Pick<CardSets
     nr++;
     const list = sets.peek(key);
     if (list === undefined) want.push({ key, albumUri: c.owned[0].uri });
-    const ownedKeys = new Map(c.owned.map((o) => [titleKey(o.title), o]));
+    // A set kept before 0.9.26 may still hold a soundtrack: it goes here too.
+    const albums = list ? gateAlbums(db, profile.id, policy, list, pinned, LIST_MAX).filter((a) => !isSoundtrackTitle(a.title)) : [];
+    const listKeys = new Set(albums.map((a) => titleKey(a.title)));
+    const keyOf = (title: string) => anniversaryBase(titleKey(title), listKeys);
+    const ownedKeys = new Map(c.owned.map((o) => [keyOf(o.title), o]));
     const ownedUris = new Set(c.owned.map((o) => o.uri));
     let set: CardAlbum[] = [];
     if (list) {
-      // One per title, editions together (titleKey): her own copy stands in, it is the one on
-      // her wall; else the shortest title, the original rather than a deluxe reissue.
+      // One per title, editions together (titleKey, and an anniversary number folded into the
+      // bare title): her own copy stands in, it is the one on her wall; else the shortest
+      // title, the original rather than a deluxe reissue.
       const byTitle = new Map<string, OpenSearchResult>();
-      for (const a of gateAlbums(db, profile.id, policy, list, pinned, LIST_MAX)) {
-        const k = titleKey(a.title);
+      for (const a of albums) {
+        const k = keyOf(a.title);
         const had = byTitle.get(k);
         if (!had || a.title.length < had.title.length) byTitle.set(k, a);
       }
@@ -257,7 +286,7 @@ export function cardsFor(db: DatabaseSync, profile: Profile, sets: Pick<CardSets
     // Hers that the list does not have (or that fell past the cap) are in her set all the same.
     for (const o of c.owned) {
       if (NOT_LP.has(o.kind!)) continue;
-      if (set.some((s) => s.uri === o.uri || (s.owned && titleKey(s.title) === titleKey(o.title)))) continue;
+      if (set.some((s) => s.uri === o.uri || (s.owned && keyOf(s.title) === keyOf(o.title)))) continue;
       if (set.length >= CARD_SET_MAX) {
         const drop = set.map((s) => s.owned).lastIndexOf(false);
         if (drop < 0) continue;

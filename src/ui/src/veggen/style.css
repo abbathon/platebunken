@@ -342,6 +342,24 @@ kbd {
 .vg-sleeve--small { padding: 0; font-size: 24px; }
 .vg-sleeve--round { border-radius: 50%; padding: 10%; font-size: clamp(15px, 1.25vw, 24px); letter-spacing: -.01em; }
 
+/* An NRK station: NRK's brand picture (16:9, no name on it) filling the shape, and the station's
+   short name on a navy band across its lower part, in NRK's own ink: readable on every one of
+   NRK's colours, the same on every station, and the shapes still show above and below it.
+   Plain layers, painted once: no blur, no filter beyond the wall's own dimming. */
+.vg-brand { position: relative; display: block; width: 100%; height: 100%; overflow: hidden; background: #0b1c33; container-type: inline-size; }
+.vg-brand > .vg-img { position: absolute; inset: 0; object-position: var(--focus, 50% 50%); }
+.vg-brand--round { border-radius: 50%; }
+.vg-brand__name {
+  position: absolute; left: 0; right: 0; bottom: 15%; display: grid; place-items: center; padding: .1em 0 .14em;
+  background: rgb(6 17 34 / .86); color: #fff; text-align: center; white-space: nowrap;
+  font: 800 26cqi/1.05 Lexend, sans-serif; letter-spacing: -.02em;
+}
+.vg-brand__name.is-long { padding: .34em 0 .4em; font-size: 16cqi; }
+.vg-brand__name small { display: none; }
+.vg-brand--wall .vg-brand__name { bottom: 14%; padding: .14em 0 .18em; font-size: 17cqi; }
+.vg-brand--wall .vg-brand__name.is-long { padding: .26em 0 .3em; font-size: 11cqi; }
+.vg-brand--wall .vg-brand__name small { display: block; margin-top: .1em; font: 600 .34em/1.2 Lexend, sans-serif; letter-spacing: 0; opacity: .85; }
+
 /* ── the parent's shelves ─────────────────────────────────────────── */
 /* Rows of two (main.ts, renderLower): Øv og lek beside Mine sanger, Nylig spilt beside the
    radio, then the stories across. The first section in a row is as wide as it needs; the second
@@ -642,11 +660,89 @@ kbd {
 .vg-tema__foot kbd { margin-right: 4px; }
 
 /* ── rest: the wall when she is away (logic.ts, restFor) ──────────── */
-/* Drift: the whole wall leans and settles on a ninety-second breath. Nothing she has learned
-   moves relative to anything else; waking eases it home (main.ts, wake). */
-.vg[data-rest="drift"] .vg-home { animation: drift 90s ease-in-out infinite alternate; }
-@keyframes drift { 0% { transform: none; } 50% { transform: translate(-.9vw, -.6vh) scale(1.016); } 100% { transform: translate(.7vw, -1vh) scale(1.024); } }
+/* Drift: her screen saver, Værvinduet (main.ts startSaver, sky.ts). The screen becomes a window
+   on today's weather: a sky for the hour, two hills, and the weather moving slowly in it, with
+   the clock, the day and the weather's words standing on the near hill.
+   Kiosk 2 pays for every repaint (0.9.27): each layer of the sky is drawn once and only slides
+   or fades, the sky itself is painted once, and there is no filter, blur or blend anywhere in
+   it. Once the window is up the wall under it is hidden and its own light stops moving. */
 .vg[data-rest="drift"] .vg-dock[data-state="idle"] { opacity: .0; translate: -50% 18px; }
+.vg[data-rest="drift"] { animation-play-state: paused; }
+.vg[data-rest="drift"] :is(.vg-aura i, .vg-weather i, .vg-home *, .vg-lytt *, .vg-dock *) { animation-play-state: paused; }
+.vg[data-rest="drift"] :is(.vg-home, .vg-aura, .vg-silk, .vg-weather, .vg-lytt, .vg-dock) { visibility: hidden; transition: visibility 0s 1.8s; }
+
+.vg-saver {
+  --ink: #f6f3ed; --ink-2: #cfccc6; --wall: #0a0f1c; --live: #e88a6a;
+  position: fixed; inset: 0; z-index: 65; overflow: hidden; pointer-events: none;
+  background: var(--wall); color: var(--ink);
+  opacity: 0; visibility: hidden; transition: opacity .7s cubic-bezier(.16, 1, .3, 1), visibility 0s .7s;
+}
+.vg[data-rest="drift"] .vg-saver { opacity: 1; visibility: visible; transition: opacity 1.8s ease-in-out, visibility 0s; }
+.vg-saver__sky { position: absolute; inset: 0; }
+.vg-sky { position: absolute; display: block; will-change: transform, opacity; backface-visibility: hidden; }
+.vg-sky--hills { will-change: transform; }
+
+/* The clock: her face and the time side by side, the day and the weather under the time, a
+   hairline between. Light type on the near hill, which is dark in every weather (sky.ts, textBg). */
+.vg-saver__clock {
+  position: absolute; left: 6vw; bottom: 7.5vh; z-index: 20;
+  display: flex; align-items: center; gap: clamp(22px, 3vw, 52px);
+  opacity: 1; transition: opacity 1.3s ease-in-out; will-change: opacity;
+}
+.vg-saver__clock[data-side="end"] { left: auto; right: 6vw; }
+.vg-saver__clock.is-moving { opacity: 0; }
+.vg-saver__face { position: relative; display: block; flex: none; width: clamp(104px, 20vh, 210px); aspect-ratio: 1; }
+/* The sweeping second hand (main.ts startSweep): its own layer over the face, turned by the compositor. */
+.vg-saver__sweep { position: absolute; inset: 0; display: block; will-change: transform; }
+.vg-saver__sweep[hidden] { display: none; }
+.vg-saver__sweep svg { display: block; width: 100%; height: 100%; }
+.vg-saver__sweep line { stroke: var(--live); stroke-width: 1.3; stroke-linecap: round; }
+.vg-saver__sweep circle { fill: var(--live); }
+.vg-saver .vg-clock__face { filter: none; }
+.vg-saver .vg-clock__rim { fill: rgb(255 255 255 / .05); stroke: color-mix(in srgb, var(--ink) 55%, transparent); stroke-width: 1; }
+.vg-saver .vg-clock__ring { stroke: color-mix(in srgb, var(--ink) 25%, transparent); }
+.vg-saver .vg-clock__tick { stroke: var(--ink); opacity: .45; }
+.vg-saver .vg-clock__tick.is-hour, .vg-saver .vg-clock__bar { stroke: var(--ink); opacity: .9; }
+.vg-saver .vg-clock__num { fill: var(--ink); }
+.vg-saver .vg-clock__h, .vg-saver .vg-clock__m { stroke: var(--ink); }
+.vg-saver .vg-clock__pin { fill: var(--live); }
+.vg-saver .vg-clock__s { display: none; }
+.vg-saver__words { display: grid; gap: clamp(10px, 2vh, 20px); }
+.vg-saver__time { margin: 0; display: grid; gap: clamp(6px, 1.2vh, 12px); }
+.vg-saver__time b { font: 400 clamp(64px, 14.5vh, 156px)/.86 Lexend, sans-serif; letter-spacing: -.04em; font-variant-numeric: tabular-nums; margin-left: -.04em; }
+.vg-saver__time span { font: 600 clamp(13px, 2.05vh, 22px)/1.1 Lexend, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-2); }
+.vg-saver__wx {
+  display: flex; align-items: center; gap: clamp(10px, 1.4vw, 18px);
+  padding-top: clamp(10px, 2vh, 20px); border-top: 1px solid color-mix(in srgb, var(--ink) 28%, transparent);
+}
+.vg-saver__wx .vg-wx__icon { width: clamp(30px, 5.6vh, 58px); height: auto; aspect-ratio: 1; stroke: var(--ink); stroke-width: 2; }
+.vg-saver__wx p { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .6em; row-gap: 4px; max-width: 30ch; }
+.vg-saver__wx b { font: 400 clamp(24px, 4.6vh, 48px)/1 Lexend, sans-serif; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.vg-saver__wx span { font: 400 clamp(16px, 2.6vh, 27px)/1.1 Lexend, sans-serif; }
+.vg-saver__wx small { flex-basis: 100%; font: 400 clamp(13px, 2.05vh, 21px)/1.2 Lexend, sans-serif; color: var(--ink-2); }
+.vg-saver__wx[hidden] { display: none; }
+
+/* "Hva skjer i dag?" (main.ts paintSaverDay): across the near hill from the clock, its foot on
+   the same line, trading sides with it every four minutes. A heading in the time's ink and a few
+   short lines; the hour school ends is quieter. */
+.vg-saver__day {
+  position: absolute; left: 6vw; bottom: 7.5vh; z-index: 20; width: min(34vw, 460px);
+  display: grid; align-content: start; gap: clamp(10px, 2vh, 18px);
+  opacity: 1; transition: opacity 1.3s ease-in-out; will-change: opacity;
+}
+/* Nothing on today: the day itself, said large ("Det er lørdag!"), level with the time. */
+.vg-saver__day.is-solo { align-content: center; }
+.vg-saver__day.is-solo .vg-saver__dayhead { font-size: clamp(32px, 7vh, 76px); letter-spacing: -.03em; }
+.vg-saver__day[data-side="end"] { left: auto; right: 6vw; justify-items: end; text-align: right; }
+.vg-saver__day.is-moving { opacity: 0; }
+.vg-saver__dayhead { margin: 0; font: 400 clamp(24px, 4.6vh, 48px)/1.05 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
+.vg-saver__daylines {
+  list-style: none; margin: 0; padding: clamp(10px, 2vh, 20px) 0 0; display: grid; gap: clamp(4px, .9vh, 9px);
+  border-top: 1px solid color-mix(in srgb, var(--ink) 28%, transparent); width: 100%;
+  font: 400 clamp(15px, 2.5vh, 26px)/1.25 Lexend, sans-serif;
+}
+.vg-saver__daylines li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vg-saver__daylines li.is-end { color: var(--ink-2); font-size: .85em; }
 
 /* Lytt: a record is on and nobody is touching the wall. The wall steps back, the record comes
    forward and hangs on the silk, and the light carries on around it. */
@@ -684,8 +780,12 @@ kbd {
 .vg-lytt[data-lyrics] .vg-lytt__txt { top: calc(var(--cy) + var(--L) / 2 + 26px); width: min(88vw, 1500px); gap: 6px; }
 .vg-lytt[data-lyrics] .vg-lytt__txt b { font-size: clamp(20px, 1.6vw, 30px); }
 .vg-lytt[data-lyrics] .vg-lytt__bar { margin-top: 8px; }
-.vg-lytt__lyr { display: none; width: 100%; margin-top: clamp(10px, 3vh, 34px); --now: clamp(34px, min(4.3vw, 7vh), 86px); }
+.vg-lytt__lyr { width: 100%; margin-top: clamp(10px, 3vh, 34px); --now: clamp(34px, min(4.3vw, 7vh), 86px); }
 .vg-lytt[data-lyrics] .vg-lytt__lyr { display: grid; animation: arrive .7s cubic-bezier(.16, 1, .3, 1) both; }
+/* Hidden unless the scene made room for it: `.vg-lyr2` (later in this file) sets display: grid at the
+   same weight, so the plain `display: none` lost and the words ran off the bottom under the big
+   record (kiosk 2, 2026-12-05). */
+.vg-lytt:not([data-lyrics]) .vg-lytt__lyr { display: none; }
 .vg-lytt__lyr .vg-lyr2__now { min-height: 2.24em; justify-items: center; }
 @media (prefers-reduced-motion: reduce) { .vg-lytt__rec, .vg-lytt__txt { transition: none; } .vg-lytt[data-lyrics] .vg-lytt__lyr { animation: none; } }
 .vg-lytt__txt b { max-width: 100%; font: 700 clamp(26px, 2.2vw, 42px)/1.15 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
@@ -694,6 +794,27 @@ kbd {
 .vg-lytt__bar i { display: block; height: 100%; transform-origin: left; transform: scaleX(0); background: var(--ink); transition: transform 1s linear; }
 .vg-lytt__live { display: inline-flex; align-items: center; gap: 7px; margin-top: 10px; font: 600 14px/1 Lexend, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: var(--live); }
 .vg-lytt__live i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+/* The time and the weather in a top corner while she listens (main.ts, placeSaverClock): small
+   beside the record, in the wall's own ink. It changes sides with the drift's clock. */
+.vg-corner {
+  position: absolute; top: 5vh; left: 4vw; z-index: 4; pointer-events: none;
+  display: grid; gap: 10px; justify-items: start;
+  opacity: 0; visibility: hidden; transition: opacity .8s ease, visibility 0s .8s;
+}
+.vg-corner[data-side="end"] { left: auto; right: 4vw; justify-items: end; text-align: right; }
+.vg[data-rest="lytt"] .vg-corner { opacity: .9; visibility: visible; transition: opacity 1.4s ease .6s, visibility 0s; }
+.vg[data-rest="lytt"] .vg-corner.is-moving { opacity: 0; transition: opacity 1.3s ease-in-out; }
+.vg-corner__time { margin: 0; display: grid; gap: 4px; justify-items: inherit; }
+.vg-corner__time b { font: 600 clamp(34px, 6.4vh, 64px)/1 Lexend, sans-serif; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.vg-corner__time span { font: 400 clamp(15px, 2.3vh, 22px)/1.1 Lexend, sans-serif; color: var(--ink-2); }
+.vg-corner__wx { display: flex; align-items: center; gap: 10px; }
+.vg-corner[data-side="end"] .vg-corner__wx { flex-direction: row-reverse; }
+.vg-corner__wx[hidden] { display: none; }
+.vg-corner__wx .vg-wx__icon { width: clamp(28px, 4.6vh, 44px); height: auto; aspect-ratio: 1; stroke-width: 2.6; }
+.vg-corner__wx p { margin: 0; display: flex; align-items: baseline; gap: 8px; }
+.vg-corner__wx b { font: 600 clamp(20px, 3.4vh, 32px)/1 Lexend, sans-serif; font-variant-numeric: tabular-nums; }
+.vg-corner__wx span { font: 400 clamp(15px, 2.3vh, 22px)/1.1 Lexend, sans-serif; color: var(--ink-2); }
 
 
 /* ── the clock ────────────────────────────────────────────────────── */
@@ -1405,3 +1526,65 @@ kbd {
 .vg-sheet__side > * { flex: none; }
 .vg-sheet__side > .bk-story { margin-top: 22px; }
 .vg-sheet__side > .vg-acts--shelves { margin-top: 18px; }
+
+/* ── her room light (main.ts, lightBody; plan §10) ───────────────────
+   The chip by the clock: the bulb glows in the colour her lights have, and is an outline when
+   they are off. The sheet: one column, big targets, no slider (two buttons, as the volume). */
+.vg-lightchip {
+  display: grid; place-items: center; width: 48px; height: 48px; padding: 0; margin-right: 4px;
+  border-radius: 999px; background: var(--chip); color: var(--ink);
+  font: 600 18px/1 Lexend, sans-serif; font-variant-numeric: tabular-nums;
+  box-shadow: 0 1px 2px var(--hang), inset 0 0 0 1px var(--chip-line); transition: background .2s;
+}
+.vg-lightchip:hover { background: var(--chip-focus); }
+.vg-lightchip:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
+.vg-lightchip__bulb, .vg-lightset__bulb {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in oklab, var(--bulb) 55%, transparent) 0 40%, transparent 72%);
+}
+.vg-lightchip__bulb svg { width: 22px; height: 22px; fill: var(--ink); }
+.vg-lightchip[data-on="false"] .vg-lightchip__bulb svg, .vg-lightset__bulb[data-on="false"] svg { fill: none; stroke: var(--ink-2); stroke-width: 1.4; }
+
+.vg-sheet--light { grid-template-columns: minmax(0, 1fr); width: min(980px, calc(100vw - 96px)); overflow-y: auto; }
+.vg-lightset { display: grid; gap: 14px; min-width: 0; }
+.vg-lightset__head { display: flex; align-items: center; gap: 18px; padding-right: 72px; }
+.vg-lightset__head .vg-sheet__h { margin: 0; }
+.vg-lightset__bulb { width: 60px; height: 60px; }
+.vg-lightset__bulb svg { width: 38px; height: 38px; fill: var(--ink); }
+.vg-lightset__note { margin: 4px 0 0; font: 500 18px/1.35 Lexend, sans-serif; color: var(--ink-2); }
+.vg-lightset__main { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; padding: 2px 0 4px; }
+.vg-lightset__power {
+  display: flex; align-items: center; gap: 12px; height: 64px; padding: 0 28px 0 20px; border-radius: 999px;
+  background: var(--ink); color: var(--pal); font: 700 20px/1 Lexend, sans-serif;
+}
+.vg-lightset__power svg { width: 26px; height: 26px; fill: currentColor; }
+.vg-lightset__power[aria-pressed="false"] { background: color-mix(in oklab, var(--ink) 8%, transparent); color: var(--ink); }
+.vg-lightset__level { display: flex; align-items: center; gap: 14px; }
+.vg-lightset__step {
+  display: grid; place-items: center; padding: 0 0 3px; width: 64px; height: 64px; border-radius: 50%; background: color-mix(in oklab, var(--ink) 8%, transparent);
+  color: var(--ink); font: 700 32px/1 Lexend, sans-serif;
+}
+.vg-lightset__step:hover, .vg-lightset__tile:hover { background: color-mix(in oklab, var(--ink) 14%, transparent); }
+.vg-lightset__pips { display: flex; gap: 6px; align-items: end; }
+.vg-lightset__pips i { width: 14px; border-radius: 4px; background: color-mix(in oklab, var(--ink) 14%, transparent); }
+.vg-lightset__pips i:nth-child(1) { height: 12px; } .vg-lightset__pips i:nth-child(2) { height: 18px; }
+.vg-lightset__pips i:nth-child(3) { height: 24px; } .vg-lightset__pips i:nth-child(4) { height: 30px; }
+.vg-lightset__pips i:nth-child(5) { height: 36px; } .vg-lightset__pips i:nth-child(6) { height: 42px; }
+.vg-lightset__pips i.on { background: var(--ink); }
+.vg-lightset__q { margin: 6px 0 0; font: 600 16px/1.2 Lexend, sans-serif; color: var(--ink-2); }
+.vg-lightset__row { display: flex; flex-wrap: wrap; gap: 10px; }
+.vg-lightset__tile {
+  display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 20px 0 10px; border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 7%, transparent); color: var(--ink); font: 700 18px/1 Lexend, sans-serif;
+  transition: background .2s;
+}
+.vg-lightset__tile.is-on { background: var(--ink); color: var(--pal); }
+.vg-lightset__sw { width: 36px; height: 36px; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 18%, transparent); }
+.vg-lightset__dot { width: 48px; height: 48px; margin: 4px 0; border-radius: 50%; background: var(--sw); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 18%, transparent); }
+.vg-lightset__dot:hover { transform: scale(1.06); }
+.vg-lightset__power:focus, .vg-lightset__step:focus, .vg-lightset__tile:focus, .vg-lightset__dot:focus {
+  outline: none; box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring);
+}
+.vg-lightset button:disabled { opacity: .45; cursor: default; }
+.vg-lightset button:disabled:hover { transform: none; }
+@media (prefers-reduced-motion: no-preference) { .vg-lightset__dot { transition: transform .15s; } }
