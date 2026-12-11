@@ -23,6 +23,14 @@ import { createMaker, type Maker } from "./maker.ts";
 import { GAMES, type Devices, type Game, type GameDef, type GameHost, type GameId } from "./games/games.ts";
 
 let engine: StudioEngine | null = null;
+/** The speaker's volume, 0..1 of Music Assistant's 0..100: the pads follow the record's. */
+let volumeLevel = 0.15;
+
+/** The page's volume changed (his blocks, or the speaker after a reload). */
+export function setStudioVolume(level: number): void {
+  volumeLevel = level;
+  engine?.setVolume(level);
+}
 let conn: StudioConnection | null = null;
 let reporter: ActivityReporter | null = null;
 let maker: Maker | null = null;
@@ -341,6 +349,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     config = hardware ?? { mic: "", knobs: [] };
     try {
       engine = new StudioEngine();
+      engine.setVolume(volumeLevel);
     } catch (e) {
       // No Web Audio: no studio, and no error on screen.
       console.warn(`[studio] no audio: ${(e as Error).message}`);

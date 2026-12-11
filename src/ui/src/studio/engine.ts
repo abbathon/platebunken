@@ -38,6 +38,25 @@ export interface EngineOptions {
 
 /** The instrument bus's level before the limiter: headroom for a few pads at once. */
 const INST_LEVEL = 0.7;
+
+/**
+ * How many dB below full Music Assistant's volume 1 (of 100) is, as the record hears it:
+ * squeezelite under PipeWire does MA's volume itself, on a decibel scale. Approximate, and
+ * tuned by ear on the kiosk against a record; the point is that the pads and the record move
+ * together.
+ */
+export const VOLUME_RANGE_DB = 50;
+
+/**
+ * The studio's output gain for the speaker's volume (0..1 of Music Assistant's 0..100), so a
+ * pad is as loud as the record at the same volume, and his volume ceiling holds for the pads
+ * too (owner, 2026-12-11: the pads were far louder than the record). 0 is silent.
+ */
+export function volumeGain(level: number): number {
+  if (!(level > 0)) return 0;
+  const l = Math.min(1, level);
+  return Math.pow(10, (-VOLUME_RANGE_DB * (1 - l)) / 20);
+}
 const ECHO_S = 0.28;
 
 export class StudioEngine {
@@ -48,6 +67,8 @@ export class StudioEngine {
   readonly #kits: BankSlots<PadKit>;
   #keys: KeyInstrument;
   readonly #inst: GainNode;
+  /** The speaker's volume (volumeGain), last before the speaker. */
+  readonly #out: GainNode;
   readonly #filter: BiquadFilterNode;
   readonly #echoWet: GainNode;
   readonly #echoFeedback: GainNode;
@@ -105,7 +126,9 @@ export class StudioEngine {
     this.#filter.connect(delay);
     delay.connect(this.#echoFeedback).connect(delay);
     delay.connect(this.#echoWet).connect(sum);
-    sum.connect(limiter).connect(ceiling).connect(this.analyser).connect(ctx.destination);
+    this.#out = ctx.createGain();
+    this.#out.gain.value = volumeGain(0.15);
+    sum.connect(limiter).connect(ceiling).connect(this.analyser).connect(this.#out).connect(ctx.destination);
 
     const noise = (this.#noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate));
     const ch = noise.getChannelData(0);
@@ -113,6 +136,11 @@ export class StudioEngine {
 
     for (let i = 0; i < KNOBS.length; i++) this.#applyKnob(i);
   }
+  /** The speaker's volume, 0..1 of Music Assistant's 0..100 (volumeGain). */
+  setVolume(level: number): void {
+    this.#out.gain.setTargetAtTime(volumeGain(level), this.ctx.currentTime, 0.05);
+  }
+
 
   /**
    * Resume a suspended context. The kiosk runs Chromium with

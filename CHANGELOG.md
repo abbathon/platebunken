@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Fixed
+- **The pads were far louder than the record** (kiosk-1, 2026-12-11). Under PipeWire, Music
+  Assistant's volume turns down the record's own stream only; the studio played at the full
+  output. The studio's sound now follows the same volume as the record (his blocks, up to his
+  ceiling), on squeezelite's decibel scale (`VOLUME_RANGE_DB`, tuned by ear), so his volume
+  buttons turn both, and the ceiling holds for the pads too.
+
 ## [0.9.35] — 2026-12-11
 
 ### Fixed

@@ -19,7 +19,7 @@ import { createPress } from "./press";
 import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setPremiere,
-  startGame, stopGame, studioActive, studioInput, studioMaker, syncStudio, type GameUi,
+  setStudioVolume, startGame, stopGame, studioActive, studioInput, studioMaker, syncStudio, type GameUi,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, recordDisplay, studioKey } from "./studio/screen-state.ts";
@@ -253,6 +253,13 @@ function adoptSpeaker(c: SpeakerConfig): void {
   // was always VOLUME_START, so after any reload the blocks could say 3 with the room at 6,
   // and "−" then made it louder.
   state.volume = blocksFor(typeof c.level === "number" ? c.level : c.start, c.ceiling, VOL_STEPS);
+  syncStudioVolume();
+}
+
+/** The pads play as loud as the record: the level his blocks give the speaker (speaker.ts levelFor). */
+function syncStudioVolume(): void {
+  if (!SPEAKER || !(SPEAKER.ceiling > 0)) return;
+  setStudioVolume(Math.round((state.volume / VOL_STEPS) * SPEAKER.ceiling) / 100);
 }
 
 /**
@@ -1333,7 +1340,7 @@ async function pollPosition(): Promise<void> {
   // while he plays the studio, where the record is turned down under him on purpose (duck).
   if (settled && r.volume !== null && SPEAKER && SPEAKER.ceiling > 0 && state.view.name !== "studio" && !studioActive()) {
     const blocks = blocksFor(r.volume, SPEAKER.ceiling, VOL_STEPS);
-    if (blocks !== state.volume) { state.volume = blocks; redraw = true; }
+    if (blocks !== state.volume) { state.volume = blocks; redraw = true; syncStudioVolume(); }
   }
 
   const p = r.position;
@@ -1667,6 +1674,7 @@ function setVolume(delta: number): void {
   const next = Math.max(0, Math.min(VOL_STEPS, state.volume + delta));
   if (next === state.volume) { render(); return; }   // at the ceiling: full blocks, no command
   state.volume = next;
+  syncStudioVolume();
   if (!silent()) void speaker.volume(state.volume, VOL_STEPS);
   render();
 }
