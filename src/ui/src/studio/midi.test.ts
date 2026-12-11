@@ -74,9 +74,13 @@ test("or there is one bank, whatever the pads send", () => {
 });
 
 test("absolute knobs report a value 0..1; relative ones a signed step", () => {
-  assert.deepEqual(knobEvent(70, 127, PAD_MAP), { kind: "knob", index: 0, value: 1 });
-  assert.deepEqual(knobEvent(77, 0, PAD_MAP), { kind: "knob", index: 7, value: 0 });
-  assert.equal(knobEvent(78, 10, PAD_MAP), null);
+  assert.deepEqual(knobEvent(30, 127, PAD_MAP), { kind: "knob", index: 0, value: 1 });
+  assert.deepEqual(knobEvent(37, 0, PAD_MAP), { kind: "knob", index: 7, value: 0 });
+  // KNOB BANK 2 and 3 (measured: CC 38–45, 46–53) turn the same eight knobs.
+  assert.deepEqual(knobEvent(38, 127, PAD_MAP), { kind: "knob", index: 0, value: 1 });
+  assert.deepEqual(knobEvent(53, 0, PAD_MAP), { kind: "knob", index: 7, value: 0 });
+  assert.equal(knobEvent(54, 10, PAD_MAP), null);
+  assert.equal(knobEvent(29, 10, PAD_MAP), null);
   assert.equal(knobEvent(69, 10, PAD_MAP), null);
   const twos = map({ knobs: { firstCC: 70, count: 8, mode: "twos" } });
   assert.deepEqual(knobEvent(70, 1, twos), { kind: "knob", index: 0, delta: 1 });
@@ -121,8 +125,8 @@ test("a key let go that was never pressed is not reported", () => {
 
 test("knobs come from the pads only; the keyboard's controllers are ignored", () => {
   const r = router();
-  assert.deepEqual(r.message({ device: 0, status: 0xb0, data1: 70, data2: 0 }), [{ kind: "knob", index: 0, value: 0 }]);
-  assert.deepEqual(r.message({ device: 1, status: 0xb0, data1: 70, data2: 0 }), []);
+  assert.deepEqual(r.message({ device: 0, status: 0xb0, data1: 30, data2: 0 }), [{ kind: "knob", index: 0, value: 0 }]);
+  assert.deepEqual(r.message({ device: 1, status: 0xb0, data1: 30, data2: 0 }), []);
 });
 
 test("a device that is not in the list yet is treated as a keyboard", () => {
@@ -224,35 +228,33 @@ test("a knob or a key echoed on a second cable counts once", () => {
 
 test("each knob has its own encoding, and absolute is the default", () => {
   const m = withKnobModes(PAD_MAP, ["absolute", "twos", "offset", "sign", "nonsense", undefined]);
-  assert.deepEqual(knobEvent(70, 64, m), { kind: "knob", index: 0, value: 64 / 127 });
-  assert.deepEqual(knobEvent(71, 127, m), { kind: "knob", index: 1, delta: -1 });   // two's complement
-  assert.deepEqual(knobEvent(71, 2, m), { kind: "knob", index: 1, delta: 2 });
-  assert.deepEqual(knobEvent(72, 63, m), { kind: "knob", index: 2, delta: -1 });    // binary offset
-  assert.deepEqual(knobEvent(72, 66, m), { kind: "knob", index: 2, delta: 2 });
-  assert.deepEqual(knobEvent(73, 65, m), { kind: "knob", index: 3, delta: -1 });    // sign bit
+  assert.deepEqual(knobEvent(30, 64, m), { kind: "knob", index: 0, value: 64 / 127 });
+  assert.deepEqual(knobEvent(31, 127, m), { kind: "knob", index: 1, delta: -1 });   // two's complement
+  assert.deepEqual(knobEvent(31, 2, m), { kind: "knob", index: 1, delta: 2 });
+  assert.deepEqual(knobEvent(32, 63, m), { kind: "knob", index: 2, delta: -1 });    // binary offset
+  assert.deepEqual(knobEvent(32, 66, m), { kind: "knob", index: 2, delta: 2 });
+  assert.deepEqual(knobEvent(33, 65, m), { kind: "knob", index: 3, delta: -1 });    // sign bit
   // Anything that is not an encoding, and every knob not named, is absolute: never a guess.
-  for (const cc of [74, 75, 76, 77]) assert.ok("value" in knobEvent(cc, 10, m)!, String(cc));
+  for (const cc of [34, 35, 36, 37]) assert.ok("value" in knobEvent(cc, 10, m)!, String(cc));
   assert.deepEqual(PAD_MAP.knobs.modes, undefined, "the shared map is not changed");
 });
 
 test("a relative knob that reports no movement is nothing", () => {
   const m = withKnobModes(PAD_MAP, ["offset", "twos"]);
-  assert.equal(knobEvent(70, 64, m), null);
-  assert.equal(knobEvent(71, 0, m), null);
+  assert.equal(knobEvent(30, 64, m), null);
+  assert.equal(knobEvent(31, 0, m), null);
 });
 
-test("the six keys are buttons: a short press and a long press, and never a note", () => {
+test("the keys are buttons, as measured: ‹ › ▶ ■ ●, BT left out, a release is no press", () => {
   const r = router();
-  assert.deepEqual(r.message({ device: 0, status: 0xb0, data1: PAD_MAP.buttons.short[0], data2: 127 }, 0),
-    [{ kind: "button", index: 0, long: false }]);
-  assert.deepEqual(r.message({ device: 0, status: 0xb0, data1: PAD_MAP.buttons.long[5], data2: 127 }, 100),
-    [{ kind: "button", index: 5, long: true }]);
-  assert.equal(PAD_MAP.buttons.short.length, 6);
-  assert.equal(PAD_MAP.buttons.long.length, 6);
-  // A release, if the JP-1 sends one (the JP-MINI does not), is not a second press.
-  assert.deepEqual(r.message({ device: 0, status: 0xb0, data1: PAD_MAP.buttons.short[0], data2: 0 }, 200), []);
+  const cc = (n: number, v: number, at: number, device = 0) => r.message({ device, status: 0xb0, data1: n, data2: v }, at);
+  assert.deepEqual([19, 21, 22, 23, 24].map((n, i) => cc(n, 127, 100 * i)), [0, 1, 2, 3, 4].map((index) => [{ kind: "button", index, long: false }]));
+  // BT (CC 20) is the pad's Bluetooth key: nothing.
+  assert.deepEqual(cc(20, 127, 600), []);
+  // ‹ and › send 0 when let go: not a second press.
+  assert.deepEqual(cc(19, 0, 700), []);
   // The keyboard's controllers are still nothing.
-  assert.deepEqual(r.message({ device: 1, status: 0xb0, data1: PAD_MAP.buttons.short[0], data2: 127 }, 300), []);
+  assert.deepEqual(cc(22, 127, 800, 1), []);
 });
 
 test("a controller that is neither a knob nor a button is nothing", () => {

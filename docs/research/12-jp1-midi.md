@@ -139,6 +139,29 @@ offset (64 ± n) and two's complement (1–63 up, 65–127 down) until we know.
 - Chromium Web MIDI drives the JP-1 including SysEx [U, 5].
 - Bank switches are silent, so a bank-aware UI has to infer the bank from note numbers [S].
 
+## 8. Measured on the real JP-1 (kiosk-1, 2026-12-11)
+
+`aseqdump` on the kiosk, with the owner at the pad, plus a photo of the top panel. This replaces
+the guesses above wherever they differ; `src/ui/src/studio/midi.ts` `PAD_MAP` follows it.
+
+- **USB:** `574b:4450`, manufacturer "KUWEE Technology", product "JP-1 Pad". Class compliant (USB
+  Audio Control + MIDI Streaming, no driver). Three cables each way (`JP-1 Pad MIDI 1–3`).
+  **Every message arrives on cables 1 and 2**; nothing came on cable 3.
+- **Pads:** notes 36–51 on channel 10, pad 1 (printed "PAD 1") bottom-left, rows of four going
+  up, 51 top-right. Note-off is `0x89` at velocity 0. Velocity 34–119 seen. A firm press also
+  sends **polyphonic aftertouch** (about every 40 ms, up to 127) before the note-off. PAD BANK
+  moves the pads to 52–67 / 68–83 and sends nothing itself.
+- **Knobs:** CC 30–37 on channel 1, **absolute** 0–127, clamped at both ends (accelerated on a
+  fast turn). KNOB BANK moves them to **CC 38–45 and 46–53**; each bank keeps its own value.
+- **Keys** (two columns of three, top to bottom): ▶ CC 22, ■ CC 23, ● CC 24 send 127 only, no
+  release; ‹ CC 19, BT CC 20, › CC 21 send 127 and then 0 on release. BT is the Bluetooth key.
+- **No MIDI at all:** KNOB BANK, PAD BANK, FULL LEVEL, 16 LEVEL, SHIFT, NOTE REPEAT. SHIFT + a pad
+  sets presets, velocity curves, swing, aftertouch on/off (pad 13), latch, LED brightness
+  (DARK/ECO), sync and tap tempo; the knobs' printed second jobs (GATE, DIV, TEMPO, SWING) are
+  note repeat's. **NOTE REPEAT was on** when it arrived: a held pad repeats.
+- **Chromium in kiosk mode** hides the Web MIDI permission prompt, so a page using Web MIDI there
+  waits for ever; the studio does not use Web MIDI (the helper reads ALSA).
+
 ## What we still must measure on arrival
 
 1. `cat /proc/asound/cards`, `amidi -l`, `aconnect -l`, `lsusb -v` (VID:PID, manufacturer and

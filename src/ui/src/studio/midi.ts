@@ -73,44 +73,40 @@ export interface PadMap {
    * The endless knobs: CC firstCC … firstCC + count - 1. `mode` is how they all encode a turn
    * unless `modes` names one for a knob. It is CONFIGURED (the parent's setting, measured once
    * with /admin's MIDI monitor), never guessed from the values as they arrive: a guess made
-   * mid-turn would jump the sound.
+   * mid-turn would jump the sound. `banks`: the controller's KNOB BANK moves the same eight
+   * knobs to the next `count` CCs (up to `banks` of them); every bank turns the same eight.
    */
-  knobs: { firstCC: number; count: number; mode: KnobMode; modes?: readonly KnobMode[] };
+  knobs: { firstCC: number; count: number; mode: KnobMode; modes?: readonly KnobMode[]; banks?: number };
   /**
-   * The six keys. They send a CC with a value above zero, one number for a short press and
-   * another for a long one, and no release (measured on the JP-MINI, research/12 §4).
+   * The keys. They send a CC with a value above zero; some send 0 on release, which is not a
+   * press. `short[i]` is key i; `long` is for a controller with a separate long-press CC.
    */
   buttons: { short: readonly number[]; long: readonly number[] };
 }
 
 /**
- * THE JP-1's MAP — A GUESS until the hardware arrives. Change it here and only here; the tests
- * in midi.test.ts say what each field does. docs/research/12-jp1-midi.md has what is known (the
- * pads match the sister JP-MINI's measured map) and the checklist to run on arrival.
+ * THE JP-1's MAP, MEASURED on the real pad (kiosk-1, aseqdump, 2026-12-11; research/12 §7).
+ * Change it here and only here; the tests in midi.test.ts say what each field does.
  *
- * - The name: the JP-MINI reports its maker as KUWEE, so that is matched too.
- *
- * - Pads on notes 36–51 is the General MIDI drum convention almost every pad controller ships
- *   with (36 is the kick), and pad 0 is the bottom-left, where a drummer's hand expects it.
- * - Banks at a note offset of 16 (36, 52, 68) is the MPC convention. If the JP-1 changes banks
- *   by channel instead, switch `bank` to `{ by: "channel", channels: [...] }`; if it sends the
- *   same notes whatever bank its LEDs show, `{ by: "none" }`, and the bank has to be chosen on
- *   screen instead.
- * - Knobs on CC 70–77 as plain 0..127 values. Endless knobs often send relative steps instead;
- *   turn one slowly and watch /admin's MIDI monitor: values clustered at 1 and 127 mean `twos`,
- *   at 63 and 65 mean `offset`, at 1 and 65 mean `sign`. The parent sets it per knob in /admin
- *   (`studioKnobs`), which reaches here through `withKnobModes`.
- * - The six keys: the JP-MINI's three send CC 22–24 short and 27–29 long. Six keys cannot use
- *   both ranges as they are, so 22–27 and 28–33 is a guess of the same shape. Nothing listens
- *   to them yet; they are logged, and the monitor shows what they really send.
+ * - The name: USB reports "KUWEE Technology" / "JP-1 Pad".
+ * - Pads: notes 36–51 on channel 10, pad 0 bottom-left, rows of four going up; PAD BANK moves
+ *   them to 52–67 and 68–83 and sends nothing itself, so the bank is read from the note.
+ * - Knobs: CC 30–37 on channel 1, plain 0..127 (absolute, clamped at both ends). KNOB BANK moves
+ *   them to 38–45 and 46–53; each bank keeps its own value, so a knob may jump when he changes
+ *   knob bank. All three banks turn the same eight knobs here.
+ * - The keys (two columns of three): ‹ CC 19, BT CC 20, › CC 21 send 127 and then 0 on release;
+ *   ▶ CC 22, ■ CC 23, ● CC 24 send 127 only. BT is the pad's Bluetooth key and is left out, so
+ *   key i is: 0 ‹, 1 ›, 2 ▶, 3 ■, 4 ●.
+ * - KNOB BANK, PAD BANK, FULL LEVEL, 16 LEVEL, SHIFT and NOTE REPEAT send no MIDI.
+ * - Every message arrives on two of its three USB cables; the echo filter plays it once.
  */
 export const PAD_MAP: PadMap = {
   namePattern: /jp-?1|jamjum|kuwee/i,
   baseNote: 36,
   pads: 16,
   bank: { by: "offset", size: 16 },
-  knobs: { firstCC: 70, count: 8, mode: "absolute" },
-  buttons: { short: [22, 23, 24, 25, 26, 27], long: [28, 29, 30, 31, 32, 33] },
+  knobs: { firstCC: 30, count: 8, mode: "absolute", banks: 3 },
+  buttons: { short: [19, 21, 22, 23, 24], long: [] },
 };
 
 export const isKnobMode = (x: unknown): x is KnobMode => (KNOB_MODES as readonly unknown[]).includes(x);
@@ -177,8 +173,9 @@ export function padOf(channel: number, note: number, map: PadMap = PAD_MAP): { b
 
 /** A control change from the pad controller, as a knob event, or null if it is no knob. */
 export function knobEvent(cc: number, raw: number, map: PadMap = PAD_MAP): StudioEvent | null {
-  const index = cc - map.knobs.firstCC;
-  if (index < 0 || index >= map.knobs.count) return null;
+  const rel = cc - map.knobs.firstCC;
+  if (rel < 0 || rel >= map.knobs.count * (map.knobs.banks ?? 1)) return null;
+  const index = rel % map.knobs.count;
   const mode = map.knobs.modes?.[index] ?? map.knobs.mode;
   if (mode === "absolute") return { kind: "knob", index, value: raw / 127 };
   const delta = mode === "twos" ? (raw < 64 ? raw : raw - 128)
