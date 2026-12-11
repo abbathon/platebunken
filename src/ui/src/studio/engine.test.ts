@@ -67,3 +67,13 @@ test("a track stopped while he holds a chord lets go of the track's keys only", 
   assert.deepEqual(log.filter((l) => l.startsWith("stop")), ["stop 64#2"]);
   assert.equal(engine.held, true);
 });
+
+test("the studio's volume follows the speaker's: silent at 0, full at 100, 25 dB down at 50", async () => {
+  const { volumeGain } = await import("./engine.ts");
+  assert.equal(volumeGain(0), 0);
+  assert.equal(volumeGain(-1), 0);
+  assert.equal(volumeGain(1), 1);
+  assert.equal(volumeGain(2), 1);
+  assert.ok(Math.abs(20 * Math.log10(volumeGain(0.5)) + 25) < 1e-9);
+  assert.ok(volumeGain(0.15) < volumeGain(0.5), "louder as it goes up");
+});
