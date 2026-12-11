@@ -6,6 +6,17 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.38
+
+Tagged 2026-12-11.
+
+- **Routine: yes**, by the rule: no compose, `.env` or schema change. The page only: more studio
+  kits (static CC0 samples, about 3.6 MB more under /studio/samples, fetched only with the studio
+  on), the JP-1's › and pressure, the mix on knob bank 2.
+- **Compose changes:** none. **`.env` keys:** none. **Schema migration:** none.
+- **After the deploy:** kiosk-1's page picks it up at its next reload.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.37`, `docker compose up -d`.
+
 ## v0.9.37
 
 Tagged 2026-12-11.
