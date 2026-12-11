@@ -78,3 +78,30 @@ test("decodeTape reads the helper's frame and refuses anything else", () => {
   assert.deepEqual([...t.mono], [0.5, -0.5]);
   assert.equal(decodeTape(new Uint8Array([1, 2, 3]).buffer), null);
 });
+
+test("again: the last two bars at the tempo, ending at the tape's end, starting on a hit", async () => {
+  const { loopSpan, loopSamples, AGAIN_FALLBACK_S } = await import("./chop.ts");
+  const rate = 8000;
+  // Ten seconds of quiet noise with a click every half second (120 bpm), clicks a little off the grid.
+  const mono = new Float32Array(rate * 10).map(() => (Math.random() - 0.5) * 0.001);
+  for (let t = 0.03; t < 10; t += 0.5) { const i = Math.round(t * rate); for (let k = 0; k < 40; k++) mono[i + k] = 0.8 * (1 - k / 40); }
+  const s = loopSpan(mono, rate, 120)!;
+  assert.equal(s.end - s.start, 4 * rate, "two bars of four at 120 bpm is four seconds");
+  // On a click: its start sample is within a few ms of one.
+  const t0 = s.start / rate;
+  const off = ((t0 - 0.03) % 0.5 + 0.5) % 0.5;
+  assert.ok(off < 0.01 || off > 0.49, `starts on a hit (${t0.toFixed(3)} s)`);
+  assert.ok(s.end <= mono.length);
+  // No tempo: the fallback length. Slow: one bar, not more than ten seconds.
+  assert.equal(loopSpan(mono, rate, null)!.end - loopSpan(mono, rate, null)!.start, AGAIN_FALLBACK_S * rate);
+  const slow = loopSpan(mono, rate, 45)!;
+  assert.ok((slow.end - slow.start) / rate <= 10);
+  // Silent or too short: nothing to take.
+  assert.equal(loopSpan(new Float32Array(rate * 10), rate, 120), null);
+  assert.equal(loopSpan(mono.subarray(0, rate), rate, 120), null);
+  // The samples fade in and out at the seam.
+  const x = loopSamples(mono, s, rate);
+  assert.equal(x.length, s.end - s.start);
+  assert.equal(Math.abs(x[0]), 0);
+  assert.equal(Math.abs(x[x.length - 1]), 0);
+});

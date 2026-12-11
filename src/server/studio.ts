@@ -173,6 +173,8 @@ export function studioActivity(
   // A game that plays his record itself (a loop of the tape) is the record for the run: the
   // speaker waits, so he never hears it twice, and gets it back when the run ends.
   else if (p.game === "record" && x.games.length > 0) x.hold.claim("quiet", x.now);
+  // A bit of the record looping on the kiosk ("again", the JP-1's ‹) is the record for the run too.
+  else if (p.game === "again") x.hold.claim("quiet", x.now);
   if (x.canPlay && x.hold.mode(x.parents, x.now) !== before) x.guard.reevaluate();
   const heartbeat = p.playing === undefined && typeof p.game === "string";
   if (x.canPlay && !heartbeat) x.guard.activity(p.playing === true);

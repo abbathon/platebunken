@@ -414,6 +414,31 @@ test("a chop is sent as raw audio, kept for that child, and served back", async 
   assert.equal((await fetch(`${base}/api/studio/chop/${chop.id}.pcm`, { headers: { "x-platebunken-profile": SIS } })).status, 404);
 });
 
+test("a clip (the bit he asked to hear again) is kept for him, listed, served back with its rate, and not hers", async (t) => {
+  const { call, base } = await serve(t);
+  const pcm = new Uint8Array(44100 * 2).fill(5);   // one second of mono s16 at 44.1 kHz
+  const post = (q: string, body: Uint8Array<ArrayBuffer>) => fetch(`${base}/api/studio/clips?${q}`, { method: "POST", body, headers: { "content-type": "application/octet-stream" } });
+  const r = await post("rate=44100&bpm=118.5&album=qobuz%3A%2F%2Falbum%2F1", pcm);
+  assert.equal(r.status, 200);
+  const { clip } = await r.json() as { clip: { id: string; bpm: number; albumUri: string } };
+  assert.equal(clip.bpm, 118.5);
+  assert.equal(clip.albumUri, "qobuz://album/1");
+  assert.deepEqual((await call("/api/studio/clips")).json.clips.map((c: { id: string }) => c.id), [clip.id]);
+  const back = await fetch(`${base}/api/studio/clips/${clip.id}.pcm`);
+  assert.equal(back.headers.get("x-rate"), "44100");
+  assert.equal((await back.arrayBuffer()).byteLength, pcm.length);
+  // Too short, a bad tempo, a bad rate: refused.
+  assert.equal((await post("rate=44100", new Uint8Array(100))).status, 400);
+  assert.equal((await post("rate=44100&bpm=999", pcm)).status, 400);
+  assert.equal((await post("rate=7", pcm)).status, 400);
+  // Hers it is not; and the parent's clear takes them too.
+  assert.equal((await call("/api/studio/clips", { profile: SIS })).status, 404);
+  assert.equal((await fetch(`${base}/api/studio/clips/${clip.id}.pcm`, { headers: { "x-platebunken-profile": SIS } })).status, 404);
+  assert.equal((await call("/api/studio/admin")).json.clips, 1);
+  assert.equal((await call("/api/studio/admin", { method: "DELETE" })).json.cleared.clips, 1);
+  assert.deepEqual((await call("/api/studio/clips")).json.clips, []);
+});
+
 test("the studio's routes are his: her kiosk gets 404 for every one, and the parent's stay the parent's", async (t) => {
   const { call } = await serve(t);
   for (const [path, body] of [
@@ -449,7 +474,7 @@ test("a track is saved and listed; the parent sees counts and clears it", async 
   assert.equal((await call("/api/studio/tracks")).json.tracks.length, 1);
   assert.deepEqual((await call(`/api/studio/tracks/${id}`)).json.track.events, events);
   assert.equal((await call("/api/studio/tracks", { body: { bpm: 100, lengthS: 2, events: [] } })).status, 400, "an empty track is nothing");
-  assert.deepEqual((await call("/api/studio/admin")).json, { chop: false, tracks: 1 });
+  assert.deepEqual((await call("/api/studio/admin")).json, { chop: false, tracks: 1, clips: 0 });
   assert.equal((await call("/api/studio/admin", { method: "DELETE" })).status, 200);
   assert.equal((await call("/api/studio/tracks")).json.tracks.length, 0);
 });

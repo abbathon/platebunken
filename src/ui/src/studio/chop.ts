@@ -133,3 +133,52 @@ export function render(mono: Float32Array, s: Slice, rate: number): Float32Array
   for (let i = 0; i < fo; i++) out[out.length - 1 - i] *= i / fo;
   return out;
 }
+
+// ── "Again!" (the JP-1's ‹): the bit he just heard, as a loop ──────────────────────
+
+/** Two bars of four: long enough to be "that bit", short enough to fit the 12 s tape. */
+export const AGAIN_BEATS = 8;
+/** Without a tempo (speech, a quiet passage): this many seconds. */
+export const AGAIN_FALLBACK_S = 5;
+const AGAIN_MIN_S = 2, AGAIN_MAX_S = 10, SNAP_S = 0.15, SEAM_S = 0.01;
+
+/**
+ * Where the loop is in `mono` (the tape, newest last): the last two bars at `bpm` (one, if two
+ * would be longer than AGAIN_MAX_S), or AGAIN_FALLBACK_S without a tempo, ending where the tape
+ * ends — he presses just after the bit he liked. Its start is moved earlier, by up to a beat
+ * (SNAP_S without a tempo), to the nearest hit, keeping its length, so the loop comes round on
+ * a beat. Null when the tape is too short or silent.
+ */
+export function loopSpan(mono: Float32Array, rate: number, bpm: number | null): Slice | null {
+  const have = mono.length / rate;
+  if (have < 1.5) return null;
+  let want = bpm ? (AGAIN_BEATS * 60) / bpm : AGAIN_FALLBACK_S;
+  while (bpm && want > AGAIN_MAX_S) want /= 2;
+  want = Math.max(AGAIN_MIN_S, Math.min(want, AGAIN_MAX_S, have - 0.1));
+  const L = Math.round(want * rate);
+  let start = mono.length - L;
+  const back = Math.round((bpm ? Math.max(SNAP_S, 60 / bpm) : SNAP_S) * rate);
+  // A window's first hops cannot show a rise (onsetStrength), so it starts a window earlier.
+  const from = Math.max(0, start - back - WIN);
+  const x = mono.subarray(from, Math.min(mono.length, start + Math.round(SNAP_S * rate)));
+  let best: number | null = null;
+  for (const h of pickOnsets(onsetStrength(x), rate)) {
+    const at = from + Math.max(0, hitIn(x, h) - Math.round(PRE_ROLL_S * rate));
+    if (at + L > mono.length || at < 0) continue;
+    if (best === null || Math.abs(at - start) < Math.abs(best - start)) best = at;
+  }
+  if (best !== null) start = best;
+  let energy = 0;
+  for (let i = start; i < start + L; i += 8) energy += mono[i] * mono[i];
+  if (energy / (L / 8) < 1e-7) return null;
+  return { start, end: start + L };
+}
+
+/** The loop's samples, with a short fade at each end so the seam does not click. */
+export function loopSamples(mono: Float32Array, s: Slice, rate: number): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(s.end - s.start);
+  out.set(mono.subarray(s.start, s.end));
+  const f = Math.min(Math.round(SEAM_S * rate), Math.floor(out.length / 4));
+  for (let i = 0; i < f; i++) { const g = i / f; out[i] *= g; out[out.length - 1 - i] *= g; }
+  return out;
+}

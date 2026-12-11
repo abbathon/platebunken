@@ -57,7 +57,13 @@ export interface StudioScreenOptions {
     step(i: number): void;
     /** A game's key on the shelf: start it, or stop it if it is the one running. */
     game(id: string): void;
+    /** "Again!" (the JP-1's ‹ too): the bit he just heard loops and is kept; again stops it. */
+    again(): Promise<boolean>;
+    /** One of his clips on the shelf: loop it, or stop it. */
+    clip(id: string): void;
   };
+  /** A clip's record, as a sleeve (the cover), or null when it is not in his crate now. */
+  clipSleeve?: (albumUri: string | null) => HTMLElement | null;
 }
 
 /** A game as the shelf draws it (games/games.ts). */
@@ -91,6 +97,8 @@ export interface StudioScreen {
   setBank(b: Bank): void;
   /** Draw the mix, -2 … +2. */
   mix(step: number): void;
+  /** Nothing to take (no record on this kiosk): the key shakes once. */
+  nothing(what: "again"): void;
   /** A bank's kit changed (the JP-1's ›): which of how many, drawn as dots on its bank key. */
   kit(bank: Bank, at: number, of: number): void;
 }
@@ -128,6 +136,7 @@ const MAKE_SVG = {
   loop: `<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 36a20 20 0 0 1 34-17l4 4"/><path d="M52 28a20 20 0 0 1-34 17l-4-4"/><path d="M50 10v13H37M14 54V41h13"/></g>`,
   rec: `<circle cx="32" cy="32" r="17"/>`,
   games: `<rect x="8" y="8" width="48" height="48" rx="12"/><circle class="ft" cx="20" cy="20" r="5"/><circle class="ft" cx="44" cy="20" r="5"/><circle class="ft" cx="32" cy="32" r="5"/><circle class="ft" cx="20" cy="44" r="5"/><circle class="ft" cx="44" cy="44" r="5"/>`,
+  again: `<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M48 40A18 18 0 1 1 44 19"/><path d="M47 7v13H34"/></g><circle cx="31" cy="34" r="6"/>`,
   mine: `<circle cx="24" cy="34" r="18" opacity=".45"/><circle cx="38" cy="30" r="20"/><circle class="ft" cx="38" cy="30" r="5"/>`,
   grid: [0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3].map((c) => `<rect x="${8 + c * 13}" y="${8 + r * 13}" width="9" height="9" rx="2.5"/>`)).join(""),
 } as const;
@@ -210,10 +219,15 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     shelfMode = which;
     paintShelf();
   };
+  const shake = (b: HTMLElement) => { b.removeAttribute("data-no"); void b.offsetWidth; b.setAttribute("data-no", ""); };
+  const againBtn = makeBtn("again", "Igjen!", () => {
+    if (!o.onMake) return;
+    void o.onMake.again().then((ok) => { if (!ok) shake(againBtn); });
+  });
   const mineBtn = makeBtn("mine", "Mine låter", () => openShelf("tracks"));
   const gamesBtn = makeBtn("games", "Spill", () => openShelf("games"));
   gamesBtn.hidden = true;
-  makebar.append(chopBtn, loopBtn, recBtn, mineBtn, gamesBtn);
+  makebar.append(chopBtn, loopBtn, recBtn, againBtn, mineBtn, gamesBtn);
   makebar.hidden = true;
   rec.append(mark, sleeve, makebar);
 
@@ -358,18 +372,32 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
 
   function paintShelf(): void {
     const tracks = mv?.tracks ?? [];
+    const clips = mv?.clips ?? [];
     shelf.hidden = !shelfOpen || !mv;
     shelf.dataset.mode = shelfMode;
     mineBtn.toggleAttribute("data-on", shelfOpen && shelfMode === "tracks");
     gamesBtn.toggleAttribute("data-on", shelfOpen && shelfMode === "games");
-    const ids = tracks.map((t) => t.id).join(",");
+    const ids = [...clips.map((c) => c.id), ...tracks.map((t) => t.id)].join(",");
     if (ids !== shelfIds || discsEl.childElementCount === 0) {
       shelfIds = ids;
-      if (tracks.length === 0) {
+      // His clips first (the bits he asked to hear again), as their record's cover, then his tracks.
+      const clipEls = clips.map((c) => {
+        const d = h("button", "mine-clip");
+        d.type = "button";
+        d.dataset.id = c.id;
+        d.setAttribute("aria-label", "Biten min");
+        const sleeve = o.clipSleeve?.(c.albumUri);
+        if (sleeve) d.append(sleeve);
+        else d.innerHTML = svg("0 0 100 100", `<circle cx="50" cy="50" r="48"/><circle class="ft" cx="50" cy="50" r="15"/>`);
+        d.append(h("span", "mine-clip__again", svg("0 0 64 64", MAKE_SVG.again)));
+        onPress(d, () => o.onMake?.clip(c.id));
+        return d;
+      });
+      if (tracks.length === 0 && clips.length === 0) {
         const e = h("span", "mine-empty", svg("0 0 100 100", `<circle class="rim" cx="50" cy="50" r="46"/><circle class="dot" cx="50" cy="50" r="14"/>`));
         e.setAttribute("aria-hidden", "true");
         discsEl.replaceChildren(e);
-      } else discsEl.replaceChildren(...tracks.map((t) => {
+      } else discsEl.replaceChildren(...clipEls, ...tracks.map((t) => {
         const d = h("button", "mine-disc", svg("0 0 100 100",
           `<circle cx="50" cy="50" r="48"/><circle class="ft" cx="50" cy="50" r="15"/><circle cx="50" cy="50" r="3"/>`));
         d.type = "button";
@@ -380,7 +408,9 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
         return d;
       }));
     }
-    for (const d of Array.from(discsEl.children) as HTMLElement[]) d.toggleAttribute("data-on", d.dataset.id === mv?.playing);
+    for (const d of Array.from(discsEl.children) as HTMLElement[]) {
+      d.toggleAttribute("data-on", d.dataset.id === mv?.playing || (d.dataset.id !== undefined && d.dataset.id === mv?.clipping));
+    }
     paintGames();
   }
 
@@ -416,6 +446,8 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     chopBtn.toggleAttribute("data-busy", v.chopping);
     loopBtn.toggleAttribute("data-on", v.looping);
     recBtn.toggleAttribute("data-on", v.recording);
+    againBtn.toggleAttribute("data-on", v.clipping !== null);
+    againBtn.toggleAttribute("data-busy", v.againBusy);
     gridBtn.toggleAttribute("data-on", v.grid);
     if (grid) {
       // The grid's sound decides the colour: its bank is the one up.
@@ -663,6 +695,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
       paintBank();
     },
     mix: paintMix,
+    nothing() { shake(againBtn); },
     kit(bank, at, of) {
       const b = bankBtns[bank];
       let dots = b.querySelector<HTMLElement>(".bank__kits");

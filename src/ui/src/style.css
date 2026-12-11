@@ -1279,6 +1279,21 @@ body[data-vis] .np__art .cover {
 .studio .mine-disc { aspect-ratio: 1; border: 0; padding: 0; background: none; }
 .studio .mine-disc svg { width: 100%; height: 100%; fill: oklch(0.7 0.14 var(--hue)); }
 .studio .mine-disc .ft { fill: var(--key-w); }
+/* His clips: the bits he asked to hear again, as their record's cover with the again mark on
+   it. The one looping is ringed and its mark turns. */
+.studio .mine-clip { position: relative; aspect-ratio: 1; border: 0; padding: 0; border-radius: 10px; background: var(--well); overflow: hidden; }
+.studio .mine-clip > .cover, .studio .mine-clip > svg { width: 100%; height: 100%; display: block; }
+.studio .mine-clip > svg { fill: var(--print); }
+.studio .mine-clip > svg .ft { fill: var(--well); }
+.studio .mine-clip__again {
+  position: absolute; right: 6%; bottom: 6%; width: 34%; aspect-ratio: 1; padding: 6%; border-radius: 50%;
+  background: var(--body); color: var(--k2);
+}
+.studio .mine-clip__again svg { width: 100%; height: 100%; fill: currentColor; }
+.studio .mine-clip[data-on] { outline: 5px solid var(--k2); outline-offset: -5px; }
+.studio .mine-clip[data-on] .mine-clip__again svg { animation: studio-spin 2.4s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .studio .mine-clip[data-on] .mine-clip__again svg { animation: none; } }
+.studio .make--again { --mc: var(--k2); }
 /* No tracks yet: one dim disc with the record key's dot on it, pointing at how to make one. */
 .studio .mine-empty { aspect-ratio: 1; opacity: 0.5; }
 .studio .mine-empty svg { width: 100%; height: 100%; }
