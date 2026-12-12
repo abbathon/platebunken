@@ -226,7 +226,8 @@ kbd {
   animation: sun 240s steps(240) infinite alternate;
 }
 @keyframes sun { from { --sun: 0; } to { --sun: 1; } }
-.vg-home { position: relative; z-index: 2; height: 100%; display: grid; grid-template-rows: auto 1fr; }
+/* One column as wide as the screen: a top bar too wide for it can never widen the wall. */
+.vg-home { position: relative; z-index: 2; height: 100%; display: grid; grid-template-rows: auto 1fr; grid-template-columns: minmax(0, 1fr); }
 
 /* ── the light in the room ────────────────────────────────────────── */
 /* Three pools of the theme's light, drifting over the paint on minutes-long loops, never in
@@ -1588,3 +1589,43 @@ kbd {
 .vg-lightset button:disabled { opacity: .45; cursor: default; }
 .vg-lightset button:disabled:hover { transform: none; }
 @media (prefers-reduced-motion: no-preference) { .vg-lightset__dot { transition: transform .15s; } }
+
+/* ── the top bar on a narrow screen ──────────────────────────────────
+   Kiosk 2 lays out at 1280×720 (a 2560×1440 panel at scale 2). There the bar at full size is
+   ~300px wider than the screen, so it tightens: smaller gaps and clock, no seconds or words on
+   the round buttons (their key stays). Her day's chip is the one that gives way (it ellipses). */
+.vg-titlebox { flex: none; }
+.vg-top__end { flex: none; }
+.vg-top .bk-count { flex: none; }
+@media (max-width: 1799px) {
+  .vg-top { gap: 14px; }
+  .vg-top__end { gap: 8px; }
+  .vg-titlebox { gap: 12px; }
+  .vg-title { width: min-content; }
+  .vg-top .bk-count { padding: 8px 12px 9px; font-size: 15px; }
+  .vg-top .bk-count__own { display: none; }
+  .vg-today { margin-left: 0; }
+  .vg-today kbd { display: none; }
+  .vg-lightchip, .vg-alarm { margin-right: 0; }
+  .vg-clock { gap: 10px; margin-right: 0; padding-right: 10px; }
+  .vg-clock__host { width: 68px; height: 68px; }
+  .vg-clock__txt b { font-size: 28px; }
+  .vg-clock__sec { display: none; }
+  .vg-clock__txt small { font-size: 14px; }
+  .vg-tema-btn { padding: 0 10px 0 12px; }
+  .vg-tema-btn > span:not(.vg-tema-btn__dots) { display: none; }
+  .vg-top .bk-door { height: 52px; gap: 10px; padding-right: 10px; font-size: 16px; }
+  .vg-top .bk-door__mark { width: 40px; height: 40px; }
+}
+
+/* Her day's chip with only the weather to say: its picture and the degrees (main.ts, paintToday). */
+.vg-today[data-wx] { flex: none; }
+.vg-today[data-wx] > [data-today-line] { display: flex; align-items: center; gap: 6px; }
+.vg-today[data-wx] .vg-wx__icon--sm { width: 24px; height: 24px; }
+
+/* An empty Min topp 10 sits beside Mine sanger and Øv og lek, as a card like theirs (renderLower). */
+.vg-lower__row:has(> :nth-child(3)) { grid-template-columns: auto auto minmax(0, 1fr); }
+.vg-sec--top10 .vg-top10__empty {
+  max-width: 30ch; padding: 14px 18px; border-radius: 14px; font-size: 17px; line-height: 1.45;
+  background: var(--chip); box-shadow: inset 0 0 0 1px var(--chip-line);
+}

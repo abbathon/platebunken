@@ -6,6 +6,15 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.41
+
+Tagged 2026-12-12. The owner said go (2026-12-12).
+
+- **Routine: yes** — UI only (her wall and Platebutikken). No schema migration, compose or `.env` change.
+- **Kiosk 2:** after the deploy its Chromium is restarted; its playbook also moves it from device
+  scale 2 to 1.5 (1707×960), the owner's choice of 2026-12-12 (host_vars, not in this repo).
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.40`, `docker compose up -d`.
+
 ## v0.9.40
 
 Tagged 2026-12-11. The owner said go for this release, its migration and keeping clips on the

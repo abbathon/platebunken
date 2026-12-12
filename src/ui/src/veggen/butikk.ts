@@ -217,6 +217,9 @@ function buildShop(): void {
     <div class="bk-empty" hidden><p>Butikken er tom akkurat nå. Kom tilbake litt senere!</p></div>`;
   const rack = shop.querySelector<HTMLElement>(".bk-rack")!;
   const take = shop.querySelector<HTMLElement>(".bk-take")!;
+  const rail = shop.querySelector<HTMLElement>(".bk-rail")!;
+  rail.addEventListener("scroll", () => railEdges(rail), { passive: true });
+  addEventListener("resize", () => railEdges(rail));
   shop.addEventListener("click", (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>("[data-bk],[data-crate],[data-sleeve]");
     if (!t || busy) return;
@@ -255,7 +258,7 @@ function buildShop(): void {
   }, { passive: false });
 }
 
-const countText = () => { const n = host.wall().length; return `Du eier <b>${n}</b> ${n === 1 ? "plate" : "plater"}`; };
+const countText = () => { const n = host.wall().length; return `<span class="bk-count__own">Du eier</span> <b>${n}</b> ${n === 1 ? "plate" : "plater"}`; };
 export const countHtml = countText;
 
 function rebuildCrates(): void {
@@ -322,6 +325,13 @@ function renderRail(): void {
       <span class="bk-tab__fan" aria-hidden="true">${fan}</span>
       <span class="bk-tab__txt"><small>${over}</small><b>${esc(c.name)}</b><small>${esc(sub)}</small></span></button>`;
   }).join("");
+  railEdges(rail);
+}
+
+/** More crates above or below the ones she sees: that edge of the rail fades (butikk.css). */
+function railEdges(rail: HTMLElement): void {
+  rail.toggleAttribute("data-more-up", rail.scrollTop > 4);
+  rail.toggleAttribute("data-more-down", rail.scrollTop + rail.clientHeight < rail.scrollHeight - 4);
 }
 
 function renderRack(dir = 0): void {
@@ -379,7 +389,8 @@ function renderInfo(): void {
   if (!rm()) info.animate([{ opacity: 0.2, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 260, easing: "ease-out" });
   const take = shopEl().querySelector<HTMLElement>(".bk-take")!;
   take.classList.toggle("is-owned", !!own);
-  take.querySelector(".bk-take__txt")!.textContent = own ? "På veggen din" : "Ta med hjem";
+  // While her wall is still small, the button says how it works: a tap only told her afterwards.
+  take.querySelector(".bk-take__txt")!.textContent = own ? "På veggen din" : host.wall().length < LEARNING_WALL ? "Hold for å ta med hjem" : "Ta med hjem";
   take.querySelector("kbd")!.hidden = !!own;
   const more = shopEl().querySelector<HTMLElement>(".bk-more")!;
   const mine = c.kind === "artist" && artistCrate && artistCrate.name === a.artist && cardFor(a.artist);
@@ -461,6 +472,9 @@ async function moreOf(): Promise<void> {
   ci = 0; place.crate = crates[0].id; place.at[crates[0].id] = a.uri; savePlace();
   S.knock(); renderRail(); renderRack(-1);
 }
+
+/** Below this many records on her wall, "Ta med hjem" reads "Hold for å ta med hjem". */
+const LEARNING_WALL = 5;
 
 // ── holding "Ta med hjem" ─────────────────────────────────────────────
 type Via = "pointer" | "f" | "enter" | "space";

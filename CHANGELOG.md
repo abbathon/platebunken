@@ -5,6 +5,22 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.41] — 2026-12-12
+
+### Fixed
+- **Her wall at 1280×720 (kiosk 2):** the top bar was ~300 px wider than the screen, so Samlekort
+  and Platebutikken sat past the edge and the whole wall widened with it (the radio row was cut).
+  The wall's column can no longer grow past the screen, and below 1800 px the bar tightens
+  (smaller clock without seconds, no words on the round buttons, "2 plater").
+- **Platebutikken on a short screen:** the record's name and its buttons fell below the screen
+  under 1000 lines. The rack is zoomed down as one piece there, and the words under it tightened.
+
+### Changed
+- An empty **Min topp 10** is a small card beside Mine sanger and Øv og lek, not a row of its own.
+- Her day's chip, with only the weather to say, shows its picture and the degrees ("−4°C K…" was cut).
+- The shop's crates are smaller on a short screen, and the rail fades the edge with more crates beyond.
+- While her wall has fewer than five records, the shop's button reads "Hold for å ta med hjem".
+
 ## [0.9.40] — 2026-12-11
 
 The same code as the tag v0.9.39, which was built without its release notes and with the
