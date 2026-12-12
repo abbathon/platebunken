@@ -314,6 +314,36 @@ function coverTile(a: WallAlbum): string {
   </button>`;
 }
 
+/**
+ * "Spilt 4 dager" (0.9.43): a record she came back to on three days or more and has not hung
+ * up. A quiet tile after her own: the sleeve opens its page as any record's does, and the round
+ * + hangs it on her wall. It says what she did; it never asks her anything (PRODUCT.md).
+ */
+let often: api.OftenItem[] = [];
+function oftenTiles(): string {
+  const mine = new Set(wallAlbums().map((a) => a.uri));
+  return often.filter((o) => !mine.has(o.uri)).slice(0, 2).map((o) => {
+    const album: WallAlbum = { uri: o.uri, artist: o.artist, title: o.title, year: null, cover: o.cover };
+    if (!byUri.has(o.uri) || byUri.get(o.uri)!.kind !== "album") byUri.set(o.uri, { kind: "album", album });
+    return `<div class="vg-often">
+      <button class="vg-often__rec" type="button" data-nav data-key="often:${esc(o.uri)}" data-play="${esc(o.uri)}" data-record
+          aria-label="${esc(o.title)} – ${esc(o.artist)}. Spilt ${o.days} dager.">
+        ${art(o.cover, o.title)}
+        <span class="vg-often__cap"><b>Spilt ${o.days} dager</b><small>${esc(o.title)}</small></span>
+      </button>
+      <button class="vg-often__pin" type="button" data-nav data-key="often-pin:${esc(o.uri)}" data-often-pin="${esc(o.uri)}" aria-label="Heng ${esc(o.title)} på veggen">${I.plus}</button>
+    </div>`;
+  }).join("");
+}
+async function refreshOften(): Promise<void> {
+  const got = await api.playedOften();
+  if (!got) return;
+  const shape = (l: api.OftenItem[]) => l.map((o) => `${o.uri}:${o.days}`).join("|");
+  if (shape(got) === shape(often)) return;
+  often = got;
+  renderWall();
+}
+
 /** Columns the wall was last drawn for: a resize that changes them redraws it (the ghost's shape). */
 let wallColumns = 0;
 const columnsNow = () => gridColumns(getComputedStyle(grid).gridTemplateColumns);
@@ -322,9 +352,10 @@ function renderWall(): void {
   const albums = wallAlbums();
   wallColumns = columnsNow();
   // A full last row: the ghost is a small button at the wall's end, not a sleeve-high row of its own (logic.ts, ghostAsTile).
-  const tile = ghostAsTile(albums.length, wallColumns);
+  const oft = oftenTiles();
+  const tile = ghostAsTile(albums.length + (oft.match(/class="vg-often"/g)?.length ?? 0), wallColumns);
   keepFocus(grid, () => {
-    grid.innerHTML = albums.map(coverTile).join("") + packTile() +
+    grid.innerHTML = albums.map(coverTile).join("") + oft + packTile() +
       (tile
         ? `<button class="vg-ghost bk-ghost" type="button" data-nav data-key="ghost" data-open-shop>${SHOP_ICON}<span>Finn flere plater i Platebutikken</span></button>`
         : `<button class="vg-ghost vg-ghost--pill bk-ghost" type="button" data-nav data-key="ghost" data-open-shop>${SHOP_ICON}<span>Finn flere plater i Platebutikken</span><kbd>B</kbd></button>`) +
@@ -796,10 +827,20 @@ function paintVolume(): void {
 }
 
 let dockShape = "";
+/**
+ * "Syng med" in the dock (0.9.43): only for a song whose words are here, so a press never finds
+ * nothing. The words are asked for once per song (lyricsFor), which also serves Y and the scene.
+ */
+function canSing(np: NowPlaying): boolean {
+  if (np.state === "idle" || !np.duration || np.seek) return false;
+  const l = lyricsFor(np);
+  return !l.loading && !!l.data;
+}
 function renderDock(): void {
   const np = shown();
   const hearted = np.state === "idle" ? null : isHearted(wallAlbums(), np.uri, np.track);
-  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.brand?.art ?? ""}|${np.track}|${!!np.seek}|${hearted}`;
+  const sing = canSing(np);
+  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.brand?.art ?? ""}|${np.track}|${!!np.seek}|${hearted}|${sing}`;
   if (shape !== dockShape) {
     dockShape = shape;
     keepFocus(dock, () => {
@@ -818,6 +859,7 @@ function renderDock(): void {
           ${np.duration ? `<button class="vg-dock__btn" type="button" data-nav data-key="next" data-next aria-label="Neste">${I.next}</button>` : ""}
           ${hearted === null ? "" : `<button class="vg-dock__btn vg-dock__heart" type="button" data-nav data-key="heart" data-heart aria-pressed="${hearted}"
             aria-label="${hearted ? "Fjern fra Mine sanger" : "Legg til i Mine sanger"}">${I.heart}</button>`}
+          ${sing ? `<button class="vg-dock__sing" type="button" data-nav data-key="sing" data-sing>Syng med<kbd>Y</kbd></button>` : ""}
           ${volumeControl("vol")}`;
     });
     paintVolume();
@@ -1480,7 +1522,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
   if (!t) return;
   if (t.dataset.starter !== undefined) { if (sheet) closeSheet(); return openPack(); }
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
@@ -1501,6 +1543,12 @@ app.addEventListener("click", (e) => {
   if (t.dataset.seek) return stepStory(t.dataset.seek === "-10" ? -10 : 10);
   if (t.dataset.closeSheet !== undefined) return closeSheet();
   if (t.dataset.takeHome !== undefined) { closeSheet(); takeHomeFromPage(); return; }
+  if (t.dataset.sing !== undefined) { openLyrics(); return; }
+  if (t.dataset.oftenPin) {
+    const o = often.find((x) => x.uri === t.dataset.oftenPin);
+    if (o) pin({ uri: o.uri, artist: o.artist, title: o.title, year: null, cover: o.cover, pinned: false }, api.FROM_OFTEN);
+    return;
+  }
   if (t.dataset.detail) { e.stopPropagation(); return openRecord(t.dataset.detail); }
   if (t.dataset.openNow !== undefined) return openNowPage();
   if (t.dataset.openClock !== undefined) return openSheet({ kind: "clock" });
@@ -2606,6 +2654,7 @@ async function refreshHistory(): Promise<void> {
   }
   if (sheet?.kind === "clock") renderSheet();
   recentChanged();
+  void refreshOften();
 }
 
 function historyBody(): string {
@@ -2679,6 +2728,7 @@ function lyricsFor(np: NowPlaying): NonNullable<typeof lyr> {
     void api.lyrics().then((data) => {
       if (lyr?.key !== key) return;
       lyr = { key, data, loading: false };
+      renderDock();
       if (sheet?.kind === "now" && lyricsShown(shown())) renderSheet();
       paintLyttMode();
     });

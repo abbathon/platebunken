@@ -1046,3 +1046,19 @@ test("the starter pack's grid: arrows stop at the edges, down from the last row 
   assert.equal(starterGridMove(8, 10, 6, "up"), 2);
   assert.equal(starterGridMove(1, 10, 6, "up"), 1);
 });
+
+test("the shop's playlists come under their headings, the most used first in each; unshelved last", async () => {
+  const { shopCrates, playlistShelves, crateHasNew } = await import("./logic.ts");
+  const sa = (id: string) => ({ uri: `q://album/${id}`, title: `T${id}`, artist: "A", cover: null, pinned: false, year: null, kind: null } as never);
+  const row = (id: string, group: string | null) => ({ uri: `q://pl/${id}`, name: id, items: [sa(id)], group });
+  const shelves = playlistShelves([row("a", null), row("b", "Nytt"), row("c", "Norsk"), row("d", "Nytt"), row("e", "Norsk")], []);
+  const ids = (use: Record<string, number> = {}) => shopCrates([], shelves, null, use).map((c) => c.id.slice(-1)).join("");
+  assert.equal(ids(), "bdcea", "headings where first used, unshelved last, the parent's order inside");
+  assert.equal(ids({ "pl:q://pl/d": 3, "pl:q://pl/e": 1 }), "dbeca", "most used first under each heading");
+  const plain = playlistShelves([row("x", null), row("y", null)], []);
+  assert.deepEqual(shopCrates([], plain, null, { "pl:q://pl/y": 5 }).map((c) => c.id), ["pl:q://pl/y", "pl:q://pl/x"], "without headings, the most used first");
+  const items = shopCrates([], plain, null)[0].items;
+  assert.equal(crateHasNew(items, undefined), false, "never looked: nothing is new yet");
+  assert.equal(crateHasNew(items, ["q://album/x"]), false);
+  assert.equal(crateHasNew(items, []), true, "a record she has not seen");
+});

@@ -857,7 +857,7 @@ export interface PlaylistTile {
   /** On her wall: by the server's word, or pinned a moment ago. */
   pinned: boolean;
 }
-export interface PlaylistShelf { uri: string; name: string; tiles: PlaylistTile[] }
+export interface PlaylistShelf { uri: string; name: string; tiles: PlaylistTile[]; group?: string | null }
 
 export function playlistShelves(rows: readonly PlaylistRow[] | null, wall: readonly WallAlbum[], max = PLAYLIST_SHOWN): PlaylistShelf[] {
   if (!Array.isArray(rows)) return [];
@@ -873,7 +873,8 @@ export function playlistShelves(rows: readonly PlaylistRow[] | null, wall: reado
       seen.add(a.uri);
       tiles.push({ key: `pl:${r.uri}:${a.uri}`, album: a, pinned: a.pinned || wall.some((w) => w.uri === a.uri) });
     }
-    if (tiles.length) out.push({ uri: r.uri, name: r.name.trim(), tiles });
+    const group = typeof r.group === "string" && r.group.trim() ? r.group.trim() : null;
+    if (tiles.length) out.push({ uri: r.uri, name: r.name.trim(), tiles, group });
   }
   return out;
 }
@@ -893,7 +894,8 @@ export const moreFromName = (artist: string | null | undefined): string | null =
 /** A sleeve in a crate in the shop: the record, its place on Topplista, the song a chart entry is. */
 export interface CrateItem { album: SearchAlbum; place?: number; from?: WallTrack; song?: string }
 export type CrateKind = "topp" | "liste" | "artist";
-export interface Crate { id: string; name: string; kind: CrateKind; items: CrateItem[] }
+/** `group`: the heading a parent shelved a playlist's crate under (0.9.43), shown above the first of its kind. */
+export interface Crate { id: string; name: string; kind: CrateKind; items: CrateItem[]; group?: string | null }
 
 export const TOPP_NAME = "Topplista";
 export const moreOfName = (artist: string) => `Mer av ${artist}`;
@@ -902,18 +904,47 @@ export const moreOfName = (artist: string) => `Mer av ${artist}`;
  * The shop's crates, top down: "Mer av <artist>" when one is open, Topplista, then each
  * playlist row a parent chose, under the row's own name. A crate with nothing in it is not
  * drawn. A record is in a crate once (a chart can name two songs of one album: the first wins).
+ *
+ * Since 0.9.43 the playlists come under their headings, each heading where the parent first
+ * used it and the crates without one last; inside a heading, the crate she has used most comes
+ * first (`use`: plays and records taken home from it, kept on her kiosk), the parent's order
+ * breaking a tie.
  */
-export function shopCrates(chart: readonly ChartTile[], shelves: readonly PlaylistShelf[], artist?: { name: string; albums: readonly SearchAlbum[] } | null): Crate[] {
+export function shopCrates(
+  chart: readonly ChartTile[], shelves: readonly PlaylistShelf[], artist?: { name: string; albums: readonly SearchAlbum[] } | null,
+  use: Readonly<Record<string, number>> = {},
+): Crate[] {
   const once = (items: CrateItem[]) => { const seen = new Set<string>(); return items.filter((i) => !seen.has(i.album.uri) && !!seen.add(i.album.uri)); };
   const out: Crate[] = [];
   if (artist && artist.albums.length) out.push({ id: `artist:${artist.name}`, name: moreOfName(artist.name), kind: "artist", items: once(artist.albums.map((album) => ({ album }))) });
   const top = once(chart.map((t) => ({ album: t.album, place: t.place, from: t.from, song: t.from ? t.title : undefined })));
   if (top.length) out.push({ id: "topp", name: TOPP_NAME, kind: "topp", items: top });
+  const lists: Crate[] = [];
   for (const s of shelves) {
     const items = once(s.tiles.map((t) => ({ album: t.album })));
-    if (items.length) out.push({ id: `pl:${s.uri}`, name: s.name, kind: "liste", items });
+    if (items.length) lists.push({ id: `pl:${s.uri}`, name: s.name, kind: "liste", items, group: s.group ?? null });
+  }
+  const heads: (string | null)[] = [];
+  for (const c of lists) if (c.group && !heads.includes(c.group)) heads.push(c.group);
+  heads.push(null);
+  const used = (c: Crate) => use[c.id] ?? 0;
+  for (const h of heads) {
+    const under = lists.map((c, i) => ({ c, i })).filter((x) => (x.c.group ?? null) === h);
+    under.sort((a, b) => used(b.c) - used(a.c) || a.i - b.i);
+    out.push(...under.map((x) => x.c));
   }
   return out;
+}
+
+/**
+ * Whether a crate has records she has not seen in it (the "Nytt!" sticker, 0.9.43). `seen` is
+ * what was in it when she last opened it; never seen means nothing is new yet (the first visit
+ * would mark every crate), and an emptied crate that fills again is new.
+ */
+export function crateHasNew(items: readonly CrateItem[], seen: readonly string[] | undefined): boolean {
+  if (!seen) return false;
+  const had = new Set(seen);
+  return items.some((i) => !had.has(i.album.uri));
 }
 
 /** Where she was in the shop, kept across visits: the crate, and her place in each crate. */

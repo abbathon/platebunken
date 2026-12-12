@@ -5,6 +5,28 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.43] — 2026-12-12
+
+### Added
+- **Her playlists in /admin** (Oppsett → "Spillelistene i butikken hennes"): search Qobuz's
+  playlists through Music Assistant (Qobuz's own first), see a preview (songs, records, how many
+  explicit songs her filter takes out), add, remove (with Angre), reorder, and give each a row name
+  and a heading. Until now only `pb profile --playlist` could. `pb` gained `group <uri> "<heading>"`.
+- **A warning when a playlist stops giving her anything**: /admin says "Tom nå" or "Finnes ikke i
+  Music Assistant nå" on that row, and HA's Spillelister sensor has an `empty` attribute listing them.
+- **Headings in her shop**: crates under the heading a parent gave them ("Nytt", "Norsk", …), in the
+  parent's order; within a heading, the crate she uses most comes first (plays and records taken
+  home from it, remembered on her kiosk).
+- **"Nytt!" on a crate** with records she has not seen in it since she last looked (remembered on her kiosk).
+- **"Spilt 4 dager"**: a record she played on three days or more in the last month and has not hung
+  up comes on her wall as a quiet tile; its round + hangs it. It never asks her anything.
+- **"Syng med"** in the dock when the playing song's words are here (Y did it before, unseen).
+
+### Changed
+- **No practical limit on her playlists** (owner: "we dont need a limit?"). Only a guard of 50
+  stays, against a runaway script. Each playlist costs Music Assistant two commands every three
+  hours, and its albums looked up once.
+
 ## [0.9.42] — 2026-12-12
 
 ### Changed

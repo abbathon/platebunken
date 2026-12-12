@@ -29,7 +29,7 @@ import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
 import { bestStars, practiceSummary, recordRound } from "../store/practice.ts";
 import { staticServer } from "./static.ts";
 import { cover, wireCrate } from "./crate.ts";
-import { listenHistory } from "../store/history.ts";
+import { listenHistory, playedOften } from "../store/history.ts";
 import { createLyrics } from "./lyrics.ts";
 import { announce, createSpeech, isVoiceName, noteLevel, speakerNumber, type ListedVoice, type SpeechVoice } from "./speech.ts";
 import { createPinGuard } from "./pinGuard.ts";
@@ -60,6 +60,9 @@ import { EMPTY_SHELVES } from "./listenShelves.ts";
 import { createPlayGate, type PlayGate } from "./playGate.ts";
 import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenShelves } from "../store/shelves.ts";
 import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
+import { playlistStatus, previewPlaylist, searchPlaylists } from "./playlistAdmin.ts";
+import { replaceWallPlaylists, wallPlaylistEntries } from "../store/playlists.ts";
+import { playlistRowsFor } from "./playlists.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
 import { metricsText } from "./metrics.ts";
 import type { ContractReport } from "./maContract.ts";
@@ -113,7 +116,7 @@ function surfaceOf(route: string): Surface | null {
   if (route.startsWith("/api/studio/")) return "child";
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/lyrics" || route.startsWith("/api/note") || route.startsWith("/api/spill")
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || route.startsWith("/api/note") || route.startsWith("/api/spill")
     || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -775,6 +778,17 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       }
 
       /** "Hva spilte jeg?" (store/history.ts): her own listening, newest first. Only her home asks. */
+      /*
+       * Records she keeps coming back to that are not on her wall (store/history.ts, 0.9.43):
+       * a quiet tile on her wall, "Spilt 4 dager", whose page has "Ta med hjem". Never a question.
+       */
+      if (route === "/api/played-often" && method === "GET") {
+        if (homeFor(profile) !== "veggen") return json(res, 200, { items: [] });
+        const policy = policyFor(profile.gate, profile.explicitFilter);
+        const items = playedOften(db, profileId).filter((r) => policy.maySelfPin(getAlbum(db, r.album), blockList(db)))
+          .map((r) => ({ uri: r.album, title: r.albumTitle, artist: r.artist, cover: cover(r.coverProxyId), days: r.days }));
+        return json(res, 200, { items });
+      }
       if (route === "/api/history" && method === "GET") {
         if (homeFor(profile) !== "veggen") return json(res, 200, { items: [] });
         const items = listenHistory(db, profileId, 40).map(({ coverProxyId, ...h }) => ({ ...h, cover: cover(coverProxyId) }));
@@ -1030,6 +1044,55 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (bad) return json(res, 400, { ok: false, error: bad });
         const list = action === "add" ? addToShelf(db, profileId, kind, uri) : removeFromShelf(db, profileId, kind, uri);
         return json(res, 200, { ok: true, [kind]: list });
+      }
+      /*
+       * Her playlists from /admin (playlistAdmin.ts, 0.9.43): the list with how each stands in
+       * her shop now, MA's search for playlists, one playlist's preview, and the whole list
+       * saved at once (order, row names, headings). Same rule as `pb profile --playlist`.
+       */
+      if (route === "/api/review/playlists" && method === "GET") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const entries = wallPlaylistEntries(db, profileId);
+        const uris = entries.map((e) => e.uri);
+        const lists = uris.length ? await playlists.lists(maOrNull, uris) : [];
+        const pinned = new Set(crateAlphabetical(db, profileId).map((a) => a.uri));
+        const rows = await playlistRowsFor(db, profileId, policyFor(profile.gate, profile.explicitFilter), uris, lists, pinned);
+        return json(res, 200, {
+          list: entries.map((e, i) => ({
+            uri: e.uri, label: e.label, group: e.group ?? null, name: lists[i]?.name ?? null,
+            songs: lists[i]?.tracks.length ?? null, records: rows[i]?.items.length ?? 0,
+            status: playlistStatus(!!lists[i], rows[i]?.items.length ?? 0),
+          })),
+        });
+      }
+      if (route === "/api/review/playlists/search" && method === "GET") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const q = (new URL(req.url ?? "/", "http://x").searchParams.get("q") ?? "").slice(0, 100);
+        return json(res, 200, { results: await searchPlaylists(await maOrNull(), q) });
+      }
+      if (route === "/api/review/playlists/preview" && method === "GET") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const uri = new URL(req.url ?? "/", "http://x").searchParams.get("uri") ?? "";
+        const p = await previewPlaylist(await maOrNull(), uri);
+        return p ? json(res, 200, p) : json(res, 404, { ok: false, error: "Music Assistant could not give this playlist" });
+      }
+      if (route === "/api/review/playlists" && method === "PUT") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const p = await body(req);
+        if (!Array.isArray(p.list)) return json(res, 400, { ok: false, error: "list must be an array" });
+        try {
+          const list = (p.list as unknown[]).map((e) => {
+            const o = (e ?? {}) as Record<string, unknown>;
+            return { uri: String(o.uri ?? ""), label: typeof o.label === "string" ? o.label : null, group: typeof o.group === "string" ? o.group : null };
+          });
+          return json(res, 200, { ok: true, list: replaceWallPlaylists(db, profileId, list) });
+        } catch (e) {
+          return json(res, 400, { ok: false, error: (e as Error).message });
+        }
       }
       if (route === "/api/note" && method === "GET") {
         const n = homeFor(profile) === "veggen" ? currentNote(db, profileId) : null;
