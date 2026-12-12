@@ -234,7 +234,8 @@ test("the review queue's sensor says what the boot log and /metrics say: what wa
 });
 
 /* ── Topplista and Spillelister on the wall's device ─────────────────── */
-import { HA_CHART_MAX, HA_ROW_ALBUMS, chartHaState, playlistsHaState } from "./haEntities.ts";
+import { HA_CHART_MAX, HA_PLAYLIST_ROWS, HA_ROW_ALBUMS, chartHaState, playlistsHaState } from "./haEntities.ts";
+import { MAX_WALL_PLAYLISTS } from "../store/playlists.ts";
 import { wallListStates } from "./haBridge.ts";
 import { createProfile, getProfile } from "../store/profiles.ts";
 import { block } from "../store/blocks.ts";
@@ -275,8 +276,10 @@ test("Spillelister's state: the rows drawn, their first albums, and well under H
   ]));
   assert.deepEqual(s, { count: 1, rows: [{ name: "Rolig", uri: "qobuz://playlist/1", albums: [a(1), a(2)] }] });
   const long = "x".repeat(400);
-  const full = playlistsHaState(Array.from({ length: 8 }, (_, i) => ({ uri: `qobuz://playlist/${i}`, name: long, items: Array.from({ length: 24 }, () => ({ title: long, artist: long, kind: "samling" })) })));
+  const full = playlistsHaState(Array.from({ length: MAX_WALL_PLAYLISTS }, (_, i) => ({ uri: `qobuz://playlist/${i}`, name: long, items: Array.from({ length: 24 }, () => ({ title: long, artist: long, kind: "samling" })) })));
   assert.equal(JSON.parse(full).rows[0].albums.length, HA_ROW_ALBUMS);
+  assert.equal(JSON.parse(full).rows.length, HA_PLAYLIST_ROWS, "the first rows only");
+  assert.equal(JSON.parse(full).count, MAX_WALL_PLAYLISTS, "the count is all of them");
   assert.ok(Buffer.byteLength(full) < 12_000, `${Buffer.byteLength(full)} bytes`);
 });
 

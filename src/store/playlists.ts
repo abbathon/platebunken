@@ -2,7 +2,7 @@
  * "Spillelister" on the older child's wall: the playlists a parent chose, each a row of album
  * sleeves under Topplista (server/playlists.ts).
  *
- * An ordered list of Music Assistant playlist uris per profile, at most eight, each with an
+ * An ordered list of Music Assistant playlist uris per profile, at most twelve, each with an
  * optional name the parent gave the row (`--playlist name <uri> "<label>"`), shown instead of
  * Qobuz's own. MA owns what is on each playlist, and every album on it still passes her
  * explicit filter and the block list before the page sees it. A playlist itself is never hers
@@ -22,8 +22,11 @@ import { profileSettings, setProfileSettings, type Profile } from "./profiles.ts
 
 const KEY = "wall.playlists";
 
-/** Rows on her wall at most: a wall, not a library. */
-export const MAX_WALL_PLAYLISTS = 8;
+/**
+ * Crates in her shop at most: a shop, not a library. Eight until 0.9.42; the owner asked for more
+ * room (2026-12-12), and the shop's rail scrolls and fades the edge with more beyond.
+ */
+export const MAX_WALL_PLAYLISTS = 12;
 
 /** A row's own name at most, in characters: it heads a row on a 1920-wide wall. */
 export const MAX_LABEL = 40;

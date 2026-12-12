@@ -277,6 +277,8 @@ export function parseSleepCommand(topic: string, payload: string): SleepCommand 
  */
 export const HA_CHART_MAX = 10;
 export const HA_ROW_ALBUMS = 8;
+/** Playlist rows in the attributes: the first eight, so up to twelve on her wall still stay near 10 KB. */
+export const HA_PLAYLIST_ROWS = 8;
 /** A title or a name in the attributes: 60 characters, so eight full rows stay near 10 KB. */
 const short = (v: string, n = 60) => (v.length > n ? `${v.slice(0, n - 1)}…` : v);
 const named = (title: string, artist: string) => {
@@ -295,7 +297,7 @@ export function playlistsHaState(rows: readonly { uri: string; name: string; ite
   const drawn = rows.filter((r) => r.name && r.items.length);
   return JSON.stringify({
     count: drawn.length,
-    rows: drawn.map((r) => ({ name: short(r.name), uri: r.uri, albums: r.items.slice(0, HA_ROW_ALBUMS).map((a) => ({ title: short(a.title), artist: short(a.artist), kind: a.kind ?? null })) })),
+    rows: drawn.slice(0, HA_PLAYLIST_ROWS).map((r) => ({ name: short(r.name), uri: r.uri, albums: r.items.slice(0, HA_ROW_ALBUMS).map((a) => ({ title: short(a.title), artist: short(a.artist), kind: a.kind ?? null })) })),
   });
 }
 

@@ -6,6 +6,14 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.42
+
+Tagged 2026-12-12. The owner asked for it (2026-12-12).
+
+- **Routine: yes** — a limit raised (8 → 12 playlists per profile). No schema migration, compose or `.env` change.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.41`, `docker compose up -d`. 0.9.41 reads a list of more than
+  eight and shows the first eight.
+
 ## v0.9.41
 
 Tagged 2026-12-12. The owner said go (2026-12-12).
