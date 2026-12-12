@@ -540,3 +540,21 @@
   .bk-tab__fan i { width: 46px; height: 46px; top: 3px; }
   .bk-tab__txt b { font-size: 17px; }
 }
+
+/* Headings over the crates a parent shelved together (0.9.43; butikk.ts renderRail). */
+.bk-rail__h {
+  margin: 14px 0 0 14px; font: 700 12px/1 Lexend, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--amber); opacity: .85;
+}
+.bk-rail__h:first-child { margin-top: 4px; }
+/* "Nytt!": a crate with records she has not seen in it, a small sticker like the shop's own. */
+.bk-tab { position: relative; }
+.bk-tab__ny {
+  position: absolute; z-index: 4; top: 2px; left: 52px; padding: 4px 7px 5px; border-radius: 999px; rotate: -8deg;
+  background: #ffd43b; color: #b3123f; font: 800 11px/1 Lexend, sans-serif; letter-spacing: -.01em;
+  box-shadow: 0 2px 6px rgb(0 0 0 / .45); pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bk-tab__ny { animation: ny-tab 2.8s ease-in-out infinite; }
+  @keyframes ny-tab { 0%, 85%, 100% { scale: 1; } 90% { scale: 1.15; } }
+}

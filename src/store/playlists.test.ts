@@ -9,7 +9,7 @@ import { openStore } from "./db.ts";
 import { ensureProfile } from "./crate.ts";
 import { createProfile, getProfile, setProfileSettings } from "./profiles.ts";
 import {
-  MAX_LABEL, MAX_WALL_PLAYLISTS, cleanLabel, playlistCommand, playlistLabels, setPlaylistLabel, setWallPlaylists, wallPlaylistEntries, wallPlaylists,
+  MAX_LABEL, MAX_WALL_PLAYLISTS, cleanLabel, playlistCommand, playlistLabels, replaceWallPlaylists, setPlaylistLabel, setWallPlaylists, wallPlaylistEntries, wallPlaylists,
 } from "./playlists.ts";
 import { profileSettings } from "./profiles.ts";
 import { load, save } from "../server/settings.ts";
@@ -24,7 +24,7 @@ function store() {
   return db;
 }
 
-test("an ordered list of playlist uris, at most twelve, and nothing else is kept", () => {
+test("an ordered list of playlist uris, at most MAX_WALL_PLAYLISTS, and nothing else is kept", () => {
   const db = store();
   assert.deepEqual(wallPlaylists(db, SIS), []);
   setWallPlaylists(db, SIS, ["qobuz://playlist/1", "library://playlist/2"]);
@@ -106,7 +106,7 @@ test("a row name: trimmed, 1-40 characters, no control characters", () => {
 test("the 0.9.20 format (a plain list of uris) still loads, and a list with no names is still written that way", () => {
   const db = store();
   setProfileSettings(db, SIS, { "wall.playlists": ["qobuz://playlist/1", "qobuz://playlist/2"] });
-  assert.deepEqual(wallPlaylistEntries(db, SIS), [{ uri: "qobuz://playlist/1", label: null }, { uri: "qobuz://playlist/2", label: null }]);
+  assert.deepEqual(wallPlaylistEntries(db, SIS), [{ uri: "qobuz://playlist/1", label: null, group: null }, { uri: "qobuz://playlist/2", label: null, group: null }]);
   setWallPlaylists(db, SIS, ["qobuz://playlist/2", "qobuz://playlist/1"]);
   assert.deepEqual(profileSettings(db, SIS)["wall.playlists"], ["qobuz://playlist/2", "qobuz://playlist/1"]);
 });
@@ -127,7 +127,7 @@ test("a named row is kept as {uri, name}, keeps its name through a move, and los
   assert.throws(() => setPlaylistLabel(db, SIS, "qobuz://playlist/1", "x".repeat(41)), /at most/);
   // A name stored by hand that would not pass is not shown: the row falls back to Qobuz's name.
   setProfileSettings(db, SIS, { "wall.playlists": [{ uri: "qobuz://playlist/1", name: "a\nb" }, { uri: "qobuz://album/1", name: "x" }, { name: "x" }, null] });
-  assert.deepEqual(wallPlaylistEntries(db, SIS), [{ uri: "qobuz://playlist/1", label: null }]);
+  assert.deepEqual(wallPlaylistEntries(db, SIS), [{ uri: "qobuz://playlist/1", label: null, group: null }]);
 });
 
 test("pb profile --playlist name: set, list, clear, and refused with a reason", () => {
@@ -149,4 +149,26 @@ test("pb profile --playlist name: set, list, clear, and refused with a reason", 
     assert.equal(run(...bad).ok, false, bad.join(" "));
   }
   assert.equal(playlistLabels(db, SIS).get("qobuz://playlist/1"), "Dans i stua", "a refused name changed nothing");
+});
+
+test("a heading shelves a playlist in her shop, survives a move and a rename, and /admin can replace the whole list", () => {
+  const db = store();
+  const run = (...a: string[]) => playlistCommand(db, getProfile(db, SIS), KID, a);
+  run("add", "qobuz://playlist/1"); run("add", "qobuz://playlist/2");
+  assert.equal(run("group", "qobuz://playlist/1", "Norsk").ok, true);
+  run("name", "qobuz://playlist/1", "MGPjr");
+  run("move", "qobuz://playlist/1", "2");
+  assert.deepEqual(wallPlaylistEntries(db, SIS), [
+    { uri: "qobuz://playlist/2", label: null, group: null },
+    { uri: "qobuz://playlist/1", label: "MGPjr", group: "Norsk" },
+  ]);
+  assert.match(run("list").message, /\[Norsk\]/);
+  assert.equal(run("group", "qobuz://playlist/1", "--clear").ok, true);
+  assert.equal(wallPlaylistEntries(db, SIS)[1].group, null);
+  const got = replaceWallPlaylists(db, SIS, [{ uri: "qobuz://playlist/3", label: " Ny pop ", group: "Nytt" }, { uri: "qobuz://playlist/1", label: "", group: null }]);
+  assert.deepEqual(got, [{ uri: "qobuz://playlist/3", label: "Ny pop", group: "Nytt" }, { uri: "qobuz://playlist/1", label: null, group: null }]);
+  assert.throws(() => replaceWallPlaylists(db, SIS, [{ uri: "qobuz://album/1" }]));
+  assert.throws(() => replaceWallPlaylists(db, SIS, [{ uri: "qobuz://playlist/1" }, { uri: "qobuz://playlist/1" }]));
+  assert.throws(() => replaceWallPlaylists(db, SIS, [{ uri: "qobuz://playlist/1", group: "x".repeat(41) }]));
+  assert.equal(wallPlaylists(db, SIS).length, 2, "a refused list changed nothing");
 });

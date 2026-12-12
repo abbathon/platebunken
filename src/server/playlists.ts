@@ -19,8 +19,8 @@
  * failure, and its last good copy for as long as MA cannot give a new one). Due playlists are
  * refreshed one after another, never side by side, and each is two commands plus a lookup for
  * each album not already kept (albumLookup.ts: kept a day, shared with Topplista and "Mer fra",
- * asked one at a time). So a warm refresh of twelve playlists is 24 commands; a cold one
- * at most 24 + 12 × 32 lookups, once. When MA times out, the refresh stops where it is.
+ * asked one at a time). So a warm refresh of n playlists is 2n commands; a cold one at most
+ * 2n + 32n lookups, once (sixteen playlists: 32 commands, and at most 512 lookups the first time). When MA times out, the refresh stops where it is.
  *
  * A playlist that fails is an empty row, which the page does not draw; the others are as
  * they were. The playlist itself is never hers to start.
@@ -29,7 +29,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import type { Album, Track } from "../ma/types.ts";
 import { playlistRef } from "../store/chart.ts";
-import { playlistLabels } from "../store/playlists.ts";
+import { playlistGroups, playlistLabels } from "../store/playlists.ts";
 import { MaTrouble, type AlbumLookup } from "./albumLookup.ts";
 import type { GatePolicy } from "./gate.ts";
 import { gateTracks, type OpenSearchResult } from "./openSearch.ts";
@@ -49,7 +49,7 @@ export const ALBUMS_ASKED = 32;
 export interface PlaylistList { name: string; tracks: Track[]; albums: Album[] }
 
 /** A row as the page gets it. `name` is the parent's name for the row when there is one, else MA's. */
-export interface PlaylistRow { uri: string; name: string; items: OpenSearchResult[] }
+export interface PlaylistRow { uri: string; name: string; items: OpenSearchResult[]; group?: string | null }
 
 async function fetchPlaylist(client: Client, albums: AlbumLookup, uri: string): Promise<PlaylistList | null> {
   const ref = playlistRef(uri);
@@ -136,6 +136,7 @@ export async function playlistRowsFor(
 ): Promise<PlaylistRow[]> {
   const out: PlaylistRow[] = [];
   const labels = playlistLabels(db, profileId);
+  const groups = playlistGroups(db, profileId);
   for (let i = 0; i < uris.length; i++) {
     const l = lists[i];
     const items: OpenSearchResult[] = [];
@@ -149,7 +150,7 @@ export async function playlistRowsFor(
         if (items.length >= ROW_ALBUMS) break;
       }
     }
-    out.push({ uri: uris[i], name: (l && labels.get(uris[i])) || (l?.name ?? ""), items });
+    out.push({ uri: uris[i], name: (l && labels.get(uris[i])) || (l?.name ?? ""), items, group: groups.get(uris[i]) ?? null });
   }
   return out;
 }

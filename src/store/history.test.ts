@@ -90,3 +90,27 @@ test("the limit counts lines shown, not rows read", () => {
   for (let i = 0; i < 30; i++) heard(db, HER, 1 + (i % 2), 1, i);
   assert.equal(listenHistory(db, HER, 12).length, 12);
 });
+
+test("played often: records she came back to on three days of the last month, not on her wall, most days first", async () => {
+  const { playedOften } = await import("./history.ts");
+  const { createProfile, pin } = await import("./profiles.ts");
+  const db = openStore(":memory:");
+  ensureProfile(db, HIM, "child A");
+  createProfile(db, { id: HER, label: "child B", gate: "open-with-review", text: true, search: true });
+  for (const n of [1, 2, 3]) upsertAlbum(db, { uri: `qobuz://album/${n}`, provider: "qobuz", itemId: String(n), artist: `Artist ${n}`, title: `Album ${n}`, year: 2000, coverProxyId: `c${n}` });
+  const day = (d: number, h = 8) => new Date(Date.UTC(2026, 11, d, h));
+  const play = (album: number, d: number, h = 8, sec = 180) => recordListen(db, HER, { albumUri: `qobuz://album/${album}`, trackUri: null, trackNumber: 1, startedAt: day(d, h), heardSec: sec, durationSec: 200, completed: true, deliberate: true });
+  // Album 1: four days. Album 2: three days. Album 3: one day, twelve songs.
+  for (const d of [1, 3, 5, 9]) play(1, d);
+  for (const d of [2, 4, 8]) play(2, d);
+  for (let h = 0; h < 12; h++) play(3, 7, h);
+  play(2, 10, 8, 5); // skipped past: not a day
+  const now = day(11);
+  assert.deepEqual(playedOften(db, HER, now).map((r) => [r.album, r.days]), [["qobuz://album/1", 4], ["qobuz://album/2", 3]]);
+  assert.deepEqual(playedOften(db, HIM, now), [], "only hers");
+  assert.equal(pin(db, HER, "qobuz://album/1").ok, true);
+  assert.deepEqual(playedOften(db, HER, now).map((r) => r.album), ["qobuz://album/2"], "not what is on her wall");
+  assert.deepEqual(playedOften(db, HER, new Date(Date.UTC(2027, 1, 1))), [], "only the last month");
+  block(db, { kind: "artist", artist: "Artist 2", title: null, uri: null });
+  assert.deepEqual(playedOften(db, HER, now), [], "the block list holds");
+});

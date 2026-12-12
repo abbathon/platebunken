@@ -277,7 +277,7 @@ export function parseSleepCommand(topic: string, payload: string): SleepCommand 
  */
 export const HA_CHART_MAX = 10;
 export const HA_ROW_ALBUMS = 8;
-/** Playlist rows in the attributes: the first eight, so up to twelve on her wall still stay near 10 KB. */
+/** Playlist rows in the attributes: the first eight, however many her shop has, so they stay near 10 KB. */
 export const HA_PLAYLIST_ROWS = 8;
 /** A title or a name in the attributes: 60 characters, so eight full rows stay near 10 KB. */
 const short = (v: string, n = 60) => (v.length > n ? `${v.slice(0, n - 1)}…` : v);
@@ -292,11 +292,16 @@ export function chartHaState(entries: readonly { place: number; album: { title: 
   return JSON.stringify({ top: items.length ? named(items[0].title, items[0].artist) : null, items });
 }
 
-/** The playlist rows her wall draws (a row with no albums is not drawn), and their first albums. */
+/**
+ * The playlist rows her wall draws (a row with no albums is not drawn), their first albums, and
+ * `empty`: the rows that draw nothing now (gone from Qobuz, emptied by whoever made them, or all
+ * taken out by her filter), so an HA automation can tell the parent (0.9.43).
+ */
 export function playlistsHaState(rows: readonly { uri: string; name: string; items: readonly { title: string; artist: string; kind?: string | null }[] }[]): string {
   const drawn = rows.filter((r) => r.name && r.items.length);
   return JSON.stringify({
     count: drawn.length,
+    empty: rows.filter((r) => !r.items.length).map((r) => short(r.name || r.uri)).slice(0, 20),
     rows: drawn.slice(0, HA_PLAYLIST_ROWS).map((r) => ({ name: short(r.name), uri: r.uri, albums: r.items.slice(0, HA_ROW_ALBUMS).map((a) => ({ title: short(a.title), artist: short(a.artist), kind: a.kind ?? null })) })),
   });
 }

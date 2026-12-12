@@ -60,3 +60,35 @@ export function listenHistory(db: DatabaseSync, profileId: string, limit = 40): 
   }
   return out;
 }
+
+/** A record she keeps coming back to that is not on her wall (0.9.43, "Spilt 4 dager"). */
+export interface OftenPlayed { album: string; artist: string; albumTitle: string; coverProxyId: string | null; days: number }
+
+/** On how many days a record counts as hers to keep: three, within the last month. */
+export const OFTEN_DAYS = 3;
+export const OFTEN_WINDOW_DAYS = 30;
+
+/**
+ * The records she played on at least OFTEN_DAYS different days in the last OFTEN_WINDOW_DAYS,
+ * that are not on her wall, most days first (then the latest). A day, not a play: a record left
+ * running is one day of it, not twelve songs. The block list holds, as everywhere.
+ */
+export function playedOften(db: DatabaseSync, profileId: string, now = new Date(), limit = 3): OftenPlayed[] {
+  const since = new Date(now.getTime() - OFTEN_WINDOW_DAYS * 86_400_000).toISOString();
+  const rows = db.prepare(
+    `SELECT l.album_uri AS album, a.artist, a.title AS albumTitle, a.cover_proxy_id AS coverProxyId,
+            COUNT(DISTINCT substr(l.started_at, 1, 10)) AS days, MAX(l.started_at) AS last
+       FROM listen l
+       JOIN album a ON a.uri = l.album_uri
+      WHERE l.profile_id = ? AND l.heard_sec >= ? AND l.started_at >= ?
+        AND NOT EXISTS (SELECT 1 FROM approved p WHERE p.profile_id = l.profile_id AND p.uri = l.album_uri
+                          AND p.withdrawn_at IS NULL AND p.position IS NOT NULL)
+      GROUP BY l.album_uri
+     HAVING days >= ?
+      ORDER BY days DESC, last DESC
+      LIMIT ?`,
+  ).all(profileId, HEARD_SEC, since, OFTEN_DAYS, limit * 3) as unknown as (OftenPlayed & { last: string })[];
+  const blocked = blockList(db);
+  return rows.filter((r) => !blocked.isBlocked({ artist: r.artist, title: r.albumTitle }))
+    .slice(0, limit).map(({ last: _last, ...r }) => ({ ...r, days: Number(r.days) }));
+}

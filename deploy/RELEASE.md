@@ -6,6 +6,19 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.43
+
+Tagged 2026-12-12. The owner asked for it (2026-12-12).
+
+- **Routine: yes** — the playlist limit becomes a guard of 50 (was 12); her playlists in /admin
+  (new parent routes `/api/review/playlists`, `/search`, `/preview`, all behind the /admin login);
+  headings, "Nytt!" and most-used order in her shop; "Spilt N dager" tiles (new child route
+  `/api/played-often`, read-only, from `listen`); "Syng med". No schema migration (headings are kept
+  in the existing `wall.playlists` setting), compose or `.env` change.
+- **After deploy:** set her playlists' order and headings in /admin → her Oppsett.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.42`, `docker compose up -d`. 0.9.42 reads a longer list and
+  shows the first twelve.
+
 ## v0.9.42
 
 Tagged 2026-12-12. The owner asked for it (2026-12-12).

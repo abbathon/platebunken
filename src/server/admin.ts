@@ -447,6 +447,18 @@ const ADMIN_HTML = `<!doctype html>
   .week-btns .btn { min-height: 44px; padding: 0 12px; font-size: 13px; }
   .week-btns .btn.danger { border-color: var(--hot); color: #f0c4bc; }
   .week-row.is-blocked .art { opacity: .45; }
+  .pl-row { display: grid; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .pl-row .pl-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .pl-row .pl-head .meta { flex: 1 1 160px; min-width: 0; }
+  .pl-row { min-width: 0; }
+  .pl-row .artist, .pl-row .sub { white-space: normal; overflow-wrap: anywhere; }
+  .pl-row .pl-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .pl-row .pl-fields input { min-height: 40px; width: 100%; min-width: 0; box-sizing: border-box; }
+  #pl-box .note-row input { min-width: 0; }
+  #pl-results .meta { min-width: 0; }
+  #pl-results .artist, #pl-results .sub { white-space: normal; overflow-wrap: anywhere; }
+  .pl-warn { color: #f0c4bc; font-weight: 600; }
+  .pl-preview { font-size: 13px; color: var(--dim); line-height: 1.5; flex-basis: 100%; }
 
   /* ── Statistikk ──────────────────────────────────────────────── */
   .seg { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--line);
@@ -840,6 +852,19 @@ const ADMIN_HTML = `<!doctype html>
       <div class="field-label" id="shelf-hits-h" hidden>Treff</div>
       <div id="shelf-results"></div>
       <p class="plan-status" id="shelf-status" role="status"></p>
+    </form>
+    <form class="note" id="pl-box" autocomplete="off" hidden>
+      <label for="pl-q">Spillelistene i butikken hennes</label>
+      <p class="hint">Hver spilleliste er en kasse i Platebutikken. Gi raden et navn hun forstår, og en overskrift (f.eks. Nytt, Norsk) for å samle kassene. Filteret hennes tar bort eksplisitte sanger.</p>
+      <div id="pl-list"></div>
+      <datalist id="pl-groups"></datalist>
+      <div class="note-row">
+        <input id="pl-q" type="search" maxlength="100" placeholder="Søk, f.eks. pop, MGP, Disney" aria-label="Søk etter en spilleliste i Qobuz">
+        <button class="btn" type="submit">Søk</button>
+      </div>
+      <div class="field-label" id="pl-hits-h" hidden>Treff (Qobuz sine egne først)</div>
+      <div id="pl-results"></div>
+      <p class="plan-status" id="pl-status" role="status"></p>
     </form>
 </section>
 </div>
@@ -3406,6 +3431,138 @@ const ADMIN_HTML = `<!doctype html>
       });
     }).catch(function (e) { shelfStatus.textContent = sayError("Søket feilet. ", e.message); });
   });
+  /*
+   * Her playlists (server playlistAdmin.ts, 0.9.43): each a crate in her shop, with its row name,
+   * its heading, how it stands now (records after her filter; a warning when it went empty or is
+   * gone), up / down and remove. MA's search for playlists, each with a preview before adding.
+   * Every change saves the whole list at once (PUT), as the CLI would one step at a time.
+   */
+  var plBox = $("pl-box"), plList = $("pl-list"), plResults = $("pl-results"), plStatus = $("pl-status");
+  var plNow = [], plBusy = false;
+  function plPath(path) { return path + (path.indexOf("?") < 0 ? "?" : "&") + "profile=" + encodeURIComponent(weekProfile); }
+  function plSave(list, said) {
+    if (plBusy) return Promise.resolve();
+    plBusy = true;
+    plStatus.textContent = "Lagrer …";
+    return fetch(plPath("/api/review/playlists"), {
+      method: "PUT", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ list: list.map(function (e) { return { uri: e.uri, label: e.label || "", group: e.group || "" }; }) })
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; });
+    }).then(function (out) {
+      if (!out.ok) throw new Error(out.error || "Ikke lagret.");
+      plStatus.textContent = "";
+      if (said) toast(said, { ms: 3000 });
+      plBusy = false;
+      return loadPlaylists();
+    }).catch(function (e) { plBusy = false; plStatus.textContent = sayError("Ikke lagret. ", e.message); });
+  }
+  function plWhat(e) {
+    if (e.status === "unknown") return el("div", "sub pl-warn", "Finnes ikke i Music Assistant nå (borte fra Qobuz, eller Music Assistant er nede). Kassa vises ikke.");
+    if (e.status === "empty") return el("div", "sub pl-warn", "Tom nå: ingen plater kommer gjennom filteret hennes. Kassa vises ikke.");
+    return el("div", "sub", e.records + " plater i kassa" + (e.songs !== null ? " · " + e.songs + " sanger" : ""));
+  }
+  function paintPlaylists() {
+    plList.textContent = "";
+    var groups = [];
+    plNow.forEach(function (e) { if (e.group && groups.indexOf(e.group) < 0) groups.push(e.group); });
+    ["Nytt", "Norsk", "Film og K-pop", "Klassikere"].forEach(function (g) { if (groups.indexOf(g) < 0) groups.push(g); });
+    $("pl-groups").textContent = "";
+    groups.forEach(function (g) { var o = document.createElement("option"); o.value = g; $("pl-groups").appendChild(o); });
+    if (!plNow.length) plList.appendChild(el("p", "week-help", "Ingen spillelister ennå. Søk og legg til under."));
+    plNow.forEach(function (e, i) {
+      var row = el("div", "pl-row");
+      var head = el("div", "pl-head");
+      var meta = el("div", "meta");
+      meta.appendChild(el("div", "artist", (i + 1) + ". " + (e.label || e.name || e.uri)));
+      if (e.label && e.name) meta.appendChild(el("div", "sub", "Qobuz: " + e.name));
+      meta.appendChild(plWhat(e));
+      head.appendChild(meta);
+      var btns = el("div", "week-btns");
+      var up = button("btn", "↑"), down = button("btn", "↓"), rm = button("btn danger", "Fjern");
+      up.setAttribute("aria-label", "Flytt opp"); down.setAttribute("aria-label", "Flytt ned");
+      up.disabled = i === 0; down.disabled = i === plNow.length - 1;
+      up.addEventListener("click", function () { var l = plNow.slice(); l.splice(i - 1, 0, l.splice(i, 1)[0]); plSave(l); });
+      down.addEventListener("click", function () { var l = plNow.slice(); l.splice(i + 1, 0, l.splice(i, 1)[0]); plSave(l); });
+      rm.addEventListener("click", function () {
+        var was = plNow.slice();
+        plSave(plNow.filter(function (x) { return x.uri !== e.uri; })).then(function () {
+          toast("Tatt ut av butikken: " + (e.label || e.name || e.uri), { action: "Angre", ms: 6000, onAction: function () { plSave(was); } });
+        });
+      });
+      btns.appendChild(up); btns.appendChild(down); btns.appendChild(rm);
+      head.appendChild(btns);
+      row.appendChild(head);
+      var fields = el("div", "pl-fields");
+      var name = document.createElement("input");
+      name.type = "text"; name.maxLength = 40; name.value = e.label || ""; name.placeholder = e.name || "Navn på raden";
+      name.setAttribute("aria-label", "Navn på kassa");
+      var group = document.createElement("input");
+      group.type = "text"; group.maxLength = 40; group.value = e.group || ""; group.placeholder = "Overskrift";
+      group.setAttribute("list", "pl-groups"); group.setAttribute("aria-label", "Overskrift i butikken");
+      function changed() {
+        if ((name.value.trim() || null) === (e.label || null) && (group.value.trim() || null) === (e.group || null)) return;
+        plSave(plNow.map(function (x) { return x.uri === e.uri ? { uri: x.uri, label: name.value.trim(), group: group.value.trim() } : x; }), "Lagret");
+      }
+      name.addEventListener("change", changed); group.addEventListener("change", changed);
+      fields.appendChild(name); fields.appendChild(group);
+      row.appendChild(fields);
+      plList.appendChild(row);
+    });
+  }
+  function loadPlaylists() {
+    if (!weekProfile) return Promise.resolve();
+    return getJSON(plPath("/api/review/playlists")).then(function (out) {
+      if (!out || !out.list) { plBox.hidden = true; return; }
+      plBox.hidden = false;
+      plNow = out.list;
+      paintPlaylists();
+    }).catch(function () { plBox.hidden = true; });
+  }
+  function plHit(h) {
+    var row = el("div", "mini week-row");
+    row.appendChild(art(h, "art"));
+    var meta = el("div", "meta");
+    meta.appendChild(el("div", "artist", h.name));
+    meta.appendChild(el("div", "sub", h.owner ? "Laget av " + h.owner : "Qobuz"));
+    row.appendChild(meta);
+    var btns = el("div", "week-btns");
+    var look = button("btn", "Se"), add = button("btn", "Legg til");
+    var said = el("div", "pl-preview");
+    look.addEventListener("click", function () {
+      look.disabled = true;
+      said.textContent = "Henter …";
+      getJSON(plPath("/api/review/playlists/preview?uri=" + encodeURIComponent(h.uri))).then(function (p) {
+        if (!p || !p.name) { said.textContent = "Music Assistant kunne ikke vise denne."; return; }
+        said.textContent = p.songs + " sanger, " + p.records + " plater blant de " + p.read + " første. " +
+          (p.explicit ? p.explicit + " av dem er eksplisitte og tas bort. " : "Ingen eksplisitte. ") +
+          (p.artists.length ? "Blant andre: " + p.artists.join(", ") + "." : "");
+      }).catch(function () { said.textContent = "Music Assistant kunne ikke vise denne."; });
+    });
+    add.addEventListener("click", function () {
+      add.disabled = true;
+      plSave(plNow.concat([{ uri: h.uri, label: "", group: "" }]), "Lagt i butikken hennes: " + h.name).then(function () { row.remove(); });
+    });
+    btns.appendChild(look); btns.appendChild(add);
+    row.appendChild(btns);
+    row.appendChild(said);
+    return row;
+  }
+  plBox.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var q = $("pl-q").value.trim();
+    if (!q || !weekProfile) return;
+    plStatus.textContent = "Søker …";
+    $("pl-hits-h").hidden = true;
+    plResults.textContent = "";
+    getJSON(plPath("/api/review/playlists/search?q=" + encodeURIComponent(q))).then(function (out) {
+      var on = plNow.map(function (e) { return e.uri; });
+      var res = (out.results || []).filter(function (h) { return on.indexOf(h.uri) < 0; });
+      plStatus.textContent = res.length ? "" : "Fant ingen spillelister for «" + q + "».";
+      $("pl-hits-h").hidden = !res.length;
+      res.forEach(function (h) { plResults.appendChild(plHit(h)); });
+    }).catch(function (e) { plStatus.textContent = sayError("Søket feilet. ", e.message); });
+  });
   function paintSettingsShown() { /* each card hides itself; the tab stays */ }
   /* ── her alarm clock (plan §6; alarmRunner.ts) ── */
   var alarmBox = $("alarm-box"), alarmStatus = $("alarm-status");
@@ -3600,6 +3757,8 @@ const ADMIN_HTML = `<!doctype html>
     loadLight();
     shelfResults.textContent = ""; shelfStatus.textContent = ""; $("shelf-hits-h").hidden = true;
     loadShelves();
+    plResults.textContent = ""; plStatus.textContent = ""; $("pl-hits-h").hidden = true;
+    loadPlaylists();
     var seq = ++weekSeq;
     getJSON("/api/review/digest?days=7&profile=" + encodeURIComponent(weekProfile)).then(function (d) {
       if (seq === weekSeq) renderWeek(d);

@@ -274,7 +274,7 @@ test("Spillelister's state: the rows drawn, their first albums, and well under H
     { uri: "qobuz://playlist/1", name: "Rolig", items: [a(1), a(2)] },
     { uri: "qobuz://playlist/2", name: "", items: [] },
   ]));
-  assert.deepEqual(s, { count: 1, rows: [{ name: "Rolig", uri: "qobuz://playlist/1", albums: [a(1), a(2)] }] });
+  assert.deepEqual(s, { count: 1, empty: ["qobuz://playlist/2"], rows: [{ name: "Rolig", uri: "qobuz://playlist/1", albums: [a(1), a(2)] }] });
   const long = "x".repeat(400);
   const full = playlistsHaState(Array.from({ length: MAX_WALL_PLAYLISTS }, (_, i) => ({ uri: `qobuz://playlist/${i}`, name: long, items: Array.from({ length: 24 }, () => ({ title: long, artist: long, kind: "samling" })) })));
   assert.equal(JSON.parse(full).rows[0].albums.length, HA_ROW_ALBUMS);
@@ -302,7 +302,7 @@ test("the wall's lists for HA: what her page is shown, through her gate, from th
   const s = await wallListStates(db, getProfile(db, "kid_b")!, walls as never);
   // Labels from the kept answers only: these say no album_type, so none (kind null).
   assert.deepEqual(JSON.parse(s.chart), { top: "Title1x — Artist1x", items: [{ place: 1, title: "Title1x", artist: "Artist1x", kind: null }] });
-  assert.deepEqual(JSON.parse(s.playlists), { count: 1, rows: [{ name: "Rolig", uri: "qobuz://playlist/1", albums: [{ title: "Title1x", artist: "Artist1x", kind: null }, { title: "Title4x", artist: "Artist4x", kind: null }] }] });
+  assert.deepEqual(JSON.parse(s.playlists), { count: 1, empty: ["qobuz://playlist/2"], rows: [{ name: "Rolig", uri: "qobuz://playlist/1", albums: [{ title: "Title1x", artist: "Artist1x", kind: null }, { title: "Title4x", artist: "Artist4x", kind: null }] }] });
   // A row a parent named is that name in HA too, as on her wall.
   setPlaylistLabel(db, "kid_b", "qobuz://playlist/1", "Kveldsmusikk");
   const named = await wallListStates(db, getProfile(db, "kid_b")!, walls as never);

@@ -114,6 +114,13 @@ export interface HistoryItem {
   album: string; artist: string; albumTitle: string; cover: Cover | null;
   n: number | null; title: string; uri: string | null; at: string;
 }
+/** A record she keeps coming back to that is not on her wall (server store/history.ts, 0.9.43). */
+export interface OftenItem { uri: string; title: string; artist: string; cover: Cover | null; days: number }
+/** null = unreachable: the caller keeps what it had. */
+export const playedOften = async () => (await get<{ items: OftenItem[] } | null>("/api/played-often", null))?.items ?? null;
+/** Where a record hung from "Spilt ofte" was found, for its story. */
+export const FROM_OFTEN = "Spilt ofte";
+
 /** null = unreachable, which is not "nothing played": the caller keeps what it had. */
 export const history = async () => (await get<{ items: HistoryItem[] } | null>("/api/history", null))?.items ?? null;
 
@@ -231,7 +238,7 @@ export const chart = async () => (await get<{ items?: ChartItem[] } | null>("/ap
  * "Spillelister" (server/playlists.ts): a row per playlist a parent chose, named by Music
  * Assistant, its albums already through the gate. A row with no albums is not drawn.
  */
-export interface PlaylistRow { uri: string; name: string; items: SearchAlbum[] }
+export interface PlaylistRow { uri: string; name: string; items: SearchAlbum[]; group?: string | null }
 /** null = unreachable, which is not "no playlists": the caller keeps what it had. */
 export const playlists = async () => (await get<{ rows?: PlaylistRow[] } | null>("/api/playlists", null))?.rows ?? null;
 

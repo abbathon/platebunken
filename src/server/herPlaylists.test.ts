@@ -23,6 +23,7 @@ writeFileSync(join(pub, "index.html"), "<!doctype html><title>crate</title>");
 writeFileSync(join(pub, "her.html"), "<!doctype html><title>veggen</title>");
 test.after(() => rmSync(pub, { recursive: true, force: true }));
 process.env.PUBLIC_DIR = pub;
+process.env.NOTE_PIN = "246810";
 delete process.env.MA_HOST;
 delete process.env.MA_TOKEN;
 
@@ -96,6 +97,12 @@ async function serve(t: { after: (fn: () => void) => void }) {
         return LISTS[id].tracks as T;
       }
       if (cmd === "music/artists/artist_albums") return [maAlbum(40, false), maAlbum(41, true)] as T;
+      if (cmd === "music/search") return { playlists: [
+        { uri: "qobuz--x1y2://playlist/202", name: "Lista Tox", owner: "someone" },
+        { uri: "qobuz--x1y2://playlist/101", name: "Lista Enx", owner: "Qobuz Nordic" },
+        { uri: "qobuz://playlist/202", name: "Lista Tox", owner: "someone" },
+        { uri: "qobuz://album/1", name: "not a playlist" },
+      ] } as T;
       throw new Error(`unexpected ${cmd}`);
     },
     queue: () => undefined,
@@ -108,11 +115,12 @@ async function serve(t: { after: (fn: () => void) => void }) {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const call = async (path: string, opts: { body?: unknown; profile?: string } = {}) => {
+  const call = async (path: string, opts: { body?: unknown; profile?: string; method?: string } = {}) => {
     const headers: Record<string, string> = {};
     if (opts.body !== undefined) headers["content-type"] = "application/json";
     if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
-    const r = await fetch(base + path, { method: opts.body !== undefined ? "POST" : "GET", headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
+    if (path.startsWith("/api/review")) headers["x-platebunken-pin"] = "246810";
+    const r = await fetch(base + path, { method: opts.method ?? (opts.body !== undefined ? "POST" : "GET"), headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
     const text = await r.text();
     return { status: r.status, text, json: (() => { try { return JSON.parse(text); } catch { return null; } })() };
   };
@@ -290,4 +298,49 @@ test("Mer fra: the artist of a record she may see, listed through her gate", asy
   assert.equal((await call("/api/search/artist?album=" + encodeURIComponent("qobuz://album/11"), { profile: SIS })).json.artist, null);
   // His kiosk: 403.
   assert.equal((await call("/api/search/artist?album=" + encodeURIComponent("qobuz://album/1"), { profile: KID })).status, 403);
+});
+
+/* ── her playlists in /admin (playlistAdmin.ts, 0.9.43) ─────────────── */
+
+test("/admin lists her playlists with how each stands in her shop, and flags one that went empty or is gone", async (t) => {
+  const { db, call } = await serve(t);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/101", "qobuz://playlist/303"]);
+  setPlaylistLabel(db, SIS, "qobuz://playlist/101", "Enx");
+  const r = await call(`/api/review/playlists?profile=${SIS}`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json.list.map((e: { uri: string; label: string | null; name: string | null; records: number; status: string }) => [e.uri, e.label, e.name, e.records, e.status]), [
+    ["qobuz://playlist/101", "Enx", "Lista Enx", 3, "ok"],
+    ["qobuz://playlist/303", null, null, 0, "unknown"],
+  ]);
+  assert.equal((await call(`/api/review/playlists?profile=${KID}`)).status, 409, "his crate has one door");
+});
+
+test("/admin searches MA for playlists, Qobuz's own first, each once under its domain uri", async (t) => {
+  const { call } = await serve(t);
+  const r = await call(`/api/review/playlists/search?profile=${SIS}&q=lista`);
+  assert.deepEqual(r.json.results.map((h: { uri: string; owner: string }) => [h.uri, h.owner]), [
+    ["qobuz://playlist/101", "Qobuz Nordic"],
+    ["qobuz://playlist/202", "someone"],
+  ]);
+});
+
+test("/admin previews a playlist: its songs, the explicit ones her filter takes out, its records", async (t) => {
+  const { call } = await serve(t);
+  const p = (await call(`/api/review/playlists/preview?profile=${SIS}&uri=${encodeURIComponent("qobuz://playlist/101")}`)).json;
+  assert.deepEqual([p.name, p.songs, p.explicit, p.records], ["Lista Enx", 9, 1, 7]);
+  assert.equal((await call(`/api/review/playlists/preview?profile=${SIS}&uri=${encodeURIComponent("qobuz://playlist/303")}`)).status, 404);
+});
+
+test("/admin saves the whole list at once: order, row names and headings; a bad list changes nothing", async (t) => {
+  const { db, call } = await serve(t);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/101"]);
+  const ok = await call(`/api/review/playlists?profile=${SIS}`, { method: "PUT", body: { list: [
+    { uri: "qobuz://playlist/202", label: "Tox", group: "Nytt" }, { uri: "qobuz://playlist/101", label: "", group: "" },
+  ] } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.json.list, [{ uri: "qobuz://playlist/202", label: "Tox", group: "Nytt" }, { uri: "qobuz://playlist/101", label: null, group: null }]);
+  const bad = await call(`/api/review/playlists?profile=${SIS}`, { method: "PUT", body: { list: [{ uri: "qobuz://album/1" }] } });
+  assert.equal(bad.status, 400);
+  const rowsNow = (await call("/api/playlists", { profile: SIS })).json.rows;
+  assert.deepEqual(rowsNow.map((r: { name: string; group: string | null }) => [r.name, r.group]), [["Tox", "Nytt"], ["Lista Enx", null]], "her shop gets the headings");
 });

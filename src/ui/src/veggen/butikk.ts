@@ -21,7 +21,7 @@ import * as api from "./api.ts";
 import {
   CARDS_PER_PAGE, HOLD_MS, artistFold, TAP_MS, binderSpread, binderTurn, cardColour, cardCount, cardViews, crateFrom, holdProgress,
   kindLabel, ownedOn, parseShopPlace, plater, shopCrates, shopResume, spreadOf,
-  type CardView, type ChartTile, type Crate, type CrateItem, type PlaylistShelf, type ShopPlace,
+  type CardView, type ChartTile, type Crate, type CrateItem, type PlaylistShelf, type ShopPlace, crateHasNew,
 } from "./logic.ts";
 import * as S from "./butikkSound.ts";
 import { sleevePlace } from "./rack.ts";
@@ -143,6 +143,37 @@ const idx = () => { const c = crate(); return c ? Math.max(0, Math.min(c.items.l
 const item = (): CrateItem | undefined => crate()?.items[idx()];
 const savePlace = () => { try { localStorage.setItem(PLACE_KEY, JSON.stringify(place)); } catch { /* private window: she starts at the top */ } };
 
+/*
+ * What her shop remembers on her kiosk (0.9.43): how much she uses each crate (a play or a record
+ * taken home from it), so the crates she likes come first under their heading; and what was in
+ * each crate when she last looked, so one with records she has not seen wears a "Nytt!" sticker.
+ * Kept here, not on the server: they only order and mark her own shop.
+ */
+const USE_KEY = "pb.shop.use", SEEN_KEY = "pb.shop.seen";
+let use: Record<string, number> = {};
+let seen: Record<string, string[]> = {};
+const readJson = <T,>(key: string, fallback: T): T => {
+  try { const v = JSON.parse(localStorage.getItem(key) ?? "null"); return v && typeof v === "object" ? v as T : fallback; } catch { return fallback; }
+};
+const keep = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private window */ } };
+function bumpUse(c: Crate | undefined): void {
+  if (!c || c.kind === "artist") return;
+  use[c.id] = (use[c.id] ?? 0) + 1;
+  keep(USE_KEY, use);
+}
+/** She has looked in this crate: what is in it now is not new any more. */
+function markSeen(c: Crate | undefined): void {
+  if (!c || c.kind === "artist") return;
+  seen[c.id] = c.items.map((i) => i.album.uri);
+  keep(SEEN_KEY, seen);
+}
+/** The first time a crate is in her shop, what is in it is where "new" starts counting. */
+function baseline(): void {
+  let changed = false;
+  for (const c of crates) if (c.kind !== "artist" && !seen[c.id]) { seen[c.id] = c.items.map((i) => i.album.uri); changed = true; }
+  if (changed) keep(SEEN_KEY, seen);
+}
+
 export const shopOpen = () => view !== null;
 export const shopView = () => view;
 const owned = (a: SearchAlbum) => ownedOn(host.wall(), a);
@@ -168,6 +199,7 @@ export async function refreshCards(again = false): Promise<void> {
 export function initShop(h0: ShopHost, host0: HTMLElement): void {
   host = h0; root = host0;
   try { place = parseShopPlace(localStorage.getItem(PLACE_KEY)); } catch { /* private window */ }
+  use = readJson(USE_KEY, {}); seen = readJson(SEEN_KEY, {});
   root.innerHTML = `<section class="bk-shop" id="bk-shop" hidden aria-label="Platebutikken"></section>
     <section class="bk-binder" id="bk-binder" hidden aria-label="Samlekort"></section>
     <div class="bk-toasts" id="bk-toasts" aria-live="polite"></div>`;
@@ -263,7 +295,7 @@ export const countHtml = countText;
 
 function rebuildCrates(): void {
   const was = crate()?.id;
-  crates = shopCrates(host.chart(), host.shelves(), artistCrate);
+  crates = shopCrates(host.chart(), host.shelves(), artistCrate, use);
   const i = crates.findIndex((c) => c.id === was);
   ci = i >= 0 ? i : Math.min(ci, Math.max(0, crates.length - 1));
 }
@@ -279,22 +311,26 @@ export function openShop(opts: { artist?: string; albums?: SearchAlbum[]; uri?: 
   toastsEl().querySelector(".bk-back")?.remove();
   if (opts.artist && opts.albums?.length) {
     artistCrate = { name: opts.artist, albums: opts.albums };
-    crates = shopCrates(host.chart(), host.shelves(), artistCrate);
+    crates = shopCrates(host.chart(), host.shelves(), artistCrate, use);
     ci = 0;
     const c = crates[0];
     const at = opts.uri ? c.items.findIndex((i) => i.album.uri === opts.uri) : c.items.findIndex((i) => !owned(i.album));
     place.at[c.id] = c.items[Math.max(0, at)].album.uri;
   } else {
     artistCrate = null;
-    crates = shopCrates(host.chart(), host.shelves(), null);
+    crates = shopCrates(host.chart(), host.shelves(), null, use);
     const r = shopResume(crates, place);
     ci = r.crate;
     if (crates[ci]) place.at[crates[ci].id] = crates[ci].items[r.index].album.uri;
   }
   const shop = shopEl();
   shop.querySelector<HTMLElement>("[data-count]")!.innerHTML = countText();
+  baseline();
   renderRail(); renderRack();
+  markSeen(crate());
   show("shop");
+  // Measured now that the shop is on screen: hidden, the rail has no height to overflow.
+  requestAnimationFrame(() => railEdges(shop.querySelector<HTMLElement>(".bk-rail")!));
   S.wake(); S.pop();
   shop.querySelector<HTMLElement>(".bk-take")?.focus({ preventScroll: true });
   if (!rm()) {
@@ -316,12 +352,19 @@ function renderRail(): void {
   const empty = !crates.length;
   shopEl().querySelector<HTMLElement>(".bk-stage")!.hidden = empty;
   shopEl().querySelector<HTMLElement>(".bk-empty")!.hidden = !empty;
+  let head: string | null = null;
+  const shelved = crates.some((x) => x.group);
   rail.innerHTML = crates.map((c, i) => {
+    // A heading above the first crate under it, and "Annet" above the unshelved ones after a heading.
+    const g = c.kind === "liste" ? c.group ?? null : null;
+    const h = c.kind === "liste" && shelved && g !== head ? `<p class="bk-rail__h">${esc(g ?? "Annet")}</p>` : "";
+    if (c.kind === "liste") head = g;
+    const ny = i !== ci && c.kind !== "artist" && crateHasNew(c.items, seen[c.id]) ? `<span class="bk-tab__ny">Nytt!</span>` : "";
     const fan = c.items.slice(0, 3).map((x) => `<i>${art(x.album.cover, x.album.title)}</i>`).join("");
     const card = c.kind === "artist" ? cardFor(artistCrate?.name ?? "") : null;
     const sub = c.kind === "artist" && card ? cardCount(card) : plater(c.items.length);
     const over = c.kind === "topp" ? "Det alle hører på" : c.kind === "artist" ? "Samlekort" : "Kasse";
-    return `<button class="bk-tab bk-tab--${c.kind}${i === ci ? " is-on" : ""}" type="button" data-crate="${i}" tabindex="-1" aria-current="${i === ci}">
+    return `${h}<button class="bk-tab bk-tab--${c.kind}${i === ci ? " is-on" : ""}" type="button" data-crate="${i}" tabindex="-1" aria-current="${i === ci}">${ny}
       <span class="bk-tab__fan" aria-hidden="true">${fan}</span>
       <span class="bk-tab__txt"><small>${over}</small><b>${esc(c.name)}</b><small>${esc(sub)}</small></span></button>`;
   }).join("");
@@ -416,6 +459,8 @@ function setCrate(i: number): void {
   if (!place.at[crate().id]) place.at[crate().id] = crate().items[0].album.uri;
   savePlace();
   S.knock();
+  markSeen(crate());
+  $$(".bk-tab", shopEl())[ci]?.querySelector(".bk-tab__ny")?.remove();
   $$(".bk-tab", shopEl()).forEach((t, j) => { t.classList.toggle("is-on", j === ci); t.setAttribute("aria-current", String(j === ci)); });
   $$(".bk-tab", shopEl())[ci]?.scrollIntoView({ block: "nearest", behavior: rm() ? "auto" : "smooth" });
   renderRack(dir);
@@ -447,6 +492,7 @@ function playNow(): void {
   const it = item(); if (!it) return;
   S.pop();
   host.play(it);
+  bumpUse(crate());
   toast(`Spiller ${esc(it.song ?? it.album.title)}`);
 }
 
@@ -468,7 +514,7 @@ async function moreOf(): Promise<void> {
   // The record she stood on is in the crate, first if it was not.
   if (!albums.some((x) => x.uri === a.uri)) albums = [a, ...albums];
   artistCrate = { name, albums };
-  crates = shopCrates(host.chart(), host.shelves(), artistCrate);
+  crates = shopCrates(host.chart(), host.shelves(), artistCrate, use);
   ci = 0; place.crate = crates[0].id; place.at[crates[0].id] = a.uri; savePlace();
   S.knock(); renderRail(); renderRack(-1);
 }
@@ -544,6 +590,7 @@ async function takeHome(): Promise<void> {
   const before = cardFor(a.artist);
   const ok = await host.pin(a, from);
   sleeve?.classList.remove("is-waiting");
+  if (ok) bumpUse(c);
   if (!ok) {
     // A gentle no: nothing moves, nothing is said about why.
     sleeve?.classList.remove("is-lifting");
