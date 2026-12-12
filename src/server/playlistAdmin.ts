@@ -28,10 +28,8 @@ interface MaPlaylist { uri?: string; name?: string; owner?: string; metadata?: M
 export interface PlaylistHit { uri: string; name: string; owner: string | null; cover: { sm: string; lg: string } | null }
 export interface PlaylistPreview { uri: string; name: string; owner: string | null; songs: number; explicit: number; read: number; records: number; artists: string[] }
 
-/** `qobuz--x1y2://playlist/7` → `qobuz://playlist/7`; any other uri as it is. */
-export function domainUri(uri: string): string {
-  return uri.replace(/^([a-z0-9_]+)--[A-Za-z0-9]+:\/\//, "$1://");
-}
+export { domainUri } from "../ma/uris.ts";
+import { domainUri } from "../ma/uris.ts";
 
 const coverOf = (it: MaPlaylist) => {
   const id = coverProxyId(it as never);

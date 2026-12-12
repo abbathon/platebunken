@@ -5,6 +5,14 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.45] — 2026-12-12
+
+### Fixed
+- **Topplista and the "Lister" crates were empty** on 0.9.44. Our own chart playlists (in Music
+  Assistant's library) name each song's album `qobuz://album/…`, while the album lookup answers
+  `qobuz--<instance>://album/…`, so her filter found no album for any song and dropped them all.
+  Each song now takes its looked-up album's uri. Measured live: Topp 50 USA 21 records, Sør-Korea 24.
+
 ## [0.9.44] — 2026-12-12
 
 ### Added
