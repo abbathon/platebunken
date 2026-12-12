@@ -6,6 +6,21 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.44
+
+Tagged 2026-12-12. The owner asked for it (2026-12-12).
+
+- **Routine: yes** — no schema migration (the lists' state is one row in `setting`, key
+  `chartLists`), no compose or `.env` change.
+- **New outbound traffic:** `rss.marketingtools.apple.com` (one request per country a week) and
+  `itunes.apple.com/lookup` (Korea's and Japan's lists). **New writes to Music Assistant:** seven
+  playlists in its library, made by the server and rewritten weekly (`create_playlist`,
+  `add_playlist_tracks`, `remove_playlist_tracks`); nothing else in MA is touched.
+- **After deploy:** the lists are made three minutes after start (about 20 s each). Then, in
+  /admin → her Oppsett: Topp 50 Norge "Bruk som Topplista", the others "Legg i butikken".
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.43`, `docker compose up -d`. The playlists stay in MA and her
+  shop keeps showing them; they are just no longer renewed.
+
 ## v0.9.43
 
 Tagged 2026-12-12. The owner asked for it (2026-12-12).

@@ -858,6 +858,8 @@ const ADMIN_HTML = `<!doctype html>
       <p class="hint">Hver spilleliste er en kasse i Platebutikken. Gi raden et navn hun forstår, og en overskrift (f.eks. Nytt, Norsk) for å samle kassene. Filteret hennes tar bort eksplisitte sanger.</p>
       <div id="pl-list"></div>
       <datalist id="pl-groups"></datalist>
+      <div class="field-label" id="ch-h" hidden>Våre egne lister (Apple Music sine mest spilte, laget på nytt hver uke)</div>
+      <div id="ch-list"></div>
       <div class="note-row">
         <input id="pl-q" type="search" maxlength="100" placeholder="Søk, f.eks. pop, MGP, Disney" aria-label="Søk etter en spilleliste i Qobuz">
         <button class="btn" type="submit">Søk</button>
@@ -3510,14 +3512,76 @@ const ADMIN_HTML = `<!doctype html>
       plList.appendChild(row);
     });
   }
+  var plTop = null;
   function loadPlaylists() {
     if (!weekProfile) return Promise.resolve();
     return getJSON(plPath("/api/review/playlists")).then(function (out) {
       if (!out || !out.list) { plBox.hidden = true; return; }
       plBox.hidden = false;
       plNow = out.list;
+      plTop = out.topplista || null;
       paintPlaylists();
+      return loadCharts();
     }).catch(function () { plBox.hidden = true; });
+  }
+  /*
+   * Our own chart playlists (server chartLists.ts): each list, how it stands, and buttons to put
+   * it in her shop (under "Lister") or behind her Topplista.
+   */
+  function chDate(iso) {
+    if (!iso) return "";
+    var d = new Date(iso);
+    return d.getDate() + "." + (d.getMonth() + 1) + ".";
+  }
+  function loadCharts() {
+    return getJSON("/api/review/charts").then(function (out) {
+      var box = $("ch-list");
+      box.textContent = "";
+      var lists = (out && out.lists) || [];
+      $("ch-h").hidden = !lists.length;
+      lists.forEach(function (l) {
+        var row = el("div", "mini week-row");
+        var meta = el("div", "meta");
+        meta.appendChild(el("div", "artist", l.name));
+        var said = l.at ? l.found + " av " + l.songs + " sanger funnet i Qobuz, laget " + chDate(l.at)
+          : l.error ? "Ikke laget ennå: " + l.error : out.busy ? "Lages nå …" : "Ikke laget ennå.";
+        if (l.at && l.error) said += " (siste forsøk feilet: " + l.error + ")";
+        meta.appendChild(el("div", "sub", said));
+        row.appendChild(meta);
+        var btns = el("div", "week-btns");
+        var mine = plNow.some(function (e) { return e.uri === l.uri; });
+        if (l.uri) {
+          var add = button("btn", mine ? "I butikken" : "Legg i butikken");
+          add.disabled = mine;
+          add.addEventListener("click", function () {
+            add.disabled = true;
+            plSave(plNow.concat([{ uri: l.uri, label: l.name, group: "Lister" }]), "Lagt i butikken hennes: " + l.name);
+          });
+          var top = button("btn", plTop === l.uri ? "Er Topplista" : "Bruk som Topplista");
+          top.disabled = plTop === l.uri;
+          top.addEventListener("click", function () {
+            top.disabled = true;
+            fetch(plPath("/api/review/topplista"), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri: l.uri }) })
+              .then(function (r) { return r.json(); })
+              .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); toast("Topplista bygger nå på " + l.name, { ms: 3000 }); return loadPlaylists(); })
+              .catch(function (e) { top.disabled = false; plStatus.textContent = sayError("Ikke lagret. ", e.message); });
+          });
+          btns.appendChild(add); btns.appendChild(top);
+        }
+        row.appendChild(btns);
+        box.appendChild(row);
+      });
+      if (lists.length) {
+        var again = button("btn", out.busy ? "Lages nå …" : "Lag listene på nytt nå");
+        again.disabled = !!out.busy;
+        again.addEventListener("click", function () {
+          again.disabled = true; again.textContent = "Lages nå …";
+          post("/api/review/charts", {}).then(function () { toast("Listene lages nå. Det tar noen minutter.", { ms: 4000 }); })
+            .catch(function (e) { plStatus.textContent = sayError("Ikke startet. ", e.message); });
+        });
+        box.appendChild(again);
+      }
+    }).catch(function () { $("ch-h").hidden = true; });
   }
   function plHit(h) {
     var row = el("div", "mini week-row");
