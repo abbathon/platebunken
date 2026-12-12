@@ -29,6 +29,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import type { Album, Track } from "../ma/types.ts";
 import { playlistRef } from "../store/chart.ts";
+import { alignAlbumUris } from "../ma/uris.ts";
 import { playlistGroups, playlistLabels } from "../store/playlists.ts";
 import { MaTrouble, type AlbumLookup } from "./albumLookup.ts";
 import type { GatePolicy } from "./gate.ts";
@@ -64,7 +65,7 @@ async function fetchPlaylist(client: Client, albums: AlbumLookup, uri: string): 
     const a = await albums.get(client, u); // MaTrouble stops the refresh here
     if (a) found.push(a);
   }
-  return { name, tracks, albums: found };
+  return { name, tracks: alignAlbumUris(tracks, found), albums: found };
 }
 
 export interface PlaylistSource {

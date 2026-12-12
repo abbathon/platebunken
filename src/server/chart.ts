@@ -24,6 +24,7 @@
  * Just the list. No "new this week", no arrows, no weeks-on-chart: the device does not hand
  * out reasons to come back (ARCHITECTURE.md §2).
  */
+import { alignAlbumUris } from "../ma/uris.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import type { Album, Track } from "../ma/types.ts";
@@ -84,7 +85,7 @@ async function playlist(client: Client, albums: AlbumLookup, uri: string): Promi
     const a = await albums.get(client, u);
     if (a) found.push(a);
   }
-  return { kind: "tracks", tracks, albums: found };
+  return { kind: "tracks", tracks: alignAlbumUris(tracks, found), albums: found };
 }
 
 export interface ChartSource {

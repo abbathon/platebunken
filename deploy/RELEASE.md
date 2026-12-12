@@ -6,6 +6,15 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.45
+
+Tagged 2026-12-12. The owner asked for it (2026-12-12).
+
+- **Routine: yes** — a fix only: songs in our chart playlists take their looked-up album's uri, so
+  Topplista and the "Lister" crates fill again. No schema migration, compose or `.env` change.
+- **After deploy:** nothing to do; her shop refills on the next playlist refresh (at start).
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.44`, `docker compose up -d` (Topplista and Lister empty again).
+
 ## v0.9.44
 
 Tagged 2026-12-12. The owner asked for it (2026-12-12).
