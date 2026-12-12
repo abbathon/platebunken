@@ -5,6 +5,18 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.44] — 2026-12-12
+
+### Added
+- **Our own chart playlists** (owner: "build and maintain our own playlists, based on top charts").
+  Each week the server takes Apple Music's most-played songs in Norway, the USA, the UK, Denmark,
+  Sweden, South Korea and Japan (Apple's open per-country JSON; the official charts give no feed a
+  program may use), finds each song in Qobuz through Music Assistant, and keeps it in a playlist of
+  our own in MA's library ("Topp 50 Norge", …). Songs named in Korean or Japanese script are also
+  looked up by their Latin names in Apple's US store. Measured live: 36–50 of 50 found per list.
+- /admin's playlist card shows each list (found, when made, why not), puts one in her shop under
+  "Lister" or behind her Topplista, and can make them all again now.
+
 ## [0.9.43] — 2026-12-12
 
 ### Added

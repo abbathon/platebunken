@@ -344,3 +344,13 @@ test("/admin saves the whole list at once: order, row names and headings; a bad 
   const rowsNow = (await call("/api/playlists", { profile: SIS })).json.rows;
   assert.deepEqual(rowsNow.map((r: { name: string; group: string | null }) => [r.name, r.group]), [["Tox", "Nytt"], ["Lista Enx", null]], "her shop gets the headings");
 });
+
+test("/admin sets the playlist behind her Topplista (one of our own lists), and refuses what is not a playlist", async (t) => {
+  const { call } = await serve(t);
+  const ok = await call(`/api/review/topplista?profile=${SIS}`, { method: "PUT", body: { uri: "library://playlist/1960" } });
+  assert.equal(ok.json.topplista, "library://playlist/1960");
+  assert.equal((await call(`/api/review/playlists?profile=${SIS}`)).json.topplista, "library://playlist/1960");
+  assert.equal((await call(`/api/review/topplista?profile=${SIS}`, { method: "PUT", body: { uri: "qobuz://album/1" } })).status, 400);
+  assert.equal((await call(`/api/review/topplista?profile=${KID}`, { method: "PUT", body: { uri: "library://playlist/1" } })).status, 409);
+  assert.deepEqual((await call(`/api/review/charts?profile=${SIS}`)).json, { lists: [], busy: false }, "no lists running in this test");
+});

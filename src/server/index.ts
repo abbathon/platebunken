@@ -12,6 +12,7 @@
  * means no `dist/` of compiled server code to get out of step with the source. (Only the PAGE
  * is built, by Vite, because a browser cannot do the same.)
  */
+import { createChartLists } from "./chartLists.ts";
 import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
 import { createSleepRunner, maSleepRoom, SLEEP_TICK_MS } from "./sleepRunner.ts";
 import { createSpeech } from "./speech.ts";
@@ -106,8 +107,10 @@ const light = createRoomLight(db, haLights, {
     return !!player && nowFrom(queueNow(player), Date.now() / 1000).state === "playing";
   },
 });
+/** Our own chart playlists (chartLists.ts): Apple's Top Songs per country, made in MA weekly. */
+const charts = createChartLists(db, { ma: async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } } });
 const server = createServer(createApp(db, {
-  alarm, gate, sleep, chart, playlists, albums, cards, nrk, light, contract: () => contract,
+  alarm, gate, sleep, chart, playlists, albums, cards, nrk, light, charts, contract: () => contract,
 }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 /**
@@ -444,6 +447,8 @@ server.listen(config.port, config.host, () => {
   setInterval(() => void light.tick(), 1000).unref();
   setTimeout(() => void checkContract(), CONTRACT_FIRST_MS).unref();
   setInterval(() => void checkContract(), CONTRACT_EVERY_MS).unref();
+  setTimeout(() => void charts.tick(), 3 * 60_000).unref();
+  setInterval(() => void charts.tick(), 3600_000).unref();
 });
 
 /**

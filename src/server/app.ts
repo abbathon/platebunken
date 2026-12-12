@@ -61,6 +61,8 @@ import { createPlayGate, type PlayGate } from "./playGate.ts";
 import { addToShelf, isShelf, removeFromShelf, shelfUriError, shelves as chosenShelves } from "../store/shelves.ts";
 import { describeShelf, searchForShelf, shelvesRefused } from "./shelfAdmin.ts";
 import { playlistStatus, previewPlaylist, searchPlaylists } from "./playlistAdmin.ts";
+import { chartPlaylist, setChartPlaylist } from "../store/chart.ts";
+import { CHART_LISTS, type createChartLists } from "./chartLists.ts";
 import { replaceWallPlaylists, wallPlaylistEntries } from "../store/playlists.ts";
 import { playlistRowsFor } from "./playlists.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
@@ -178,6 +180,8 @@ export interface AppDeps {
   /** The playlists on her wall (playlists.ts), and the album lookup they share with the chart (albumLookup.ts). */
   playlists?: PlaylistSource;
   albums?: AlbumLookup;
+  /** Our own chart playlists (chartLists.ts). */
+  charts?: Pick<ReturnType<typeof createChartLists>, "status" | "now" | "busy">;
   /** Samlekort's kept sets (cards.ts), asked through the albums' lane. */
   cards?: CardSets;
   /** The last Music Assistant check (maContract.ts), for /metrics. */
@@ -1059,12 +1063,36 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const pinned = new Set(crateAlphabetical(db, profileId).map((a) => a.uri));
         const rows = await playlistRowsFor(db, profileId, policyFor(profile.gate, profile.explicitFilter), uris, lists, pinned);
         return json(res, 200, {
+          topplista: chartPlaylist(db, profileId),
           list: entries.map((e, i) => ({
             uri: e.uri, label: e.label, group: e.group ?? null, name: lists[i]?.name ?? null,
             songs: lists[i]?.tracks.length ?? null, records: rows[i]?.items.length ?? 0,
             status: playlistStatus(!!lists[i], rows[i]?.items.length ?? 0),
           })),
         });
+      }
+      /* Our own chart playlists (chartLists.ts, 0.9.44): how each stands, and "make them now". */
+      if (route === "/api/review/charts" && method === "GET") {
+        return json(res, 200, { lists: deps.charts?.status() ?? [], busy: deps.charts?.busy() ?? false });
+      }
+      if (route === "/api/review/charts" && method === "POST") {
+        if (!deps.charts) return json(res, 503, { ok: false, error: "the chart lists are not running" });
+        const p = await body(req);
+        const only = Array.isArray(p.only) ? (p.only as unknown[]).map(String).filter((c) => CHART_LISTS.some((l) => l.cc === c)) : undefined;
+        void deps.charts.now(only && only.length ? only : undefined);
+        return json(res, 202, { ok: true });
+      }
+      /* The playlist behind her Topplista (store/chart.ts), as `pb profile --chart set` sets it. */
+      if (route === "/api/review/topplista" && method === "PUT") {
+        const refused = shelvesRefused(profile, config.profile.id);
+        if (refused) return json(res, 409, { ok: false, error: refused });
+        const p = await body(req);
+        try {
+          setChartPlaylist(db, profileId, typeof p.uri === "string" && p.uri ? p.uri : null);
+          return json(res, 200, { ok: true, topplista: chartPlaylist(db, profileId) });
+        } catch (e) {
+          return json(res, 400, { ok: false, error: (e as Error).message });
+        }
       }
       if (route === "/api/review/playlists/search" && method === "GET") {
         const refused = shelvesRefused(profile, config.profile.id);
