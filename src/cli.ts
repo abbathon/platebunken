@@ -77,7 +77,7 @@ const USAGE = `platebunken maintenance
                              Qobuz most-streamed row is used when MA has one (2.11)
   pb profile <id> --playlist [list | add <uri> | remove <uri> | move <uri> <pos> | clear]
                              the playlists drawn as rows of sleeves under Topplista on her
-                             wall ("Spillelister"), at most 8, as Music Assistant playlist
+                             wall ("Spillelister"), at most 12, as Music Assistant playlist
                              uris (qobuz://playlist/<id>); position 1 is the top row
   pb profile <id> --playlist name <uri> "<name>" | name <uri> --clear
                              give a playlist's row its own name on her wall (1–40

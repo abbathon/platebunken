@@ -5,6 +5,14 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.42] — 2026-12-12
+
+### Changed
+- **Up to 12 playlists** in her shop (was 8; owner, 2026-12-12: "make more room"). The shop's rail
+  scrolls and fades the edge with more crates beyond (0.9.41). Home Assistant's Spillelister
+  sensor keeps the first eight rows in its attributes (its count is all of them), to stay well
+  under HA's 16 KB.
+
 ## [0.9.41] — 2026-12-12
 
 ### Fixed

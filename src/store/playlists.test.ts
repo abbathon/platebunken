@@ -24,7 +24,7 @@ function store() {
   return db;
 }
 
-test("an ordered list of playlist uris, at most eight, and nothing else is kept", () => {
+test("an ordered list of playlist uris, at most twelve, and nothing else is kept", () => {
   const db = store();
   assert.deepEqual(wallPlaylists(db, SIS), []);
   setWallPlaylists(db, SIS, ["qobuz://playlist/1", "library://playlist/2"]);

@@ -19,8 +19,8 @@
  * failure, and its last good copy for as long as MA cannot give a new one). Due playlists are
  * refreshed one after another, never side by side, and each is two commands plus a lookup for
  * each album not already kept (albumLookup.ts: kept a day, shared with Topplista and "Mer fra",
- * asked one at a time). So a warm refresh of eight playlists is sixteen commands; a cold one
- * at most 16 + 8 × 32 lookups, once. When MA times out, the refresh stops where it is.
+ * asked one at a time). So a warm refresh of twelve playlists is 24 commands; a cold one
+ * at most 24 + 12 × 32 lookups, once. When MA times out, the refresh stops where it is.
  *
  * A playlist that fails is an empty row, which the page does not draw; the others are as
  * they were. The playlist itself is never hers to start.
