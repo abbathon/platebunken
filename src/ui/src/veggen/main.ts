@@ -742,7 +742,10 @@ function renderLower(): void {
   const row = (...secs: string[]) => { const on = secs.filter(Boolean); return on.length ? `<div class="vg-lower__row">${on.join("")}</div>` : ""; };
   keepFocus(lower, () => {
     // Mine sanger first, straight under her wall, where she sees the hearts she gave.
-    lower.innerHTML = row(songsTile(), doorTile()) + row(top10Tile()) + ownTiles() +
+    // An empty Min topp 10 is one small card beside them, not a row of its own (on a short
+    // screen that row pushed the radio below the edge).
+    const topEmpty = topAlbums().length === 0;
+    lower.innerHTML = row(songsTile(), doorTile(), topEmpty ? top10Tile() : "") + (topEmpty ? "" : row(top10Tile())) + ownTiles() +
       row(recentTile(), radio.length ? `<section class="vg-sec vg-sec--radio" data-section="radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
       (listening.length ? `<section class="vg-sec vg-sec--listen" data-section="listen" aria-labelledby="vg-h-listen">
@@ -2772,12 +2775,21 @@ function paintToday(): void {
   if (!chip) return;
   // No school line (a weekend, no plan uploaded): the chip still says the weather.
   const words = wx ? weatherWords(wx) : null;
-  const line = (note && !note.heard ? (note.from ? `Melding fra ${note.from}` : "Ny melding") : null)
-    ?? dayHeadline(plan, new Date()) ?? (words ? `${words.now} ${words.word}`.trim() : null);
+  const said = (note && !note.heard ? (note.from ? `Melding fra ${note.from}` : "Ny melding") : null) ?? dayHeadline(plan, new Date());
+  const weather = !said && words ? `${words.now} ${words.word}`.trim() : null;
+  const line = said ?? weather;
   chip.toggleAttribute("data-note", !!note && !note.heard);
   chip.hidden = !line;
   const out = chip.querySelector<HTMLElement>("[data-today-line]")!;
-  if (line && out.textContent !== line) out.textContent = line;
+  // Only the weather to say: its picture and the degrees, which fit a narrow bar where the
+  // words were cut ("−4°C K…"). The words stay for a screen reader, and in her day.
+  const html = weather && wx && words ? `${wxIcon(wx.kind, " vg-wx__icon--sm")}<span>${esc(words.now || words.word)}</span>` : null;
+  if (out.dataset.line !== (line ?? "")) {
+    out.dataset.line = line ?? "";
+    if (html) out.innerHTML = html; else out.textContent = line ?? "";
+  }
+  chip.toggleAttribute("data-wx", !!html);
+  if (html) chip.setAttribute("aria-label", `Været: ${weather}`); else chip.removeAttribute("aria-label");
 }
 
 function dayTabs(view: "dag" | "uke"): string {
