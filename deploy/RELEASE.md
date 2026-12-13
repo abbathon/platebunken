@@ -6,6 +6,33 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.47
+
+Tagged 2026-12-13. The owner asked for it (2026-12-13). Carries chat, off for her (docs/plans/2026-12-12-kiosk-chat.md).
+
+- **Routine: no.**
+- **Schema migration: yes, v11** (additive: `chat_contact`, `chat_preset`, `chat_message`,
+  `chat_recent`, `chat_todo`, `chat_enrol`, `chat_event`, with triggers). Take the usual backup first.
+- **New `.env` key: `TELEGRAM_BOT_TOKEN` (optional).** Empty: no Telegram, and the parent writes
+  from /admin only. When the owner has made the bot (BotFather, `/setjoingroups` off, no
+  description or picture naming anyone), the token goes into Bitwarden `mgmt` and reaches `.env`
+  through `push-env.sh`. The agent never sees it.
+- **New outbound traffic: `api.telegram.org`** (HTTPS long poll, `getUpdates`, 50 s at a time;
+  `sendMessage`), only when the token is set. No inbound port, no webhook.
+- **Behaviour on deploy:** chat is **off** for her (`chatEnabled`, per profile, off by default).
+  Her wall shows Pappa's messages where the note was; today's note, if any, moves into his thread
+  once. /admin → I dag writes to her as before.
+- **Before chat is turned on (step 5 of the plan, needs the owner's go):**
+  1. `docker compose exec platebunken pb chat device <her profile id>`; it prints a secret once.
+  2. Put it in kiosk-2's gitignored host_vars as `kiosk_device_secret`, and run the kiosk role
+     for kiosk-2 (`--tags kiosk`). Not done by the agent. The launch URL gains `&device=…`.
+  3. /admin → Meldinger → tick "Chat på veggen hennes".
+- **After deploy:** /admin → her Meldinger shows Pappa, her six starting presets and any note
+  moved over. Check `docker compose logs platebunken | grep telegram` once a token is set.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.46`, `docker compose up -d`. 0.9.46 opens a v11 store as is
+  (`migrate` applies nothing when user_version is ahead) and never reads the new tables. Messages
+  written meanwhile stay in them; the moved note does not go back to the note box.
+
 ## v0.9.46
 
 Tagged 2026-12-13. The owner asked for it (2026-12-13). Brings the globe room, Verden rundt, hidden.

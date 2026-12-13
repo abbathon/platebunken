@@ -64,7 +64,7 @@ ORIGIN = "{{ kiosk_origin }}"
 OTHER_SITES = {{ 1 if kiosk_extra_urls | default([]) | length else 0 }}
 FRAME_PROBE = "new Promise(r => requestAnimationFrame(() => r('ok')))"
 COMMAND_URL = "{{ kiosk_origin }}/api/device/command?kiosk={{ inventory_hostname | lower }}"
-KIOSK_URL = {{ kiosk_url | to_json }}
+KIOSK_URL = {{ kiosk_launch_url | default(kiosk_url) | to_json }}
 COMMANDS = ("reload", "restart", "reboot", "wake")
 # LightDM's own auth for display :0. Root may use it, so xset needs nothing from the kiosk user.
 X_ENV = {"DISPLAY": ":0", "XAUTHORITY": "/var/run/lightdm/root/:0"}

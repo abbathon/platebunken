@@ -52,6 +52,7 @@ import { TOP_MAX, isNy, ownedOn, rankBack, rankMove, rankOnWall, rankOut, rankUp
 import "./butikk.css";
 import "./verden.css";
 import { VERDEN_ICON, closeVerden, focusVerden, initVerden, openVerden, pauseVerden, refreshWorld, takeHomeFromVerden, verdenKey, verdenOpen, verdenReady } from "./verden.ts";
+import { startChat, type ChatApi } from "./chat.ts";
 import "./forste.css";
 import { firstKey, initFirst, openPack, packTile, refreshFirst, shopOpened } from "./forste.ts";
 import { closeSpill, openSpill, spillClick, spillKey, spillOpen, spillStarsChanged, spillSubmit } from "./spill/ui.ts";
@@ -1184,7 +1185,7 @@ function wakeFromSleep(): boolean {
 
 const sleepButton = () => {
   const w = sleepWords(sleepV.on && sleepV.mode ? sleepV.mode : sleepMode());
-  return `<button class="vg-act vg-act--moon" type="button" data-nav data-key="s:sleep" data-sleep-toggle aria-pressed="${sleepV.on}">${I.moon}<span>${esc(sleepV.on ? w.on : w.button)}</span><kbd>M</kbd></button>`;
+  return `<button class="vg-act vg-act--moon" type="button" data-nav data-key="s:sleep" data-sleep-toggle aria-pressed="${sleepV.on}">${I.moon}<span>${esc(sleepV.on ? w.on : w.button)}</span></button>`;
 };
 
 // ── Les opp: O reads what she stands on (server/herRoutes.ts) ────────
@@ -1526,7 +1527,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-verden],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-verden],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
   if (!t) return;
   if (t.dataset.starter !== undefined) { if (sheet) closeSheet(); return openPack(); }
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
@@ -1574,7 +1575,6 @@ app.addEventListener("click", (e) => {
   if (t.dataset.dayView) { sheet = { kind: "day", view: t.dataset.dayView as "dag" | "uke" }; renderSheet(); return; }
   if (t.dataset.heart !== undefined) return toggleHeart();
   if (t.dataset.lyricsToggle !== undefined) return toggleLyrics();
-  if (t.dataset.noteSpeak !== undefined) { void speakNote(); return; }
   if (t.dataset.openHistory !== undefined) return openHistory();
   if (t.dataset.song) return playSong(t.dataset.song);
   if (t.dataset.hist) return playHistory(Number(t.dataset.hist));
@@ -1650,6 +1650,8 @@ document.addEventListener("keydown", (e) => {
   if (alarmKey(e)) return;
   // Her first visit (forste.ts): the shop's round, and the starter pack over the shop or the wall.
   if (firstKey(e)) return;
+  // Meldinger's drawer has the keys while it is open (chat.ts).
+  if (chat.isOpen()) return chat.key(e);
   if (spillOpen()) return spillKey(e);
   // A record's page over the shop (0.9.24): its keys are the page's, and Esc goes back to the shop.
   if (sheet && inRoom()) return sheetKey(e);
@@ -1708,9 +1710,10 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "z" || e.key === "Z") { e.preventDefault(); if (!putTopBack()) hangUp(); return; }
-  if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
+  // M opens Meldinger (owner, 2026-12-12); sleep lives on its dock button only.
+  if (e.key === "m" || e.key === "M") { e.preventDefault(); chat.open(); return; }
   if (e.key === "o" || e.key === "O") { e.preventDefault(); readAloud(); return; }
-  if ((plan || wx || note) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
+  if ((plan || wx || chat.hasNewest()) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
   if (plan && (e.key === "u" || e.key === "U")) { e.preventDefault(); openSheet({ kind: "day", view: "uke" }); return; }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && (document.activeElement as HTMLElement | null)?.dataset.vol !== undefined) {
     e.preventDefault(); setStep(e.key === "ArrowRight" ? 1 : -1); return;
@@ -1884,7 +1887,7 @@ function wake(): void {
 /** She touched something: the wall wakes, and a note that is waiting may read itself. */
 function herInput(): void {
   wake();
-  autoReadNote();
+  chat.autoRead();
 }
 
 /** `?hvile=drift` or `?hvile=lytt` holds the wall at rest, for screenshots and for the parent to look. */
@@ -1895,7 +1898,7 @@ function checkRest(): void {
   else {
     // The shop holds the wall awake; Verden rundt only until the saver's usual time (it closes then, setRest).
     const inVerden = verdenOpen() && Date.now() - lastInputAt < SAVER_MS;
-    const busy = restBusy({ palette: state.open || shopOpen() || inVerden, tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
+    const busy = restBusy({ palette: state.open || shopOpen() || inVerden || chat.isOpen(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
     setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
   }
   if (rest !== "awake") placeSaverClock(false);
@@ -2387,7 +2390,8 @@ function renderSheet(): void {
   let body = "";
   if (sheet.kind === "day") {
     body = sheet.view === "uke" ? weekBody() : dayBody();
-    if (sheet.view === "dag") noteHeard();
+    // Opening her day is hearing Pappa's newest there, as it was for the note.
+    if (sheet.view === "dag") chat.dayOpened();
   } else if (sheet.kind === "history") {
     body = historyBody();
   } else if (sheet.kind === "shelf") {
@@ -2544,7 +2548,6 @@ function sheetKey(e: KeyboardEvent): void {
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
-  if (e.key === "m" || e.key === "M") { e.preventDefault(); toggleSleep(); return; }
   if (e.key === "o" || e.key === "O") { e.preventDefault(); readAloud(); return; }
   // P on a record's page: the whole record, from the top ("Spill hele platen").
   if ((e.key === "p" || e.key === "P") && sheet?.kind === "detail") { e.preventDefault(); play(sheet.uri); return; }
@@ -2848,10 +2851,9 @@ function paintToday(): void {
   if (!chip) return;
   // No school line (a weekend, no plan uploaded): the chip still says the weather.
   const words = wx ? weatherWords(wx) : null;
-  const said = (note && !note.heard ? (note.from ? `Melding fra ${note.from}` : "Ny melding") : null) ?? dayHeadline(plan, new Date());
+  const said = dayHeadline(plan, new Date());
   const weather = !said && words ? `${words.now} ${words.word}`.trim() : null;
   const line = said ?? weather;
-  chip.toggleAttribute("data-note", !!note && !note.heard);
   chip.hidden = !line;
   const out = chip.querySelector<HTMLElement>("[data-today-line]")!;
   // Only the weather to say: its picture and the degrees, which fit a narrow bar where the
@@ -2895,7 +2897,7 @@ function dayBody(): string {
         ${day ? lessonRows(day, f!.label === "I dag") : `<p class="vg-day__none">Ingen skole i planen nå.</p>`}
       </section>
       <aside class="vg-day__side">
-        ${noteBlock()}
+        ${chat.dayBlock()}
         ${weatherBlock()}
         ${hw.length ? `<h3 class="vg-day__h">Lekse${f!.label === "I dag" ? " til i dag" : f!.label === "I morgen" ? " til i morgen" : ` til ${esc(f!.label.toLocaleLowerCase("nb"))}`}</h3>
           <ul class="vg-day__list">${hw.map((h) => `<li><b>${esc(h.weekly ? "Ukelekse" : "Lekse")}</b> ${esc(h.text)}${h.optional ? `<small>Valgfritt: ${esc(h.optional)}</small>` : ""}</li>`).join("")}</ul>` : ""}
@@ -2969,56 +2971,20 @@ function weatherBlock(): string {
     </section>`;
 }
 
-// ── the parent's note, read aloud (plan §7b) ─────────────────────────
-let note: api.Note | null = null;
-const NOTE_READ_KEY = "veggen.melding.lest";
-let speaking = false;
-
-function noteBlock(): string {
-  if (!note) return "";
-  return `<h3 class="vg-day__h">${note.from ? `Fra ${esc(note.from)}` : "Melding"}</h3>
-    <section class="vg-note${note.heard ? "" : " is-new"}" aria-label="Melding">
-      <p class="vg-note__text">${esc(note.text)}</p>
-      <button class="vg-note__speak" type="button" data-nav data-key="s:note" data-note-speak>${I.loud}<span>Les opp</span></button>
-    </section>`;
-}
-
-/** Heard: the "new" mark goes, here and for the parent. Opening the sheet counts. */
-function noteHeard(): void {
-  if (!note || note.heard) return;
-  note.heard = true;
-  void api.noteHeard(note.id);
-  paintToday();
-}
-
-async function speakNote(): Promise<void> {
-  if (!note || speaking) return;
-  speaking = true;
-  toastLine(note.from ? `Melding fra ${note.from}` : "Melding");
-  const ok = await api.noteSpeak(note.id, state.step);
-  speaking = false;
-  if (ok) noteHeard();
-}
-
-/**
- * Once per note on this kiosk, the first time she touches the wall after it came (logic.ts,
- * shouldAutoRead). Only herInput calls this: the alarm waking the wall is not her.
- */
-function autoReadNote(): void {
-  let last: string | null = null;
-  try { last = localStorage.getItem(NOTE_READ_KEY); } catch { /* a convenience only */ }
-  if (!shouldAutoRead(note, last, new Date(), spillOpen() || sceneOn())) return;
-  try { localStorage.setItem(NOTE_READ_KEY, note!.id); } catch { /* read it anyway */ }
-  void speakNote();
-}
-
-async function refreshNote(): Promise<void> {
-  const n = await api.note();
-  if (JSON.stringify(n) === JSON.stringify(note)) return;
-  note = n;
-  paintToday();
-  if (sheet?.kind === "day" && sheet.view === "dag") renderSheet();
-}
+// ── Meldinger: her chat, and Pappa's words where the note sat (chat.ts) ──
+const chat: ChatApi = startChat({
+  step: () => state.step,
+  playing: () => {
+    const np = shown();
+    const it = np.state !== "idle" && np.uri ? byUri.get(np.uri) : undefined;
+    return it?.kind === "album" ? { artist: it.album.artist, title: it.album.title } : null;
+  },
+  busy: () => spillOpen() || sceneOn(),
+  toast: (t) => toastLine(t),
+  setInert(on) { home.inert = on; dock.inert = on; },
+  chipAfter: () => document.querySelector<HTMLElement>(".vg-titlebox")!,
+  changed() { paintToday(); if (sheet?.kind === "day" && sheet.view === "dag") renderSheet(); },
+});
 
 async function refreshPlan(): Promise<void> {
   [plan, wx] = await Promise.all([api.ukeplan(), api.weather()]);
@@ -3615,13 +3581,11 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshVerden(); }, 10 * 60_000);
   void refreshPlan();
   void refreshStars();
-  void refreshNote();
   void refreshAlarm();
   setInterval(() => void refreshAlarm(), ALARM_POLL_MS);
   // Her light is asked with every poll of the music (poll → refreshLight), every 2.5 s.
   void refreshSleep();
   setInterval(() => void refreshSleep(), ALARM_POLL_MS);
-  setInterval(() => { if (!document.hidden) void refreshNote(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshPlan(); }, 15 * 60_000);
   setInterval(() => { if (!document.hidden) { paintToday(); if (sheet?.kind === "day" && sheet.view === "dag") renderSheet(); } }, 30_000);
 

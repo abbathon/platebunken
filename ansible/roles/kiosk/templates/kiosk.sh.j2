@@ -122,7 +122,7 @@ while true; do
   started=$(date +%s)
   chromium \
     --kiosk \
-    --app="{{ kiosk_url }}" \
+    --app="{{ kiosk_launch_url | default(kiosk_url) }}" \
     --start-fullscreen \
     --noerrdialogs \
     --disable-infobars \

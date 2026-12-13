@@ -32,7 +32,8 @@ process.env.VOLUME_CEILING__CHILD_B = "30";
 const { openStore } = await import("../store/db.ts");
 const crateStore = await import("../store/crate.ts");
 const { createProfile, setProfileSettings } = await import("../store/profiles.ts");
-const { setNote } = await import("../store/note.ts");
+const { ensureChat, parentContact, receive, setChatEnabled } = await import("../store/chat.ts");
+const { newDeviceSecret } = await import("./device.ts");
 const { createApp } = await import("./app.ts");
 const { config } = await import("./config.ts");
 const { ceilingFor } = await import("./ceiling.ts");
@@ -59,10 +60,11 @@ async function serve(t: { after: (fn: () => void) => void }) {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const call = async (path: string, opts: { body?: unknown; profile?: string } = {}) => {
+  const call = async (path: string, opts: { body?: unknown; profile?: string; cookie?: string } = {}) => {
     const headers: Record<string, string> = { "x-platebunken-pin": PIN };
     if (opts.body !== undefined) headers["content-type"] = "application/json";
     if (opts.profile) headers["x-platebunken-profile"] = opts.profile;
+    if (opts.cookie) headers.cookie = opts.cookie;
     const r = await fetch(base + path, { method: opts.body !== undefined ? "POST" : "GET", headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined });
     return { status: r.status, json: await r.json() };
   };
@@ -96,10 +98,15 @@ test("the parent's volume from the phone tops out at each room's own ceiling", a
   assert.deepEqual(sent.at(-1), { player_id: "his-speaker", volume_level: 50 });
 });
 
-test("a note read aloud, and Prøv, are levelled under her room's ceiling", async (t) => {
+test("a message read aloud, and Prøv, are levelled under her room's ceiling", async (t) => {
   const { db, sent, call } = await serve(t);
-  const note = setNote(db, SIS, { text: "Hei", from: null });
-  assert.equal((await call("/api/note/speak", { profile: SIS, body: { id: note!.id, step: 7, steps: 7 } })).json.ok, true);
+  ensureChat(db, SIS);
+  // Her kiosk, with chat on: reading aloud then keeps no hours, so this runs at any time of day.
+  const secret = newDeviceSecret(db, SIS);
+  setChatEnabled(db, SIS, true);
+  const m = receive(db, SIS, parentContact(db, SIS)!.id, "Hei", "admin");
+  assert.ok(m.ok);
+  assert.equal((await call("/api/chat/speak", { cookie: `pb_profile=${SIS}; pb_device=${secret}`, body: { id: m.message.id, step: 7, steps: 7 } })).json.ok, true);
   assert.equal(sent.at(-1)!.volume_level, 30, "her top block is her ceiling");
   assert.equal((await call(`/api/review/voice/try?profile=${SIS}`, { body: {} })).json.ok, true);
   assert.equal(sent.at(-1)!.volume_level, Math.round((2 / 7) * 30));

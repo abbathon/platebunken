@@ -433,4 +433,130 @@ export const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX studio_clip_profile ON studio_clip (profile_id, made_at);
   `,
+
+  /* v11 ────────────────────────────────────────────────────────────────── */ `
+  -- Chat on her wall (docs/plans/2026-12-12-kiosk-chat.md). Additive only: new tables, and no
+  -- existing row is touched. The fence is here, in triggers, like the approval gate: she can
+  -- reach only the people on her list, and nobody else can reach her.
+  --
+  -- Who she may talk to. Never deleted: removed_at, so old messages keep their sender. A contact
+  -- is live only once it can actually answer: the parent at once (he answers from /admin), any
+  -- other adult when their one-time Telegram link has been used. Labels are roles typed in
+  -- /admin ("Pappa", "Bestemor"); no name reaches this repository.
+  CREATE TABLE chat_contact (
+    id               TEXT PRIMARY KEY,
+    profile_id       TEXT NOT NULL REFERENCES profile(id),
+    label            TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 30),
+    colour           TEXT NOT NULL CHECK (colour GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+    is_parent        INTEGER NOT NULL DEFAULT 0 CHECK (is_parent IN (0, 1)),
+    telegram_chat_id TEXT,
+    position         INTEGER NOT NULL,
+    added_at         TEXT NOT NULL,
+    live_at          TEXT,
+    removed_at       TEXT
+  ) STRICT;
+  -- One Telegram chat is one contact: an incoming message must never be ambiguous about who sent it.
+  CREATE UNIQUE INDEX chat_contact_telegram ON chat_contact (telegram_chat_id)
+    WHERE telegram_chat_id IS NOT NULL AND removed_at IS NULL;
+
+  -- Only a wall with text (Veggen) has chat: never his crate.
+  CREATE TRIGGER chat_contact_text_profile BEFORE INSERT ON chat_contact
+  WHEN (SELECT text_on FROM profile WHERE id = NEW.profile_id) IS NOT 1
+  BEGIN SELECT RAISE(ABORT, 'chat needs a profile with text'); END;
+
+  -- Her ready-made messages, in the order she finds them. A request also becomes a to-do for
+  -- the parent (chat_todo). A music preset adds the playing record. Soft-deleted, because a
+  -- message keeps the preset it came from.
+  CREATE TABLE chat_preset (
+    id         INTEGER PRIMARY KEY,
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    contact_id TEXT REFERENCES chat_contact(id),
+    grp        TEXT NOT NULL CHECK (grp IN ('be', 'praktisk', 'musikk')),
+    text       TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 200),
+    is_request INTEGER NOT NULL DEFAULT 0 CHECK (is_request IN (0, 1)),
+    is_music   INTEGER NOT NULL DEFAULT 0 CHECK (is_music IN (0, 1)),
+    position   INTEGER NOT NULL,
+    removed_at TEXT
+  ) STRICT;
+
+  -- Every message, both ways, kept until the parent purges (no automatic deletion).
+  -- direction: 'in' is to her, 'out' is from her. The id is also the wall's poll cursor.
+  -- 4000 is a guard, not a cap she meets: Telegram's own limit is 4096.
+  CREATE TABLE chat_message (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id   TEXT NOT NULL REFERENCES profile(id),
+    contact_id   TEXT NOT NULL REFERENCES chat_contact(id),
+    direction    TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+    text         TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 4000),
+    preset_id    INTEGER REFERENCES chat_preset(id),
+    via          TEXT NOT NULL CHECK (via IN ('wall', 'admin', 'telegram', 'note')),
+    created_at   TEXT NOT NULL,
+    delivered_at TEXT,
+    heard_at     TEXT,
+    spoken_at    TEXT,
+    spoken_ok    INTEGER CHECK (spoken_ok IN (0, 1)),
+    -- out, to Telegram: failed tries, and when the worker gave up (then only /admin says so).
+    send_tries   INTEGER NOT NULL DEFAULT 0,
+    gave_up_at   TEXT
+  ) STRICT;
+  CREATE INDEX chat_message_thread ON chat_message (profile_id, contact_id, id);
+  CREATE INDEX chat_message_created ON chat_message (profile_id, created_at);
+
+  -- The fence: no message to or from anyone not live on this profile's list right now.
+  CREATE TRIGGER chat_message_listed BEFORE INSERT ON chat_message
+  WHEN NOT EXISTS (SELECT 1 FROM chat_contact c
+                   WHERE c.id = NEW.contact_id AND c.profile_id = NEW.profile_id
+                     AND c.removed_at IS NULL AND c.live_at IS NOT NULL)
+  BEGIN SELECT RAISE(ABORT, 'contact not on this profile''s list'); END;
+
+  -- A preset is hers: one profile's preset never stands behind another's message.
+  CREATE TRIGGER chat_message_own_preset BEFORE INSERT ON chat_message
+  WHEN NEW.preset_id IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM chat_preset p WHERE p.id = NEW.preset_id AND p.profile_id = NEW.profile_id)
+  BEGIN SELECT RAISE(ABORT, 'preset is not this profile''s'); END;
+
+  -- Her own recent texts, as quick presets. Starred ones stay; the rest are trimmed to the newest
+  -- few by store/chat.ts. A text longer than a preset is not kept here.
+  CREATE TABLE chat_recent (
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    text       TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 200),
+    used_at    TEXT NOT NULL,
+    starred    INTEGER NOT NULL DEFAULT 0 CHECK (starred IN (0, 1)),
+    PRIMARY KEY (profile_id, text)
+  ) STRICT;
+
+  -- What she asked the parent for (a request preset), open until he ticks it in /admin. Kept
+  -- when its message is purged: the to-do is his, not part of the thread.
+  CREATE TABLE chat_todo (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id TEXT NOT NULL REFERENCES profile(id),
+    message_id INTEGER REFERENCES chat_message(id) ON DELETE SET NULL,
+    contact_id TEXT NOT NULL REFERENCES chat_contact(id),
+    text       TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    done_at    TEXT
+  ) STRICT;
+
+  -- A one-time Telegram join code: single use, ten minutes, and only the newest one for a contact
+  -- counts (store/chat.ts). A contact already linked takes no code: the parent unlinks first.
+  CREATE TABLE chat_enrol (
+    code       TEXT PRIMARY KEY,
+    contact_id TEXT NOT NULL REFERENCES chat_contact(id),
+    expires_at TEXT NOT NULL,
+    used_at    TEXT
+  ) STRICT;
+
+  -- What the parent is told about: a stranger dropped, a contact added or removed, something
+  -- that was not text. notified_at: sent to the parent's Telegram, when he has linked one.
+  CREATE TABLE chat_event (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id  TEXT,
+    kind        TEXT NOT NULL CHECK (kind IN ('stranger', 'added', 'removed', 'linked', 'unlinked', 'not_text', 'purged')),
+    detail      TEXT NOT NULL,
+    at          TEXT NOT NULL,
+    notified_at TEXT,
+    tries       INTEGER NOT NULL DEFAULT 0,
+    gave_up_at  TEXT
+  ) STRICT;
+  `,
 ];

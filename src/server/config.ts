@@ -301,6 +301,12 @@ export const config = {
    * cannot be written.
    */
   notePin: str("NOTE_PIN"),
+  /**
+   * Her chat's bot (telegram.ts): the adults on her list write to it, and only this server talks
+   * to it. Optional: empty, the worker is off and Pappa writes from /admin alone. A secret, kept
+   * in Bitwarden and in the server's `.env`; never sent to a browser, never logged.
+   */
+  telegramToken: str("TELEGRAM_BOT_TOKEN") || null,
 
   /**
    * ListenBrainz submission. Empty disables it entirely — silent, not broken.

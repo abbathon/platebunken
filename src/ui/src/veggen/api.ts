@@ -128,14 +128,32 @@ export const history = async () => (await get<{ items: HistoryItem[] } | null>("
 export interface Lyrics { uri: string; synced: boolean; lines: { t: number | null; text: string }[] }
 export const lyrics = () => get<Lyrics | null>("/api/lyrics", null);
 
-/** The parent's note for today (server store/note.ts); null when there is none. */
-export interface Note { id: string; text: string; from: string | null; heard: boolean }
-export const note = () => get<Note | null>("/api/note", null);
-export const noteHeard = (id: string) => post("/api/note/heard", { id });
-/** Les opp: the server has HA's Piper say it on her player. true when it was sent to the speaker. */
-export async function noteSpeak(id: string, step: number): Promise<boolean> {
+/* ── her chat (server chatRoutes.ts). In note mode (chat off) only Pappa's messages come. ── */
+export interface ChatContact { id: string; label: string; colour: string }
+export interface ChatPreset { id: number; contactId: string | null; group: "be" | "praktisk" | "musikk"; text: string; request: boolean; music: boolean }
+export interface ChatRecent { text: string; starred: boolean }
+/** No delivery, no "seen": she is never shown whether an adult read it. */
+export interface ChatMessage { id: number; contactId: string; mine: boolean; text: string; at: string; heard: boolean }
+export interface Chat { chat: boolean; contacts: ChatContact[]; presets: ChatPreset[]; recents: ChatRecent[]; latest: number; newest: ChatMessage | null }
+export const chat = () => get<Chat | null>("/api/chat", null);
+export const chatSince = (after: number) => get<{ chat: boolean; latest: number; messages: ChatMessage[] } | null>(`/api/chat/since?after=${after}`, null);
+export const chatThread = async (contact: string) =>
+  (await get<{ messages: ChatMessage[] } | null>(`/api/chat/thread?contact=${encodeURIComponent(contact)}`, null))?.messages ?? null;
+export const chatHeard = (contactId: string, upTo: number) => post("/api/chat/heard", { contactId, upTo });
+export const chatStar = (text: string, on: boolean) => post("/api/chat/star", { text, on });
+/** Her message, or null when it did not go (the page keeps her words in the field). */
+export async function chatSend(b: { contactId: string; presetId?: number; text?: string; playing?: { artist: string; title: string } | null }): Promise<{ message: ChatMessage; request: boolean } | null> {
   try {
-    const r = await fetch("/api/note/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, step, steps: VOLUME_STEPS }) });
+    const r = await fetch("/api/chat/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+    if (!r.ok) return null;
+    const out = await r.json() as { ok?: boolean; message?: ChatMessage; request?: boolean };
+    return out.ok && out.message ? { message: out.message, request: !!out.request } : null;
+  } catch { return null; }
+}
+/** Les opp: the server has HA's Piper say it on her player. true when it was sent to the speaker. */
+export async function chatSpeak(id: number, step: number): Promise<boolean> {
+  try {
+    const r = await fetch("/api/chat/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, step, steps: VOLUME_STEPS }) });
     return r.ok && !!(await r.json()).ok;
   } catch { return false; }
 }
