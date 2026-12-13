@@ -243,6 +243,23 @@ export interface PlaylistRow { uri: string; name: string; items: SearchAlbum[]; 
 export const playlists = async () => (await get<{ rows?: PlaylistRow[] } | null>("/api/playlists", null))?.rows ?? null;
 
 /**
+ * Verden rundt (server/world.ts): per country, its records this week through her gate, the
+ * first ten in chart order. Only countries with ten or more come. [] when a parent has not
+ * turned it on (404); null = unreachable: the caller keeps what it had.
+ */
+export async function world(): Promise<{ cc: string; records: number; albums: SearchAlbum[] }[] | null> {
+  try {
+    const r = await fetch("/api/world", { cache: "no-store" });
+    if (r.status === 404) return [];
+    if (!r.ok) return null;
+    const j = (await r.json()) as { countries?: unknown };
+    return Array.isArray(j.countries) ? j.countries : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * "Mer fra <artist>" on a record's page: that record's artist, and their albums through the
  * gate. artist null: there is nobody to show (not a record she may see, or a blocked artist).
  */

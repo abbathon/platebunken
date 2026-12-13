@@ -6,6 +6,32 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.46
+
+Tagged 2026-12-13. The owner asked for it (2026-12-13). Brings the globe room, Verden rundt, hidden.
+
+- **Routine: yes** — no schema migration (the new `firstAt` per list lives in the existing
+  `chartLists` row of `setting`), no compose change, no `.env` change. New child route
+  `GET /api/world` (her wall only, read-only towards MA); `/api/review/charts` takes `?profile=`
+  and says per list how many records pass her filter.
+- **More of the same outbound traffic:** `rss.marketingtools.apple.com` and `itunes.apple.com/lookup`
+  for 40 countries instead of 7 (one feed request per country a week). **More writes to Music
+  Assistant of the same kind:** 33 more library playlists ("Topp 50 <land>"), made by the server
+  and rewritten weekly. No new hosts.
+- **Released hidden.** Verden rundt is off for every profile (per-profile setting `verdenEnabled`,
+  default off): no door, V does nothing, `/api/world` answers 404.
+- **After deploy:** the 33 new lists are made over the coming week, about six a day (each about
+  20 s); /admin shows each one's first day. "Lag listene som står for tur nå" makes only the lists
+  that are due, and "Lag på nytt" on a list makes that one; neither moves a list to another weekday.
+  Then, to measure: /admin → her Oppsett → tick "Verden rundt på veggen hennes", open it on kiosk 2
+  (V) for five minutes and read the frame rate while the globe turns (plan §3 step 2), then untick
+  it again. Under about 20 fps: set `SWAY_DEG` to 0 in `verdenData.ts` (the globe then rests still
+  between turns) before turning it on for her.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.45`, `docker compose up -d`. The extra playlists stay in MA, but
+  0.9.45 drops the new countries' state from the `chartLists` row the next time it saves a list, so
+  rolling forward again later makes their playlists anew (the old ones would then be duplicates in
+  MA's library to delete by hand).
+
 ## v0.9.45
 
 Tagged 2026-12-12. The owner asked for it (2026-12-12).

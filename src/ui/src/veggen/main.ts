@@ -16,7 +16,7 @@
 // back · + and − set the volume · M makes what plays the last record (the sleep timer) · O reads
 // the title she stands on aloud · , and . step ten seconds in a story · Backspace takes a
 // record down and Z hangs it up again · B opens Platebutikken (butikk.ts) and K the Samlekort
-// binder · R puts the record she stands on in "Min topp 10" (again: one place up); in that row
+// binder · V opens Verden rundt (verden.ts) · R puts the record she stands on in "Min topp 10" (again: one place up); in that row
 // Shift+← → move it and Delete or X takes it out (Z puts it back). The mouse works too, but
 // nothing needs it.
 //
@@ -35,7 +35,7 @@ import { dayRange, degrees, favouriteSongs, historyDays, isHearted, shouldAutoRe
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, ghostAsTile, gridColumns, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, saverDay, wallArtists } from "./logic.ts";
-import { UNDO_MS, hangBack, stepIn, takeDown } from "./logic.ts";
+import { UNDO_MS, SAVER_MS, hangBack, stepIn, takeDown } from "./logic.ts";
 import { ownRows, shelfOf } from "./logic.ts";
 import { chartShape, chartTiles, type ChartTile } from "./logic.ts";
 import { moreFromName, playlistShape, playlistShelves, type PlaylistShelf, type PlaylistTile } from "./logic.ts";
@@ -50,6 +50,8 @@ import { CARDS_ICON, SHOP_ICON, backToShop, cardFor, cardHtml, countHtml, initSh
 import * as BS from "./butikkSound.ts";
 import { TOP_MAX, isNy, ownedOn, rankBack, rankMove, rankOnWall, rankOut, rankUp, storyLine, cardCount, type CrateItem } from "./logic.ts";
 import "./butikk.css";
+import "./verden.css";
+import { VERDEN_ICON, closeVerden, focusVerden, initVerden, openVerden, pauseVerden, refreshWorld, takeHomeFromVerden, verdenKey, verdenOpen, verdenReady } from "./verden.ts";
 import "./forste.css";
 import { firstKey, initFirst, openPack, packTile, refreshFirst, shopOpened } from "./forste.ts";
 import { closeSpill, openSpill, spillClick, spillKey, spillOpen, spillStarsChanged, spillSubmit } from "./spill/ui.ts";
@@ -243,6 +245,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
         </button>
         <button class="vg-find bk-cardsbtn" type="button" data-nav data-key="cards" data-open-cards>${CARDS_ICON}<span>Samlekort</span><kbd>K</kbd></button>
         <button class="bk-door" type="button" data-nav data-key="shop" data-open-shop><span class="bk-door__mark">${SHOP_ICON}</span><span>Platebutikken</span><kbd>B</kbd></button>
+        <button class="bk-door vd-door" type="button" data-nav data-key="verden" data-open-verden hidden><span class="bk-door__mark">${VERDEN_ICON}</span><span>Verden rundt</span><kbd>V</kbd></button>
       </div>
     </header>
     <main class="vg-wall" id="vg-wall">
@@ -262,6 +265,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <div id="vg-sheet-host"></div>
   <div id="vg-spill-host"></div>
   <div id="vg-shop-host"></div>
+  <div id="vg-verden-host"></div>
   <div class="vg-dusk" id="vg-dusk" aria-hidden="true"><i class="vg-dusk__veil"></i><i class="vg-dusk__moon" id="vg-moon" hidden></i></div>
   <div class="vg-dawn" id="vg-dawn" aria-hidden="true" hidden><i class="vg-dawn__veil"></i><i class="vg-dawn__glow"></i></div>
   <div id="vg-wake-host"></div>
@@ -1522,10 +1526,11 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-note-speak],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-read],[data-pin-top],[data-more-from],[data-open-shop],[data-open-verden],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
   if (!t) return;
   if (t.dataset.starter !== undefined) { if (sheet) closeSheet(); return openPack(); }
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
+  if (t.dataset.openVerden !== undefined) return goShop(() => openVerden());
   if (t.dataset.openCards !== undefined) return goShop(() => openCards());
   if (t.dataset.card) { const a = t.dataset.card; return goShop(() => openCards(a, true)); }
   if (t.dataset.rank) return rank(t.dataset.rank);
@@ -1542,7 +1547,12 @@ app.addEventListener("click", (e) => {
   if (t.dataset.sleepToggle !== undefined) return toggleSleep();
   if (t.dataset.seek) return stepStory(t.dataset.seek === "-10" ? -10 : 10);
   if (t.dataset.closeSheet !== undefined) return closeSheet();
-  if (t.dataset.takeHome !== undefined) { closeSheet(); takeHomeFromPage(); return; }
+  if (t.dataset.takeHome !== undefined) {
+    const uri = sheet?.kind === "detail" ? sheet.uri : "";
+    closeSheet();
+    if (verdenOpen()) void takeHomeFromVerden(uri); else takeHomeFromPage();
+    return;
+  }
   if (t.dataset.sing !== undefined) { openLyrics(); return; }
   if (t.dataset.oftenPin) {
     const o = often.find((x) => x.uri === t.dataset.oftenPin);
@@ -1642,8 +1652,9 @@ document.addEventListener("keydown", (e) => {
   if (firstKey(e)) return;
   if (spillOpen()) return spillKey(e);
   // A record's page over the shop (0.9.24): its keys are the page's, and Esc goes back to the shop.
-  if (sheet && shopOpen()) return sheetKey(e);
+  if (sheet && inRoom()) return sheetKey(e);
   if (shopOpen()) return shopKey(e);
+  if (verdenOpen()) return verdenKey(e);
   if (state.open) return paletteKey(e);
   if (temaOpen) return temaKey(e);
   if (sheet) return sheetKey(e);
@@ -1672,6 +1683,8 @@ document.addEventListener("keydown", (e) => {
   // K: Samlekort (the card just filled, if its line is still up). B: Platebutikken.
   if (e.key === "k" || e.key === "K") { e.preventDefault(); goShop(() => { if (!openToastCard()) openCards(); }); return; }
   if (e.key === "b" || e.key === "B") { e.preventDefault(); goShop(() => backToShop()); return; }
+  // V: Verden rundt, while a parent has it on and it has countries to show; otherwise nothing.
+  if ((e.key === "v" || e.key === "V") && verdenReady()) { e.preventDefault(); goShop(() => openVerden()); return; }
   if (e.key === "r" || e.key === "R") {
     const uri = (document.activeElement as HTMLElement | null)?.dataset.play;
     if (uri && onWall(uri)) { e.preventDefault(); rank(uri); }
@@ -1852,6 +1865,8 @@ function setRest(r: Rest): void {
   // A sheet she was only looking at (now, the clock, her history) goes when the wall rests:
   // left open, it would hold the screen lit all night (logic.ts, restBusy).
   if (r !== "awake" && sheet) closeSheet();
+  // Verden rundt too: its globe stops, and the saver or the listening scene shows over her wall.
+  if (r !== "awake" && verdenOpen()) closeVerden(true);
   if (r === "drift") startSaver();
   else if (from === "drift") endSaver();
   if (r === "lytt") { renderLytt(); tintFromDock(); }
@@ -1878,7 +1893,9 @@ const restPin = new URLSearchParams(location.search).get("hvile");
 function checkRest(): void {
   if (restPin === "drift" || restPin === "lytt") setRest(restPin);
   else {
-    const busy = restBusy({ palette: state.open || shopOpen(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
+    // The shop holds the wall awake; Verden rundt only until the saver's usual time (it closes then, setRest).
+    const inVerden = verdenOpen() && Date.now() - lastInputAt < SAVER_MS;
+    const busy = restBusy({ palette: state.open || shopOpen() || inVerden, tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
     setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
   }
   if (rest !== "awake") placeSaverClock(false);
@@ -2182,7 +2199,9 @@ function openSheet(s: Sheet): void {
   if (state.open) { state.open = false; palHost.innerHTML = ""; }
   if (s.kind !== "now") nowTracks = false;
   // Over Platebutikken (a record's page from the shop): above it, and Esc goes back to it.
-  sheetHost.classList.toggle("vg-sheet-host--shop", shopOpen());
+  sheetHost.classList.toggle("vg-sheet-host--shop", inRoom());
+  // The globe stands still under the page (verden.ts); closeSheet → focusVerden starts it again.
+  if (verdenOpen()) pauseVerden();
   sheet = s;
   home.inert = true;
   dock.inert = true;
@@ -2197,6 +2216,7 @@ function closeSheet(): void {
   drawnSheet = "";
   sheetHost.innerHTML = "";
   if (shopOpen()) { sheetHost.classList.remove("vg-sheet-host--shop"); focusShop(); return; }
+  if (verdenOpen()) { sheetHost.classList.remove("vg-sheet-host--shop"); focusVerden(); return; }
   home.inert = false;
   dock.inert = false;
   const back = state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]`) : null;
@@ -2439,7 +2459,7 @@ function renderSheet(): void {
       const a = withTracks(it.album);
       const mine = onWall(a.uri);
       // Over the shop: "Ta med hjem" (or that it is hers), and nothing that leaves the shop behind.
-      const inShop = shopOpen();
+      const inShop = inRoom();
       const shopAct = !inShop ? "" : mine
         ? `<p class="vg-sheet__owned">${I.check}<span>På veggen din</span></p>`
         : `<button class="vg-act vg-act--go" type="button" data-nav data-key="s:take" data-take-home>${I.plus}<span>Ta med hjem</span></button>`;
@@ -2528,13 +2548,16 @@ function sheetKey(e: KeyboardEvent): void {
   if (e.key === "o" || e.key === "O") { e.preventDefault(); readAloud(); return; }
   // P on a record's page: the whole record, from the top ("Spill hele platen").
   if ((e.key === "p" || e.key === "P") && sheet?.kind === "detail") { e.preventDefault(); play(sheet.uri); return; }
-  if (e.key === "Backspace" && sheet?.kind === "detail" && onWall(sheet.uri) && !shopOpen()) { e.preventDefault(); takeRecordDown(sheet.uri); return; }
+  if (e.key === "Backspace" && sheet?.kind === "detail" && onWall(sheet.uri) && !inRoom()) { e.preventDefault(); takeRecordDown(sheet.uri); return; }
   // R: her top 10, from the record's own page. K: its artist's card.
-  if ((e.key === "r" || e.key === "R") && sheet?.kind === "detail" && onWall(sheet.uri) && !shopOpen()) { e.preventDefault(); rank(sheet.uri); return; }
+  if ((e.key === "r" || e.key === "R") && sheet?.kind === "detail" && onWall(sheet.uri) && !inRoom()) { e.preventDefault(); rank(sheet.uri); return; }
+  // B over Verden rundt: Platebutikken, as from her wall; the room closes first (goShop).
+  if ((e.key === "b" || e.key === "B") && verdenOpen()) { e.preventDefault(); goShop(() => backToShop()); return; }
   if ((e.key === "k" || e.key === "K") && sheet?.kind === "detail") {
     const it = byUri.get(sheet.uri);
     const c = it?.kind === "album" && onWall(sheet.uri) ? cardFor(it.album.artist) : null;
-    if (c) { e.preventDefault(); closeSheet(); openCards(c.artist, true); }
+    // Through goShop: over Verden rundt, the room closes first and the binder opens over her wall.
+    if (c) { e.preventDefault(); goShop(() => openCards(c.artist, true)); }
     return;
   }
   // Y, not T: T is the theme on the wall, and one key must not mean two things.
@@ -3067,6 +3090,9 @@ function goShop(open: () => void): void {
   if (state.open) closePalette();
   const k = (document.activeElement as HTMLElement | null)?.dataset.key;
   if (k && home.contains(document.activeElement)) state.returnTo = k;
+  // From Verden rundt (a record's page over it): the room closes, so the shop or the binder is
+  // the only room open, and their way home is her wall.
+  if (verdenOpen()) closeVerden(true);
   open();
 }
 
@@ -3104,6 +3130,38 @@ initShop({
   cardsChanged() { if (sheet?.kind === "detail") renderSheet(); },
   opened: shopOpened,
 }, document.getElementById("vg-shop-host")!);
+
+// ── Verden rundt (verden.ts) ─────────────────────────────────────────
+/** Platebutikken or Verden rundt: a room over her wall, where a record's page shows "Ta med hjem". */
+function inRoom(): boolean { return shopOpen() || verdenOpen(); }
+
+initVerden({
+  wall: wallAlbums,
+  showRecord(a) {
+    byUri.set(a.uri, { kind: "album", album: albumOnWall(wallAlbums(), a) });
+    openRecord(a.uri);
+  },
+  play(a) {
+    byUri.set(a.uri, { kind: "album", album: albumOnWall(wallAlbums(), a) });
+    play(a.uri);
+  },
+  pin: (a, from) => api.pin(a.uri, from),
+  hang: hangFromShop,
+  togglePause,
+  volume: (by) => setStep(by),
+  setInert(on) { home.inert = on; dock.inert = on; },
+  backToWall() {
+    const el = (state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]`) : null) ?? firstOnWall();
+    el?.focus();
+  },
+}, document.getElementById("vg-verden-host")!);
+
+/** The door shows only while the room has countries (no door to an empty room). */
+async function refreshVerden(): Promise<void> {
+  const ready = await refreshWorld();
+  const door = document.querySelector<HTMLElement>("[data-open-verden]");
+  if (door && door.hidden === ready) door.hidden = !ready;
+}
 
 /** A line that says something and goes again, over the wall. */
 function toastLine(text: string, ms = toastMs(text)): void {
@@ -3501,7 +3559,7 @@ startSilk({
   },
   palette: vg(),
   // The shop, or the drift's weather window: both cover the whole wall.
-  covered: () => shopOpen() || rest === "drift",
+  covered: () => inRoom() || rest === "drift",
 });
 
 void (async () => {
@@ -3553,6 +3611,8 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshChart(); }, 10 * 60_000);
   void refreshPlaylists();
   setInterval(() => { if (!document.hidden) void refreshPlaylists(); }, 10 * 60_000);
+  void refreshVerden();
+  setInterval(() => { if (!document.hidden) void refreshVerden(); }, 10 * 60_000);
   void refreshPlan();
   void refreshStars();
   void refreshNote();
@@ -3572,4 +3632,5 @@ void (async () => {
   const vis = new URLSearchParams(location.search).get("vis");
   if (vis === "butikk") setTimeout(() => openShop(), 600);
   if (vis === "samlekort") setTimeout(() => openCards(), 600);
+  if (vis === "verden") void refreshVerden().then(() => openVerden());
 })();

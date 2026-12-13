@@ -29,6 +29,8 @@ import { chartFor, type ChartSource } from "./chart.ts";
 import { wallPlaylists } from "../store/playlists.ts";
 import { playlistRowsFor, type PlaylistSource } from "./playlists.ts";
 import type { AlbumLookup } from "./albumLookup.ts";
+import { CHART_LISTS, chartStates, chartUri } from "./chartLists.ts";
+import { verdenEnabled, worldFor } from "./world.ts";
 import { questionPrompt } from "./gameQuestion.ts";
 import { cardsFor, type CardSets } from "./cards.ts";
 import type { AlbumTracks } from "./albumTracks.ts";
@@ -49,7 +51,7 @@ import { parseAction, type RoomLight } from "./roomLight.ts";
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
   route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/album-tracks" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/")
-    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light";
+    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light" || route === "/api/world";
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -78,6 +80,8 @@ export interface HerCtx {
   chart: ChartSource;
   /** Her playlists as Music Assistant last gave them (playlists.ts), kept per playlist. */
   playlists: PlaylistSource;
+  /** Verden rundt's chart lists as MA last gave them (world.ts): a source of their own, so a cold read of forty lists never holds up her shop. */
+  world: PlaylistSource;
   /** Albums asked of MA by uri, kept and asked one at a time (albumLookup.ts). */
   albums: AlbumLookup;
   /** Samlekort's sets, kept per artist and asked through the albums' lane (cards.ts). */
@@ -135,7 +139,13 @@ const MINE = new Set([
   "POST /api/wall-shelves/place", "GET /api/search/artist", "POST /api/speaker/say", "GET /api/speaker/say",
   "GET /api/chart", "GET /api/playlists", "GET /api/cards", "GET /api/found", "GET /api/top10", "POST /api/top10", "GET /api/album-tracks",
   "GET /api/onboarding", "POST /api/onboarding", "GET /api/starter", "POST /api/starter", "GET /api/light", "POST /api/light",
+  "GET /api/world",
 ]);
+
+/** How long /api/world waits for lists being read before it answers with what it has. */
+export const WORLD_WAIT_MS = 4000;
+/** Each chart list's last make (chartLists.ts `at`) as /api/world last saw it, by playlist uri. */
+const worldMade = new Map<string, string | null>();
 
 /** true when the request was one of these routes and has been answered. */
 export async function handleHer(c: HerCtx): Promise<boolean> {
@@ -391,6 +401,42 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
     } catch (e) {
       console.error(`[playlists] ${(e as Error).message}`);
       json(res, 200, { rows: [] });
+    }
+    return true;
+  }
+
+  /**
+   * Verden rundt (world.ts): per country, its records this week after her gate, the first ten,
+   * west to east as CHART_LISTS has them (the page sorts by longitude). Countries under ten
+   * records are left out. The lists are read in the background: the answer waits a few seconds
+   * at most and then gives what is kept, and the page asks again later. A list made again since
+   * it was read is read again. Empty, never an error.
+   */
+  if (route === "/api/world") {
+    // Off until a parent turns it on (world.ts): her page then draws no door.
+    if (!verdenEnabled(db, profile.id)) { json(res, 404, { ok: false, error: "Verden rundt is off" }); return true; }
+    try {
+      const states = chartStates(db);
+      const made = CHART_LISTS.map((l) => ({ cc: l.cc, uri: chartUri(states[l.cc]), at: states[l.cc].at })).filter((x): x is { cc: string; uri: string; at: string | null } => !!x.uri);
+      const again = made.filter((m) => worldMade.has(m.uri) && worldMade.get(m.uri) !== m.at).map((m) => m.uri);
+      if (again.length) c.world.stale?.(again);
+      for (const m of made) worldMade.set(m.uri, m.at);
+      const uris = made.map((m) => m.uri);
+      if (uris.length) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          c.world.lists(c.ma, uris).catch(() => []),
+          new Promise((r) => { timer = setTimeout(r, WORLD_WAIT_MS); }),
+        ]);
+        clearTimeout(timer);
+      }
+      const kept = c.world.peek(uris);
+      const pinned = new Set(crateAlphabetical(db, profile.id).map((a) => a.uri));
+      const countries = await worldFor(db, profile.id, policyFor(profile.gate, profile.explicitFilter), made.map((m, i) => ({ cc: m.cc, list: kept[i] })), pinned);
+      json(res, 200, { countries });
+    } catch (e) {
+      console.error(`[world] ${(e as Error).message}`);
+      json(res, 200, { countries: [] });
     }
     return true;
   }

@@ -19,7 +19,8 @@
  * few rings. No shadowBlur, no filters. Nothing is drawn while silent and settled.
  */
 
-const URL = "ws://127.0.0.1:8786";
+// Not named URL: Vite's asset links (verden.ts flags) are `new URL(…)` in the same bundle scope.
+const VIS_URL = "ws://127.0.0.1:8786";
 const BANDS = 48;
 const WAVE = 64;
 const SILENT_MS = 1500;
@@ -76,7 +77,7 @@ function onFrame(buf: ArrayBuffer, origin: SilkOptions["origin"]): void {
 
 function connect(opts: SilkOptions): void {
   if (ws) return;
-  try { ws = new WebSocket(URL); } catch { ws = null; return schedule(opts); }
+  try { ws = new WebSocket(VIS_URL); } catch { ws = null; return schedule(opts); }
   ws.binaryType = "arraybuffer";
   ws.onopen = () => { retry = 0; };
   ws.onmessage = (e) => onFrame(e.data as ArrayBuffer, opts.origin);

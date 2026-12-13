@@ -1,0 +1,139 @@
+/* Verden rundt (verden.ts): look A of the approved prototype (prototype/verden-rundt), with B's
+   flag strip. Laid out at 1707×960 (kiosk 2) and scaled as one to the screen.
+   GPU rule from the shop (0.9.27): no full-screen blur or filter; the only thing that moves
+   for long is the one globe canvas. Stars, glow, shine and rim are static pictures and gradients. */
+
+/* The door on her wall, beside Platebutikken's (style: butikk.css .bk-door). */
+.vd-door .bk-door__mark { background: radial-gradient(circle at 35% 30%, #9fe0ff, #2f7fd6 55%, #0b2a66); box-shadow: 0 0 18px rgb(100 180 255 / .5); }
+.vd-door[hidden] { display: none; }
+.vd-mark {
+  position: relative; display: inline-block; flex: none; width: 30px; height: 30px; border-radius: 50%; overflow: hidden;
+  background: radial-gradient(circle at 35% 30%, #9fe0ff, #2f7fd6 55%, #0b2a66);
+  box-shadow: inset -5px -5px 0 rgb(0 0 0 / .18);
+}
+.vd-mark::after {
+  content: ""; position: absolute; left: 22%; top: 27%; width: 38%; height: 30%; border-radius: 40% 60% 50% 40%;
+  background: #7ddc6c; box-shadow: 7px 8px 0 -2px #7ddc6c;
+}
+.vd-door .vd-mark { width: 28px; height: 28px; box-shadow: none; }
+
+/* ── the room ─────────────────────────────────────────────────────── */
+.vd {
+  position: fixed; inset: 0; z-index: 100; overflow: hidden; color: #eef3ff;
+  background: radial-gradient(ellipse 50% 70% at 24% 50%, #17306b 0%, transparent 70%), radial-gradient(ellipse 45% 55% at 88% 14%, #3a1d5c 0%, transparent 70%), #070b22;
+  --kbd: rgb(255 255 255 / .14);
+  font-family: Lexend, system-ui, sans-serif;
+}
+.vd[hidden] { display: none; }
+.vd button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.vd h1, .vd h2, .vd p, .vd ol { margin: 0; }
+.vd img { display: block; }
+.vd kbd {
+  display: inline-grid; place-items: center; min-width: 1.9em; height: 1.9em; padding: 0 .4em; border-radius: 7px;
+  font: 600 .8em/1 Lexend, sans-serif; background: var(--kbd); color: inherit;
+}
+.vd-stars { position: absolute; inset: 0; pointer-events: none; background-size: cover; background-position: center; }
+.vd-stage { position: absolute; width: 1707px; height: 960px; transform: scale(var(--vz, 1)); transform-origin: 0 0; }
+
+.vd-top { position: absolute; z-index: 20; left: 0; right: 0; top: 0; height: 96px; display: flex; align-items: center; gap: 28px; padding: 0 40px; }
+.vd-back {
+  display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 12px 0 18px; border-radius: 999px; font-weight: 700; font-size: 19px;
+  background: rgb(255 255 255 / .1); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14);
+}
+.vd-back svg { width: 24px; height: 24px; fill: currentColor; }
+.vd-back:focus-visible, .vd-back:hover { background: rgb(255 255 255 / .18); }
+.vd-title { display: flex; align-items: center; gap: 14px; font: 800 34px/1 Lexend, sans-serif; letter-spacing: -.01em; }
+.vd-title .vd-mark { width: 40px; height: 40px; box-shadow: inset -6px -6px 0 rgb(0 0 0 / .18), 0 0 18px rgb(100 180 255 / .5); }
+.vd .vd-keys { margin-left: auto; display: flex; gap: 22px; font-size: 16px; opacity: .8; }
+.vd-keys span { display: flex; align-items: center; gap: 6px; }
+
+/* the globe: the canvas, and a static shine and rim on top */
+.vd-glow {
+  position: absolute; left: 380px; top: 418px; width: 860px; height: 860px; margin: -430px 0 0 -430px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgb(90 170 255 / .36) 38%, rgb(90 170 255 / .1) 44%, transparent 62%);
+}
+.vd-globe { position: absolute; z-index: 3; left: 80px; top: 118px; width: 600px; height: 600px; border-radius: 50%; transition: opacity .3s; }
+.vd-globe canvas { display: block; cursor: pointer; }
+.vd-shine {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 33% 27%, rgb(255 255 255 / .38), rgb(255 255 255 / .08) 22%, transparent 42%),
+              radial-gradient(circle at 50% 50%, transparent 60%, rgb(0 12 40 / .5) 100%);
+}
+.vd.is-in .vd-globe { opacity: .7; }
+
+/* the country on the right: its flag and name, Nr. 1, then 2–10 */
+.vd-panel { position: absolute; right: 44px; top: 104px; width: 840px; height: 640px; display: flex; flex-direction: column; gap: 14px; }
+.vd-head { display: flex; align-items: center; gap: 24px; }
+.vd-head__flag { width: 112px; height: 84px; border-radius: 12px; box-shadow: 0 0 0 5px #fff, 0 14px 30px rgb(0 0 0 / .5); animation: vd-pop .5s cubic-bezier(.2, 1.5, .4, 1); }
+.vd-head h2 { font: 800 64px/1 Lexend, sans-serif; letter-spacing: -.02em; animation: vd-slide .45s cubic-bezier(.2, .9, .3, 1); }
+.vd-head p { margin-top: 6px; font-size: 20px; color: #a9bbe6; }
+@keyframes vd-pop { from { transform: scale(.4) rotate(-12deg); opacity: 0; } }
+@keyframes vd-slide { from { transform: translateX(30px); opacity: 0; } }
+
+.vd-one {
+  position: relative; display: grid; grid-template-columns: 150px 1fr; gap: 22px; align-items: center; padding: 12px; border-radius: 22px;
+  background: linear-gradient(120deg, rgb(255 224 102 / .16), rgb(255 255 255 / .05)); box-shadow: inset 0 0 0 1px rgb(255 224 102 / .3);
+}
+.vd-one__art { position: relative; width: 150px; height: 150px; }
+.vd-one__art > .vg-img, .vd-one__art > .vg-sleeve { width: 150px; height: 150px; border-radius: 12px; box-shadow: 0 10px 24px rgb(0 0 0 / .5); }
+.vd-one__no {
+  position: absolute; left: -10px; top: -10px; width: 52px; height: 52px; display: grid; place-items: center; border-radius: 50%;
+  background: #ffe066; color: #1a1440; font: 800 28px/1 Lexend, sans-serif; box-shadow: 0 4px 12px rgb(0 0 0 / .4);
+}
+.vd-one__txt { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.vd-one__txt small { font-size: 16px; color: #ffe066; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.vd-one__txt b { font: 800 32px/1.1 Lexend, sans-serif; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vd-one__txt > span { font-size: 20px; color: #c9d4f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.vd-list { list-style: none; padding: 0; flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: column; grid-template-rows: repeat(5, 1fr); gap: 8px 14px; }
+.vd-list button {
+  position: relative; width: 100%; height: 100%; display: grid; grid-template-columns: 30px 56px minmax(0, 1fr); gap: 12px; align-items: center;
+  padding: 4px 12px 4px 8px; border-radius: 14px; background: rgb(22 30 74 / .82);
+}
+.vd-list__art { width: 56px; height: 56px; }
+.vd-list__art > .vg-img, .vd-list__art > .vg-sleeve { width: 56px; height: 56px; border-radius: 8px; font-size: 9px; }
+.vd-list__txt { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.vd-list b, .vd-list small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vd-list b { font-size: 18px; }
+.vd-list small { font-size: 15px; color: #a9bbe6; }
+.vd-list__n { font: 800 22px/1 Lexend, sans-serif; color: #7d8fc0; text-align: center; }
+.vd-list button:has(.vd-list__mine) { padding-right: 36px; }
+.vd-list__mine { position: absolute; right: 9px; top: 50%; margin-top: -11px; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #7ddc6c; }
+.vd-list__mine svg { width: 15px; height: 15px; fill: #10301a; }
+.vd-mine { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; margin-top: 4px; padding: 5px 12px 5px 8px; border-radius: 999px; background: #7ddc6c; color: #10301a; font-size: 15px; font-weight: 700; }
+.vd-mine svg { width: 18px; height: 18px; fill: currentColor; }
+
+.vd .is-on { background: #ffe066 !important; color: #1a1440; box-shadow: 0 0 0 4px #070b22, 0 0 0 8px #ffe066; }
+.vd .is-on small, .vd .is-on .vd-one__txt > span, .vd .is-on .vd-list__n { color: #3a2f70 !important; }
+.vd-one:focus, .vd-list button:focus, .vd-pass:focus { outline: none; }
+
+/* the flag tickets along the bottom: the chosen one lifted and kept in the middle */
+.vd-strip {
+  position: absolute; left: 0; right: 0; bottom: 14px; height: 176px; display: flex; align-items: flex-end; gap: 12px;
+  padding: 0 calc(50% - 60px) 14px; overflow-x: auto; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent);
+}
+.vd-strip::-webkit-scrollbar { display: none; }
+.vd-pass {
+  flex: none; width: 120px; height: 120px; display: flex !important; flex-direction: column; align-items: center; justify-content: center; gap: 9px;
+  border-radius: 16px; background: rgb(255 255 255 / .1); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12);
+  font-weight: 700; font-size: 14px; text-align: center !important; line-height: 1.1;
+  transition: transform .25s cubic-bezier(.2, 1.4, .4, 1), background .2s;
+}
+.vd-pass img { width: 72px; height: 54px; border-radius: 6px; box-shadow: 0 0 0 1px rgb(0 0 0 / .2); }
+.vd-pass span { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vd-pass.is-on { transform: translateY(-14px) scale(1.14); background: #ffe066 !important; color: #1a1440; box-shadow: 0 0 0 4px #070b22, 0 0 0 8px #ffe066; }
+.vd.is-in .vd-strip { opacity: .5; }
+
+.vd-toast {
+  position: absolute; z-index: 30; left: 50%; bottom: 214px; transform: translateX(-50%); padding: 16px 28px; border-radius: 999px;
+  background: #fff; color: #14223b; font: 700 22px/1 Lexend, sans-serif; box-shadow: 0 12px 30px rgb(0 0 0 / .35); white-space: nowrap;
+  animation: vd-pop .35s cubic-bezier(.2, 1.5, .4, 1);
+}
+.vd-toast[hidden] { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vd-head__flag, .vd-head h2, .vd-toast { animation: none; }
+  .vd-pass { transition: none; }
+}

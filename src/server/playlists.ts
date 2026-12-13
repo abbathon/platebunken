@@ -77,6 +77,8 @@ export interface PlaylistSource {
   lists(ma: () => Promise<Client | null>, uris: readonly string[]): Promise<(PlaylistList | null)[]>;
   /** What is kept, without asking anyone (Home Assistant's sensors). */
   peek(uris: readonly string[]): (PlaylistList | null)[];
+  /** These are due now (a chart list was made again): the next `lists` reads them, and the old copy stands until then. */
+  stale?(uris: readonly string[]): void;
 }
 
 export function createPlaylistSource(albums: AlbumLookup, opts: { ttlMs?: number; clock?: () => number } = {}): PlaylistSource {
@@ -122,6 +124,9 @@ export function createPlaylistSource(albums: AlbumLookup, opts: { ttlMs?: number
       return uris.map((u) => kept.get(u)?.list ?? null);
     },
     peek: (uris) => uris.map((u) => kept.get(u)?.list ?? null),
+    stale(uris) {
+      for (const u of uris) { const have = kept.get(u); if (have) kept.set(u, { ...have, goodAt: 0, askedAt: 0 }); }
+    },
   };
 }
 

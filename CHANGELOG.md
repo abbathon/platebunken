@@ -5,6 +5,38 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.46] — 2026-12-13
+
+### Added
+- **Verden rundt**, a room of its own on her wall beside Platebutikken (door in the top bar, or
+  the V key). **Off until a parent turns it on** in /admin (her Oppsett, beside the chart lists). A dark room with stars, a big turning globe with flag pins, and on the right the
+  country's flag, its Norwegian name, a large "Nr. 1 i <land>" and then numbers 2–10. A strip of
+  flag tickets along the bottom keeps the chosen country in the middle. ← → turn the globe from
+  country to country (west to east), Enter goes in to the records, Enter on a record opens the
+  same record page as the shop, with "Ta med hjem"; P plays it, Esc goes back. A touchpad click on
+  a flag, a country or a record works too. It opens on Norge the first time, then on the last
+  country she visited (kept on her kiosk). A quiet two-note chime when the globe stops.
+  Records, not songs: each album once, in chart order, through her filter, ten per country; a
+  country with fewer than ten records that week is not shown. Names in Korean or Japanese script
+  give way to Music Assistant's Latin name for the song where it has one; a record with no Latin
+  title or artist at all is left out, and the next one down the chart takes its place.
+- **40 chart lists** instead of 7: the globe's countries (plan 2026-12-12-verden-rundt.md §2.1).
+  The owner left out Russia, the UAE, Saudi Arabia and Israel. New lists get a first day spread
+  over the week (the least busy day first), so about six are made a day rather than all at once;
+  each is then made again a week after its own last time.
+- New child route `GET /api/world` (her wall only), read from the chart playlists through a queue
+  of its own, so a cold read of forty lists never holds up her shop.
+- /admin's chart-list card (her Oppsett) shows each list's records after her filter and whether
+  Verden rundt shows it, and when a new list will first be made. "Lag listene som står for tur nå"
+  (was "Lag listene på nytt nå") makes only the lists that are due, and a new "Lag på nytt" makes
+  one list; a list made by hand keeps its day of the week.
+- Bundled for the kiosk, which has no internet: world-atlas's map (ISC), d3-geo and
+  topojson-client (ISC), and the flags from flag-icons (MIT).
+
+### Fixed
+- Her wall's code named a constant `URL`, which hid the browser's own `URL` from Vite's links to
+  bundled files: with the flags bundled, her page would not start. Renamed.
+
 ## [0.9.45] — 2026-12-12
 
 ### Fixed

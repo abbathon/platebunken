@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openStore } from "../store/db.ts";
-import { bareTitle, CHART_EVERY_MS, CHART_LISTS, CHART_RETRY_MS, chartStates, createChartLists, fetchFeed, fold, pickTrack } from "./chartLists.ts";
+import { bareTitle, CHART_EVERY_MS, CHART_LISTS, CHART_RETRY_MS, chartStates, createChartLists, emptyState, fetchFeed, fold, pickTrack, planFirstDates } from "./chartLists.ts";
 
 const feed = (songs: [string, string, boolean?][]) => ({
   feed: { results: songs.map(([artistName, name, explicit]) => ({ artistName, name, ...(explicit ? { contentAdvisoryRating: "Explict" } : {}) })) },
@@ -88,6 +88,8 @@ test("a list is made in MA's library, kept, and made again a week later with thi
   assert.equal(no.songs, 3);
   assert.deepEqual(no.missing, ["Nobody – Unknown song"]);
   assert.deepEqual(ma.playlists.get(no.playlistId!), { name: "Topp 50 Norge", uris: ["qobuz://track/1", "qobuz://track/2"] });
+  assert.equal(chartStates(db).us.triedAt, null, "the USA list has its first day later in the week");
+  await lists.now(["us"]);
   assert.match(chartStates(db).us.error ?? "", /did not answer/, "a list that failed says why");
   assert.equal(chartStates(db).us.playlistId, null);
 
@@ -143,4 +145,98 @@ test("a song named in another script is looked up in Apple's US store and found 
     },
   };
   assert.deepEqual(await matchSongs(client, songs, latin), { uris: ["qobuz://track/9", "qobuz://track/1"], missing: [] });
+});
+
+test("about forty lists are not all made on one day: each new list gets the least busy day of the week", () => {
+  const now = Date.UTC(2026, 11, 14, 4);
+  const day = 86_400_000;
+  // Fresh: forty lists over seven days, five or six a day, the first on its own first day.
+  const fresh = planFirstDates({}, CHART_LISTS.map((l) => l.cc), now);
+  const perDay = [0, 0, 0, 0, 0, 0, 0];
+  for (const at of Object.values(fresh)) perDay[(Date.parse(at) - now) / day]++;
+  assert.equal(Object.keys(fresh).length, CHART_LISTS.length);
+  assert.ok(Math.max(...perDay) - Math.min(...perDay) <= 1, `spread ${perDay}`);
+  assert.equal(fresh.no, new Date(now).toISOString());
+  // As on the server today: seven lists made together two days ago are due again in five days;
+  // the new ones go round them, and the lists already made keep their week.
+  const made = { ...emptyState(), at: new Date(now - 2 * day).toISOString(), playlistId: "1" };
+  const states = Object.fromEntries(["no", "us", "gb", "dk", "se", "kr", "jp"].map((cc) => [cc, made]));
+  const plan = planFirstDates(states, CHART_LISTS.map((l) => l.cc), now);
+  assert.equal(plan.no, undefined);
+  const load = [0, 0, 0, 0, 0, 0, 0];
+  load[5] += 7;
+  for (const at of Object.values(plan)) load[(Date.parse(at) - now) / day]++;
+  assert.ok(Math.max(...load) <= 7, `spread ${load}`);
+  assert.equal(load[5], 7, "no new list joins the day the first seven are made again");
+  // A list that has its day keeps it.
+  assert.deepEqual(planFirstDates({ ...states, ...Object.fromEntries(Object.entries(plan).map(([cc, at]) => [cc, { ...emptyState(), firstAt: at }])) }, CHART_LISTS.map((l) => l.cc), now + day), {});
+});
+
+test("the lists: about forty countries, each once, none the owner struck", () => {
+  const ccs = CHART_LISTS.map((l) => l.cc);
+  assert.equal(new Set(ccs).size, ccs.length);
+  assert.equal(ccs.length, 40);
+  for (const gone of ["ru", "ae", "sa", "il", "gr", "cl", "ar", "pe"]) assert.ok(!ccs.includes(gone), gone);
+  assert.deepEqual(ccs.slice(0, 7), ["no", "us", "gb", "dk", "se", "kr", "jp"], "the first seven keep their place in /admin");
+});
+
+test("a list waits for its first day, then is made", async () => {
+  const db = openStore(":memory:");
+  const ma = fakeMa();
+  const day = 86_400_000;
+  const clock = { now: Date.UTC(2026, 11, 14) };
+  const get = (async () => ok(feed([["Sia", "Snowman"]]))) as typeof fetch;
+  const lists = createChartLists(db, { ma: async () => ma.client, get, clock: () => clock.now, log: () => {}, waitMs: 0, pollMs: 0 });
+  await lists.tick();
+  const made = () => CHART_LISTS.filter((l) => chartStates(db)[l.cc].at).length;
+  const first = made();
+  assert.ok(first >= 5 && first <= 6, `${first} made on the first day`);
+  for (let d = 1; d < 7; d++) { clock.now += day; await lists.tick(); }
+  assert.equal(made(), CHART_LISTS.length, "all made within the week");
+});
+
+test("by hand, a list keeps its weekday; the lists that are due are made on their own days", async () => {
+  const db = openStore(":memory:");
+  const ma = fakeMa();
+  const day = 86_400_000;
+  const t0 = Date.UTC(2026, 11, 14, 4);
+  const clock = { now: t0 };
+  const get = (async () => ok(feed([["Sia", "Snowman"]]))) as typeof fetch;
+  const lists = createChartLists(db, { ma: async () => ma.client, get, clock: () => clock.now, log: () => {}, waitMs: 0, pollMs: 0 });
+  await lists.now(["no"]); // first made on a Monday, by hand: no day of its own yet
+  assert.equal(chartStates(db).no.nextAt, null);
+  clock.now = t0 + 3 * day; // Thursday, by hand again
+  await lists.now(["no"]);
+  assert.equal(chartStates(db).no.nextAt, new Date(t0 + 7 * day).toISOString(), "still due on Monday");
+  clock.now = t0 + 6 * day;
+  await lists.tick();
+  assert.equal(chartStates(db).no.at, new Date(t0 + 3 * day).toISOString(), "not due before Monday");
+  clock.now = t0 + 7 * day;
+  await lists.tick();
+  assert.equal(chartStates(db).no.at, new Date(t0 + 7 * day).toISOString(), "made on Monday");
+  assert.equal(chartStates(db).no.nextAt, null, "and on from there, a week at a time");
+  // A list with its first day still to come, made early by hand, is next due on that day's weekday.
+  const de = chartStates(db).de;
+  assert.ok(de.firstAt);
+  clock.now = Date.parse(de.firstAt!) - day / 2;
+  await lists.now(["de"]);
+  const nextDe = Date.parse(chartStates(db).de.nextAt!);
+  assert.equal((nextDe - Date.parse(de.firstAt!)) % (7 * day), 0);
+});
+
+test("a list asked for by hand while a run is going is made after it, not dropped", async () => {
+  const db = openStore(":memory:");
+  const ma = fakeMa();
+  let release!: () => void;
+  const gate = new Promise<void>((r) => { release = r; });
+  let first = true;
+  const get = (async () => { if (first) { first = false; await gate; } return ok(feed([["Sia", "Snowman"]])); }) as typeof fetch;
+  const lists = createChartLists(db, { ma: async () => ma.client, get, clock: () => Date.UTC(2026, 11, 14), log: () => {}, waitMs: 0, pollMs: 0 });
+  const tick = lists.tick();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(lists.busy(), true);
+  const byHand = lists.now(["jp"]);
+  release();
+  await Promise.all([tick, byHand]);
+  assert.ok(chartStates(db).jp.at, "Japan was made");
 });

@@ -54,8 +54,14 @@ export interface OpenSearchResult {
 const MAX_RESULTS = 16;
 /** An artist's albums: more than a search shows, still a list she can walk with the arrows. */
 const MAX_ARTIST_ALBUMS = 24;
-/** Per profile. The oldest are forgotten first; a forgotten result is one more search away. */
-const MEMO_LIMIT = 400;
+/**
+ * Per profile. The oldest are forgotten first; a forgotten result is one more search away.
+ * 400 until Verden rundt: her shop's crates alone are some 20 × 24 = 480 records, and the room
+ * adds the ten it shows per country (40 × 10 = 400, world.ts `worldFor`), so 1000 holds both
+ * with room for her searches, and neither pushes the other's records out of what she may play
+ * and pin.
+ */
+const MEMO_LIMIT = 1000;
 
 const memo = new Map<string, Map<string, AlbumInput>>();
 
@@ -65,6 +71,20 @@ function remember(profileId: string, a: AlbumInput): void {
   m.delete(a.uri);
   m.set(a.uri, a);
   while (m.size > MEMO_LIMIT) m.delete(m.keys().next().value!);
+}
+
+/**
+ * Remember these albums as shown to this profile, so she may play and pin them: for a list
+ * whose albums went through `gateTracks` with `remember: false` (world.ts). `albums` is MA's
+ * answer they came from; an album not in it is taken from the store.
+ */
+export function rememberShown(db: DatabaseSync, profileId: string, uris: readonly string[], albums: readonly Album[]): void {
+  const here = new Map(albums.map((a) => [a.uri, a] as const));
+  for (const uri of uris) {
+    const ma = here.get(uri);
+    const a = ma ? fromMassAlbum(ma) : getAlbum(db, uri);
+    if (a) remember(profileId, { ...a, explicit: a.explicit ?? null });
+  }
 }
 
 /** For the tests: forget every remembered result. */
@@ -213,7 +233,7 @@ export function shownTitle(profileId: string, uri: string): string | null {
 export async function gateTracks(
   db: DatabaseSync, client: Client | null, profileId: string, policy: GatePolicy,
   tracks: readonly Track[], albums: readonly Album[], pinnedUris: ReadonlySet<string>,
-  limits: { max: number; considered: number } = { max: MAX_TRACKS, considered: TRACKS_CONSIDERED },
+  limits: { max: number; considered: number; remember?: boolean } = { max: MAX_TRACKS, considered: TRACKS_CONSIDERED },
 ): Promise<OpenSearchTrack[]> {
   const blocks = blockList(db);
   const strictish = policy.explicitFilter !== "off";
@@ -263,8 +283,11 @@ export async function gateTracks(
     const key = releaseKey(artistOf(t), t.name);
     if (seen.has(key)) continue;
     seen.add(key);
-    remember(profileId, a);
-    keep(trackMemo, profileId, t.uri, { title: t.name, artist: artistOf(t) });
+    // remember false: the caller remembers only what it shows (world.ts), or nothing (/admin).
+    if (limits.remember !== false) {
+      remember(profileId, a);
+      keep(trackMemo, profileId, t.uri, { title: t.name, artist: artistOf(t) });
+    }
     out.push({ uri: t.uri, title: t.name, artist: artistOf(t) || "—", n: Number.isInteger(t.track_number) ? t.track_number! : null, album: wireAlbum(a, pinnedUris, typeOf.get(t.album!.uri!)) });
     if (out.length >= limits.max) break;
   }

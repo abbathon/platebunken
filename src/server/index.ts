@@ -92,6 +92,8 @@ const CONTRACT_FIRST_MS = 60_000; // MA is often still connecting right after bo
 const albums = createAlbumLookup();
 const chart = createChartSource(undefined, undefined, albums);
 const playlists = createPlaylistSource(albums);
+/** Verden rundt's chart lists (world.ts): the same lookup, its own queue. */
+const world = createPlaylistSource(albums);
 /** Samlekort's sets (cards.ts), through the same lane; HA only peeks at them. */
 const cards = createCardSets(albums);
 /** NRK's pictures for her NRK stations (nrkArt.ts), kept beside the store so a restart need not ask NRK. */
@@ -110,7 +112,7 @@ const light = createRoomLight(db, haLights, {
 /** Our own chart playlists (chartLists.ts): Apple's Top Songs per country, made in MA weekly. */
 const charts = createChartLists(db, { ma: async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } } });
 const server = createServer(createApp(db, {
-  alarm, gate, sleep, chart, playlists, albums, cards, nrk, light, charts, contract: () => contract,
+  alarm, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract,
 }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 /**
