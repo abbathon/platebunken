@@ -36,7 +36,14 @@ type Client = Pick<MassClient, "command">;
 
 export interface ChartList { cc: string; name: string }
 
-/** The lists, in the order /admin shows them. Owner, 2026-12-12: Norway, USA, UK, Denmark, Sweden, and Asia. */
+/**
+ * The lists, in the order /admin shows them. Owner, 2026-12-12: Norway, USA, UK, Denmark, Sweden,
+ * and Asia; then, for "Verden rundt" (plan 2026-12-12-verden-rundt.md §2), the most known
+ * countries whose list has enough clean songs to leave ten records after her filter. Italy,
+ * Colombia and Hungary are thin and will hide some weeks (the room shows a country only while
+ * it has ten). Struck by the owner: Russia, the UAE, Saudi Arabia, Israel. Left out for too few
+ * clean songs: Greece, Chile, Argentina, Peru. Indonesia did not answer on 2026-12-12.
+ */
 export const CHART_LISTS: readonly ChartList[] = [
   { cc: "no", name: "Topp 50 Norge" },
   { cc: "us", name: "Topp 50 USA" },
@@ -45,6 +52,42 @@ export const CHART_LISTS: readonly ChartList[] = [
   { cc: "se", name: "Topp 50 Sverige" },
   { cc: "kr", name: "Topp 50 Sør-Korea" },
   { cc: "jp", name: "Topp 50 Japan" },
+  // The globe's first twenty (the prototype's), less the seven above.
+  { cc: "mx", name: "Topp 50 Mexico" },
+  { cc: "br", name: "Topp 50 Brasil" },
+  { cc: "is", name: "Topp 50 Island" },
+  { cc: "es", name: "Topp 50 Spania" },
+  { cc: "fr", name: "Topp 50 Frankrike" },
+  { cc: "ng", name: "Topp 50 Nigeria" },
+  { cc: "de", name: "Topp 50 Tyskland" },
+  { cc: "za", name: "Topp 50 Sør-Afrika" },
+  { cc: "fi", name: "Topp 50 Finland" },
+  { cc: "tr", name: "Topp 50 Tyrkia" },
+  { cc: "in", name: "Topp 50 India" },
+  { cc: "ph", name: "Topp 50 Filippinene" },
+  { cc: "au", name: "Topp 50 Australia" },
+  // Well known, with strong lists.
+  { cc: "ca", name: "Topp 50 Canada" },
+  { cc: "nl", name: "Topp 50 Nederland" },
+  { cc: "pl", name: "Topp 50 Polen" },
+  { cc: "pt", name: "Topp 50 Portugal" },
+  { cc: "ie", name: "Topp 50 Irland" },
+  { cc: "ch", name: "Topp 50 Sveits" },
+  { cc: "at", name: "Topp 50 Østerrike" },
+  { cc: "be", name: "Topp 50 Belgia" },
+  { cc: "ua", name: "Topp 50 Ukraina" },
+  { cc: "cn", name: "Topp 50 Kina" },
+  { cc: "eg", name: "Topp 50 Egypt" },
+  { cc: "ke", name: "Topp 50 Kenya" },
+  { cc: "ma", name: "Topp 50 Marokko" },
+  { cc: "nz", name: "Topp 50 New Zealand" },
+  { cc: "th", name: "Topp 50 Thailand" },
+  { cc: "vn", name: "Topp 50 Vietnam" },
+  { cc: "cz", name: "Topp 50 Tsjekkia" },
+  // Likely to hide some weeks: few clean songs.
+  { cc: "it", name: "Topp 50 Italia" },
+  { cc: "co", name: "Topp 50 Colombia" },
+  { cc: "hu", name: "Topp 50 Ungarn" },
 ];
 
 export const CHART_SONGS = 50;
@@ -52,6 +95,7 @@ export const CHART_SONGS = 50;
 export const CHART_EVERY_MS = 7 * 86_400_000;
 /** After a failure, the next try comes an hour later. */
 export const CHART_RETRY_MS = 3600_000;
+const DAY_MS = 86_400_000;
 const KEY = "chartLists";
 
 export const feedUrl = (cc: string, n = CHART_SONGS) => `https://rss.marketingtools.apple.com/api/v2/${cc}/music/most-played/${n}/songs.json`;
@@ -70,9 +114,47 @@ export interface ChartState {
   /** Apple's songs not found in Qobuz the last time, "artist – title", at most 50. */
   missing: string[];
   error: string | null;
+  /**
+   * For a list never made: when it is first made, ISO (planFirstDates). Each list is then made
+   * again a week after its own last time, so the lists stay spread over the week.
+   */
+  firstAt?: string | null;
+  /**
+   * Made by hand off its day (/admin "Lag på nytt"): when it is due again, ISO, on its old
+   * weekday, so a list made by hand keeps its place in the week. Cleared when made on schedule.
+   */
+  nextAt?: string | null;
 }
 
-export const emptyState = (): ChartState => ({ playlistId: null, at: null, triedAt: null, found: 0, songs: 0, missing: [], error: null });
+/** When a list made at `at` is next due: its own `nextAt`, else a week after it was made. */
+const dueAt = (s: ChartState): number => (s.nextAt ? Date.parse(s.nextAt) : Date.parse(s.at!) + CHART_EVERY_MS);
+
+export const emptyState = (): ChartState => ({ playlistId: null, at: null, triedAt: null, found: 0, songs: 0, missing: [], error: null, firstAt: null });
+
+/**
+ * A first day for each list that has neither been made nor been given one: the day of the
+ * coming week (today = 0 … 6) with the fewest lists due on it, the earliest of those on a tie.
+ * About forty lists at some 20 s each are then five or six a day instead of all at once.
+ * Pure: the caller saves what it returns.
+ */
+export function planFirstDates(states: Readonly<Record<string, ChartState>>, ccs: readonly string[], now: number): Record<string, string> {
+  const load = [0, 0, 0, 0, 0, 0, 0];
+  const dayOf = (t: number) => Math.max(0, Math.min(6, Math.floor((t - now) / DAY_MS)));
+  for (const cc of ccs) {
+    const s = states[cc];
+    if (s?.at) load[dayOf(dueAt(s))]++;
+    else if (s?.firstAt) load[dayOf(Date.parse(s.firstAt))]++;
+  }
+  const out: Record<string, string> = {};
+  for (const cc of ccs) {
+    const s = states[cc];
+    if (s?.at || s?.firstAt) continue;
+    const d = load.indexOf(Math.min(...load));
+    load[d]++;
+    out[cc] = new Date(now + d * DAY_MS).toISOString();
+  }
+  return out;
+}
 
 export function chartStates(db: DatabaseSync): Record<string, ChartState> {
   const v = settings(db)[KEY];
@@ -226,9 +308,20 @@ export function createChartLists(db: DatabaseSync, deps: ChartListsDeps) {
   const log = deps.log ?? ((m: string) => console.log(`[charts] ${m}`));
   let running: Promise<void> | null = null;
 
-  async function makeOne(client: Client, list: ChartList): Promise<void> {
+  /**
+   * Make one list. `byHand`: off its day, so its weekday is kept: when it was made before, it is
+   * next due on that weekday again; when it has a first day still to come, on that day's weekday.
+   */
+  async function makeOne(client: Client, list: ChartList, byHand = false): Promise<void> {
     const was = chartStates(db)[list.cc];
-    const t = new Date(clock()).toISOString();
+    const now = clock();
+    const t = new Date(now).toISOString();
+    let nextAt: string | null = null;
+    if (byHand) {
+      let next = was.at ? dueAt(was) : was.firstAt ? Date.parse(was.firstAt) : NaN;
+      while (Number.isFinite(next) && next <= now) next += CHART_EVERY_MS;
+      if (Number.isFinite(next)) nextAt = new Date(next).toISOString();
+    }
     try {
       const songs = await fetchFeed(list.cc, deps.get ?? fetch, 3, deps.waitMs ?? 5000);
       if (!songs) throw new Error("Apple's list did not answer");
@@ -236,7 +329,7 @@ export function createChartLists(db: DatabaseSync, deps: ChartListsDeps) {
       if (!uris.length) throw new Error("no song was found in Qobuz");
       const id = await ensurePlaylist(client, list, was.playlistId);
       await fill(client, id, uris, deps.pollMs ?? 1000);
-      saveState(db, list.cc, { playlistId: id, at: t, triedAt: t, found: uris.length, songs: songs.length, missing: missing.slice(0, 50), error: null });
+      saveState(db, list.cc, { playlistId: id, at: t, triedAt: t, found: uris.length, songs: songs.length, missing: missing.slice(0, 50), error: null, nextAt });
       log(`${list.name}: ${uris.length} of ${songs.length} found`);
     } catch (e) {
       saveState(db, list.cc, { ...was, triedAt: t, error: (e as Error).message });
@@ -247,26 +340,41 @@ export function createChartLists(db: DatabaseSync, deps: ChartListsDeps) {
   const due = (s: ChartState) => {
     const now = clock();
     if (s.triedAt && s.error && now - Date.parse(s.triedAt) < CHART_RETRY_MS) return false;
-    return !s.at || now - Date.parse(s.at) >= CHART_EVERY_MS;
+    if (!s.at) return !s.firstAt || now >= Date.parse(s.firstAt);
+    return now >= dueAt(s);
   };
+
+  /** New lists get their first day before anything is made (only on the weekly tick). */
+  function plan(): void {
+    const states = chartStates(db);
+    const first = planFirstDates(states, CHART_LISTS.map((l) => l.cc), clock());
+    if (!Object.keys(first).length) return;
+    const next = { ...states };
+    for (const [cc, at] of Object.entries(first)) next[cc] = { ...next[cc], firstAt: at };
+    setSettings(db, { [KEY]: next });
+  }
 
   /** Make the lists that are due (or the named ones, now), one after another. One run at a time. */
   async function run(only?: readonly string[]): Promise<void> {
-    if (running) return running;
+    // A list asked for by hand while a run is going is made right after it, not dropped.
+    if (running) return only ? running.then(() => run(only)) : running;
     running = (async () => {
       const client = await deps.ma().catch(() => null);
       if (!client) return;
+      if (!only) plan();
       const states = chartStates(db);
       for (const l of CHART_LISTS) {
-        if (only ? only.includes(l.cc) : due(states[l.cc])) await makeOne(client, l);
+        if (only ? only.includes(l.cc) : due(states[l.cc])) await makeOne(client, l, !!only);
       }
     })().finally(() => { running = null; });
     return running;
   }
 
   return {
+    /** The lists that are due, on their own days (also /admin's "Lag listene som står for tur"). */
     tick: () => run(),
-    now: (only?: readonly string[]) => run(only ?? CHART_LISTS.map((l) => l.cc)),
+    /** These lists now, by hand, each keeping its weekday (/admin's "Lag på nytt", one at a time). */
+    now: (only: readonly string[]) => run(only),
     busy: () => running !== null,
     status: () => {
       const s = chartStates(db);

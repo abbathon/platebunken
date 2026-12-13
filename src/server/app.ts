@@ -65,6 +65,7 @@ import { chartPlaylist, setChartPlaylist } from "../store/chart.ts";
 import { CHART_LISTS, type createChartLists } from "./chartLists.ts";
 import { replaceWallPlaylists, wallPlaylistEntries } from "../store/playlists.ts";
 import { playlistRowsFor } from "./playlists.ts";
+import { WORLD_MIN, setVerdenEnabled, verdenEnabled, worldRows } from "./world.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
 import { metricsText } from "./metrics.ts";
 import type { ContractReport } from "./maContract.ts";
@@ -179,9 +180,11 @@ export interface AppDeps {
   chart?: ChartSource;
   /** The playlists on her wall (playlists.ts), and the album lookup they share with the chart (albumLookup.ts). */
   playlists?: PlaylistSource;
+  /** Verden rundt's chart lists (world.ts), read apart from her shop's playlists. */
+  world?: PlaylistSource;
   albums?: AlbumLookup;
   /** Our own chart playlists (chartLists.ts). */
-  charts?: Pick<ReturnType<typeof createChartLists>, "status" | "now" | "busy">;
+  charts?: Pick<ReturnType<typeof createChartLists>, "status" | "now" | "tick" | "busy">;
   /** Samlekort's kept sets (cards.ts), asked through the albums' lane. */
   cards?: CardSets;
   /** The last Music Assistant check (maContract.ts), for /metrics. */
@@ -215,6 +218,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   useKeptTypes((uri) => albums.peek(uri)?.album_type);
   const chart = deps.chart ?? createChartSource(undefined, undefined, albums);
   const playlists = deps.playlists ?? createPlaylistSource(albums);
+  const world = deps.world ?? createPlaylistSource(albums);
   const cards = deps.cards ?? createCardSets(albums);
   const albumTracks = createAlbumTracks(albums);
   const studioLight = deps.studioLight ?? createStudioLight(config.haLight);
@@ -421,7 +425,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
       if (await handleHer({
-        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, albums, cards, albumTracks,
+        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, world, albums, cards, albumTracks,
         speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
         light, pin: (uri, from) => pinRecord(profile, uri, from),
       })) return;
@@ -1073,14 +1077,36 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       }
       /* Our own chart playlists (chartLists.ts, 0.9.44): how each stands, and "make them now". */
       if (route === "/api/review/charts" && method === "GET") {
-        return json(res, 200, { lists: deps.charts?.status() ?? [], busy: deps.charts?.busy() ?? false });
+        // Per list, for the profile asked about: its records after her filter, and whether
+        // Verden rundt shows it (world.ts). From what the room last read; MA is not asked.
+        const lists = deps.charts?.status() ?? [];
+        const read = lists.filter((l) => l.uri);
+        const kept = world.peek(read.map((l) => l.uri!));
+        const pinned = new Set(crateAlphabetical(db, profileId).map((a) => a.uri));
+        const rows = await worldRows(db, profileId, policy, read.map((l, i) => ({ cc: l.cc, list: kept[i] })), pinned);
+        const by = new Map(rows.map((r) => [r.cc, r.records]));
+        return json(res, 200, {
+          lists: lists.map((l) => ({ ...l, records: by.get(l.cc) ?? null, shown: (by.get(l.cc) ?? 0) >= WORLD_MIN })),
+          busy: deps.charts?.busy() ?? false, worldMin: WORLD_MIN,
+          verden: homeFor(profile) === "veggen" ? verdenEnabled(db, profileId) : null,
+        });
       }
       if (route === "/api/review/charts" && method === "POST") {
         if (!deps.charts) return json(res, 503, { ok: false, error: "the chart lists are not running" });
         const p = await body(req);
         const only = Array.isArray(p.only) ? (p.only as unknown[]).map(String).filter((c) => CHART_LISTS.some((l) => l.cc === c)) : undefined;
-        void deps.charts.now(only && only.length ? only : undefined);
+        // One list by hand, or else only those that are due: never all forty in one go, and no
+        // list moves to another weekday (chartLists.ts).
+        void (only && only.length ? deps.charts.now(only.slice(0, 1)) : deps.charts.tick());
         return json(res, 202, { ok: true });
+      }
+      /* Verden rundt (world.ts) on her wall: off until a parent turns it on. */
+      if (route === "/api/review/verden" && method === "PUT") {
+        if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "Verden rundt is only on her wall" });
+        const p = await body(req);
+        if (typeof p.enabled !== "boolean") return json(res, 400, { ok: false, error: "enabled: true or false" });
+        setVerdenEnabled(db, profileId, p.enabled);
+        return json(res, 200, { ok: true, enabled: verdenEnabled(db, profileId) });
       }
       /* The playlist behind her Topplista (store/chart.ts), as `pb profile --chart set` sets it. */
       if (route === "/api/review/topplista" && method === "PUT") {

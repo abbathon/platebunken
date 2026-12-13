@@ -352,5 +352,5 @@ test("/admin sets the playlist behind her Topplista (one of our own lists), and 
   assert.equal((await call(`/api/review/playlists?profile=${SIS}`)).json.topplista, "library://playlist/1960");
   assert.equal((await call(`/api/review/topplista?profile=${SIS}`, { method: "PUT", body: { uri: "qobuz://album/1" } })).status, 400);
   assert.equal((await call(`/api/review/topplista?profile=${KID}`, { method: "PUT", body: { uri: "library://playlist/1" } })).status, 409);
-  assert.deepEqual((await call(`/api/review/charts?profile=${SIS}`)).json, { lists: [], busy: false }, "no lists running in this test");
+  assert.deepEqual((await call(`/api/review/charts?profile=${SIS}`)).json, { lists: [], busy: false, worldMin: 10, verden: false }, "no lists running in this test");
 });

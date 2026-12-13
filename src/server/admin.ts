@@ -859,6 +859,7 @@ const ADMIN_HTML = `<!doctype html>
       <div id="pl-list"></div>
       <datalist id="pl-groups"></datalist>
       <div class="field-label" id="ch-h" hidden>Våre egne lister (Apple Music sine mest spilte, laget på nytt hver uke)</div>
+      <label class="check" id="vd-on-row" hidden><input type="checkbox" id="vd-on"> Verden rundt på veggen hennes (en dør ved Platebutikken, tasten V)</label>
       <div id="ch-list"></div>
       <div class="note-row">
         <input id="pl-q" type="search" maxlength="100" placeholder="Søk, f.eks. pop, MGP, Disney" aria-label="Søk etter en spilleliste i Qobuz">
@@ -3534,11 +3535,13 @@ const ADMIN_HTML = `<!doctype html>
     return d.getDate() + "." + (d.getMonth() + 1) + ".";
   }
   function loadCharts() {
-    return getJSON("/api/review/charts").then(function (out) {
+    return getJSON(plPath("/api/review/charts")).then(function (out) {
       var box = $("ch-list");
       box.textContent = "";
       var lists = (out && out.lists) || [];
       $("ch-h").hidden = !lists.length;
+      $("vd-on-row").hidden = !lists.length || out.verden === null || out.verden === undefined;
+      $("vd-on").checked = !!out.verden;
       lists.forEach(function (l) {
         var row = el("div", "mini week-row");
         var meta = el("div", "meta");
@@ -3546,7 +3549,14 @@ const ADMIN_HTML = `<!doctype html>
         var said = l.at ? l.found + " av " + l.songs + " sanger funnet i Qobuz, laget " + chDate(l.at)
           : l.error ? "Ikke laget ennå: " + l.error : out.busy ? "Lages nå …" : "Ikke laget ennå.";
         if (l.at && l.error) said += " (siste forsøk feilet: " + l.error + ")";
+        if (!l.at && l.firstAt && !l.error && !out.busy) said = "Lages første gang " + chDate(l.firstAt);
         meta.appendChild(el("div", "sub", said));
+        // Verden rundt (world.ts): what is left after her filter, and whether the globe shows it.
+        if (l.uri) {
+          meta.appendChild(el("div", "sub", l.records === null ? "Verden rundt: ikke lest ennå (leses når hun åpner rommet)."
+            : "Verden rundt: " + l.records + (l.records === 1 ? " plate" : " plater") + " etter filteret hennes – "
+              + (l.shown ? "vises." : "skjules (under " + out.worldMin + ").")));
+        }
         row.appendChild(meta);
         var btns = el("div", "week-btns");
         var mine = plNow.some(function (e) { return e.uri === l.uri; });
@@ -3568,21 +3578,39 @@ const ADMIN_HTML = `<!doctype html>
           });
           btns.appendChild(add); btns.appendChild(top);
         }
+        // One list, by hand; it keeps its day of the week (server chartLists.ts).
+        var one = button("btn", "Lag på nytt");
+        one.disabled = !!out.busy;
+        one.addEventListener("click", function () {
+          one.disabled = true; one.textContent = "Lages nå …";
+          post("/api/review/charts", { only: [l.cc] }).then(function () { toast(l.name + " lages nå. Det tar et halvt minutt.", { ms: 4000 }); })
+            .catch(function (e) { one.disabled = false; one.textContent = "Lag på nytt"; plStatus.textContent = sayError("Ikke startet. ", e.message); });
+        });
+        btns.appendChild(one);
         row.appendChild(btns);
         box.appendChild(row);
       });
       if (lists.length) {
-        var again = button("btn", out.busy ? "Lages nå …" : "Lag listene på nytt nå");
+        var again = button("btn", out.busy ? "Lages nå …" : "Lag listene som står for tur nå");
         again.disabled = !!out.busy;
         again.addEventListener("click", function () {
           again.disabled = true; again.textContent = "Lages nå …";
-          post("/api/review/charts", {}).then(function () { toast("Listene lages nå. Det tar noen minutter.", { ms: 4000 }); })
+          post("/api/review/charts", {}).then(function () { toast("Listene som står for tur lages nå.", { ms: 4000 }); })
             .catch(function (e) { plStatus.textContent = sayError("Ikke startet. ", e.message); });
         });
         box.appendChild(again);
       }
     }).catch(function () { $("ch-h").hidden = true; });
   }
+  $("vd-on").addEventListener("change", function () {
+    var box = $("vd-on");
+    box.disabled = true;
+    fetch(plPath("/api/review/verden"), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: box.checked }) })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); box.checked = o.enabled; toast(o.enabled ? "Verden rundt er på veggen hennes" : "Verden rundt er skjult", { ms: 3000 }); })
+      .catch(function (e) { box.checked = !box.checked; plStatus.textContent = sayError("Ikke lagret. ", e.message); })
+      .then(function () { box.disabled = false; });
+  });
   function plHit(h) {
     var row = el("div", "mini week-row");
     row.appendChild(art(h, "art"));
