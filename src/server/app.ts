@@ -33,7 +33,8 @@ import { listenHistory, playedOften } from "../store/history.ts";
 import { createLyrics } from "./lyrics.ts";
 import { announce, createSpeech, isVoiceName, noteLevel, speakerNumber, type ListedVoice, type SpeechVoice } from "./speech.ts";
 import { createPinGuard } from "./pinGuard.ts";
-import { currentNote, markHeard, recordSpoken, setNote, speechText } from "../store/note.ts";
+import { handleChat, isChatRoute, wakeFor } from "./chatRoutes.ts";
+import { deviceCookie } from "./device.ts";
 import { wireStats } from "./stats.ts";
 import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings, tracks as storedTracks } from "../store/crate.ts";
 import { SKIPPED } from "./latestWins.ts";
@@ -119,7 +120,7 @@ function surfaceOf(route: string): Surface | null {
   if (route.startsWith("/api/studio/")) return "child";
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || route.startsWith("/api/note") || route.startsWith("/api/spill")
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill")
     || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -195,6 +196,8 @@ export interface AppDeps {
   nrk?: NrkArt;
   /** Her room light (roomLight.ts). index.ts makes one and ticks Fest; the default never runs Fest. */
   light?: RoomLight;
+  /** Her chat's adults (telegram.ts). index.ts makes one when TELEGRAM_BOT_TOKEN is set; the default is off. */
+  telegram?: { configured: boolean; link(code: string): string | null };
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -428,6 +431,13 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, world, albums, cards, albumTracks,
         speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
         light, pin: (uri, from) => pinRecord(profile, uri, from),
+      })) return;
+
+      /* Her chat, and the parent's Meldinger (chatRoutes.ts). Her home only. */
+      if (await handleChat({
+        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, speech, voice: voiceOf(profileId),
+        telegram: deps.telegram ?? { configured: false, link: () => null },
+        incoming: (pid) => { wakeFor(db, pid); },
       })) return;
 
       /* ── health ──────────────────────────────────────────────────────
@@ -966,21 +976,6 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, stored);
       }
 
-      /* ── the parent's note on her wall, read aloud (store/note.ts, speech.ts) ── */
-      if (route === "/api/review/note" && method === "GET") {
-        return json(res, 200, { note: currentNote(db, profileId), speech: speech.configured });
-      }
-      if (route === "/api/review/note" && method === "POST") {
-        // A note is spoken in her room. The parent's login (above) is what lets it be written.
-        if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "this profile has no wall for notes" });
-        const p = await body(req);
-        try {
-          const note = setNote(db, profileId, { text: String(p.text ?? ""), from: p.from == null ? null : String(p.from) });
-          return json(res, 200, { ok: true, note });
-        } catch (e) {
-          return json(res, 400, { ok: false, error: (e as Error).message });
-        }
-      }
       /*
        * Her voice (speech.ts): Piper's voices as HA lists them, the standard one from `.env`, and
        * the one this profile reads in. Choosing makes no sound, so it takes no PIN; "Prøv" is
@@ -1148,32 +1143,6 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           return json(res, 400, { ok: false, error: (e as Error).message });
         }
       }
-      if (route === "/api/note" && method === "GET") {
-        const n = homeFor(profile) === "veggen" ? currentNote(db, profileId) : null;
-        return json(res, 200, n ? { id: n.id, text: n.text, from: n.from, heard: n.heardAt !== null } : null);
-      }
-      if (route === "/api/note/heard" && method === "POST") {
-        if (homeFor(profile) !== "veggen") return json(res, 200, { ok: false });
-        return json(res, 200, { ok: markHeard(db, profileId, String((await body(req)).id ?? "")) });
-      }
-      /**
-       * Les opp: Piper's audio through HA, played by MA as an announcement on her own speaker.
-       * Always a 200: the page shows her nothing either way, and the parent reads `spoken`.
-       */
-      if (route === "/api/note/speak" && method === "POST") {
-        if (homeFor(profile) !== "veggen") return json(res, 200, { ok: false });
-        const p = await body(req);
-        const n = currentNote(db, profileId);
-        if (!n || n.id !== String(p.id ?? "")) return json(res, 200, { ok: false });
-        const out = player();
-        const client = out ? await maOrNull() : null;
-        if (!client) return json(res, 200, { ok: false });
-        const url = await speech.audioUrl(speechText(n), voiceOf(profileId));
-        const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, ceiling()));
-        recordSpoken(db, profileId, n.id, ok);
-        return json(res, 200, { ok });
-      }
-
       /* ── the alarm on her wall (alarmRunner.ts) ──────────────────────────── */
       if (route === "/api/alarm" && method === "GET") {
         const p = alarmParent(db, profileId);
@@ -1574,7 +1543,10 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         // The existing kiosk's URL has no query, so for it this sets nothing.
         if (route === "/" || route === "/index.html") {
           const bind = bindingCookie(req.url);
-          if (bind) res.setHeader("set-cookie", bind);
+          // Her kiosk's device secret, for her chat (device.ts): only with the right secret in the URL.
+          const device = deviceCookie(db, req.url);
+          const cookies = [bind, device].filter((x): x is string => !!x);
+          if (cookies.length) res.setHeader("set-cookie", cookies);
           // Which home this kiosk gets (home.ts). The crate unless the bound profile is hers;
           // an unknown id gets the crate too, whose every call then answers 404 (sleepy).
           const id = requestedProfile(req, "child");

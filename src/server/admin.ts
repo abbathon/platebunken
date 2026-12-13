@@ -389,6 +389,34 @@ const ADMIN_HTML = `<!doctype html>
   .slot-key { color: var(--dim); font-size: 12.5px; margin: 10px 0 0; display: flex; gap: 14px; flex-wrap: wrap; }
   .slot-key i { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--acc); margin-right: 6px; }
 
+  /* ── Meldinger (chatRoutes.ts) ─────────────────────────────── */
+  .chat-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line);
+              border-radius: 12px; padding: 10px 12px; margin-bottom: 6px; }
+  .chat-row .grow { flex: 1 1 160px; min-width: 0; }
+  .chat-av { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 999px; color: #fff; font-weight: 800; font-size: 14px; flex: none; }
+  .chat-todo label { display: flex; gap: 12px; align-items: flex-start; flex: 1; cursor: pointer; }
+  .chat-todo label > span { display: grid; gap: 2px; min-width: 0; }
+  .chat-todo input { width: 22px; height: 22px; margin-top: 2px; accent-color: var(--yes); }
+  .chat-todo.done b { text-decoration: line-through; color: var(--dim); }
+  .chat-row.chat-th { display: block; }
+  .chat-th summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; min-width: 0; }
+  .chat-th summary::-webkit-details-marker { display: none; }
+  .chat-th .last { color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+  .chat-msgs { list-style: none; margin: 10px 0 4px; padding: 0; display: grid; gap: 8px; max-height: 60vh; overflow-y: auto; }
+  .chat-msgs li { display: grid; gap: 2px; max-width: 85%; }
+  .chat-msgs li span { padding: 8px 12px; border-radius: 12px; background: var(--raise); font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat-msgs li.her { justify-self: end; justify-items: end; }
+  .chat-msgs li.her span { background: #33302a; }
+  .chat-msgs small { color: var(--dim); font-size: 12px; }
+  .chat-link { flex-basis: 100%; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
+  .chat-link code { background: var(--bg); border: 1px dashed #3b342a; border-radius: 8px; padding: 10px; font-size: 13.5px; overflow-wrap: anywhere; }
+  .chat-pre input[type="text"] { flex: 1 1 100%; min-width: 0; min-height: 40px; font-size: 16px; }
+  .chat-switch label { display: flex; align-items: center; gap: 10px; font-weight: 620; font-size: 16px; }
+  .chat-switch input { width: 22px; height: 22px; accent-color: var(--yes); }
+  .chat-pre select { max-width: 130px; }
+  .chat-switch .note-row { align-items: center; }
+  #week-todos .chat-row { border-color: #5a4626; }
+
   /* ── Uke ─────────────────────────────────────────────────────── */
   .who { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 18px 0 0; }
   .who-name { font-size: 24px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
@@ -597,6 +625,7 @@ const ADMIN_HTML = `<!doctype html>
       <button class="tab" role="tab" id="tab-crate" data-tab="crate">Bunken<span class="n" id="tab-crate-count"></span></button>
       <button class="tab" role="tab" id="tab-stats" data-tab="stats">Tall</button>
       <button class="tab" role="tab" id="tab-today" data-tab="today" hidden>I dag</button>
+      <button class="tab" role="tab" id="tab-chat" data-tab="chat" hidden>Meldinger</button>
       <button class="tab" role="tab" id="tab-week" data-tab="week" hidden>Uka</button>
       <button class="tab" role="tab" id="tab-setup" data-tab="setup" hidden>Oppsett</button>
     </nav>
@@ -704,17 +733,12 @@ const ADMIN_HTML = `<!doctype html>
 <section id="view-today" role="tabpanel" aria-labelledby="tab-today" hidden>
   <form class="note" id="note-form" autocomplete="off">
     <div class="note-now" id="note-now" hidden></div>
-    <label for="note-text" id="note-label">Melding på veggen</label>
-    <textarea id="note-text" maxlength="200" rows="2" placeholder="Husk gymtøy! Middag kl. 17."></textarea>
+    <label for="note-text" id="note-label">Skriv til henne</label>
+    <textarea id="note-text" rows="3" placeholder="Husk gymtøy! Middag kl. 17."></textarea>
     <div class="note-row">
-      <input id="note-from" maxlength="30" placeholder="Fra (valgfritt): pappa" aria-label="Fra">
-      <span class="note-count" id="note-count">0/200</span>
+      <button class="btn yes" type="submit" id="note-send">Send fra Pappa</button>
     </div>
-    <div class="note-row">
-      <button class="btn yes" type="submit" id="note-send">Send til veggen</button>
-      <button class="btn" type="button" id="note-clear" hidden>Ta ned meldingen</button>
-    </div>
-    <p class="hint">Den leses høyt på høyttaleren hennes første gang hun vekker veggen, og forsvinner ved midnatt.</p>
+    <p class="hint">Kommer i tråden hennes med Pappa, og leses høyt på høyttaleren hennes første gang hun vekker veggen (07–19). Hele tråden står under Meldinger.</p>
     <p class="plan-status" id="note-status" role="status"></p>
   </form>
   <div class="note plan-card">
@@ -726,7 +750,35 @@ const ADMIN_HTML = `<!doctype html>
 
 </section>
 
+<section id="view-chat" role="tabpanel" aria-labelledby="tab-chat" hidden>
+  <div class="note chat-switch" id="chat-switch"></div>
+  <h2>Huskelapper fra henne</h2>
+  <div id="chat-todos"></div>
+  <h2>Samtaler</h2>
+  <div id="chat-threads"></div>
+  <p class="hint">Alle samtalene hennes står her. Hun vet det: skjermen hennes sier «Pappa kan se meldingene». Hun ser aldri om noen har lest det hun skrev.</p>
+  <h2>Kontakter</h2>
+  <div id="chat-contacts"></div>
+  <form class="note chat-add" id="chat-add" autocomplete="off">
+    <label for="chat-add-name">Legg til en voksen hun kan skrive til</label>
+    <div class="note-row"><input id="chat-add-name" maxlength="30" placeholder="Mamma, Bestemor …"><button class="btn yes" type="submit">Legg til</button></div>
+    <p class="hint">Du får en lenke som virker én gang i 10 minutter. Send den til den voksne selv. Først når lenken er brukt i Telegram, kommer kontakten på listen hennes.</p>
+  </form>
+  <p class="hint" id="chat-events"></p>
+  <p class="hint">Telegram krypterer ikke vanlige chatter ende til ende, og Telegram har teksten. Serveren har den til du sletter den.</p>
+  <h2>Ferdige meldinger hennes</h2>
+  <div id="chat-presets"></div>
+  <div class="note-row"><button class="btn" type="button" id="chat-preset-add">+ Ny ferdig melding</button><button class="btn yes" type="button" id="chat-preset-save" hidden>Lagre</button></div>
+  <p class="hint">«Be om»: meldingen kommer fram, og blir også en huskelapp til deg (her og i Uka) til du krysser av. Rekkefølgen er der hun finner dem. Det hun skriver selv, blir hurtigvalg hos henne; de hun gir stjerne, blir værende.</p>
+  <h2>Slett gamle meldinger</h2>
+  <div class="note chat-purge"><div class="note-row"><span>Slett meldinger eldre enn</span>
+    <select id="chat-purge-age"><option value="1">1 måned</option><option value="6">6 måneder</option><option value="12" selected>1 år</option><option value="24">2 år</option></select>
+    <button class="btn" type="button" id="chat-purge-go">Slett …</button></div>
+    <p class="hint" id="chat-purge-hint"></p></div>
+</section>
+
 <section id="view-week" role="tabpanel" aria-labelledby="tab-week" hidden>
+  <div id="week-todos"></div>
   <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
   <div id="week-body"><p class="empty">Laster…</p></div>
 
@@ -1052,13 +1104,13 @@ const ADMIN_HTML = `<!doctype html>
   function sayError(prefix, message) { var f = friendly(message); return prefix + f.msg; }
 
   /* ── tabs ─────────────────────────────────────────────────────── */
-  var TABS = ["queue", "search", "crate", "stats", "today", "week", "setup"];
+  var TABS = ["queue", "search", "crate", "stats", "today", "chat", "week", "setup"];
   /*
    * The page is about one kiosk at a time: his crate (the approval queue and everything that
    * feeds it) or an open-gate child's wall (her day, her week, her settings). The switcher in
    * the header picks it, it is remembered on this phone, and each kiosk remembers its own tab.
    */
-  var HIS_TABS = ["queue", "search", "crate", "stats", "setup"], HER_TABS = ["today", "week", "crate", "stats", "setup"];
+  var HIS_TABS = ["queue", "search", "crate", "stats", "setup"], HER_TABS = ["today", "chat", "week", "crate", "stats", "setup"];
   var TAB_KEY = "platebunken.admin.tab";
   var SCOPE_KEY = "pb.admin.scope";
   var current = null;
@@ -1066,7 +1118,7 @@ const ADMIN_HTML = `<!doctype html>
   var scope = null, defaultId = null;
   function herScope() { return !!scope && scope !== defaultId; }
   function scopeTabs() { return herScope() ? HER_TABS : HIS_TABS; }
-  var TITLE = { search: "søk", crate: "bunken", stats: "tall", today: "i dag", week: "uka", setup: "oppsett" };
+  var TITLE = { search: "søk", crate: "bunken", stats: "tall", today: "i dag", chat: "meldinger", week: "uka", setup: "oppsett" };
   /** han/hun, hans/hennes: the copy follows the kiosk. Only the default profile is "him". */
   function hn() { return herScope() ? "hun" : "han"; }
   function hns() { return herScope() ? "hennes" : "hans"; }
@@ -1100,6 +1152,7 @@ const ADMIN_HTML = `<!doctype html>
     window.scrollTo(0, scrollAt[(scope || "") + tab] || 0);
     if (tab === "stats") loadStats();
     if (tab === "setup") loadKset();
+    if (tab === "chat" && herScope()) { weekProfile = scope; loadChat(); }
     // Her voice and her shelves belong to her wall; his Oppsett is the kiosk card alone.
     if (!herScope()) { $("voice-box").hidden = true; $("shelf-box").hidden = true; $("light-box").hidden = true; $("alarm-box").hidden = true; }
     nowFollow();
@@ -3210,83 +3263,298 @@ const ADMIN_HTML = `<!doctype html>
   }
 
   /**
-   * The note on her wall today (plan §7b): one at a time, gone at midnight, read aloud on her
-   * player. The sender is remembered on this phone only. The status says whether she has heard
-   * it and whether the voice could read it, so a note that was never spoken is seen here.
+   * "Skriv til henne" on I dag: a message from Pappa into his thread with her (chatRoutes.ts),
+   * where the note used to be. Above it, the last thing he wrote and what became of it: read
+   * aloud or not, heard or not. The whole thread is under Meldinger.
    */
-  var noteText = $("note-text"), noteFrom = $("note-from"), noteStatus = $("note-status");
-  try { noteFrom.value = localStorage.getItem("pb.note.from") || ""; } catch (e) { /* storage blocked */ }
+  var noteText = $("note-text"), noteStatus = $("note-status"), noteNow = $("note-now");
   function hm(iso) { var d = new Date(iso); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
-  function countNote() { $("note-count").textContent = noteText.value.length + "/200"; }
-  noteText.addEventListener("input", countNote);
-  /*
-   * Today's note, as she sees it: the words large, who it is from, and three facts as chips:
-   * read aloud or not, heard or not, and whether reading aloud is on at all. The composer below
-   * replaces it; "Ta ned meldingen" takes it off her wall, with Angre for a slip.
-   */
-  var noteNow = $("note-now"), noteClear = $("note-clear"), noteShown = null;
-  try { noteText.value = sessionStorage.getItem("pb.note.draft") || ""; countNote(); } catch (e) { /* storage blocked */ }
+  try { noteText.value = sessionStorage.getItem("pb.note.draft") || ""; } catch (e) { /* storage blocked */ }
   noteText.addEventListener("input", function () { try { sessionStorage.setItem("pb.note.draft", noteText.value); } catch (e) { /* storage blocked */ } });
-  function paintNote(out) {
-    var n = out && out.note;
-    noteShown = n || null;
-    noteNow.hidden = !n;
-    noteClear.hidden = !n;
-    $("note-label").textContent = n ? "Bytt ut med en ny melding" : "Melding på veggen i dag";
-    noteStatus.textContent = "";
-    noteNow.textContent = "";
-    if (!n) return;
-    noteNow.appendChild(el("q", null, n.text));
-    if (n.from) noteNow.appendChild(el("div", "by", "Fra " + n.from));
+  function msgChips(m, speechOn) {
     var chips = el("div", "chips");
-    if (!out.speech) chips.appendChild(el("span", "chip", "Opplesing er av"));
-    else if (n.spoken) chips.appendChild(el("span", "chip " + (n.spoken.ok ? "ok" : "explicit"), n.spoken.ok ? "Lest opp kl. " + hm(n.spoken.at) : "Ikke lest opp (kl. " + hm(n.spoken.at) + ")"));
+    if (!speechOn) chips.appendChild(el("span", "chip", "Opplesing er av"));
+    else if (m.spoken) chips.appendChild(el("span", "chip " + (m.spoken.ok ? "ok" : "explicit"), m.spoken.ok ? "Lest opp kl. " + hm(m.spoken.at) : "Ikke lest opp (kl. " + hm(m.spoken.at) + ")"));
     else chips.appendChild(el("span", "chip wait", "Leses opp når hun vekker veggen"));
-    chips.appendChild(el("span", "chip " + (n.heardAt ? "ok" : "wait"), n.heardAt ? "Hørt kl. " + hm(n.heardAt) : "Ikke hørt ennå"));
-    noteNow.appendChild(chips);
+    chips.appendChild(el("span", "chip " + (m.heardAt ? "ok" : "wait"), m.heardAt ? "Hørt kl. " + hm(m.heardAt) : "Ikke hørt ennå"));
+    return chips;
+  }
+  function paintNote(out) {
+    var dad = (out.contacts || []).filter(function (c) { return c.parent; })[0];
+    var m = dad && dad.last && !dad.last.mine ? dad.last : null;
+    noteNow.hidden = !m;
+    noteNow.textContent = "";
+    if (!m) return;
+    noteNow.appendChild(el("q", null, m.text));
+    noteNow.appendChild(el("div", "by", "Sist fra Pappa, " + shortDate(m.at) + " kl. " + hm(m.at)));
+    noteNow.appendChild(msgChips(m, out.speech));
   }
   function loadNote() {
     if (!weekProfile) return;
-    getJSON("/api/review/note?profile=" + encodeURIComponent(weekProfile)).then(paintNote).catch(function () { noteStatus.textContent = ""; });
+    getJSON("/api/review/chat?profile=" + encodeURIComponent(weekProfile)).then(paintNote).catch(function () { noteStatus.textContent = ""; });
   }
-  /*
-   * NOTE_PIN (server pinGuard.ts): a real secret, unlike the gate PIN above. Asked for once and
-   * kept on this phone; asked for again only when the server says it is wrong.
-   */
-  // The old per-phone copy of the notes PIN, from before the login: never needed again.
-  try { localStorage.removeItem("pb.note.pin"); } catch (e) { /* storage blocked */ }
-  function sendNote(text, fromOverride, done) {
-    var from = fromOverride !== undefined ? (fromOverride || "") : noteFrom.value.trim();
-    if (fromOverride === undefined) { try { localStorage.setItem("pb.note.from", from); } catch (e) { /* storage blocked */ } }
-    noteStatus.textContent = text ? "Sender …" : "Tar ned …";
-    fetch("/api/review/note?profile=" + encodeURIComponent(weekProfile), {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: text, from: from || null }),
-    }).then(function (r) {
-      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }).then(function (out) {
-        if (!out.ok) { noteStatus.textContent = sayError("Ikke sendt. ", out.error); return; }
-        if (fromOverride === undefined && text) {
-          noteText.value = ""; countNote();
-          try { sessionStorage.removeItem("pb.note.draft"); } catch (e) { /* storage blocked */ }
-          toast("Sendt til veggen hennes.", { ms: 3000 });
-        }
-        loadNote();
-        if (done) done();
-      });
+  // The old per-phone copies, from before the login and before chat: never needed again.
+  try { localStorage.removeItem("pb.note.pin"); localStorage.removeItem("pb.note.from"); } catch (e) { /* storage blocked */ }
+  function sendToHer(text, done) {
+    noteStatus.textContent = "Sender …";
+    post("/api/review/chat/send?profile=" + encodeURIComponent(weekProfile), { text: text }).then(function () {
+      noteStatus.textContent = "";
+      if (done) done();
+      loadNote();
+      if (current === "chat") loadChat();
     }).catch(function (e) { noteStatus.textContent = sayError("Ikke sendt. ", e.message); });
   }
   $("note-form").addEventListener("submit", function (e) {
     e.preventDefault();
-    if (weekProfile && noteText.value.trim()) sendNote(noteText.value);
-  });
-  noteClear.addEventListener("click", function () {
-    if (!weekProfile || !noteShown) return;
-    var was = noteShown;
-    sendNote("", was.from || "", function () {
-      toast("Tatt ned fra veggen: «" + was.text + "»", {
-        action: "Angre", ms: 7000, onAction: function () { sendNote(was.text, was.from || ""); }
-      });
+    if (!weekProfile || !noteText.value.trim()) return;
+    sendToHer(noteText.value, function () {
+      noteText.value = "";
+      try { sessionStorage.removeItem("pb.note.draft"); } catch (e2) { /* storage blocked */ }
+      toast("Sendt til henne.", { ms: 3000 });
     });
+  });
+
+  /*
+   * Meldinger (chatRoutes.ts): the switch, her requests, every thread, who is on her list, her
+   * ready-made messages, and the purge. Built with createElement and textContent like the rest
+   * of this page: her words and the adults' are never markup.
+   */
+  var chatData = null, chatPresetsDraft = null;
+  function chatPath(path) { return path + (path.indexOf("?") < 0 ? "?" : "&") + "profile=" + encodeURIComponent(weekProfile); }
+  function contactById(id) { return ((chatData && chatData.contacts) || []).filter(function (c) { return c.id === id; })[0] || null; }
+  function avatar(c) {
+    var a = el("span", "chat-av", c ? c.label.slice(0, 1) : "?");
+    a.style.background = c ? c.colour : "#666";
+    return a;
+  }
+  function loadChat() {
+    if (!weekProfile) return Promise.resolve();
+    return getJSON(chatPath("/api/review/chat")).then(function (d) {
+      chatData = d;
+      chatPresetsDraft = null;
+      paintChat();
+      paintWeekTodos();
+    }).catch(function (e) { $("chat-threads").textContent = ""; $("chat-threads").appendChild(el("p", "empty", "Kunne ikke hente meldingene: " + e.message)); });
+  }
+  function paintChat() {
+    var d = chatData;
+    var sw = $("chat-switch");
+    sw.textContent = "";
+    var row = el("div", "note-row");
+    var lab = el("label", "check");
+    var box = el("input"); box.type = "checkbox"; box.checked = !!d.enabled;
+    lab.appendChild(box); lab.appendChild(document.createTextNode(" Chat på veggen hennes"));
+    box.addEventListener("change", function () {
+      fetch(chatPath("/api/review/chat/enabled"), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: box.checked }) })
+        .then(function () { loadChat(); });
+    });
+    row.appendChild(lab);
+    sw.appendChild(row);
+    var why = d.enabled && !d.device
+      ? "Skrudd på, men kiosken har ingen enhetsnøkkel ennå, så veggen viser bare det du skriver (som lappen før). Kjør «pb chat device <profil>» og legg nøkkelen i kioskens host_vars."
+      : d.enabled ? "På. Hun kan skrive til alle på listen sin, og de kan svare."
+      : "Av. Veggen viser bare det Pappa skriver, som lappen før.";
+    sw.appendChild(el("p", "hint", why + (d.telegram ? "" : " Telegram-boten er ikke satt opp (TELEGRAM_BOT_TOKEN), så bare du kan svare, herfra.")));
+
+    var todosEl = $("chat-todos");
+    todosEl.textContent = "";
+    var open = (d.todos || []).filter(function (t) { return !t.doneAt; });
+    var done = (d.todos || []).filter(function (t) { return t.doneAt; }).slice(0, 5);
+    if (!open.length && !done.length) todosEl.appendChild(el("p", "hint", "Ingen ennå. Når hun trykker en «Be om»-melding, kommer den hit."));
+    open.concat(done).forEach(function (t) { todosEl.appendChild(todoRow(t)); });
+
+    var th = $("chat-threads");
+    th.textContent = "";
+    (d.contacts || []).forEach(function (c) {
+      var det = el("details", "chat-row chat-th");
+      var sum = el("summary");
+      sum.appendChild(avatar(c));
+      sum.appendChild(el("b", null, c.label));
+      sum.appendChild(el("span", "last", c.last ? (c.last.mine ? "Hun: " : "") + c.last.text : "Ingen meldinger ennå"));
+      if (c.last) sum.appendChild(el("span", "dim num", shortDate(c.last.at)));
+      det.appendChild(sum);
+      var list = el("ol", "chat-msgs");
+      det.appendChild(list);
+      det.addEventListener("toggle", function () {
+        if (!det.open || list.childNodes.length) return;
+        getJSON(chatPath("/api/review/chat/thread?contact=" + encodeURIComponent(c.id))).then(function (out) {
+          (out.messages || []).forEach(function (m) {
+            var li = el("li", m.mine ? "her" : "them");
+            li.appendChild(el("span", null, m.text));
+            var bits = [shortDate(m.at) + " " + hm(m.at)];
+            if (m.mine) bits.push(m.deliveredAt ? "levert" : m.gaveUpAt ? "ikke levert" : c.telegram ? "ikke levert ennå" : "bare her");
+            else bits.push(m.heardAt ? "hørt" : "ikke hørt ennå");
+            if (m.via === "note") bits.push("fra lappen");
+            li.appendChild(el("small", null, bits.join(" · ")));
+            list.appendChild(li);
+          });
+          list.scrollTop = list.scrollHeight;
+        });
+      });
+      th.appendChild(det);
+    });
+
+    var cs = $("chat-contacts");
+    cs.textContent = "";
+    (d.contacts || []).forEach(function (c) {
+      var r = el("div", "chat-row");
+      r.appendChild(avatar(c));
+      r.appendChild(el("b", "grow", c.label + (c.parent ? " (deg)" : "")));
+      r.appendChild(el("span", "chip " + (c.telegram ? "ok" : c.live ? "wait" : "flag"), c.telegram ? "Telegram koblet" : c.live ? "Bare fra /admin" : "Venter på lenken"));
+      var colour = el("input"); colour.type = "color"; colour.value = c.colour; colour.setAttribute("aria-label", "Farge");
+      colour.addEventListener("change", function () {
+        fetch(chatPath("/api/review/chat/contacts"), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: c.id, colour: colour.value }) }).then(function () { loadChat(); });
+      });
+      r.appendChild(colour);
+      if (c.telegram) {
+        var unlink = button("btn", "Koble fra");
+        unlink.addEventListener("click", function () {
+          if (unlink.className.indexOf("armed") < 0) { unlink.className = "btn armed"; unlink.textContent = "Koble fra Telegram?"; return; }
+          post(chatPath("/api/review/chat/contacts/unlink"), { id: c.id }).then(function () { toast(c.label + " er koblet fra. Lag en ny lenke for å koble til igjen.", { ms: 5000 }); loadChat(); });
+        });
+        r.appendChild(unlink);
+      }
+      if (!c.telegram) {
+        var link = button("btn", "Lenke");
+        link.addEventListener("click", function () {
+          post(chatPath("/api/review/chat/enrol"), { id: c.id }).then(function (out) { showLink(r, out); }).catch(function (e) { toast(sayError("", e.message), { bad: true }); });
+        });
+        r.appendChild(link);
+      }
+      if (!c.parent) {
+        var rm = button("btn", "Fjern");
+        rm.addEventListener("click", function () {
+          if (rm.className.indexOf("armed") < 0) { rm.className = "btn armed"; rm.textContent = "Fjern " + c.label + "?"; return; }
+          post(chatPath("/api/review/chat/contacts/remove"), { id: c.id }).then(function () { toast(c.label + " er fjernet fra listen hennes.", { ms: 4000 }); loadChat(); });
+        });
+        r.appendChild(rm);
+      }
+      cs.appendChild(r);
+    });
+    var ev = d.events || {};
+    var miss = (d.notNotified || []).map(function (e) { return (e.kind === "added" ? "ny kontakt " : e.kind === "linked" ? "koblet til " : "koblet fra ") + e.detail + " (" + shortDate(e.at) + ")"; });
+    $("chat-events").textContent = (miss.length ? "Ikke varslet på Telegram ennå: " + miss.join(", ") + ". " : "") + "Siste 7 dager: " + (ev.stranger || 0) + " ukjente avvist (de fikk ikke svar), " + (ev.not_text || 0) + " ikke-tekst stoppet. Du får beskjed på Telegram om hver ny kontakt og hver ukjent, når din egen Telegram er koblet.";
+    paintPresets();
+    var ph = $("chat-purge-hint");
+    ph.textContent = d.oldest ? "Eldste melding nå: " + new Date(d.oldest).toLocaleDateString("nb", { day: "numeric", month: "long", year: "numeric" }) + ". Slettingen gjelder alle samtalene hennes, her og på veggen. Gamle sikkerhetskopier beholder sine." : "Ingen meldinger å slette.";
+  }
+  function showLink(row, out) {
+    var old = row.querySelector(".chat-link");
+    if (old) old.parentNode.removeChild(old);
+    var box = el("div", "chat-link");
+    var code = el("code", null, out.link || ("/start " + out.code));
+    var copy = button("btn", "Kopier");
+    copy.addEventListener("click", function () {
+      try { navigator.clipboard.writeText(out.link || ("/start " + out.code)); toast("Kopiert.", { ms: 2000 }); } catch (e) { /* select it by hand */ }
+    });
+    box.appendChild(code); box.appendChild(copy);
+    box.appendChild(el("small", "hint", out.link ? "Virker én gang, til kl. " + hm(out.expiresAt) + ". Send den selv." : "Telegram-boten er ikke satt opp ennå: koden virker når den er det (til kl. " + hm(out.expiresAt) + "), skriv «/start <kode>» til boten."));
+    row.appendChild(box);
+  }
+  $("chat-add").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var name = $("chat-add-name");
+    if (!weekProfile || !name.value.trim()) return;
+    post(chatPath("/api/review/chat/contacts"), { label: name.value }).then(function (out) {
+      name.value = "";
+      loadChat().then(function () {
+        var rows = $("chat-contacts").querySelectorAll(".chat-row");
+        if (rows.length) showLink(rows[rows.length - 1], out);
+      });
+    }).catch(function (err) { toast(sayError("Ikke lagt til. ", err.message), { bad: true }); });
+  });
+  function todoRow(t) {
+    var r = el("div", "chat-row chat-todo" + (t.doneAt ? " done" : ""));
+    var lab = el("label");
+    var box = el("input"); box.type = "checkbox"; box.checked = !!t.doneAt;
+    var txt = el("span");
+    txt.appendChild(el("b", null, t.text));
+    var c = contactById(t.contactId);
+    txt.appendChild(el("small", "hint", (c ? "Til " + c.label + ", " : "") + shortDate(t.createdAt) + " kl. " + hm(t.createdAt)));
+    lab.appendChild(box); lab.appendChild(txt);
+    r.appendChild(lab);
+    box.addEventListener("change", function () {
+      post(chatPath("/api/review/chat/todo"), { id: t.id, done: box.checked }).then(function () { loadChat(); });
+    });
+    return r;
+  }
+  /** The open ones at the top of Uka too (owner: "shows as an open item in /admin → Uke"). */
+  function paintWeekTodos() {
+    var w = $("week-todos");
+    w.textContent = "";
+    var open = ((chatData && chatData.todos) || []).filter(function (t) { return !t.doneAt; });
+    if (!open.length) return;
+    w.appendChild(el("h2", null, "Huskelapper fra henne"));
+    open.forEach(function (t) { w.appendChild(todoRow(t)); });
+  }
+  var GROUP_NAMES = { be: "Be om", praktisk: "Praktisk", musikk: "Musikk" };
+  function paintPresets() {
+    var list = chatPresetsDraft || chatData.presets.map(function (p) { return { id: p.id, group: p.group, text: p.text, request: p.request, music: p.music, contactId: p.contactId }; });
+    chatPresetsDraft = list;
+    var box = $("chat-presets");
+    box.textContent = "";
+    list.forEach(function (p, i) {
+      var r = el("div", "chat-row chat-pre");
+      var up = button("btn", "↑"); up.disabled = i === 0; up.setAttribute("aria-label", "Flytt opp");
+      up.addEventListener("click", function () { list.splice(i - 1, 0, list.splice(i, 1)[0]); dirty(); });
+      var txt = el("input"); txt.type = "text"; txt.maxLength = 200; txt.value = p.text; txt.setAttribute("aria-label", "Tekst");
+      txt.addEventListener("input", function () { p.text = txt.value; $("chat-preset-save").hidden = false; });
+      var grp = el("select");
+      ["be", "praktisk", "musikk"].forEach(function (g) { var o = el("option", null, GROUP_NAMES[g]); o.value = g; o.selected = p.group === g; grp.appendChild(o); });
+      grp.addEventListener("change", function () { p.group = grp.value; dirty(); });
+      var forSel = el("select");
+      var all = el("option", null, "Til alle"); all.value = ""; forSel.appendChild(all);
+      (chatData.contacts || []).forEach(function (c) { var o = el("option", null, "Bare " + c.label); o.value = c.id; o.selected = p.contactId === c.id; forSel.appendChild(o); });
+      forSel.addEventListener("change", function () { p.contactId = forSel.value || null; dirty(); });
+      var req = el("label", "check");
+      var rb = el("input"); rb.type = "checkbox"; rb.checked = !!p.request;
+      rb.addEventListener("change", function () { p.request = rb.checked; dirty(); });
+      req.appendChild(rb); req.appendChild(document.createTextNode(" Be om"));
+      var mus = el("label", "check");
+      var mb = el("input"); mb.type = "checkbox"; mb.checked = !!p.music;
+      mb.addEventListener("change", function () { p.music = mb.checked; dirty(); });
+      mus.appendChild(mb); mus.appendChild(document.createTextNode(" + platen som spiller"));
+      var rm = button("btn", "Fjern");
+      rm.addEventListener("click", function () { list.splice(i, 1); dirty(); });
+      [up, txt, grp, forSel, req, mus, rm].forEach(function (n) { r.appendChild(n); });
+      box.appendChild(r);
+    });
+  }
+  function dirty() { $("chat-preset-save").hidden = false; paintPresets(); }
+  $("chat-preset-add").addEventListener("click", function () {
+    if (!chatPresetsDraft) return;
+    chatPresetsDraft.push({ group: "praktisk", text: "", request: false, music: false, contactId: null });
+    dirty();
+    var inputs = $("chat-presets").querySelectorAll("input[type=text]");
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  });
+  $("chat-preset-save").addEventListener("click", function () {
+    fetch(chatPath("/api/review/chat/presets"), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ presets: chatPresetsDraft }) })
+      .then(function (r) { return r.json(); })
+      .then(function (out) {
+        if (!out.ok) { toast(sayError("Ikke lagret. ", out.error), { bad: true }); return; }
+        $("chat-preset-save").hidden = true;
+        toast("Lagret. Veggen hennes har dem om et minutt.", { ms: 3000 });
+        loadChat();
+      });
+  });
+  /** Two steps, like every button here that cannot be undone. */
+  var purgeGo = $("chat-purge-go");
+  purgeGo.addEventListener("click", function () {
+    var months = Number($("chat-purge-age").value);
+    var d = new Date(); d.setMonth(d.getMonth() - months);
+    var iso = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+    if (purgeGo.className.indexOf("armed") < 0) {
+      purgeGo.className = "btn armed";
+      purgeGo.textContent = "Slett alt før " + d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear() + "? Trykk igjen";
+      setTimeout(function () { purgeGo.className = "btn"; purgeGo.textContent = "Slett …"; }, 8000);
+      return;
+    }
+    purgeGo.className = "btn"; purgeGo.textContent = "Slett …";
+    post(chatPath("/api/review/chat/purge"), { before: iso, confirm: true }).then(function (out) {
+      toast(out.deleted + " meldinger slettet.", { ms: 4000 });
+      loadChat();
+    }).catch(function (e) { toast(sayError("Ikke slettet. ", e.message), { bad: true }); });
   });
 
   /*
@@ -3843,6 +4111,7 @@ const ADMIN_HTML = `<!doctype html>
   function loadWeek() {
     if (!weekProfile) return;
     loadNote();
+    loadChat();
     loadPlan();
     loadVoice();
     loadAlarm();

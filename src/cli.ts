@@ -47,6 +47,8 @@ import { starterCommand } from "./store/onboarding.ts";
 import { chartCommand } from "./store/chart.ts";
 import { playlistCommand } from "./store/playlists.ts";
 import { blockCommand } from "./store/blocks.ts";
+import { chatCommand } from "./store/chat.ts";
+import { clearDeviceSecret, newDeviceSecret } from "./server/device.ts";
 import type { Album } from "./ma/types.ts";
 import { seedCrate, type SeedSource } from "./store/seed.ts";
 import { curate } from "./curate/worker.ts";
@@ -101,6 +103,12 @@ const USAGE = `platebunken maintenance
                              read the school's ukeplan and show what was found; with
                              --write, keep it for that profile's wall (or upload it at
                              /admin → Uke, which does the same)
+  pb chat purge --before <YYYY-MM-DD> [--profile <id>]
+                             delete her chat messages older than that date (all
+                             profiles without --profile); old backups keep theirs
+  pb chat device <profile> [--clear]
+                             a new device secret for her kiosk (printed once; only its
+                             hash is kept), for kiosk_device_secret in its host_vars
 
 Without --write, curate and seed do every lookup and change nothing.
 The store is ${config.databasePath} (DATABASE_PATH).
@@ -407,6 +415,30 @@ async function cmdBlock(verb: "block" | "unblock"): Promise<void> {
   console.log(out.message);
 }
 
+/**
+ * Her chat (store/chat.ts): `pb chat purge --before <date> [--profile <id>]`, and
+ * `pb chat device <profile>`, which makes the kiosk's device secret (server/device.ts), prints it
+ * once for its gitignored host_vars, and keeps only its hash. `--clear` takes it away.
+ */
+function cmdChat(): void {
+  const db = openStore(config.databasePath);
+  if (argv[1] === "device") {
+    const id = argv[2];
+    const p = id ? getProfile(db, id) : null;
+    if (!p || !p.text) { db.close(); die("pb chat device needs a profile with text (her wall). See pb profiles."); }
+    if (argv.includes("--clear")) { clearDeviceSecret(db, id!); db.close(); console.log(`${id}: device secret cleared; her chat is off until a new one is set.`); return; }
+    const secret = newDeviceSecret(db, id!);
+    db.close();
+    console.log(`${id}: a new device secret. Put it in the kiosk's gitignored host_vars as kiosk_device_secret, then run the kiosk role:`);
+    console.log(secret);
+    return;
+  }
+  const out = chatCommand(db, argv.slice(1));
+  db.close();
+  if (!out.ok) die(out.message);
+  console.log(out.message);
+}
+
 /** The server's own Music Assistant check (maContract.ts), on demand. */
 async function cmdMaCheck(): Promise<void> {
   const db = openStore(config.databasePath);
@@ -445,6 +477,9 @@ switch (verb) {
     break;
   case "ukeplan":
     await cmdUkeplan();
+    break;
+  case "chat":
+    cmdChat();
     break;
   case "--help":
   case "-h":

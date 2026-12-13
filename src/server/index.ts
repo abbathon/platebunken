@@ -13,6 +13,8 @@
  * is built, by Vite, because a browser cannot do the same.)
  */
 import { createChartLists } from "./chartLists.ts";
+import { createTelegram } from "./telegram.ts";
+import { wakeFor } from "./chatRoutes.ts";
 import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
 import { createSleepRunner, maSleepRoom, SLEEP_TICK_MS } from "./sleepRunner.ts";
 import { createSpeech } from "./speech.ts";
@@ -111,8 +113,11 @@ const light = createRoomLight(db, haLights, {
 });
 /** Our own chart playlists (chartLists.ts): Apple's Top Songs per country, made in MA weekly. */
 const charts = createChartLists(db, { ma: async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } } });
+/** Her chat's adults (telegram.ts): off without TELEGRAM_BOT_TOKEN. A message may wake her screen (chatRoutes.ts). */
+const telegram = createTelegram({ db, token: config.telegramToken, onIncoming: (pid) => { wakeFor(db, pid); } });
+telegram.start();
 const server = createServer(createApp(db, {
-  alarm, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract,
+  alarm, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract, telegram,
 }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 /**
@@ -468,6 +473,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
     closing = true;
     console.log(`\n${sig} — closing`);
     ha?.close();
+    telegram.stop();
     server.close(() => {
       closeMa();
       db.close();

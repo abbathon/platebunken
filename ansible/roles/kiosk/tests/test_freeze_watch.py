@@ -35,6 +35,7 @@ def load(port, tmp, extra_sites=0):
         "inventory_hostname | lower": "kiosk-2",
         "kiosk_url": "http://server.example/?profile=child_b",
         "kiosk_url | to_json": '"http://server.example/?profile=child_b"',
+        "kiosk_launch_url | default(kiosk_url) | to_json": '"http://server.example/?profile=child_b"',
     }
     src = TEMPLATE.read_text()
     src, n = re.subn(r"\{% if [^%]*%\}.*?\{% else %\}\n(.*?)\{% endif %\}\n", r"\1", src, flags=re.S)

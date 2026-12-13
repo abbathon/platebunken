@@ -5,6 +5,41 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.47] — 2026-12-13
+
+### Added
+- **Chat on her wall** (docs/plans/2026-12-12-kiosk-chat.md). Her contacts are a list only the
+  parent changes; the database refuses any message to or from anyone not live on it (schema v11
+  triggers), and never gives his crate a list at all. On her wall: the top-bar chip "Meldinger"
+  (M), a new message dropping from it as a speech bubble with "Les opp" and "Svar", and a drawer at
+  the side with her contacts, the whole thread, her presets as big buttons (requests, practical,
+  "Hør på denne plata!" with the playing record), "Det jeg har skrevet" (her five newest texts and
+  every starred one), a text field with no cap she meets, and "Pappa kan se meldingene". No ticks,
+  counts, "seen" or "typing". The page asks every 5 s, also while hidden.
+- **/admin → Meldinger:** the switch, her requests as to-dos (also at the top of Uka) to tick off,
+  every thread with "hørt", "lest opp", "levert" and "ikke levert", contacts with a one-time
+  Telegram join link (10 minutes; a newer link voids the older, a linked contact takes none until
+  "Koble fra"), her presets with "Be om", and "Slett meldinger eldre enn …" (two steps).
+- **Telegram for the adults** (server/telegram.ts): one bot, long-polled (no webhook, no open port),
+  `offset` kept in the store. Strangers get silence and are counted; the parent gets at most one
+  summary an hour, and is told of every new, linked or unlinked contact. A message or notice
+  Telegram keeps refusing is given up after five tries (kept in the store) and never holds up the
+  rest or the poll. Text only: anything else gets "Bare tekst når fram". Off without
+  `TELEGRAM_BOT_TOKEN`.
+- **The kiosk's device secret** (server/device.ts): `pb chat device <profile>` prints one; the
+  kiosk role adds it to the launch URL (`kiosk_device_secret` in host_vars), and the server answers
+  with an HttpOnly cookie that her chat needs. Without it her wall stays in note mode.
+- `pb chat purge --before <date> [--profile <id>]`. Messages are kept until the parent purges.
+- A message may wake her screen (the kiosk's `wake`) from 07 to 19 when chat is on; at night it waits.
+
+### Changed
+- **The note became chat.** /admin → I dag's box now writes a message from Pappa into his thread
+  with her, read aloud and marked "hørt" as before. The old note is moved into that thread once;
+  `/api/note*` and `/api/review/note` are gone. With chat off (the default), or on any device
+  without her kiosk's cookie, her wall shows only today's messages from Pappa, read aloud 07–19,
+  the way it showed the note. A note written by an older build is moved on the next start.
+- Sleep is no longer on M: it stays on its dock button.
+
 ## [0.9.46] — 2026-12-13
 
 ### Added

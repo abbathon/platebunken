@@ -23,6 +23,8 @@
     - "{{ kiosk_home }}/.config/xfce4/xfconf/xfce-perchannel-xml"
 
 - name: The launcher
+  # It carries her chat's device secret (kiosk_device_secret) in the URL: never shown in --diff.
+  diff: false
   ansible.builtin.template:
     src: kiosk.sh.j2
     dest: "{{ kiosk_home }}/.local/bin/platebunken-kiosk.sh"
@@ -100,6 +102,8 @@
   # On every kiosk, with or without the debug port (kiosk_debug_port). It was removed with the
   # port, but it is also what carries out /admin's commands, wakes the screen for the alarm and
   # logs a logged-out laptop back in. Without the port it skips only the page probe.
+  # Carries the launch URL, and with it the device secret: never shown in --diff.
+  diff: false
   ansible.builtin.template:
     src: platebunken-freeze-watch.py.j2
     dest: /usr/local/bin/platebunken-freeze-watch.py

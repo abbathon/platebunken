@@ -16,6 +16,10 @@ squeezelite_player_name: platebunken-kiosk-2     # must differ from every other 
 # korarti=1 puts the "Syng med" door to Kor Arti' on her wall; leave it out for no door. The
 # door only leads somewhere if kiosk_extra_urls (below) lets the kiosk go there.
 kiosk_url: "https://platebunken.example/?profile=<profile id>&korarti=1"
+# Her chat's device secret: `docker compose exec platebunken pb chat device <profile id>` prints
+# it once. The role adds `&device=<secret>` to the URL Chromium opens; the server then sets an
+# HttpOnly cookie her chat needs. Never commit it; this file's real copy is gitignored.
+kiosk_device_secret: ""
 
 # This laptop has a keyboard she can reach, so DevTools must not be reachable from it: true
 # sets Chromium's DeveloperToolsAvailability to 2 and turns the debug port OFF on this kiosk,

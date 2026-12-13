@@ -28,6 +28,8 @@ export interface QueuedCommand {
   command: KioskCommand;
   queuedAt: number;
   takenAt: number | null;
+  /** How long it waits for the kiosk; COMMAND_TTL_MS unless the caller says shorter (a chat's wake). */
+  ttlMs?: number;
 }
 
 const queued = new Map<string, QueuedCommand>();
@@ -36,8 +38,8 @@ let seq = 0;
 export const isKioskName = (s: unknown): s is string => typeof s === "string" && /^[a-z0-9][a-z0-9-]{0,31}$/.test(s);
 export const isKioskCommand = (s: unknown): s is KioskCommand => typeof s === "string" && (KIOSK_COMMANDS as readonly string[]).includes(s);
 
-export function queueCommand(kiosk: string, command: KioskCommand, now = Date.now()): QueuedCommand {
-  const c: QueuedCommand = { id: `${now.toString(36)}-${(++seq).toString(36)}`, command, queuedAt: now, takenAt: null };
+export function queueCommand(kiosk: string, command: KioskCommand, now = Date.now(), ttlMs = COMMAND_TTL_MS): QueuedCommand {
+  const c: QueuedCommand = { id: `${now.toString(36)}-${(++seq).toString(36)}`, command, queuedAt: now, takenAt: null, ttlMs };
   queued.set(kiosk, c);
   return c;
 }
@@ -45,7 +47,7 @@ export function queueCommand(kiosk: string, command: KioskCommand, now = Date.no
 /** For the kiosk: the command waiting for it, once. Null when there is none or it expired. */
 export function takeCommand(kiosk: string, now = Date.now()): { id: string; command: KioskCommand } | null {
   const c = queued.get(kiosk);
-  if (!c || c.takenAt !== null || now - c.queuedAt > COMMAND_TTL_MS) return null;
+  if (!c || c.takenAt !== null || now - c.queuedAt > (c.ttlMs ?? COMMAND_TTL_MS)) return null;
   c.takenAt = now;
   return { id: c.id, command: c.command };
 }
@@ -54,7 +56,7 @@ export function takeCommand(kiosk: string, now = Date.now()): { id: string; comm
 export function commandState(kiosk: string, now = Date.now()): (QueuedCommand & { state: "waiting" | "taken" | "expired" }) | null {
   const c = queued.get(kiosk);
   if (!c) return null;
-  const state = c.takenAt !== null ? "taken" : now - c.queuedAt > COMMAND_TTL_MS ? "expired" : "waiting";
+  const state = c.takenAt !== null ? "taken" : now - c.queuedAt > (c.ttlMs ?? COMMAND_TTL_MS) ? "expired" : "waiting";
   return { ...c, state };
 }
 

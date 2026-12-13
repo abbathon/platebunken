@@ -2,7 +2,7 @@
  * Veggen's pure parts: the evening light, the words under a title, and the shelf filter in the
  * search palette. No DOM here, so node:test can hold them still (logic.test.ts).
  */
-import type { Card, CardAlbum, Found, ChartItem, PlaylistRow, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, Note, RecordKind } from "./api.ts";
+import type { Card, CardAlbum, Found, ChartItem, PlaylistRow, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, RecordKind } from "./api.ts";
 import { IDLE } from "./api.ts";
 
 /**
@@ -623,7 +623,7 @@ export function lyricPair(lines: readonly { t: number | null; text: string }[], 
  * its morning scene), and a note must never be read to a sleeping child because the clock
  * passed seven.
  */
-export function shouldAutoRead(note: Note | null, lastReadId: string | null, now: Date, busy: boolean): boolean {
+export function shouldAutoRead(note: { id: string; heard: boolean } | null, lastReadId: string | null, now: Date, busy: boolean): boolean {
   if (!note || note.heard || note.id === lastReadId || busy) return false;
   const h = now.getHours();
   return h >= EVENING_UNTIL && h < EVENING_FROM;
