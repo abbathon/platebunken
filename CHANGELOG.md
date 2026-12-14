@@ -5,6 +5,18 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.52] — 2026-12-14
+
+### Added
+- **Rewind, forward and a scrubber in his video player.** Back and forward jump 10 seconds; the
+  scrubber is dragged or tapped to any point, and while he drags, the frame nearest that moment
+  shows above his finger. The controls show when he touches the screen or pauses and fade a few
+  seconds into playing; the first tap while they are hidden only shows them.
+
+### Changed
+- In the video player, left and right on the keyboard jump back and forward (as on YouTube);
+  volume is on + and −.
+
 ## [0.9.51] — 2026-12-14
 
 ### Fixed
