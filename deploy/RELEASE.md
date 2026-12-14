@@ -6,6 +6,15 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.52
+
+Tagged 2026-12-14. The owner asked for it (2026-12-14). His video player: rewind, forward, scrubber.
+
+- **Routine: yes.** Page only: no schema migration, no compose change, no `.env` keys, no new
+  outbound traffic.
+- **After deploy:** a video on kiosk-1 (with videos switched on) shows the controls on a tap.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.51`, `docker compose up -d`.
+
 ## v0.9.51
 
 Tagged 2026-12-14. The owner asked for it (2026-12-14). /admin only: followed playlists shown first.

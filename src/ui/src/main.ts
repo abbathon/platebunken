@@ -24,7 +24,7 @@ import {
 import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
-import { createPlayer, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
+import { JUMP_SEC, createPlayer, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
 const ICON = {
@@ -1879,18 +1879,22 @@ function onKey(e: KeyboardEvent): void {
    */
   if (state.view.name === "admin") { handleAdminKey(e); return; }
 
-  // The video player: Space and Enter pause (or, at the end, choose); left and right are volume
-  // while it plays, as on the record, and walk the choices at the end; Esc goes back.
+  // The video player: Space and Enter pause (or, at the end, choose); left and right jump back and
+  // forward while it plays, and walk the choices at the end; Esc goes back.
   if (state.view.name === "video" && player) {
     const p = player;
     if (e.key === "Escape" || e.key === "Backspace") { e.preventDefault(); closeVideo(); return; }
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) p.activate(); return; }
+    // Left and right jump back and forward, the way every video player does; + and - are volume
+    // (below). At the end they walk the choices.
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       e.preventDefault();
       const d = e.key === "ArrowRight" ? 1 : -1;
-      if (p.ended) p.move(d); else setVolume(d);
+      if (p.ended) p.move(d); else p.seek(d * JUMP_SEC);
       return;
     }
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); p.wake(); return; }
+    p.wake();
   }
 
   const where = state.view.name;

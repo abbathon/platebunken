@@ -1488,3 +1488,36 @@ body[data-vis] .np__art .cover {
 .vend__icon svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 .vend__btn[data-focus="1"] { transform: translateY(-8px) scale(1.04); box-shadow: 0 0 0 6px var(--glow), 0 30px 60px -16px rgb(0 0 0 / 0.95); }
 .vend__btn:active { transform: scale(0.97); }
+
+/* The player's controls: back, play/pause, forward, and a scrubber he can drag or tap. Shown when
+   he touches the screen or pauses, faded a few seconds into playing (data-chrome). Every target is
+   at the 76px floor; the scrubber's hit area is that tall though its line is thin. While he drags,
+   the frame nearest that moment rides above his finger: where he will land, without a clock. */
+.vctl {
+  position: absolute; left: 120px; right: 28px; bottom: 18px; z-index: 2;
+  display: flex; align-items: center; gap: 14px;
+  transition: opacity 220ms ease; opacity: 1;
+}
+.vplayer[data-chrome="0"] .vctl, .vplayer[data-ended="1"] .vctl { opacity: 0; pointer-events: none; }
+.vplayer[data-chrome="1"] .vplayer__bar, .vplayer[data-ended="1"] .vplayer__bar { opacity: 0; }
+.vctl__btn {
+  flex: none; width: var(--target); height: var(--target); padding: 18px; border: 0; border-radius: 50%;
+  background: rgb(0 0 0 / 0.55); color: #fff; cursor: default;
+}
+.vctl__btn--play { width: 92px; height: 92px; padding: 24px; background: var(--glow); color: var(--on-glow); }
+.vctl__btn svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.vctl__btn:active { transform: scale(0.94); }
+.vscrub { position: relative; flex: 1; height: var(--target); display: flex; align-items: center; touch-action: none; cursor: default; }
+.vscrub__track { position: relative; width: 100%; height: 12px; border-radius: 6px; background: rgb(255 255 255 / 0.25); }
+.vscrub__fill { position: absolute; inset: 0; border-radius: 6px; background: var(--glow); transform-origin: left; transform: scaleX(0); }
+.vscrub__knob {
+  position: absolute; top: 50%; left: 0; width: 34px; height: 34px; translate: -50% -50%; border-radius: 50%;
+  background: #fff; box-shadow: 0 0 0 5px var(--glow), 0 6px 16px rgb(0 0 0 / 0.6);
+}
+.vscrub__peek {
+  position: absolute; bottom: calc(100% + 10px); left: 0; translate: -50% 0; width: 240px; aspect-ratio: 16 / 9;
+  border-radius: 10px; overflow: hidden; background: #000; box-shadow: 0 0 0 4px var(--glow), 0 16px 36px rgb(0 0 0 / 0.8);
+  pointer-events: none;
+}
+.vscrub__peek[hidden] { display: none; }
+.vscrub__peek img { display: block; width: 100%; height: 100%; object-fit: cover; }

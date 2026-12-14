@@ -178,6 +178,10 @@ export interface Player {
   choice: number;
   togglePause(): void;
   setVolume(): void;
+  /** Jump by this many seconds (rewind is negative), and show the controls. */
+  seek(deltaSec: number): void;
+  /** Show the controls for a while (he pressed something). */
+  wake(): void;
   move(d: number): void;
   activate(): void;
   stop(): void;
@@ -195,16 +199,51 @@ export const nextAfter = (v: Video): Video | null => {
  * One persistent player per video, re-hung on every render (as the studio is): the <video> must
  * not be rebuilt by a redraw. Removing it and putting it back in the same task does not stop it.
  */
+/** Back and forward: two triangles each way, the mark every remote control has. */
+const REW = `<svg viewBox="0 0 24 24"><path d="M11.5 6v12L3 12zM21 6v12l-8.5-6z"/></svg>`;
+const FWD = `<svg viewBox="0 0 24 24"><path d="M12.5 6v12l8.5-6zM3 6v12l8.5-6z"/></svg>`;
+/** How far back and forward jump. */
+export const JUMP_SEC = 10;
+/** The controls fade this long after the last touch, while the video plays. */
+const CHROME_MS = 3500;
+
+/**
+ * Where in the video a frame was taken (videoAssets.ts: FRAME_COUNT of them, 5 % to 95 % in), so
+ * the scrubber can show the nearest one under his finger.
+ */
+export function frameAt(share: number, frames: number): number {
+  if (frames < 2) return 0;
+  return Math.max(0, Math.min(frames - 1, Math.round(((share - 0.05) / 0.9) * (frames - 1))));
+}
+
 export function createPlayer(v: Video, d: PlayerDeps): Player {
-  const el = d.el(`<section class="vplayer" aria-label="${escAttr(v.artist)} – ${escAttr(v.title)}">
+  const el = d.el(`<section class="vplayer" aria-label="${escAttr(v.artist)} – ${escAttr(v.title)}" data-chrome="1">
     <video class="vplayer__video" playsinline preload="auto"></video>
     <span class="vplayer__paused" aria-hidden="true">${d.icons.play}</span>
     <span class="vplayer__bar" aria-hidden="true"><span></span></span>
+    <div class="vctl">
+      <button class="vctl__btn" data-act="back" aria-label="Tilbake">${REW}</button>
+      <button class="vctl__btn vctl__btn--play" data-act="play" aria-label="Spill eller pause">${d.icons.pause}</button>
+      <button class="vctl__btn" data-act="fwd" aria-label="Fram">${FWD}</button>
+      <div class="vscrub" role="slider" aria-label="Hvor i videoen" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="vscrub__track"><div class="vscrub__fill"></div><div class="vscrub__knob"></div></div>
+        <div class="vscrub__peek" hidden><img alt="" draggable="false"></div>
+      </div>
+    </div>
     <div class="vplayer__end vend" hidden></div>
   </section>`);
   const video = el.querySelector("video")!;
   const bar = el.querySelector<HTMLElement>(".vplayer__bar span")!;
   const endBox = el.querySelector<HTMLElement>(".vplayer__end")!;
+  const scrub = el.querySelector<HTMLElement>(".vscrub")!;
+  const track = el.querySelector<HTMLElement>(".vscrub__track")!;
+  const fill = el.querySelector<HTMLElement>(".vscrub__fill")!;
+  const knob = el.querySelector<HTMLElement>(".vscrub__knob")!;
+  const peek = el.querySelector<HTMLElement>(".vscrub__peek")!;
+  const peekImg = peek.querySelector("img")!;
+  const playBtn = el.querySelector<HTMLElement>('[data-act="play"]')!;
+  let dragging: number | null = null;
+  let chromeTimer = 0;
   let watched = false;
   /** The end screen's buttons' actions, in order: the keyboard's Enter calls them directly. */
   let actions: (() => void)[] = [];
@@ -218,6 +257,19 @@ export function createPlayer(v: Video, d: PlayerDeps): Player {
       else video.pause();
     },
     setVolume() { video.volume = Math.max(0, Math.min(1, d.volume())); },
+    seek(deltaSec: number) {
+      if (p.ended || !Number.isFinite(video.duration)) return;
+      video.currentTime = Math.max(0, Math.min(video.duration - 0.25, video.currentTime + deltaSec));
+      paintAt(video.currentTime / video.duration);
+      p.wake();
+    },
+    wake() {
+      el.dataset.chrome = "1";
+      clearTimeout(chromeTimer);
+      chromeTimer = window.setTimeout(() => {
+        if (!video.paused && dragging === null && !p.ended) el.dataset.chrome = "0";
+      }, CHROME_MS);
+    },
     move(dx: number) {
       if (!p.ended) return;
       const n = endBox.querySelectorAll(".vend__btn").length;
@@ -265,23 +317,76 @@ export function createPlayer(v: Video, d: PlayerDeps): Player {
     paintChoice();
   }
 
-  // A tap anywhere on the picture pauses or plays. Not through onPress: a press on an end-screen
-  // button bubbles here, and must not pause the video that button just started.
+  /** The scrubber and the thin bar at this share of the video (0 … 1). */
+  function paintAt(share: number): void {
+    const f = Math.max(0, Math.min(1, share));
+    fill.style.transform = `scaleX(${f})`;
+    knob.style.left = `${f * 100}%`;
+    bar.style.transform = `scaleX(${f})`;
+    scrub.setAttribute("aria-valuenow", String(Math.round(f * 100)));
+  }
+  const shareAt = (clientX: number) => {
+    const r = track.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (clientX - r.left) / Math.max(1, r.width)));
+  };
+  /** While he drags: the knob follows, and the frame nearest that moment shows above his finger. */
+  function dragTo(clientX: number): void {
+    const f = shareAt(clientX);
+    dragging = f;
+    paintAt(f);
+    if (v.frames.length) {
+      peek.hidden = false;
+      peek.style.left = `${f * 100}%`;
+      const src = v.frames[frameAt(f, v.frames.length)]!;
+      if (!peekImg.src.endsWith(src)) peekImg.src = src;
+    }
+  }
+  scrub.addEventListener("pointerdown", (e) => {
+    if (p.ended || e.button !== 0) return;
+    e.preventDefault();
+    scrub.setPointerCapture(e.pointerId);
+    dragTo(e.clientX);
+    p.wake();
+  });
+  scrub.addEventListener("pointermove", (e) => { if (dragging !== null) dragTo(e.clientX); });
+  const drop = () => {
+    if (dragging === null) return;
+    if (Number.isFinite(video.duration)) video.currentTime = Math.min(video.duration - 0.25, dragging * video.duration);
+    dragging = null;
+    peek.hidden = true;
+    p.wake();
+  };
+  scrub.addEventListener("pointerup", drop);
+  scrub.addEventListener("pointercancel", drop);
+  d.onPress(el.querySelector<HTMLElement>('[data-act="back"]')!, () => p.seek(-JUMP_SEC));
+  d.onPress(el.querySelector<HTMLElement>('[data-act="fwd"]')!, () => p.seek(JUMP_SEC));
+  d.onPress(playBtn, () => { p.togglePause(); p.wake(); });
+
+  // A tap anywhere else on the picture pauses or plays, and shows the controls. Not through
+  // onPress: a press on an end-screen button bubbles here, and must not pause the video that
+  // button just started; nor may a press on the controls.
   el.addEventListener("pointerdown", (e) => {
-    if (p.ended || e.button !== 0 || (e.target as Element).closest(".vend, .home")) return;
+    if (p.ended || e.button !== 0 || (e.target as Element).closest(".vend, .home, .vctl")) return;
+    if (el.dataset.chrome !== "1" && !video.paused) { p.wake(); return; }   // the first tap only shows them
     p.togglePause();
+    p.wake();
   });
   video.addEventListener("play", () => {
     el.dataset.paused = "0";
+    playBtn.innerHTML = d.icons.pause;
+    p.wake();
     const nav = navigator as Navigator & { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } };
     if (!wake && nav.wakeLock) void nav.wakeLock.request("screen").then((w) => { wake = w; }).catch(() => {});
   });
-  video.addEventListener("pause", () => { if (!p.ended) el.dataset.paused = "1"; });
+  video.addEventListener("pause", () => {
+    playBtn.innerHTML = d.icons.play;
+    if (!p.ended) { el.dataset.paused = "1"; el.dataset.chrome = "1"; }
+  });
   video.addEventListener("timeupdate", () => {
     d.touch();
     const dur = video.duration;
     if (Number.isFinite(dur) && dur > 0) {
-      bar.style.transform = `scaleX(${Math.min(1, video.currentTime / dur)})`;
+      if (dragging === null) paintAt(video.currentTime / dur);
       if (!watched && video.currentTime >= dur / 2) { watched = true; markWatched(v.id); }
     }
   });
