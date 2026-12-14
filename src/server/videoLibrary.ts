@@ -84,16 +84,36 @@ export function classify(it: Pick<JfItem, "container" | "video" | "audio">): { k
 export const convertedName = (id: string, etag: string | null) =>
   `${id.replace(/[^A-Za-z0-9]/g, "")}-${(etag ?? "x").replace(/[^A-Za-z0-9]/g, "").slice(0, 64) || "x"}.mp4`;
 
-/** The ffmpeg arguments for a kiosk copy: 720p at most, H.264 High, AAC, the index first. */
-export function convertArgs(input: string, output: string, authorization: string | null): string[] {
+/**
+ * What a conversion may keep as it is: a stream already in the kiosk's format is copied, not
+ * encoded again. Copying takes seconds where encoding takes minutes, and loses nothing.
+ */
+export interface Keep { video: boolean; audio: boolean }
+
+/** H.264 at 8 bits and at most 1080p plays as it is; AAC sounds as it is. */
+export function keepOf(it: Pick<JfItem, "video" | "audio">): Keep {
+  const v = it.video, a = it.audio;
+  return {
+    video: !!v && v.codec === "h264" && (v.bitDepth === null || v.bitDepth <= 8) && v.height <= 1080 && v.width <= 1920,
+    audio: !!a && a.codec === "aac",
+  };
+}
+
+/**
+ * The ffmpeg arguments for a kiosk copy: H.264 and AAC in MP4, the index first. What is already
+ * right is copied (`keep`); what is not is encoded: 720p at most, H.264 High, AAC 160k stereo.
+ */
+export function convertArgs(input: string, output: string, authorization: string | null, keep: Keep = { video: false, audio: false }): string[] {
   return [
     "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
     ...(authorization ? ["-headers", `Authorization: ${authorization}\r\n`] : []),
     "-i", input,
     "-map", "0:v:0", "-map", "0:a:0?",
-    "-vf", "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
-    "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "22",
-    "-c:a", "aac", "-b:a", "160k", "-ac", "2",
+    ...(keep.video ? ["-c:v", "copy"] : [
+      "-vf", "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2",
+      "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "22",
+    ]),
+    ...(keep.audio ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", "160k", "-ac", "2"]),
     "-movflags", "+faststart", "-f", "mp4", output,
   ];
 }
@@ -200,7 +220,7 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
     }
     converting = it.id;
     log(`converting ${it.id} (${classify(it).why})`);
-    const r = await run(d.ffmpegBin, convertArgs(input, part, auth), { timeoutMs: CONVERT_TIMEOUT_MS, maxStdout: 64 * 1024 });
+    const r = await run(d.ffmpegBin, convertArgs(input, part, auth, keepOf(it)), { timeoutMs: CONVERT_TIMEOUT_MS, maxStdout: 64 * 1024 });
     converting = null;
     if (r.code === 0 && existsSync(part) && statSync(part).size > 0) {
       renameSync(part, out);

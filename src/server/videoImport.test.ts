@@ -141,16 +141,12 @@ function setup(t: import("node:test").TestContext, o: { findAfter?: number } = {
     dropConverted: () => {},
   };
   const db = openStore(":memory:");
-  const sleeps: number[] = [];
-  const imp = createVideoImporter({
-    db, jellyfin, library, videoDir, cacheDir, ytdlpBin: ytdlp, ffmpegBin: ffmpeg,
-    sleep: async (ms) => { sleeps.push(ms); }, findTimeoutMs: 50, findEveryMs: 1, log: () => {},
-  });
+  const imp = createVideoImporter({ db, jellyfin, library, videoDir, cacheDir, ytdlpBin: ytdlp, ffmpegBin: ffmpeg, log: () => {} });
   /** The parent approves every video that waits for it. */
   const approveAll = async () => {
     for (const r of imports(db)) if (r.state === "til_godkjenning") await imp.approve(r.id);
   };
-  return { db, imp, videoDir, cacheDir, calls, added, removed, playlist, syncs: () => syncs, sleeps, findNow: () => { findAfter = 0; }, approveAll };
+  return { db, imp, videoDir, cacheDir, calls, added, removed, playlist, syncs: () => syncs, looks: () => looks, findNow: () => { findAfter = 0; }, approveAll };
 }
 
 /** A conversion is the ffmpeg call with sound; frames and preview clips have none. */
@@ -162,6 +158,11 @@ test("a ready H.264/AAC video goes to the folder with its NFO, poster and frames
   assert.equal(out.added, 1);
   await s.imp.idle();
   let row = byYoutubeId(s.db, A)!;
+  assert.equal(row.state, "i_jellyfin", "the job ends when the file is in the folder; Jellyfin is not waited for");
+  assert.equal(s.looks(), 1, "one look at once");
+  assert.equal(await s.imp.findPending(), 0);
+  assert.equal(await s.imp.findPending(), 1, "a later check finds it");
+  row = byYoutubeId(s.db, A)!;
   assert.equal(row.state, "til_godkjenning", row.error ?? "");
   assert.deepEqual(s.added, [], "not on his list before the parent approves");
   const frames = readdirSync(join(s.cacheDir, "assets", `yt_${A}`)).sort();
@@ -185,7 +186,6 @@ test("a ready H.264/AAC video goes to the folder with its NFO, poster and frames
   assert.equal(row.filePath, join(s.videoDir, `${base}.mp4`));
   assert.deepEqual(s.added, [[`jf-${A}`]]);
   assert.ok(s.syncs() >= 1);
-  assert.equal(s.sleeps.length, 2, "Jellyfin was asked until it found the file");
   assert.equal(s.calls().filter(isConvert).length, 0, "not converted");
   // Every yt-dlp call: an argument array with the canonical URL after "--", the JS runtime set.
   for (const c of s.calls().filter((c) => c.bin === "yt-dlp")) {
@@ -196,6 +196,7 @@ test("a ready H.264/AAC video goes to the folder with its NFO, poster and frames
   const dl = s.calls().find((c) => c.args.includes("-f"))!;
   assert.match(dl.args[dl.args.indexOf("-f") + 1], /^bv\*\[height<=720\]\[vcodec\^=avc1\]/);
   assert.ok(dl.args[dl.args.indexOf("-o") + 1].startsWith(join(s.cacheDir, "import")), "downloads to local disk, not the NAS");
+  assert.equal(dl.args[dl.args.indexOf("--concurrent-fragments") + 1], "4");
 });
 
 test("a video YouTube has only as VP9/Opus is converted with ffmpeg first", async (t) => {
@@ -206,7 +207,8 @@ test("a video YouTube has only as VP9/Opus is converted with ffmpeg first", asyn
   assert.equal(row.state, "til_godkjenning", row.error ?? "");
   assert.equal(readFileSync(row.filePath!, "utf8"), "converted video of WEBMaaaaaaa");
   const ff = s.calls().find(isConvert)!;
-  assert.ok(ff.args.includes("+faststart") && ff.args.includes("libx264"));
+  assert.ok(ff.args.includes("+faststart") && ff.args.includes("libx264"), "VP9 is encoded");
+  assert.equal(ff.args[ff.args.indexOf("-c:a") + 1], "aac", "Opus is encoded");
 });
 
 test("refused and failed videos say why; the queue goes on; one at a time", async (t) => {
@@ -246,22 +248,36 @@ test("a link pasted again is not fetched again; a playlist is expanded without d
   assert.equal(byYoutubeId(s.db, "pl1aaaaaaaa")!.channel, "BandAVEVO", "the full metadata replaced the playlist's");
 });
 
-test("Jellyfin never finding the file is a failure; Prøv igjen then only looks again, without downloading", async (t) => {
+test("Jellyfin not finding the file holds up nothing: the queue goes on, and a later check moves it on", async (t) => {
+  const s = setup(t, { findAfter: 1_000_000 });
+  await s.imp.add(`https://youtu.be/${A}\nhttps://youtu.be/bbbbbbbbbbb`);
+  await s.imp.idle();
+  for (const id of [A, "bbbbbbbbbbb"]) {
+    const row = byYoutubeId(s.db, id)!;
+    assert.equal(row.state, "i_jellyfin", "both fetched, neither failed");
+    assert.equal(row.error, null);
+    assert.ok(existsSync(row.filePath!));
+  }
+  const downloads = s.calls().filter((c) => c.args.includes("-f")).length;
+  assert.equal(await s.imp.findPending(), 0);
+  // Jellyfin scans; the next check finds both, without downloading anything again.
+  s.findNow();
+  assert.equal(await s.imp.findPending(), 2);
+  assert.equal(byYoutubeId(s.db, A)!.state, "til_godkjenning");
+  assert.equal(s.calls().filter((c) => c.args.includes("-f")).length, downloads, "not downloaded again");
+  assert.equal(s.imp.retry(byYoutubeId(s.db, A)!.id), false, "only a failed import is retried");
+});
+
+test("a 0.9.48 import that failed waiting for Jellyfin waits again after an upgrade", async (t) => {
   const s = setup(t, { findAfter: 1_000_000 });
   await s.imp.add(`https://youtu.be/${A}`);
   await s.imp.idle();
   const row = byYoutubeId(s.db, A)!;
-  assert.equal(row.state, "feilet");
-  assert.match(row.error!, /Jellyfin fant ikke fila/);
-  assert.ok(existsSync(row.filePath!));
-  const downloads = s.calls().filter((c) => c.args.includes("-f")).length;
-  // Jellyfin catches up; the retry finds and adds it.
-  s.findNow();
-  assert.equal(s.imp.retry(row.id), true);
-  await s.imp.idle();
-  assert.equal(byYoutubeId(s.db, A)!.state, "til_godkjenning");
-  assert.equal(s.calls().filter((c) => c.args.includes("-f")).length, downloads, "not downloaded again");
-  assert.equal(s.imp.retry(row.id), false, "only a failed import is retried");
+  s.db.prepare(`UPDATE video_import SET state = 'feilet', error = 'Jellyfin fant ikke fila innen 10 min. Er sanntidsovervåking på for biblioteket?' WHERE id = ?`).run(row.id);
+  s.imp.start();
+  s.imp.stop();
+  assert.equal(byYoutubeId(s.db, A)!.state, "i_jellyfin");
+  assert.equal(byYoutubeId(s.db, A)!.error, null);
 });
 
 test("Slett fila deletes the video, its NFO and poster from the folder, and only from the folder", async (t) => {

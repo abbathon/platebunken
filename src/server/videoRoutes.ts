@@ -30,6 +30,7 @@
  *   POST /api/review/videos/follow { url }   follow an unlisted YouTube playlist: new videos every hour
  *   POST /api/review/videos/unfollow { listId }
  *   POST /api/review/videos/follow/check     look at the followed playlists now
+ *   POST /api/review/videos/find             ask Jellyfin now for the videos it has not found yet
  *   POST /api/review/videos/suggest          "Finn forslag": look up videos for his most-played songs
  *   POST /api/review/videos/suggest/skip { youtubeId }  "Ikke denne": never offered again
  *
@@ -237,6 +238,10 @@ export async function handleVideos(c: VideoCtx): Promise<boolean> {
   if (route === "/api/review/videos/unfollow") {
     const ok = typeof p.listId === "string" && importer.unfollow(p.listId);
     return json(res, ok ? 200 : 404, ok ? { ok: true } : { ok: false, error: "not followed" }), true;
+  }
+  if (route === "/api/review/videos/find") {
+    const n = await importer.findPending();
+    return json(res, 200, { ok: true, found: n }), true;
   }
   if (route === "/api/review/videos/follow/check") {
     void importer.checkFollowed();

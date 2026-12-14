@@ -5,6 +5,24 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.50] — 2026-12-14
+
+### Fixed
+- **Imports no longer fail or queue up waiting for Jellyfin.** Jellyfin only notices new files on
+  the NAS at its scan, so each import waited 10 minutes and was marked "Feilet", holding up the
+  rest. Now an import ends when its file is in the folder; a read-only check every 2 minutes (only
+  while something waits) moves each video to "Til godkjenning" when Jellyfin has it. /admin says to
+  scan the library in Jellyfin, with "Sjekk Jellyfin nå". Imports 0.9.48–0.9.49 failed this way
+  wait again by themselves. The server never asks Jellyfin to scan.
+- **Suggestions leave out audio-only uploads:** YouTube's automatic "Topic" channels, "(Audio)",
+  and titles that do not say "video".
+
+### Changed
+- **Faster conversion:** what is already right is copied, not encoded again: H.264 video or AAC
+  sound is kept, so a video that only needs new sound or a new container takes seconds.
+  Downloads fetch four pieces at a time, and the copy to the NAS no longer stalls the server and
+  runs while the frames are made.
+
 ## [0.9.49] — 2026-12-14
 
 ### Added
