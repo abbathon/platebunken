@@ -850,6 +850,10 @@ const ADMIN_HTML = `<!doctype html>
   <p class="hint" id="vid-wait-hint" hidden>Ingenting kommer til ham før du godkjenner det. Trykk på et bilde for å velge bildet han ser. «Avvis» sletter fila.</p>
   <div id="vid-wait"></div>
   <h2 id="vid-queue-h" hidden>På vei</h2>
+  <div id="vid-jf" hidden>
+    <p class="hint">Jellyfin legger ikke merke til nye filer i mappa av seg selv, bare når den skanner (hver 12. time). Start «Skann bibliotek» på «Platebunken Kiosk-1» i Jellyfin for å få dem nå. Serveren ser etter dem hver 2. minutt, og de havner under «Til godkjenning».</p>
+    <div class="note-row"><button class="btn" type="button" id="vid-jf-check">Sjekk Jellyfin nå</button><span class="plan-status" id="vid-jf-status" role="status"></span></div>
+  </div>
   <div id="vid-queue"></div>
   <h2 id="vid-list-h">På lista</h2>
   <div class="note-row"><button class="btn" type="button" id="vid-sync">Synk nå</button><span class="plan-status" id="vid-sync-status" role="status"></span></div>
@@ -3554,6 +3558,16 @@ const ADMIN_HTML = `<!doctype html>
       box.appendChild(row);
     });
   }
+  $("vid-jf-check").addEventListener("click", function () {
+    var b = $("vid-jf-check");
+    b.disabled = true;
+    $("vid-jf-status").textContent = "Spør Jellyfin …";
+    post("/api/review/videos/find", {}).then(function (out) {
+      $("vid-jf-status").textContent = out.found ? (out.found === 1 ? "Fant 1." : "Fant " + out.found + ".") : "Ikke funnet ennå. Har Jellyfin skannet ferdig?";
+      loadVideos();
+    }).catch(function (e) { $("vid-jf-status").textContent = sayError("", e.message); })
+      .then(function () { b.disabled = false; });
+  });
   $("vid-sug-go").addEventListener("click", function () {
     var b = $("vid-sug-go");
     b.disabled = true;
@@ -3586,6 +3600,7 @@ const ADMIN_HTML = `<!doctype html>
     q.textContent = "";
     var rows = (out.imports || []).filter(function (r) { return r.state !== "på_lista" && r.state !== "til_godkjenning"; });
     $("vid-queue-h").hidden = !rows.length;
+    $("vid-jf").hidden = !rows.some(function (r) { return r.state === "i_jellyfin" && !r.jellyfinId; });
     rows.forEach(function (r) {
       var row = el("div", "mini week-row");
       row.appendChild(art(r.thumbnail ? { cover: { sm: r.thumbnail, lg: r.thumbnail } } : null, "art vid"));

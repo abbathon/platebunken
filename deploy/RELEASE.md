@@ -6,6 +6,21 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.50
+
+Tagged 2026-12-14. The owner asked for it (2026-12-14). Imports stop waiting for Jellyfin; faster
+conversion; better suggestions.
+
+- **Routine: yes.** No schema migration, no compose change, no new or changed `.env` keys.
+- **Jellyfin:** a read-only `GET /Items` (music videos, with paths) every 2 minutes while an import
+  waits for Jellyfin; nothing else new. Never a library scan or refresh (owner: scans freeze it).
+- **On start:** imports marked "Feilet" by 0.9.48–0.9.49 because Jellyfin had not found the file go
+  back to "I Jellyfin" by themselves.
+- **After deploy:** /admin → Videoer: anything waiting shows "Venter på Jellyfin" with
+  "Sjekk Jellyfin nå". Logs: `docker compose logs platebunken | grep -E '\[video-import\]'`.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.49`, `docker compose up -d`. 0.9.49 would wait 10 minutes per
+  waiting import again and mark them "Feilet"; nothing is lost.
+
 ## v0.9.49
 
 Tagged 2026-12-14. The owner asked for it (2026-12-14). Video suggestions from his records, followed

@@ -69,7 +69,7 @@ export function seeds(db: DatabaseSync, profileId: string, max = MAX_SEEDS): See
 
 export const query = (s: Seed) => `${s.artist} ${s.song ? songTitle(s.song) : ""} official music video`.replace(/\s+/g, " ").trim();
 
-const BAD = /\b(live|lyrics?|cover|reaction|karaoke|lesson|tutorial|guitar|drum|bass|playthrough|full album|8d|slowed|reverb|instrumental|remix)\b/;
+const BAD = /\b(live|lyrics?|cover|reaction|karaoke|lesson|tutorial|guitar|drum|bass|playthrough|full album|8d|slowed|reverb|instrumental|remix|audio|visuali[sz]er)\b/;
 
 /** How well a search hit fits the seed; under 4 is not offered. */
 export function score(s: Seed, e: { title: string; channel: string; durationS: number | null }): number {
@@ -86,6 +86,10 @@ export function score(s: Seed, e: { title: string; channel: string; durationS: n
   const bad = title.match(BAD);
   if (bad && !songWords.includes(bad[0])) n -= 4;
   if (!s.song && !/\b(official|offisiell)\b/.test(title)) n -= 2;
+  // A picture with the song under it is not a music video: YouTube's automatic "- Topic" channels
+  // never have one, and a title that does not say "video" seldom is one (owner, 2026-12-14).
+  if (/ topic$/.test(channel)) n -= 6;
+  if (!/\b(video|musikkvideo|videoklipp|mv)\b/.test(title)) n -= 3;
   return n;
 }
 

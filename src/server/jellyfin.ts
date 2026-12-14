@@ -53,6 +53,11 @@ export interface Jellyfin {
   removeFromPlaylist(entryIds: readonly string[]): Promise<void>;
   /** A music video whose file has this name (the folder's mount point differs between hosts). */
   findByFileName(name: string): Promise<string | null>;
+  /**
+   * Every music video the user sees, by file name: one read, for checking many files at once.
+   * A read only: nothing here ever asks Jellyfin to scan (a library scan can freeze it, owner 2026-12-14).
+   */
+  filesByName?(): Promise<Map<string, string>>;
   image(id: string, tag: string | null, maxWidth?: number): Promise<Response>;
   /** The original file, Range passed on. The caller reads (or cancels) the body. */
   stream(id: string, range: string | null, signal?: AbortSignal): Promise<Response>;
@@ -161,10 +166,17 @@ export function createJellyfin(o: JellyfinConfig & { version: string; fetch?: Jf
       await ok(await call("DELETE", () => `/Playlists/${pl}/Items?entryIds=${entryIds.map(encodeURIComponent).join(",")}`), "remove from playlist");
     },
     async findByFileName(name) {
+      return (await this.filesByName!()).get(name) ?? null;
+    },
+    async filesByName() {
       const r = await ok(await call("GET", (me) => `/Items?userId=${me}&recursive=true&includeItemTypes=MusicVideo&fields=Path`), "items");
       const out = await r.json() as { Items?: Record<string, unknown>[] };
-      const hit = (out.Items ?? []).find((d) => str(d.Path).split(/[\\/]/).pop() === name);
-      return hit ? str(hit.Id) || null : null;
+      const m = new Map<string, string>();
+      for (const d of out.Items ?? []) {
+        const name = str(d.Path).split(/[\\/]/).pop(), id = str(d.Id);
+        if (name && id && !m.has(name)) m.set(name, id);
+      }
+      return m;
     },
     async image(id, tag, maxWidth = 480) {
       const t = tag ? `&tag=${encodeURIComponent(tag)}` : "";

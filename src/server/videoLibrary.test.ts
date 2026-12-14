@@ -14,7 +14,7 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { openStore } from "../store/db.ts";
 import type { Jellyfin, JfItem } from "./jellyfin.ts";
-import { classify, convertArgs, convertedName, createVideoLibrary, findInDir } from "./videoLibrary.ts";
+import { classify, convertArgs, convertedName, createVideoLibrary, findInDir, keepOf } from "./videoLibrary.ts";
 import type { ProcResult, RunProc } from "./proc.ts";
 
 const ok720 = { codec: "h264", profile: "High", width: 1280, height: 720, bitDepth: 8 };
@@ -200,4 +200,16 @@ test("serving: Jellyfin's stream with Range passed through, the converted copy f
   assert.equal(cov.headers.get("content-type"), "image/jpeg");
   await cov.arrayBuffer();
   assert.ok(existsSync(join(s.cacheDir, "covers")), "kept on disk");
+});
+
+test("a conversion copies what is already right: H.264 video, AAC sound", () => {
+  const both = convertArgs("in.mkv", "out.mp4", null, keepOf({ video: { codec: "h264", profile: "High", width: 1280, height: 720, bitDepth: 8 }, audio: { codec: "aac" } }));
+  assert.deepEqual([both[both.indexOf("-c:v") + 1], both[both.indexOf("-c:a") + 1]], ["copy", "copy"], "a remux only");
+  assert.equal(both.includes("-vf"), false);
+  const sound = convertArgs("in.webm", "out.mp4", null, keepOf({ video: { codec: "h264", profile: "High", width: 1280, height: 720, bitDepth: 8 }, audio: { codec: "opus" } }));
+  assert.deepEqual([sound[sound.indexOf("-c:v") + 1], sound[sound.indexOf("-c:a") + 1]], ["copy", "aac"], "only the sound is encoded");
+  const tenBit = keepOf({ video: { codec: "h264", profile: "High 10", width: 1920, height: 1080, bitDepth: 10 }, audio: null });
+  assert.equal(tenBit.video, false, "10-bit H.264 does not play on the kiosk: encoded");
+  const all = convertArgs("in.webm", "out.mp4", null);
+  assert.equal(all[all.indexOf("-c:v") + 1], "libx264");
 });

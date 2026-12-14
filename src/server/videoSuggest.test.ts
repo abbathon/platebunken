@@ -27,6 +27,12 @@ test("the official video wins; live, lyric and covers lose; too short or long ne
   assert.equal(score(seed, hit("Iron Maiden - The Trooper (Official Video)", "Iron Maiden", 30)), -99);
   assert.equal(score(seed, hit("Iron Maiden - The Trooper (Official Video)", "Iron Maiden", 3000)), -99);
   assert.ok(score({ artist: "Dirty Oppland", song: null, albumUri: "u", plays: 1 }, hit('Dirty Oppland "Menigheten" [OFFISIELL MUSIKKVIDEO]', "jaa9 & onklp")) >= 4);
+  // Audio only: YouTube's automatic channels, "(Audio)", and titles that do not say "video".
+  const lotion: Seed = { artist: "Mr. Pimp-Lotion", song: "Baris", albumUri: "u", plays: 43 };
+  assert.ok(score(lotion, hit("Baris", "Mr. Pimp-Lotion - Topic")) < 4);
+  assert.ok(score({ ...seed, artist: "Michael Jackson", song: "Just Good Friends" }, hit("Michael Jackson - Just Good Friends (Audio)", "Michael Jackson")) < 4);
+  assert.ok(score({ ...seed, artist: "Twisted Sister", song: "Stay Hungry" }, hit("Stay Hungry (2024 Remaster)", "Twisted Sister")) < 4);
+  assert.ok(score({ ...seed, artist: "Twisted Sister", song: "The Price" }, hit("Twisted Sister - The Price (Official Music Video)", "Twisted Sister")) >= 4);
 });
 
 test("Finn forslag: one search per song he plays most; fetched and hidden videos are left out", async () => {

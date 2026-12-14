@@ -11,10 +11,12 @@
  *                  Then the download, at most 720p, preferring H.264 + AAC in MP4 (no conversion).
  *   2. konverterer only when YouTube had no such format: ffmpeg to 720p H.264 High / AAC MP4.
  *   3. i_jellyfin  `<Artist> - <Title> [<id>].mp4` with a `.nfo` (<musicvideo>) and a `-poster.jpg`
- *                  is written into VIDEO_DIR (the NAS folder Jellyfin watches), the video last and
+ *                  is written into VIDEO_DIR (the NAS folder Jellyfin reads), the video last and
  *                  by rename, so Jellyfin never sees half a file. Its frames and preview clip are
- *                  made from the local copy first (videoAssets.ts). Then Jellyfin is asked for the
- *                  file by name until its real-time monitoring has picked it up.
+ *                  made from the local copy meanwhile (videoAssets.ts). The job ends here: Jellyfin
+ *                  does not notice files written to the NAS by another host, only at its scheduled
+ *                  scan or one the parent starts, so waiting for it would hold up the queue. A
+ *                  check every FIND_EVERY_MS (`findPending`) moves each one on when Jellyfin has it.
  *   4. til_godkjenning  waits for the parent, who sees its frames in /admin (owner, 2026-12-14:
  *                  some videos show what the song alone does not). Nothing reaches his list
  *                  before this.
@@ -27,7 +29,7 @@
  * only the finished files go to the NAS.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, sep } from "node:path";
 import {
   byJellyfinId, enqueue, forgetImport, importById, imports, skipId, skippedIds, unskipIds, nextWaiting, resumeInterrupted, retryImport, updateImport,
@@ -36,7 +38,8 @@ import {
 import { setSettings, settings } from "../store/crate.ts";
 import type { Jellyfin } from "./jellyfin.ts";
 import type { VideoLibrary } from "./videoLibrary.ts";
-import { convertArgs, findInDir } from "./videoLibrary.ts";
+import { convertArgs, findInDir, type Keep } from "./videoLibrary.ts";
+import { copyFile } from "node:fs/promises";
 import { runProc, whyFailed, type RunProc } from "./proc.ts";
 import { assetsDir, importKey, makeAssets, readAssets } from "./videoAssets.ts";
 import { forgetChoice, setChoice } from "../store/videoChoice.ts";
@@ -46,8 +49,7 @@ export const META_TIMEOUT_MS = 2 * 60_000;
 export const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
 export const CONVERT_TIMEOUT_MS = 45 * 60_000;
 /** How long Jellyfin gets to find a new file, and how often it is asked. */
-export const FIND_TIMEOUT_MS = 10 * 60_000;
-export const FIND_EVERY_MS = 15_000;
+export const FIND_EVERY_MS = 2 * 60_000;
 /** A pasted playlist is cut here: a parent's list, not a channel's whole history. */
 export const PLAYLIST_MAX = 200;
 /** How often a followed playlist is looked at for new videos. */
@@ -198,8 +200,6 @@ export interface ImporterDeps {
   ytdlpBin: string;
   ffmpegBin: string;
   run?: RunProc;
-  sleep?: (ms: number) => Promise<void>;
-  findTimeoutMs?: number;
   findEveryMs?: number;
   log?: (m: string) => void;
 }
@@ -208,9 +208,7 @@ export type VideoImporter = ReturnType<typeof createVideoImporter>;
 
 export function createVideoImporter(d: ImporterDeps) {
   const run = d.run ?? runProc;
-  const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const log = d.log ?? ((m: string) => console.log(`[video-import] ${m}`));
-  const findTimeout = d.findTimeoutMs ?? FIND_TIMEOUT_MS;
   const findEvery = d.findEveryMs ?? FIND_EVERY_MS;
   const workRoot = join(d.cacheDir, "import");
   let loop: Promise<void> | null = null;
@@ -248,11 +246,11 @@ export function createVideoImporter(d: ImporterDeps) {
   }
 
   /** Download into a scratch folder; returns the video file and the thumbnail (if any). */
-  async function download(job: VideoImport, work: string): Promise<{ video: string; thumb: string | null; ready: boolean }> {
+  async function download(job: VideoImport, work: string): Promise<{ video: string; thumb: string | null; ready: boolean; keep: Keep }> {
     rmSync(work, { recursive: true, force: true });
     mkdirSync(work, { recursive: true });
     const r = await run(d.ytdlpBin, [
-      ...base(), "-f", FORMAT, "--merge-output-format", "mp4",
+      ...base(), "-f", FORMAT, "--merge-output-format", "mp4", "--concurrent-fragments", "4",
       "--write-thumbnail", "--convert-thumbnails", "jpg",
       "-o", join(work, `${job.youtubeId}.%(ext)s`),
       "--print", "after_move:%(.{vcodec,acodec,ext,height})j", "--no-simulate",
@@ -266,33 +264,68 @@ export function createVideoImporter(d: ImporterDeps) {
     let got: Record<string, unknown> = {};
     const line = r.stdout.trim().split("\n").reverse().find((l) => l.trim().startsWith("{"));
     try { got = line ? JSON.parse(line) as Record<string, unknown> : {}; } catch { /* then convert, to be safe */ }
-    const ready = extname(video).toLowerCase() === ".mp4" && isH264(String(got.vcodec ?? "")) && isAac(String(got.acodec ?? "x"))
-      && Number(got.height ?? 9999) <= 1080;
-    return { video: join(work, video), thumb: thumb ? join(work, thumb) : null, ready };
+    const keep: Keep = {
+      video: isH264(String(got.vcodec ?? "")) && Number(got.height ?? 9999) <= 1080,
+      audio: /^(mp4a|aac)/i.test(String(got.acodec ?? "")),
+    };
+    const ready = extname(video).toLowerCase() === ".mp4" && keep.video && isAac(String(got.acodec ?? "x"));
+    return { video: join(work, video), thumb: thumb ? join(work, thumb) : null, ready, keep };
   }
 
-  async function convert(input: string, work: string): Promise<string> {
+  /** Only what is not already right is encoded: a right stream is copied (seconds, not minutes). */
+  async function convert(input: string, work: string, keep: Keep): Promise<string> {
     const out = join(work, "converted.mp4");
-    const r = await run(d.ffmpegBin, convertArgs(input, out, null), { timeoutMs: CONVERT_TIMEOUT_MS, maxStdout: 64 * 1024 });
+    const r = await run(d.ffmpegBin, convertArgs(input, out, null, keep), { timeoutMs: CONVERT_TIMEOUT_MS, maxStdout: 64 * 1024 });
     if (r.code !== 0 || !existsSync(out)) throw new Error(whyFailed(r, "ffmpeg"));
     return out;
   }
 
-  /** Copy (the NAS is another filesystem) to a hidden .part name, then rename: never half a file. */
-  function place(from: string, to: string): void {
+  /**
+   * Copy (the NAS is another filesystem) to a hidden .part name, then rename: never half a file.
+   * Asynchronous: a synchronous copy of a video over NFS would stall every request meanwhile.
+   */
+  async function place(from: string, to: string): Promise<void> {
     const part = join(dirname(to), `.${basename(to)}.part`);
-    copyFileSync(from, part);
+    await copyFile(from, part);
     renameSync(part, to);
   }
 
-  async function findInJellyfin(name: string): Promise<string> {
-    const until = Date.now() + findTimeout;
-    for (;;) {
-      const id = await d.jellyfin.findByFileName(name);
-      if (id) return id;
-      if (Date.now() >= until || stopped) throw new Error(`Jellyfin fant ikke fila innen ${Math.round(findTimeout / 60_000)} min. Skann biblioteket i Jellyfin, og trykk Prøv igjen.`);
-      await sleep(findEvery);
+  /** Jellyfin has the file now: on to the parent's approval, or straight on if it is on his list. */
+  function found(job: VideoImport, jfId: string): void {
+    updateImport(d.db, job.id, { jellyfinId: jfId });
+    if (d.library.has(jfId)) {
+      // Already on his list (put there by hand in Jellyfin): nothing to approve.
+      updateImport(d.db, job.id, { state: "på_lista", error: null });
+      return;
     }
+    updateImport(d.db, job.id, { state: "til_godkjenning", error: null });
+    log(`${job.youtubeId} waits for the parent's approval`);
+  }
+
+  let finding: Promise<number> | null = null;
+  /**
+   * Every video in the folder that Jellyfin has not found yet, asked for once each. Resolves with
+   * how many it found. Never throws: Jellyfin away is a log line, and the next check asks again.
+   */
+  function findPending(): Promise<number> {
+    if (finding) return finding;
+    finding = (async () => {
+      let n = 0;
+      const pending = imports(d.db).filter((j) => j.state === "i_jellyfin" && !j.jellyfinId && !!j.filePath);
+      if (!pending.length) return 0;
+      try {
+        // One read of the library for all of them when the client can (the real one can).
+        const files = d.jellyfin.filesByName ? await d.jellyfin.filesByName() : null;
+        for (const job of pending) {
+          if (stopped) break;
+          const name = basename(job.filePath!);
+          const id = files ? files.get(name) ?? null : await d.jellyfin.findByFileName(name);
+          if (id) { found(job, id); n++; }
+        }
+      } catch (e) { log(`looking in Jellyfin: ${(e as Error).message}`); }
+      return n;
+    })().finally(() => { finding = null; });
+    return finding;
   }
 
   async function runJob(job: VideoImport): Promise<void> {
@@ -306,33 +339,28 @@ export function createVideoImporter(d: ImporterDeps) {
       let video = got.video;
       if (!got.ready) {
         updateImport(d.db, job.id, { state: "konverterer" });
-        video = await convert(got.video, work);
+        video = await convert(got.video, work, got.keep);
       }
-      await assets(job, video, typeof info.duration === "number" ? info.duration : job.durationS ?? 0);
       const name = fileBase(artist, title, job.youtubeId);
       mkdirSync(d.videoDir, { recursive: true });
       writeFileSync(join(d.videoDir, `${name}.nfo`), nfo({ title, artist, year: yearOf(info), youtubeId: job.youtubeId }));
-      if (got.thumb) place(got.thumb, join(d.videoDir, `${name}-poster.jpg`));
-      filePath = join(d.videoDir, `${name}.mp4`);
-      place(video, filePath);
+      const target = join(d.videoDir, `${name}.mp4`);
+      // The frames from the local copy while the video goes to the NAS: neither waits for the other.
+      await Promise.all([
+        assets(job, video, typeof info.duration === "number" ? info.duration : job.durationS ?? 0),
+        (async () => { if (got.thumb) await place(got.thumb, join(d.videoDir, `${name}-poster.jpg`)); await place(video, target); })(),
+      ]);
+      filePath = target;
       rmSync(work, { recursive: true, force: true });
       updateImport(d.db, job.id, { filePath });
     }
     // A retry of a video fetched before the frames existed: make them from the folder's copy.
     if (!readAssets(assetsDir(d.cacheDir, importKey(job.youtubeId)))) await assets(job, filePath, job.durationS ?? 0);
-    let jfId = job.jellyfinId;
-    updateImport(d.db, job.id, { state: "i_jellyfin" });
-    if (!jfId) {
-      jfId = await findInJellyfin(basename(filePath));
-      updateImport(d.db, job.id, { jellyfinId: jfId });
-    }
-    if (d.library.has(jfId)) {
-      // Already on his list (put there by hand in Jellyfin): nothing to approve.
-      updateImport(d.db, job.id, { state: "på_lista", error: null });
-      return;
-    }
-    updateImport(d.db, job.id, { state: "til_godkjenning", error: null });
-    log(`${job.youtubeId} waits for the parent's approval`);
+    updateImport(d.db, job.id, { state: "i_jellyfin", error: null });
+    if (job.jellyfinId) { found(job, job.jellyfinId); return; }
+    // One look now (Jellyfin may have it already); else the check every FIND_EVERY_MS finds it.
+    const id = await d.jellyfin.findByFileName(basename(filePath)).catch(() => null);
+    if (id) found(job, id);
   }
 
   /** The frames and the preview clip. Never fails the import: without them the tile still has its picture. */
@@ -393,6 +421,7 @@ export function createVideoImporter(d: ImporterDeps) {
   };
   const saveFollowed = (list: Followed[]) => setSettings(d.db, { [FOLLOW_KEY]: list });
   let followTimer: NodeJS.Timeout | null = null;
+  let findTimer: NodeJS.Timeout | null = null;
   let checking: Promise<void> | null = null;
 
   /** Queue what is new on one playlist: not imported before, not turned down. */
@@ -579,12 +608,25 @@ export function createVideoImporter(d: ImporterDeps) {
       stopped = false;
       const n = resumeInterrupted(d.db);
       if (n) log(`${n} interrupted ${n === 1 ? "import waits" : "imports wait"} again`);
+      // 0.9.48 failed an import Jellyfin had not found in 10 minutes; those files are there: wait again.
+      const stale = imports(d.db).filter((r) => r.state === "feilet" && !r.jellyfinId && r.filePath && existsSync(r.filePath)
+        && /^Jellyfin fant ikke fila/.test(r.error ?? ""));
+      for (const r of stale) updateImport(d.db, r.id, { state: "i_jellyfin", error: null });
       void kick();
       void checkFollowed();
+      void findPending();
       followTimer = setInterval(() => void checkFollowed(), FOLLOW_EVERY_MS);
       followTimer.unref();
+      findTimer = setInterval(() => void findPending(), findEvery);
+      findTimer.unref();
     },
-    stop(): void { stopped = true; if (followTimer) clearInterval(followTimer); followTimer = null; },
+    stop(): void {
+      stopped = true;
+      for (const t of [followTimer, findTimer]) if (t) clearInterval(t);
+      followTimer = null; findTimer = null;
+    },
+    /** Ask Jellyfin now for every video it has not found yet ("Sjekk Jellyfin"). */
+    findPending,
     idle: async () => { while (loop) await loop; },
   };
 }
