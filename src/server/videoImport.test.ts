@@ -1,0 +1,312 @@
+/**
+ * Importing from YouTube links (videoImport.ts) with fake yt-dlp and ffmpeg programs and a fake
+ * Jellyfin: never the network. The contracts: the links a parent pastes are understood and nothing
+ * pasted reaches a program; live streams and long videos are refused before downloading; a ready
+ * H.264/AAC download is not converted and anything else is; the files Jellyfin needs are written
+ * with safe names; the video is found, added to the playlist once, and a retry does only what is
+ * left; deleting touches only the folder's own files.
+ *
+ *   node --test src/server/videoImport.test.ts
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openStore } from "../store/db.ts";
+import { byYoutubeId, imports } from "../store/videoImport.ts";
+import { choiceOf } from "../store/videoChoice.ts";
+import type { Jellyfin, JfItem } from "./jellyfin.ts";
+import { artistTitle, createVideoImporter, fileBase, nfo, parseLinks, refusal, safePart } from "./videoImport.ts";
+
+const A = "aaaaaaaaaaa";
+
+test("the paste box understands watch, youtu.be, shorts and playlist links, and nothing else", () => {
+  const p = parseLinks([
+    `https://www.youtube.com/watch?v=${A}&t=30s`,
+    "youtu.be/bbbbbbbbbbb?si=xyz",
+    "https://m.youtube.com/shorts/ccccccccccc",
+    `https://music.youtube.com/watch?v=${A}`,
+    "https://www.youtube.com/watch?v=ddddddddddd&list=PLxxxxxxxxxxxxxxxx",
+    "https://www.youtube.com/playlist?list=PL0123456789abcdef",
+    "https://vimeo.com/123",
+    "https://www.youtube.com/watch?v=$(rm -rf)",
+    "not a link",
+  ].join("\n"));
+  assert.deepEqual(p.videos.map((v) => v.youtubeId), [A, "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"]);
+  assert.equal(p.videos[0].url, `https://www.youtube.com/watch?v=${A}`, "rebuilt from the id");
+  assert.deepEqual(p.playlists, ["https://www.youtube.com/playlist?list=PL0123456789abcdef"]);
+  assert.ok(p.bad.includes("https://vimeo.com/123") && p.bad.includes("https://www.youtube.com/watch?v=$(rm"));
+});
+
+test("file names are safe for Jellyfin and the NAS; the NFO is escaped XML", () => {
+  assert.equal(safePart('AC/DC: "Back" <in> Black?*'), "AC DC Back in Black");
+  assert.equal(safePart("..."), "Ukjent");
+  assert.equal(safePart("x".repeat(200)).length, 80);
+  assert.equal(fileBase("A/B", "C", A), `A B - C [${A}]`);
+  const x = nfo({ title: "Rock & <Roll>", artist: "Band", year: 1999, youtubeId: A });
+  assert.match(x, /<musicvideo>/);
+  assert.match(x, /<title>Rock &amp; &lt;Roll&gt;<\/title>/);
+  assert.match(x, /<year>1999<\/year>/);
+  assert.doesNotMatch(nfo({ title: "t", artist: "a", year: null, youtubeId: A }), /<year>/);
+});
+
+test("artist and title: YouTube Music's fields, else 'Artist - Title', else the channel", () => {
+  assert.deepEqual(artistTitle({ artist: "Aha, Other", track: "Take On Me", title: "x" }), { artist: "Aha", title: "Take On Me" });
+  assert.deepEqual(artistTitle({ title: "Band A - Song (Official Music Video)", channel: "BandVEVO" }), { artist: "Band A", title: "Song" });
+  assert.deepEqual(artistTitle({ title: "Song [HD]", channel: "Band B - Topic" }), { artist: "Band B", title: "Song" });
+});
+
+test("live streams and anything over 15 minutes are refused, with a reason", () => {
+  assert.match(refusal({ is_live: true, duration: 100 })!, /Direktesending/);
+  assert.match(refusal({ live_status: "is_upcoming" })!, /Direktesending/);
+  assert.match(refusal({ duration: 1200 })!, /For lang: 20 min/);
+  assert.equal(refusal({ duration: 900 }), null);
+});
+
+/* ── the worker, with fake programs ─────────────────────────────────── */
+
+const FAKE_YTDLP = `#!/usr/bin/env node
+const fs = require("fs"), path = require("path");
+const a = process.argv.slice(2);
+fs.appendFileSync(process.env.PB_FAKE_LOG, JSON.stringify({ bin: "yt-dlp", args: a }) + "\\n");
+if (a[0] === "--version") { console.log("2026.12.06"); process.exit(0); }
+const url = a[a.indexOf("--") + 1];
+const id = (url.match(/v=([A-Za-z0-9_-]{11})/) || [])[1];
+if (a.includes("--flat-playlist")) {
+  console.log(JSON.stringify({ _type: "playlist", entries: [{ id: "pl1aaaaaaaa", title: "One", duration: 100, channel: "C" }, { id: "pl2aaaaaaaa", title: "Two" }, { id: "bad" }] }));
+  process.exit(0);
+}
+if (id.startsWith("FAIL")) { console.error("WARNING: something"); console.error("ERROR: [youtube] " + id + ": Video unavailable"); process.exit(1); }
+if (a.includes("-J")) {
+  const info = { id, title: "Band A - Song " + id + " (Official Video)", channel: "BandAVEVO", duration: 200, upload_date: "20190102", thumbnail: "https://i.ytimg.com/vi/" + id + "/hq.jpg" };
+  if (id.startsWith("LIVE")) { info.is_live = true; info.live_status = "is_live"; }
+  if (id.startsWith("LONG")) info.duration = 1300;
+  console.log(JSON.stringify(info)); process.exit(0);
+}
+const out = a[a.indexOf("-o") + 1];
+const webm = id.startsWith("WEBM");
+fs.writeFileSync(out.replace("%(ext)s", webm ? "webm" : "mp4"), "video of " + id);
+fs.writeFileSync(out.replace("%(ext)s", "jpg"), "thumb");
+console.log(JSON.stringify(webm ? { vcodec: "vp9", acodec: "opus", ext: "webm", height: 720 } : { vcodec: "avc1.4d401f", acodec: "mp4a.40.2", ext: "mp4", height: 720 }));
+`;
+
+const FAKE_FFMPEG = `#!/usr/bin/env node
+const fs = require("fs");
+const a = process.argv.slice(2);
+fs.appendFileSync(process.env.PB_FAKE_LOG, JSON.stringify({ bin: "ffmpeg", args: a }) + "\\n");
+fs.writeFileSync(a[a.length - 1], "converted " + fs.readFileSync(a[a.indexOf("-i") + 1], "utf8"));
+`;
+
+function setup(t: import("node:test").TestContext, o: { findAfter?: number } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "pb-import-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bin = join(root, "bin"), videoDir = join(root, "videos"), cacheDir = join(root, "cache");
+  mkdirSync(bin); mkdirSync(videoDir);
+  const ytdlp = join(bin, "yt-dlp"), ffmpeg = join(bin, "ffmpeg"), logFile = join(root, "calls.log");
+  writeFileSync(ytdlp, FAKE_YTDLP); chmodSync(ytdlp, 0o755);
+  writeFileSync(ffmpeg, FAKE_FFMPEG); chmodSync(ffmpeg, 0o755);
+  writeFileSync(logFile, "");
+  process.env.PB_FAKE_LOG = logFile;
+  const calls = () => readFileSync(logFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as { bin: string; args: string[] });
+
+  const playlist: JfItem[] = [];
+  const added: string[][] = [], removed: string[][] = [];
+  let looks = 0;
+  let findAfter = o.findAfter ?? 0;
+  const jellyfin: Jellyfin = {
+    async playlistItems() { return playlist; },
+    async addToPlaylist(ids) {
+      added.push([...ids]);
+      for (const id of ids) playlist.push({ id, entryId: `e-${id}`, title: id, artist: "", durationSec: 1, etag: "e", imageTag: null, path: `/media/x/${id}.mp4`, container: "mp4", video: null, audio: null });
+    },
+    async removeFromPlaylist(entryIds) { removed.push([...entryIds]); },
+    async findByFileName(name) {
+      looks++;
+      if (looks <= findAfter) return null;
+      return existsSync(join(videoDir, name)) ? `jf-${name.match(/\[(.{11})\]/)![1]}` : null;
+    },
+    async image() { return new Response(null, { status: 404 }); },
+    async stream() { return new Response(null, { status: 404 }); },
+    async streamSource() { return { url: "", authorization: "" }; },
+  };
+  let syncs = 0;
+  const items = new Map<string, JfItem>();
+  const library = {
+    sync: async () => { syncs++; },
+    has: (id: string) => playlist.some((p) => p.id === id),
+    item: (id: string) => playlist.find((p) => p.id === id) ?? items.get(id) ?? null,
+    dropConverted: () => {},
+  };
+  const db = openStore(":memory:");
+  const sleeps: number[] = [];
+  const imp = createVideoImporter({
+    db, jellyfin, library, videoDir, cacheDir, ytdlpBin: ytdlp, ffmpegBin: ffmpeg,
+    sleep: async (ms) => { sleeps.push(ms); }, findTimeoutMs: 50, findEveryMs: 1, log: () => {},
+  });
+  /** The parent approves every video that waits for it. */
+  const approveAll = async () => {
+    for (const r of imports(db)) if (r.state === "til_godkjenning") await imp.approve(r.id);
+  };
+  return { db, imp, videoDir, cacheDir, calls, added, removed, playlist, syncs: () => syncs, sleeps, findNow: () => { findAfter = 0; }, approveAll };
+}
+
+/** A conversion is the ffmpeg call with sound; frames and preview clips have none. */
+const isConvert = (c: { bin: string; args: string[] }) => c.bin === "ffmpeg" && c.args.includes("-c:a");
+
+test("a ready H.264/AAC video goes to the folder with its NFO, poster and frames, into Jellyfin, and waits for the parent", async (t) => {
+  const s = setup(t, { findAfter: 2 });
+  const out = await s.imp.add(`https://youtu.be/${A}`);
+  assert.equal(out.added, 1);
+  await s.imp.idle();
+  let row = byYoutubeId(s.db, A)!;
+  assert.equal(row.state, "til_godkjenning", row.error ?? "");
+  assert.deepEqual(s.added, [], "not on his list before the parent approves");
+  const frames = readdirSync(join(s.cacheDir, "assets", `yt_${A}`)).sort();
+  assert.deepEqual(frames, ["f00.jpg", "f01.jpg", "f02.jpg", "f03.jpg", "f04.jpg", "f05.jpg", "f06.jpg", "f07.jpg", "f08.jpg", "f09.jpg", "ok.json", "preview.mp4"]);
+  const shots = s.calls().filter((c) => c.bin === "ffmpeg" && c.args.includes("-frames:v"));
+  assert.equal(shots.length, 10);
+  assert.equal(shots[0].args[shots[0].args.indexOf("-ss") + 1], "10", "5 % into 200 s");
+  assert.ok(shots.every((c) => c.args[c.args.indexOf("-i") + 1].startsWith(join(s.cacheDir, "import"))), "from the local copy, not the NAS");
+  await s.imp.approve(row.id, { picture: 3 });
+  row = byYoutubeId(s.db, A)!;
+  assert.equal(row.state, "på_lista");
+  assert.equal(choiceOf(s.db, `jf-${A}`).picture, 3);
+  assert.equal(row.title, `Band A - Song ${A} (Official Video)`);
+  assert.equal(row.channel, "BandAVEVO");
+  assert.equal(row.durationS, 200);
+  assert.equal(row.jellyfinId, `jf-${A}`);
+  const base = `Band A - Song ${A} [${A}]`;
+  assert.deepEqual(readdirSync(s.videoDir).sort(), [`${base}-poster.jpg`, `${base}.mp4`, `${base}.nfo`].sort(), "no .part left behind");
+  assert.equal(readFileSync(join(s.videoDir, `${base}.mp4`), "utf8"), `video of ${A}`, "not converted");
+  assert.match(readFileSync(join(s.videoDir, `${base}.nfo`), "utf8"), /<artist>Band A<\/artist>[\s\S]*<year>2019<\/year>/);
+  assert.equal(row.filePath, join(s.videoDir, `${base}.mp4`));
+  assert.deepEqual(s.added, [[`jf-${A}`]]);
+  assert.ok(s.syncs() >= 1);
+  assert.equal(s.sleeps.length, 2, "Jellyfin was asked until it found the file");
+  assert.equal(s.calls().filter(isConvert).length, 0, "not converted");
+  // Every yt-dlp call: an argument array with the canonical URL after "--", the JS runtime set.
+  for (const c of s.calls().filter((c) => c.bin === "yt-dlp")) {
+    assert.equal(c.args[c.args.indexOf("--") + 1], `https://www.youtube.com/watch?v=${A}`);
+    assert.ok(c.args.includes("--ignore-config") && c.args.includes("--no-playlist"));
+    assert.equal(c.args[c.args.indexOf("--js-runtimes") + 1], "node");
+  }
+  const dl = s.calls().find((c) => c.args.includes("-f"))!;
+  assert.match(dl.args[dl.args.indexOf("-f") + 1], /^bv\*\[height<=720\]\[vcodec\^=avc1\]/);
+  assert.ok(dl.args[dl.args.indexOf("-o") + 1].startsWith(join(s.cacheDir, "import")), "downloads to local disk, not the NAS");
+});
+
+test("a video YouTube has only as VP9/Opus is converted with ffmpeg first", async (t) => {
+  const s = setup(t);
+  await s.imp.add("https://www.youtube.com/watch?v=WEBMaaaaaaa");
+  await s.imp.idle();
+  const row = byYoutubeId(s.db, "WEBMaaaaaaa")!;
+  assert.equal(row.state, "til_godkjenning", row.error ?? "");
+  assert.equal(readFileSync(row.filePath!, "utf8"), "converted video of WEBMaaaaaaa");
+  const ff = s.calls().find(isConvert)!;
+  assert.ok(ff.args.includes("+faststart") && ff.args.includes("libx264"));
+});
+
+test("refused and failed videos say why; the queue goes on; one at a time", async (t) => {
+  const s = setup(t);
+  const out = await s.imp.add(["https://youtu.be/LIVEaaaaaaa", "https://youtu.be/LONGaaaaaaa", "https://youtu.be/FAILaaaaaaa", `https://youtu.be/${A}`].join("\n"));
+  assert.equal(out.added, 4);
+  await s.imp.idle();
+  assert.match(byYoutubeId(s.db, "LIVEaaaaaaa")!.error!, /Direktesending/);
+  assert.match(byYoutubeId(s.db, "LONGaaaaaaa")!.error!, /For lang/);
+  assert.equal(byYoutubeId(s.db, "FAILaaaaaaa")!.error, "yt-dlp: [youtube] FAILaaaaaaa: Video unavailable");
+  assert.equal(byYoutubeId(s.db, A)!.state, "til_godkjenning");
+  // Refused videos were never downloaded.
+  assert.equal(s.calls().filter((c) => c.args.includes("-f") && c.args.includes("https://www.youtube.com/watch?v=LONGaaaaaaa")).length, 0);
+  assert.match(s.imp.lastFailure()!.message, /Video unavailable/, "the real failure, not the refusals after or before it");
+  assert.equal(await s.imp.version(), "2026.12.06");
+});
+
+test("a refusal is not the last failure: that line is for yt-dlp breaking", async (t) => {
+  const s = setup(t);
+  await s.imp.add("https://youtu.be/LONGaaaaaaa");
+  await s.imp.idle();
+  assert.equal(s.imp.lastFailure(), null);
+});
+
+test("a link pasted again is not fetched again; a playlist is expanded without downloading", async (t) => {
+  const s = setup(t);
+  await s.imp.add(`https://youtu.be/${A}`);
+  await s.imp.idle();
+  const again = await s.imp.add(`https://www.youtube.com/watch?v=${A}\nhttps://www.youtube.com/playlist?list=PL0123456789abcdef`);
+  assert.equal(again.existing.length, 1);
+  assert.equal(again.existing[0].state, "til_godkjenning");
+  assert.equal(again.added, 2, "two valid ids from the playlist");
+  const flat = s.calls().find((c) => c.args.includes("--flat-playlist"))!;
+  assert.equal(flat.args[flat.args.indexOf("--") + 1], "https://www.youtube.com/playlist?list=PL0123456789abcdef");
+  await s.imp.idle();
+  assert.equal(imports(s.db).length, 3);
+  assert.equal(byYoutubeId(s.db, "pl1aaaaaaaa")!.channel, "BandAVEVO", "the full metadata replaced the playlist's");
+});
+
+test("Jellyfin never finding the file is a failure; Prøv igjen then only looks again, without downloading", async (t) => {
+  const s = setup(t, { findAfter: 1_000_000 });
+  await s.imp.add(`https://youtu.be/${A}`);
+  await s.imp.idle();
+  const row = byYoutubeId(s.db, A)!;
+  assert.equal(row.state, "feilet");
+  assert.match(row.error!, /Jellyfin fant ikke fila/);
+  assert.ok(existsSync(row.filePath!));
+  const downloads = s.calls().filter((c) => c.args.includes("-f")).length;
+  // Jellyfin catches up; the retry finds and adds it.
+  s.findNow();
+  assert.equal(s.imp.retry(row.id), true);
+  await s.imp.idle();
+  assert.equal(byYoutubeId(s.db, A)!.state, "til_godkjenning");
+  assert.equal(s.calls().filter((c) => c.args.includes("-f")).length, downloads, "not downloaded again");
+  assert.equal(s.imp.retry(row.id), false, "only a failed import is retried");
+});
+
+test("Slett fila deletes the video, its NFO and poster from the folder, and only from the folder", async (t) => {
+  const s = setup(t);
+  await s.imp.add(`https://youtu.be/${A}`);
+  await s.imp.idle();
+  await s.approveAll();
+  writeFileSync(join(s.videoDir, "someone else.mp4"), "keep");
+  const out = await s.imp.deleteFile(`jf-${A}`);
+  assert.equal(out.deleted.length, 3);
+  assert.deepEqual(readdirSync(s.videoDir), ["someone else.mp4"]);
+  assert.deepEqual(s.removed, [[`e-jf-${A}`]], "out of the playlist too");
+  assert.equal(byYoutubeId(s.db, A), null, "and it may be imported again");
+  assert.equal(existsSync(join(s.cacheDir, "assets", `yt_${A}`)), false, "its frames went too");
+});
+
+test("Avvis: a video the parent will not approve is deleted and never reaches his list", async (t) => {
+  const s = setup(t);
+  await s.imp.add(`https://youtu.be/${A}`);
+  await s.imp.idle();
+  const row = byYoutubeId(s.db, A)!;
+  writeFileSync(join(s.videoDir, "someone else.mp4"), "keep");
+  const out = await s.imp.reject(row.id);
+  assert.equal(out.deleted.length, 3);
+  assert.deepEqual(readdirSync(s.videoDir), ["someone else.mp4"]);
+  assert.deepEqual(s.added, []);
+  assert.equal(byYoutubeId(s.db, A), null);
+  assert.equal(existsSync(join(s.cacheDir, "assets", `yt_${A}`)), false);
+  await assert.rejects(s.imp.approve(row.id), /not waiting for approval/);
+});
+
+test("a video already on his list (put there in Jellyfin) needs no approval", async (t) => {
+  const s = setup(t);
+  s.playlist.push({ id: `jf-${A}`, entryId: "e", title: "x", artist: "", durationSec: 1, etag: "e", imageTag: null, path: null, container: "mp4", video: null, audio: null });
+  await s.imp.add(`https://youtu.be/${A}`);
+  await s.imp.idle();
+  assert.equal(byYoutubeId(s.db, A)!.state, "på_lista");
+  assert.deepEqual(s.added, []);
+});
+
+test("Fjern fra lista removes the entry and keeps the file", async (t) => {
+  const s = setup(t);
+  await s.imp.add(`https://youtu.be/${A}`);
+  await s.imp.idle();
+  await s.approveAll();
+  await s.imp.removeFromList(`jf-${A}`);
+  assert.deepEqual(s.removed, [[`e-jf-${A}`]]);
+  assert.equal(readdirSync(s.videoDir).length, 3);
+  assert.equal(byYoutubeId(s.db, A)!.state, "i_jellyfin");
+});

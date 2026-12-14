@@ -144,3 +144,25 @@ test("one variable that two profiles map to never raises either room: the lower 
   const down = roomCeilings(50, { VOLUME_CEILING__KID_2: "30" }, ["kid-2", "kid_2"]);
   assert.deepEqual([...down.ceilings.values()], [30, 30], "lower is the safe direction, so both get it");
 });
+
+/* ── his music videos (videoConfig.ts) ─────────────────────────────── */
+
+test("music videos are off unless Jellyfin's four keys and the profile are all set", async () => {
+  const { videoConfig } = await import("./videoConfig.ts");
+  const full = { JELLYFIN_URL: "http://jf.example:8096", JELLYFIN_USER: "u", JELLYFIN_PASSWORD: "p", JELLYFIN_PLAYLIST_ID: "abc", VIDEO_PROFILE_ID: "kid" };
+  assert.equal(videoConfig({}), null);
+  for (const k of Object.keys(full)) assert.equal(videoConfig({ ...full, [k]: " " }), null, `${k} missing turns it off`);
+  assert.equal(videoConfig({ ...full, JELLYFIN_URL: "jf.example" }), null, "a URL without a scheme is not a URL");
+  const c = videoConfig(full)!;
+  assert.equal(c.videoDir, "/videos");
+  assert.equal(c.cacheDir, "/data/videos");
+  assert.equal(c.ytdlpBin, "yt-dlp");
+  assert.equal(c.ffmpegBin, "ffmpeg");
+  assert.equal(videoConfig({ ...full, VIDEO_DIR: "/mnt/v", FFMPEG_BIN: "/opt/ff" })!.videoDir, "/mnt/v");
+});
+
+test("the boot line for music videos never says the address, the user or the password", async () => {
+  const { videoConfig, videoConfigSummary } = await import("./videoConfig.ts");
+  const line = videoConfigSummary(videoConfig({ JELLYFIN_URL: "http://jf.example:8096", JELLYFIN_USER: "someuser", JELLYFIN_PASSWORD: "s3cret", JELLYFIN_PLAYLIST_ID: "abc", VIDEO_PROFILE_ID: "kid" }));
+  for (const bad of ["jf.example", "someuser", "s3cret"]) assert.equal(line.includes(bad), false);
+});

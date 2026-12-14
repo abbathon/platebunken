@@ -1402,3 +1402,89 @@ body[data-vis] .np__art .cover {
   .studio .pad[data-target], .studio .key[data-target] { animation: none; }
   .studio .game-stage * { transition: none; }
 }
+
+/* ── his music videos (videoRoom.ts) ──────────────────────────────
+   The video shelf is his record wall again: the same 3x3, the same frame, the same flip. A video
+   on one of his records wears that sleeve with a small screen in its corner; on the focused tile
+   the screen grows across the sleeve and plays the preview, silent, after a beat (YouTube's hover,
+   owner 2026-12-14). A video with no record is a screen on a dark panel, never a cropped square. */
+.cover--video { background: #0b0b0e; }
+.vtile { position: absolute; inset: 0; display: block; }
+.vtile__sleeve { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.vtile__screen {
+  position: absolute; overflow: hidden; background: #000; aspect-ratio: 16 / 9;
+  transition: right 260ms cubic-bezier(0.16, 1, 0.3, 1), bottom 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    width 260ms cubic-bezier(0.16, 1, 0.3, 1), border-width 260ms, border-radius 260ms;
+}
+.vtile__screen img, .vtile__clip, .vtile__frame {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+}
+.vtile__clip, .vtile__frame { opacity: 0; transition: opacity 320ms ease; }
+.vtile__clip.on, .vtile__frame.on { opacity: 1; }
+/* On a sleeve: bottom right, a bezel, a shadow, as if the record came with a little TV. */
+.vtile--rec .vtile__screen {
+  right: 6%; bottom: 6%; width: 56%;
+  border: 5px solid #111; border-radius: 10px;
+  box-shadow: 0 10px 24px -6px rgb(0 0 0 / 0.9);
+}
+.slot[data-live="1"] .vtile--rec .vtile__screen { right: 0; bottom: 21.875%; width: 100%; border-width: 0; border-radius: 0; }
+/* A screen of its own: across the middle of a dark panel, the TV mark above it. */
+.vtile--tv { background: radial-gradient(120% 90% at 50% 40%, #1c1c22, #08080a); }
+.vtile--tv .vtile__screen { left: 6%; right: 6%; top: 50%; translate: 0 -50%; border-radius: 8px; box-shadow: 0 10px 30px -8px rgb(0 0 0 / 0.95); }
+.slot[data-live="1"] .vtile--tv .vtile__screen { left: 0; right: 0; border-radius: 0; }
+.vtile__tv { position: absolute; left: 50%; top: 7%; translate: -50% 0; width: 18%; color: color-mix(in oklab, var(--ink) 55%, transparent); }
+.vtile__tv svg { display: block; width: 100%; height: auto; fill: currentColor; }
+/* New on his list and not yet watched: the "Nytt" shelf's star, in the corner. */
+.vtile__new {
+  position: absolute; left: 6%; top: 6%; width: 22%; aspect-ratio: 1; padding: 4%; border-radius: 50%;
+  background: var(--glow); color: var(--on-glow); box-shadow: 0 6px 14px -4px rgb(0 0 0 / 0.8);
+}
+.vtile__new svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+
+/* The TV on a record in his crate that has a video. A press target of its own, at the floor. */
+.tvmark {
+  position: absolute; right: -10px; bottom: -10px; z-index: 3;
+  width: var(--target); height: var(--target); padding: 14px; border: 0; border-radius: 50%;
+  background: color-mix(in oklab, var(--bg) 80%, black); color: var(--glow);
+  box-shadow: 0 0 0 3px var(--glow), 0 10px 22px -6px rgb(0 0 0 / 0.9);
+  cursor: default;
+}
+.tvmark svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.tvmark:active { transform: scale(0.94); }
+
+/* ── the player ───────────────────────────────────────────────────
+   Edge to edge, black, the video letterboxed. The bar along the foot is how far in he is:
+   geometry, no clock. Paused, a big play mark over the picture says how to go on. */
+.vplayer { position: fixed; inset: 0; z-index: 30; background: #000; display: grid; place-items: center; }
+.vplayer__video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.vplayer__bar { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgb(255 255 255 / 0.14); }
+.vplayer__bar span { display: block; height: 100%; background: var(--glow); transform-origin: left; transform: scaleX(0); transition: transform 300ms linear; }
+.vplayer__paused {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 168px; height: 168px; padding: 40px;
+  border-radius: 50%; background: rgb(0 0 0 / 0.55); color: #fff; opacity: 0; transition: opacity 160ms; pointer-events: none;
+}
+.vplayer__paused svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.vplayer[data-paused="1"]:not([data-ended="1"]) .vplayer__paused { opacity: 1; }
+.home--video { z-index: 40; }
+
+/* The end: again (largest, first), the next video, his record. Pictures, not words. */
+.vend {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: clamp(20px, 3vw, 48px);
+  background: rgb(0 0 0 / 0.72); padding: 0 140px;
+}
+.vend[hidden] { display: none; }
+.vend__btn {
+  position: relative; width: min(24vw, 300px); aspect-ratio: 16 / 9; border: 0; padding: 0; border-radius: 14px; overflow: hidden;
+  background: #111; box-shadow: 0 20px 50px -16px rgb(0 0 0 / 0.95); cursor: default;
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.vend__btn--again { width: min(34vw, 440px); }
+.vend__btn--rec { aspect-ratio: 1; width: min(17vw, 220px); }
+.vend__btn img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0.8; }
+.vend__icon {
+  position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 38%; max-width: 120px; aspect-ratio: 1; padding: 6%;
+  border-radius: 50%; background: rgb(0 0 0 / 0.55); color: #fff;
+}
+.vend__icon svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.vend__btn[data-focus="1"] { transform: translateY(-8px) scale(1.04); box-shadow: 0 0 0 6px var(--glow), 0 30px 60px -16px rgb(0 0 0 / 0.95); }
+.vend__btn:active { transform: scale(0.97); }

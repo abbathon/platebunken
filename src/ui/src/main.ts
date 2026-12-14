@@ -24,6 +24,7 @@ import {
 import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
+import { createPlayer, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
 const ICON = {
@@ -56,6 +57,9 @@ const ICON = {
   // deserves a changed shape rather than an old one he has learned to read another way.
   podium: `<svg viewBox="0 0 24 24"><path d="M9 6h6v15H9zM2 11h6v10H2zM16 14h6v7h-6z"/></svg>`,
   plus:  `<svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>`,
+  // His music videos: a television with its aerial. The video shelf, and the mark on a record
+  // that has a video.
+  tv:    `<svg viewBox="0 0 24 24"><path d="M8 2.5 12 6l4-3.5 1.1 1.1L14.4 6h5.1A1.5 1.5 0 0 1 21 7.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-11A1.5 1.5 0 0 1 4.5 6h5.1L6.9 3.6zM5 8v10h14V8z"/></svg>`,
 };
 
 // ── state. What is on screen; never what is true. ───────────────────
@@ -74,8 +78,8 @@ const ICON = {
  * are no longer the same thing: opening a sleeve does not start it, so he can look through the
  * crate while something plays without interrupting it.
  */
-type View = { name: "crate" } | { name: "album"; album: Album } | { name: "admin" } | { name: "studio" };
-type Shelf = "crate" | "new" | "recent" | "played";
+type View = { name: "crate" } | { name: "album"; album: Album } | { name: "admin" } | { name: "studio" } | { name: "video" };
+type Shelf = "crate" | "new" | "recent" | "played" | "videos";
 
 const state = {
   view: { name: "crate" } as View,
@@ -91,7 +95,7 @@ const state = {
    * A cursor per shelf. Leaving the crate to look at the new shelf and coming back must not
    * cost him his place — position is the only index he has.
    */
-  cursors: { crate: 0, new: 0, recent: 0, played: 0 } as Record<Shelf, number>,
+  cursors: { crate: 0, new: 0, recent: 0, played: 0, videos: 0 } as Record<Shelf, number>,
 
   // The recent and most-played shelves used to live here, in page memory, and reset on every
   // reload. They are the store's now: `CRATE.recent` and `CRATE.played`, built from the play
@@ -479,8 +483,18 @@ function shelfAlbums(shelf: Shelf): (Album | null)[] {
       return CRATE?.recent ?? [];
     case "played":
       return CRATE?.played ?? [];
+    // Videos are not records: the video shelf draws its own wall (videoWall) and counts its own.
+    case "videos":
+      return [];
   }
 }
+
+/** The videos he can choose now: none while they are off or closed. */
+const vids = (): Video[] => (videos.on && videos.open ? videos.list : []);
+
+/** How many things the shelf he is on holds, whatever they are. */
+const shelfLength = (): number =>
+  state.shelf === "videos" ? vids().length : state.shelf === "played" ? billboardItems().length : shown().length;
 
 /**
  * The shelf rail: which surface he is looking at.
@@ -498,10 +512,17 @@ const SHELVES: { id: Shelf; icon: string; label: string }[] = [
   { id: "played", icon: ICON.podium, label: "Toppliste" },
 ];
 
+/**
+ * The video shelf: a fifth slot, below the four, only once the parent has switched videos on
+ * (Christmas, 2026). Outside the video hours, or with nothing on his list, it is there and inert,
+ * like an empty shelf: it never moves the four above it.
+ */
+const VIDEO_SHELF = { id: "videos" as Shelf, icon: ICON.tv, label: "Videoer" };
+
 function shelfRail(): HTMLElement {
   const rail = el(`<nav class="rail rail--right" aria-label="Hyller"></nav>`);
-  for (const sh of SHELVES) {
-    const empty = shelfAlbums(sh.id).every((a) => !a);
+  for (const sh of videos.on ? [...SHELVES, VIDEO_SHELF] : SHELVES) {
+    const empty = sh.id === "videos" ? vids().length === 0 : shelfAlbums(sh.id).every((a) => !a);
     const b = el(`<button class="btn shelf-btn" aria-label="${sh.label}" aria-pressed="${sh.id === state.shelf}">${sh.icon}</button>`);
     if (sh.id === state.shelf) b.dataset.on = "1";
     if (empty) { b.dataset.empty = "1"; b.toggleAttribute("disabled", true); }
@@ -523,7 +544,7 @@ function setShelf(next: Shelf): void {
   if (next === state.shelf) return;
   state.cursors[state.shelf] = state.cursor;
   state.shelf = next;
-  const len = next === "played" ? billboardItems().length : shelfAlbums(next).length;
+  const len = next === "played" ? billboardItems().length : next === "videos" ? vids().length : shelfAlbums(next).length;
   state.cursor = Math.min(state.cursors[next], Math.max(0, len - 1));
   state.lastPage = Math.floor(state.cursor / PER_PAGE);
   state.from = { x: 0, y: 0 };
@@ -624,6 +645,16 @@ const coverEl = (a: Album, onPlay: (a: Album) => void, which: "sm" | "lg" = tile
    * block of colour, not a pulse, not a glow, not an animation.
    */
   if (state.now?.album.id === a.id) slot.dataset.nowPlaying = "1";
+  /**
+   * A record with a music video wears a small TV. Pressing the TV plays the video; pressing the
+   * sleeve still opens the record. The TV is the size of every other thing he presses.
+   */
+  const v = videoForRecord(a.uri);
+  if (v) {
+    const tv = el(`<button class="tvmark" aria-label="Se videoen">${ICON.tv}</button>`);
+    onPress(tv, () => playVideo(v));
+    slot.append(tv);
+  }
   return slot;
 };
 
@@ -951,6 +982,109 @@ function wall(): HTMLElement {
   row.prepend(prev);
   row.append(next);
   return root;
+}
+
+// ── his music videos (videoRoom.ts) ─────────────────────────────
+//
+// The same wall as his records: nine to a page, the arrows beside it, left and right flip. A
+// video on one of his records wears the sleeve; the focused tile previews itself after a beat.
+
+function videoWall(): HTMLElement {
+  const list = vids();
+  const per = PER_PAGE, pages = Math.max(1, Math.ceil(list.length / per));
+  state.cursor = clampTo(state.cursor, list.length);
+  state.page = Math.floor(state.cursor / per);
+  const flipped = state.page !== state.lastPage;
+  const dir = state.page > state.lastPage ? 1 : -1;
+  state.lastPage = state.page;
+  const root = el(`<section class="stage stage--crate wall videowall">
+    <div class="wall__row"><div class="wall__grid"></div></div>
+  </section>`);
+  const grid = root.querySelector(".wall__grid") as HTMLElement;
+  if (flipped) grid.dataset.flip = dir > 0 ? "right" : "left";
+  let focused: { slot: HTMLElement; v: Video } | null = null;
+  list.slice(state.page * per, state.page * per + per).forEach((v, i) => {
+    const b = el(`<button class="cover cover--video" aria-label="${esc(v.artist)} – ${esc(v.title)}">${tileHtml(v, ICON.tv, ICON.star)}</button>`);
+    onPress(b, () => { state.cursor = state.page * per + i; playVideo(v); });
+    const slot = el(`<div class="slot slot--video"></div>`);
+    slot.append(b, frameEl(THEME));
+    const col = i % COLS;
+    slot.style.setProperty("--d", String(dir > 0 ? COLS - 1 - col : col));
+    if (state.page * per + i === state.cursor) { focusSlot(slot); focused = { slot, v }; }
+    grid.append(slot);
+  });
+  const row = root.querySelector(".wall__row")!;
+  const prev = el(`<button class="btn btn--lg flip" aria-label="Forrige side">${ICON.left}</button>`);
+  const next = el(`<button class="btn btn--lg flip" aria-label="Neste side">${ICON.right}</button>`);
+  prev.toggleAttribute("disabled", state.page === 0);
+  next.toggleAttribute("disabled", state.page >= pages - 1);
+  onPress(prev, () => { moveCursor(-per); });
+  onPress(next, () => { moveCursor(per); });
+  row.prepend(prev);
+  row.append(next);
+  // After it is in the page: the preview needs its tile connected.
+  if (focused) { const f = focused as { slot: HTMLElement; v: Video }; queueMicrotask(() => startPreview(f.slot, f.v)); }
+  return root;
+}
+
+/** The parent's line under the wall: who and what. He cannot read it and never needs to. */
+function videoCaption(v: Video | undefined): HTMLElement {
+  const bar = el(`<p class="caption" aria-hidden="true"></p>`);
+  if (!v) return bar;
+  bar.append(el(`<span class="caption__artist">${esc(v.artist.toUpperCase())}</span>`));
+  bar.append(el(`<span class="caption__title">${esc(v.title)}</span>`));
+  return bar;
+}
+
+let player: Player | null = null;
+/** His record was playing when the video started: it carries on when the video is done. */
+let resumeRecord = false;
+
+/**
+ * Play a video, full screen. His record pauses under it (one sound at a time, and the video's is
+ * the one he chose) and carries on after, unless he picks something else at the end.
+ */
+function playVideo(v: Video): void {
+  player?.stop();
+  if (state.playing && state.now) { resumeRecord = true; pause(); }
+  player = createPlayer(v, {
+    el, onPress,
+    icons: { home: ICON.home, play: ICON.play, pause: ICON.pause, again: ICON.again, next: ICON.next, tv: ICON.tv },
+    volume: () => (state.volume / VOL_STEPS) * ((SPEAKER?.ceiling ?? 50) / 100),
+    touch: () => { lastInputAt = Date.now(); },
+    onAgain: () => playVideo(v),
+    onNext: (n) => { const i = vids().findIndex((x) => x.id === n.id); if (i >= 0) state.cursor = i; playVideo(n); },
+    onRecord: (r) => playRecordOf(r),
+    onClose: () => closeVideo(),
+  });
+  const i = vids().findIndex((x) => x.id === v.id);
+  if (i >= 0 && state.shelf === "videos") state.cursor = i;
+  state.view = { name: "video" };
+  render();
+}
+
+/** Back to the video shelf, and his record on again if the video had paused it. */
+function closeVideo(): void {
+  player?.stop();
+  player = null;
+  // Back to the shelf he was on: the video shelf, or the crate if he came from a record's TV.
+  state.view = { name: "crate" };
+  const carryOn = resumeRecord && state.now;
+  resumeRecord = false;
+  if (carryOn && state.now) resumeOrPlay(state.now.album, state.now.track || 1);
+  else render();
+}
+
+/** "The record" at the end of a video: it plays, and its sleeve opens, as from the crate. */
+function playRecordOf(r: VideoRecord): void {
+  const a = albums().find((x) => x.uri === r.uri);
+  player?.stop();
+  player = null;
+  resumeRecord = false;
+  if (!a) { state.view = { name: "crate" }; render(); return; }
+  state.focusTrack = 1;
+  state.view = { name: "album", album: a };
+  play(a, 1);
 }
 
 // ── the billboard ───────────────────────────────────────────────
@@ -1637,7 +1771,7 @@ onStudioMaker((m) => {
 //   + / -     volume          *              next theme (his key; picker discs do the same)
 
 function clampCursor(n: number): number {
-  return Math.max(0, Math.min(shown().length - 1, n));
+  return Math.max(0, Math.min(shelfLength() - 1, n));
 }
 
 function moveCursor(delta: number): void {
@@ -1664,7 +1798,7 @@ function moveGrid(dx: number, dy: number): void {
   const slot = state.cursor % PER_PAGE;
   const row = Math.floor(slot / COLS);
   const col = slot % COLS;
-  const lastPage = Math.max(0, Math.ceil(shown().length / PER_PAGE) - 1);
+  const lastPage = Math.max(0, Math.ceil(shelfLength() / PER_PAGE) - 1);
 
   if (dy !== 0) {
     const nextRow = row + dy;
@@ -1678,7 +1812,7 @@ function moveGrid(dx: number, dy: number): void {
   const nextCol = col + dx;
   if (nextCol >= 0 && nextCol < COLS) {
     const target = page * PER_PAGE + row * COLS + nextCol;
-    if (target >= shown().length) return;                   // past the end of the last page
+    if (target >= shelfLength()) return;                    // past the end of the last page
     state.from = { x: dx, y: 0 };
     state.cursor = target;
     render();
@@ -1710,6 +1844,7 @@ function setVolume(delta: number): void {
   if (next === state.volume) { render(); return; }   // at the ceiling: full blocks, no command
   state.volume = next;
   syncStudioVolume();
+  player?.setVolume();
   if (!silent()) void speaker.volume(state.volume, VOL_STEPS);
   render();
 }
@@ -1744,6 +1879,20 @@ function onKey(e: KeyboardEvent): void {
    */
   if (state.view.name === "admin") { handleAdminKey(e); return; }
 
+  // The video player: Space and Enter pause (or, at the end, choose); left and right are volume
+  // while it plays, as on the record, and walk the choices at the end; Esc goes back.
+  if (state.view.name === "video" && player) {
+    const p = player;
+    if (e.key === "Escape" || e.key === "Backspace") { e.preventDefault(); closeVideo(); return; }
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) p.activate(); return; }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      const d = e.key === "ArrowRight" ? 1 : -1;
+      if (p.ended) p.move(d); else setVolume(d);
+      return;
+    }
+  }
+
   const where = state.view.name;
   const now = state.now;
 
@@ -1775,6 +1924,7 @@ function onKey(e: KeyboardEvent): void {
       // repeat — holding one to travel or turn it up is the point of holding it.
       if (e.repeat) return;
       if (where === "crate" && state.shelf === "played") activateBillboard();
+      else if (where === "crate" && state.shelf === "videos") { const v = vids()[state.cursor]; if (v) playVideo(v); }
       else if (where === "crate") openAlbum(shown()[state.cursor]);
       else if (where === "album") play(state.view.name === "album" ? state.view.album : null, state.focusTrack);
       return;
@@ -1783,6 +1933,7 @@ function onKey(e: KeyboardEvent): void {
       e.preventDefault();
       if (e.repeat) return;   // once per press, as Enter above
       if (where === "crate" && state.shelf === "played") activateBillboard();
+      else if (where === "crate" && state.shelf === "videos") { const v = vids()[state.cursor]; if (v) playVideo(v); }
       else if (where === "crate") openAlbum(shown()[state.cursor]);
       else if (state.playing && now) pause();
       // Play, as the button on this screen would: the sleeve he is looking at, or else the
@@ -2003,6 +2154,11 @@ function draw() {
   // A game is the studio's: leaving the studio ends it. The parent's choice may have changed too.
   if (state.view.name !== "studio" && activeGame()) stopGame();
   paintGames();
+  // The preview ran on a tile that is about to be replaced.
+  stopPreview();
+  // The parent switched videos off, or the hours closed, while he was on the shelf: back to the crate.
+  if (state.shelf === "videos" && !videos.on) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
+  if (state.view.name === "video" && !player) state.view = { name: "crate" };
   const oldList = app.querySelector<HTMLElement>(".tracks");
   const keep = oldList && app.querySelector(".np") ? { album: String(oldList.dataset.album), top: oldList.scrollTop } : null;
   app.replaceChildren();
@@ -2046,6 +2202,12 @@ function draw() {
   } else if (state.view.name === "studio") {
     // One persistent machine, re-hung on every render: its lights and bursts outlive a redraw.
     app.append(studioView().el);
+  } else if (state.view.name === "video" && player) {
+    // The same for the player: its <video> must not be rebuilt by a redraw.
+    app.append(player.el);
+  } else if (state.shelf === "videos") {
+    app.append(videoWall());
+    app.append(videoCaption(vids()[state.cursor]));
   } else if (!CRATE || albums().length === 0) {
     /**
      * No crate, no wall. Not an empty grid: an empty grid reads as "your music is gone",
@@ -2077,7 +2239,7 @@ function draw() {
   // The studio is a machine face edge to edge, with the mark printed on it; the rails would
   // cut it in three, and nothing on them is about what he is doing there. The home target
   // below is his way back to them.
-  if (state.view.name !== "admin" && state.view.name !== "studio") {
+  if (state.view.name !== "admin" && state.view.name !== "studio" && state.view.name !== "video") {
     app.append(topbar());
     const left = el(`<div class="rail rail--left"></div>`);
     left.append(themePicker(THEME, setTheme), volume());
@@ -2095,10 +2257,16 @@ function draw() {
     onPress(home, goHome);
     app.append(home);
   }
+  // The player's way back: the same target in the same corner, to the shelf he came from.
+  if (state.view.name === "video") {
+    const home = el(`<button class="btn home home--video" aria-label="Tilbake">${ICON.home}</button>`) as HTMLButtonElement;
+    onPress(home, closeVideo);
+    app.append(home);
+  }
 
   // The development readout: on the dev server only. It was drawn in the built page too, so
   // an English pill with a theme button sat in the corner of his screen.
-  if (import.meta.env.DEV && state.view.name !== "admin" && state.view.name !== "studio") app.append(switcher());
+  if (import.meta.env.DEV && state.view.name !== "admin" && state.view.name !== "studio" && state.view.name !== "video") app.append(switcher());
 
   settleTrackList(keep);
   syncStudioScreen();
@@ -2106,6 +2274,8 @@ function draw() {
 }
 render();
 booted = true;
+// His music videos: asked now and every minute, so the parent's switch needs no reload.
+watchVideos(() => { if (state.view.name !== "admin") render(); });
 // What is on right now, before the first two seconds are up: a page that was just reloaded
 // while a record plays shows it at once.
 void pollPosition();

@@ -475,6 +475,33 @@ const ADMIN_HTML = `<!doctype html>
   .week-btns .btn { min-height: 44px; padding: 0 12px; font-size: 13px; }
   .week-btns .btn.danger { border-color: var(--hot); color: #f0c4bc; }
   .week-row.is-blocked .art { opacity: .45; }
+  /* Videoer: 16:9 pictures, and a failure in the warning colour. */
+  .mini .art.vid { width: 72px; height: 41px; }
+  .vid-err { color: #e8c07a; opacity: 1; }
+  .note-row.vid-hours input[type=time] { flex: 0 1 130px; min-width: 0; }
+  .vid-card { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+  .vid-head { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+  .vid-head .meta { flex: 1 1 140px; min-width: 0; font-size: 14px; }
+  .vid-head .artist, .vid-head .sub { white-space: normal; overflow-wrap: anywhere; }
+  .vid-prev { flex: none; width: 128px; height: 72px; border-radius: 8px; background: #000; object-fit: cover; cursor: pointer; }
+  .vid-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 6px; -webkit-overflow-scrolling: touch;
+               scroll-snap-type: x proximity; min-width: 0; max-width: 100%; }
+  .vid-pick { flex: none; position: relative; padding: 0; border: 2px solid transparent; border-radius: 8px;
+              background: none; scroll-snap-align: start; cursor: pointer; line-height: 0; }
+  .vid-pick img { display: block; width: 96px; height: 54px; object-fit: cover; border-radius: 6px; background: var(--raise); }
+  .vid-pick[aria-pressed="true"] { border-color: var(--yes); }
+  .vid-pick .tag { position: absolute; left: 4px; bottom: 4px; font-size: 10.5px; line-height: 1.3; background: rgba(0,0,0,.7);
+                   color: #fff; padding: 1px 4px; border-radius: 4px; }
+  .vid-sel { font: inherit; color: inherit; background: var(--raise); border: 1px solid var(--line); border-radius: 10px;
+             padding: 10px 12px; width: 100%; min-width: 0; box-sizing: border-box; }
+  .vid-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .vid-acts .btn { min-height: 44px; padding: 0 14px; font-size: 13.5px; }
+  .vid-acts .btn.danger { border-color: var(--hot); color: #f0c4bc; }
+  .vid-rec { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12.5px; color: var(--dim); min-width: 0; }
+  .vid-rec span { overflow-wrap: anywhere; }
+  .mini .vid-rec .art { width: 22px; height: 22px; border-radius: 4px; font-size: 11px; flex: none; }
+  .vid-new { color: #9fd09a; font-weight: 700; }
+  .vid-edit { flex-basis: 100%; display: grid; gap: 8px; min-width: 0; padding: 4px 0 2px; }
   .pl-row { display: grid; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
   .pl-row .pl-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
   .pl-row .pl-head .meta { flex: 1 1 160px; min-width: 0; }
@@ -627,6 +654,7 @@ const ADMIN_HTML = `<!doctype html>
       <button class="tab" role="tab" id="tab-today" data-tab="today" hidden>I dag</button>
       <button class="tab" role="tab" id="tab-chat" data-tab="chat" hidden>Meldinger</button>
       <button class="tab" role="tab" id="tab-week" data-tab="week" hidden>Uka</button>
+      <button class="tab" role="tab" id="tab-videos" data-tab="videos" hidden>Videoer</button>
       <button class="tab" role="tab" id="tab-setup" data-tab="setup" hidden>Oppsett</button>
     </nav>
     <button class="health" id="health" type="button" aria-expanded="false" aria-controls="health-panel" aria-label="Laptopen: henter status"><i></i><span id="health-word">Laptop</span></button>
@@ -782,6 +810,39 @@ const ADMIN_HTML = `<!doctype html>
   <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
   <div id="week-body"><p class="empty">Laster…</p></div>
 
+</section>
+
+<section id="view-videos" role="tabpanel" aria-labelledby="tab-videos" hidden>
+  <div class="note" id="vid-set">
+    <label class="check"><input type="checkbox" id="vid-on"> Videoer på kiosk-1</label>
+    <p class="hint">Av: han ser ingenting av videoene, ingen hylle og ingen TV-merker på platene. Du kan hente og godkjenne mens det er av, så alt er klart.</p>
+    <div class="field-label" style="margin-top: 6px">Åpent</div>
+    <label class="check"><input type="checkbox" id="vid-always"> Hele dagen</label>
+    <div class="note-row vid-hours" id="vid-hours-row" hidden>
+      <input type="time" id="vid-from" aria-label="Fra" step="60">
+      <span class="hint">til</span>
+      <input type="time" id="vid-to" aria-label="Til" step="60">
+      <button class="btn" type="button" id="vid-hours-save">Lagre</button>
+    </div>
+    <p class="plan-status" id="vid-open" role="status"></p>
+  </div>
+  <form class="note" id="vid-form" autocomplete="off">
+    <label for="vid-links">Hent videoer fra YouTube</label>
+    <textarea id="vid-links" rows="3" placeholder="Lim inn lenker, én per linje: en video eller en hel spilleliste" autocapitalize="off" spellcheck="false"></textarea>
+    <div class="note-row"><button class="btn yes" type="submit" id="vid-go">Hent</button></div>
+    <p class="hint">Serveren henter i 720p, lager bilder fra videoen og et kort klipp, og legger den i Jellyfin-mappa. Så venter den på at du godkjenner den før den kommer på lista hans. Over 15 minutter og direktesendinger hentes ikke, og en video som er hentet før, hentes ikke igjen.</p>
+    <p class="plan-status" id="vid-status" role="status"></p>
+  </form>
+  <h2 id="vid-wait-h" hidden>Til godkjenning</h2>
+  <p class="hint" id="vid-wait-hint" hidden>Ingenting kommer til ham før du godkjenner det. Trykk på et bilde for å velge bildet han ser. «Avvis» sletter fila.</p>
+  <div id="vid-wait"></div>
+  <h2 id="vid-queue-h" hidden>På vei</h2>
+  <div id="vid-queue"></div>
+  <h2 id="vid-list-h">På lista</h2>
+  <div class="note-row"><button class="btn" type="button" id="vid-sync">Synk nå</button><span class="plan-status" id="vid-sync-status" role="status"></span></div>
+  <div id="vid-list"></div>
+  <p class="hint">Lista er spillelisten i Jellyfin, i samme rekkefølge. «Fjern fra lista» skjuler videoen for ham; fila blir liggende. «Slett fila» sletter den fra mappa.</p>
+  <p class="hint" id="vid-meta"></p>
 </section>
 
 <section id="view-setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
@@ -1104,7 +1165,7 @@ const ADMIN_HTML = `<!doctype html>
   function sayError(prefix, message) { var f = friendly(message); return prefix + f.msg; }
 
   /* ── tabs ─────────────────────────────────────────────────────── */
-  var TABS = ["queue", "search", "crate", "stats", "today", "chat", "week", "setup"];
+  var TABS = ["queue", "search", "crate", "stats", "today", "chat", "week", "videos", "setup"];
   /*
    * The page is about one kiosk at a time: his crate (the approval queue and everything that
    * feeds it) or an open-gate child's wall (her day, her week, her settings). The switcher in
@@ -1117,8 +1178,13 @@ const ADMIN_HTML = `<!doctype html>
   var scrollAt = {};
   var scope = null, defaultId = null;
   function herScope() { return !!scope && scope !== defaultId; }
-  function scopeTabs() { return herScope() ? HER_TABS : HIS_TABS; }
-  var TITLE = { search: "søk", crate: "bunken", stats: "tall", today: "i dag", chat: "meldinger", week: "uka", setup: "oppsett" };
+  /** Videoer goes before Oppsett, for the one profile the server gives videos (videoProfile, below). */
+  function scopeTabs() {
+    var t = herScope() ? HER_TABS : HIS_TABS;
+    var id = herScope() ? scope : defaultId;
+    return id && id === videoProfile ? t.slice(0, -1).concat(["videos", "setup"]) : t;
+  }
+  var TITLE = { search: "søk", crate: "bunken", stats: "tall", today: "i dag", chat: "meldinger", week: "uka", videos: "videoer", setup: "oppsett" };
   /** han/hun, hans/hennes: the copy follows the kiosk. Only the default profile is "him". */
   function hn() { return herScope() ? "hun" : "han"; }
   function hns() { return herScope() ? "hennes" : "hans"; }
@@ -1152,6 +1218,7 @@ const ADMIN_HTML = `<!doctype html>
     window.scrollTo(0, scrollAt[(scope || "") + tab] || 0);
     if (tab === "stats") loadStats();
     if (tab === "setup") loadKset();
+    if (tab === "videos") loadVideos(); else vidPoll(false);
     if (tab === "chat" && herScope()) { weekProfile = scope; loadChat(); }
     // Her voice and her shelves belong to her wall; his Oppsett is the kiosk card alone.
     if (!herScope()) { $("voice-box").hidden = true; $("shelf-box").hidden = true; $("light-box").hidden = true; $("alarm-box").hidden = true; }
@@ -3150,6 +3217,419 @@ const ADMIN_HTML = `<!doctype html>
     }
   });
 
+  /* ── Videoer (server videoRoutes.ts) ──────────────────────────────
+   * His music videos: YouTube links pasted here are fetched by the server (yt-dlp), put in the
+   * Jellyfin folder, and added to the owner's playlist. The list below IS that playlist: what is
+   * on it reaches his kiosk, and "Fjern fra lista" hides a video without deleting the file.
+   * Shown only for the profile the server names (VIDEO_PROFILE_ID). Polled while a job runs.
+   */
+  var videoProfile = null, vidTimer = null, vidBusy = false;
+  var VID_STATE = { venter: "Venter", henter: "Henter", konverterer: "Konverterer", i_jellyfin: "I Jellyfin", til_godkjenning: "Til godkjenning", "på_lista": "På lista", feilet: "Feilet" };
+  function vidLen(s) {
+    if (s === null || s === undefined) return "";
+    s = Math.round(s);
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+  function vidClock(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return "";
+    return shortDate(iso) + " kl. " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+  function vidPoll(on) {
+    clearTimeout(vidTimer);
+    vidTimer = on && current === "videos" && !document.hidden ? setTimeout(loadVideos, 5000) : null;
+  }
+  /** One button that needs a second tap: the first arms it and says what the second will do. */
+  function twoStep(label, armedLabel, run) {
+    var b = button("btn", label), t = null;
+    b.addEventListener("click", function () {
+      if (b.className.indexOf("armed") < 0) {
+        b.className = "btn armed"; b.textContent = armedLabel;
+        t = setTimeout(function () { b.className = "btn"; b.textContent = label; }, 5000);
+        return;
+      }
+      clearTimeout(t);
+      b.disabled = true;
+      run(b);
+    });
+    return b;
+  }
+  /** The server's English for the few things a parent can run into here, in Norwegian. */
+  function vidSay(msg) {
+    var m = String(msg || "");
+    if (m === "not waiting for approval") return "Den venter ikke på godkjenning lenger. Last siden på nytt.";
+    if (m === "not on the list" || m === "not in the playlist") return "Den er ikke på lista lenger. Last siden på nytt.";
+    if (m === "Ukjent bilde.") return "Fant ikke det bildet. Velg et annet.";
+    if (m === "Ukjent plate.") return "Fant ikke den plata. Velg en annen.";
+    return m;
+  }
+  function vidAct(path, payload, said, b) {
+    post(path, payload).then(function () { if (said) toast(said, { ms: 3500 }); loadVideos(); })
+      .catch(function (e) { if (b) b.disabled = false; showError(vidSay(e.message)); });
+  }
+  var vidAgain = false;
+  function loadVideos() {
+    if (vidBusy) { vidAgain = true; return; }
+    vidBusy = true;
+    vidAgain = false;
+    getJSON("/api/review/videos").then(function (out) {
+      if (!out || out.ok === false) throw new Error((out && out.error) || "Ikke tilgjengelig.");
+      vidLast = out;
+      paintVideos(out);
+      var running = out.busy || !!(out.sync && (out.sync.syncing || out.sync.converting)) || (out.imports || []).some(function (r) {
+        return r.state === "venter" || r.state === "henter" || r.state === "konverterer" || (r.state === "i_jellyfin" && !r.jellyfinId);
+      }) || (out.list || []).some(function (v) { return !v.ready && !v.failed; });
+      vidPoll(running);
+    }).catch(function (e) {
+      $("vid-list").textContent = "";
+      $("vid-list").appendChild(el("p", "hint", sayError("Kunne ikke hente videolisten. ", e.message)));
+      vidSig.list = "";
+    }).then(function () { vidBusy = false; if (vidAgain) loadVideos(); });
+  }
+
+  /*
+   * What the parent is choosing, kept across the 5-second repaints: the picture and record picked
+   * for a video waiting for approval, and the open "Endre" box of a list row. A section is only
+   * redrawn when its data changed, so an open <select> or a playing clip is not torn away.
+   * Record values in the selects: a uri, "" for none, "*" for the server's own match (null).
+   */
+  var vidPick = {}, vidEdit = {}, vidSig = { wait: "", list: "" }, vidLast = null, vidHours = null, vidHoursDirty = false;
+  function vidRecName(r) { return (r.artist || "—") + " – " + r.title; }
+  function vidRecordSelect(records, hay, lead, value) {
+    var sel = el("select", "vid-sel");
+    sel.setAttribute("aria-label", "Plate");
+    lead.forEach(function (o) { var opt = el("option", null, o[1]); opt.value = o[0]; sel.appendChild(opt); });
+    var h = fold(hay), near = [], rest = [];
+    records.slice().sort(function (a, b) {
+      return fold(a.artist).localeCompare(fold(b.artist), "nb") || fold(a.title).localeCompare(fold(b.title), "nb");
+    }).forEach(function (r) {
+      var a = fold(r.artist);
+      (a.length > 1 && h.indexOf(a) >= 0 ? near : rest).push(r);
+    });
+    function group(label, rs) {
+      if (!rs.length) return;
+      var g = el("optgroup");
+      g.label = label;
+      rs.forEach(function (r) { var o = el("option", null, vidRecName(r)); o.value = r.uri; g.appendChild(o); });
+      sel.appendChild(g);
+    }
+    group("Samme artist", near);
+    group(near.length ? "Alle andre plater" : "Alle platene", rest);
+    sel.value = value;
+    if (sel.value !== value) sel.selectedIndex = 0;
+    return sel;
+  }
+  /** The picture picker, which is also the strip of frames: YouTube's thumbnail (null), then each frame (its index). */
+  function vidStrip(thumb, frames, picked, onPick) {
+    var strip = el("div", "vid-strip"), tiles = [];
+    strip.setAttribute("role", "group");
+    strip.setAttribute("aria-label", "Bildet han ser");
+    function tile(src, value, label) {
+      var b = button("vid-pick"), img = el("img");
+      img.src = src; img.alt = ""; img.loading = "lazy"; img.decoding = "async";
+      b.appendChild(img);
+      if (label) b.appendChild(el("span", "tag", label));
+      b.setAttribute("aria-label", label || "Bilde " + (value + 1));
+      b.setAttribute("aria-pressed", String(value === picked));
+      b.addEventListener("click", function () {
+        tiles.forEach(function (t) { t.setAttribute("aria-pressed", String(t === b)); });
+        onPick(value);
+      });
+      tiles.push(b);
+      strip.appendChild(b);
+    }
+    if (thumb) tile(thumb, null, "YouTube");
+    (frames || []).forEach(function (f, i) { tile(f, i, null); });
+    return strip;
+  }
+  /** The silent preview clip: plays under the mouse, and on a tap. */
+  function vidPreview(src, poster) {
+    var v = el("video", "vid-prev");
+    v.muted = true; v.loop = true; v.playsInline = true; v.preload = "none";
+    v.setAttribute("muted", ""); v.setAttribute("playsinline", "");
+    if (poster) v.poster = poster;
+    v.src = src;
+    v.setAttribute("aria-label", "Klipp fra videoen. Trykk for å spille.");
+    function play() { var pr = v.play(); if (pr && pr.catch) pr.catch(function () { /* not allowed yet */ }); }
+    v.addEventListener("pointerenter", function (ev) { if (ev.pointerType === "mouse") play(); });
+    v.addEventListener("pointerleave", function (ev) { if (ev.pointerType === "mouse") v.pause(); });
+    v.addEventListener("click", function () { if (v.paused) play(); else v.pause(); });
+    return v;
+  }
+  function vidWaitCard(r, records) {
+    var name = r.title || r.youtubeId;
+    var pick = vidPick[r.id] || (vidPick[r.id] = { picture: null, record: r.suggested ? r.suggested.uri : "*" });
+    var card = el("div", "vid-card");
+    var head = el("div", "vid-head");
+    if (r.preview) head.appendChild(vidPreview(r.preview, r.thumbnail));
+    else {
+      var img = el("img", "vid-prev");
+      img.alt = ""; img.loading = "lazy";
+      if (r.thumbnail) img.src = r.thumbnail;
+      head.appendChild(img);
+    }
+    var meta = el("div", "meta");
+    meta.appendChild(el("div", "artist", name));
+    meta.appendChild(el("div", "sub", [r.channel, r.durationS ? vidLen(r.durationS) : ""].filter(Boolean).join(" · ")));
+    if (!(r.frames || []).length) meta.appendChild(el("div", "detail", "Ingen bilder fra videoen ennå."));
+    head.appendChild(meta);
+    card.appendChild(head);
+    card.appendChild(vidStrip(r.thumbnail, r.frames, pick.picture, function (n) { pick.picture = n; }));
+    var lead = r.suggested ? [[r.suggested.uri, "Foreslått: " + vidRecName(r.suggested)]] : [["*", "Ingen forslag: serveren velger"]];
+    lead.push(["", "Ingen plate"]);
+    var sel = vidRecordSelect(records, (r.channel || "") + " " + (r.title || ""), lead, pick.record);
+    sel.addEventListener("change", function () { pick.record = sel.value; });
+    card.appendChild(sel);
+    var acts = el("div", "vid-acts");
+    var ok = button("btn yes", "Godkjenn");
+    ok.addEventListener("click", function () {
+      ok.disabled = true;
+      var payload = { importId: r.id, picture: pick.picture };
+      if (pick.record !== "*") payload.record = pick.record;
+      post("/api/review/videos/approve", payload).then(function () {
+        delete vidPick[r.id];
+        toast("Godkjent: " + name + ". Den er på lista.", { ms: 3500 });
+        loadVideos();
+      }).catch(function (e) { ok.disabled = false; showError(vidSay(e.message)); });
+    });
+    acts.appendChild(ok);
+    var no = twoStep("Avvis", "Avvise? Fila slettes", function (b) {
+      post("/api/review/videos/reject", { importId: r.id }).then(function () {
+        delete vidPick[r.id];
+        toast("Avvist og slettet: " + name, { ms: 3500 });
+        loadVideos();
+      }).catch(function (e) { b.disabled = false; showError(vidSay(e.message)); });
+    });
+    no.className = "btn danger";
+    acts.appendChild(no);
+    card.appendChild(acts);
+    return card;
+  }
+  /** The "Endre" box of a list row: the same picture picker and record select. */
+  function vidEditBox(v, records) {
+    var ed = vidEdit[v.id];
+    var box = el("div", "vid-edit");
+    box.appendChild(el("div", "field-label", "Bildet han ser"));
+    if (v.cover || (v.frames || []).length) box.appendChild(vidStrip(v.cover, v.frames, ed.picture, function (n) { ed.picture = n; }));
+    else box.appendChild(el("p", "hint", "Ingen bilder fra denne videoen."));
+    box.appendChild(el("div", "field-label", "Plata den hører til"));
+    var auto = v.record && v.record.auto ? "Automatisk: " + vidRecName(v.record) : "Automatisk (ingen passer nå)";
+    var sel = vidRecordSelect(records, (v.artist || "") + " " + (v.title || ""), [["*", auto], ["", "Ingen plate"]], ed.record);
+    sel.addEventListener("change", function () { ed.record = sel.value; });
+    box.appendChild(sel);
+    var acts = el("div", "vid-acts");
+    var save = button("btn yes", "Lagre");
+    save.addEventListener("click", function () {
+      save.disabled = true;
+      post("/api/review/videos/choice", { id: v.id, record: ed.record === "*" ? null : ed.record, picture: ed.picture }).then(function () {
+        delete vidEdit[v.id];
+        vidSig.list = "";
+        toast("Lagret: " + v.title, { ms: 3000 });
+        loadVideos();
+      }).catch(function (e) { save.disabled = false; showError(vidSay(e.message)); });
+    });
+    var cancel = button("btn", "Avbryt");
+    cancel.addEventListener("click", function () { delete vidEdit[v.id]; vidSig.list = ""; if (vidLast) paintVideos(vidLast); });
+    acts.appendChild(save);
+    acts.appendChild(cancel);
+    box.appendChild(acts);
+    return box;
+  }
+  function vidPlays(n) { return n === 0 ? "Ikke sett ennå" : n === 1 ? "Sett 1 gang" : "Sett " + n + " ganger"; }
+  function paintVidSettings(o) {
+    $("vid-on").checked = !!o.enabled;
+    vidHours = o.hours || null;
+    if (!vidHoursDirty) {
+      $("vid-always").checked = !vidHours;
+      $("vid-hours-row").hidden = !vidHours;
+      if (vidHours) { $("vid-from").value = vidHours.from; $("vid-to").value = vidHours.to; }
+    }
+    var say = !vidHours ? "Åpent hele dagen." : (o.openNow ? "Åpent nå" : "Stengt nå") + " (" + vidHours.from + "–" + vidHours.to + ").";
+    if (!o.enabled) say += " Videoene er av, så han ser dem ikke uansett.";
+    $("vid-open").textContent = say;
+  }
+  function paintVideos(out) {
+    $("vid-list-h").textContent = "På lista " + hns();
+    paintVidSettings(out);
+    var records = out.records || [];
+    var recSig = records.map(function (x) { return x.uri; }).join("|");
+    // Waiting for the parent: nothing reaches him before "Godkjenn".
+    var waiting = (out.imports || []).filter(function (r) { return r.state === "til_godkjenning"; });
+    var wsig = JSON.stringify(waiting) + recSig;
+    if (wsig !== vidSig.wait) {
+      vidSig.wait = wsig;
+      var w = $("vid-wait");
+      w.textContent = "";
+      $("vid-wait-h").hidden = $("vid-wait-hint").hidden = !waiting.length;
+      var keep = {};
+      waiting.forEach(function (r) { keep[r.id] = true; w.appendChild(vidWaitCard(r, records)); });
+      Object.keys(vidPick).forEach(function (k) { if (!keep[k]) delete vidPick[k]; });
+    }
+    // The queue: what is on its way, and what failed with why.
+    var q = $("vid-queue");
+    q.textContent = "";
+    var rows = (out.imports || []).filter(function (r) { return r.state !== "på_lista" && r.state !== "til_godkjenning"; });
+    $("vid-queue-h").hidden = !rows.length;
+    rows.forEach(function (r) {
+      var row = el("div", "mini week-row");
+      row.appendChild(art(r.thumbnail ? { cover: { sm: r.thumbnail, lg: r.thumbnail } } : null, "art vid"));
+      var meta = el("div", "meta");
+      meta.appendChild(el("div", "artist", r.title || r.youtubeId));
+      var word = r.state === "i_jellyfin" && !r.jellyfinId ? "Venter på Jellyfin" : (VID_STATE[r.state] || r.state);
+      var sub = word + (r.channel ? " · " + r.channel : "") + (r.durationS ? " · " + vidLen(r.durationS) : "");
+      meta.appendChild(el("div", "sub", sub));
+      if (r.state === "feilet" && r.error) meta.appendChild(el("div", "detail vid-err", r.error));
+      if (r.state === "i_jellyfin" && r.jellyfinId) meta.appendChild(el("div", "detail", "Ikke på lista. Legg den til i Jellyfin om han skal se den."));
+      row.appendChild(meta);
+      var btns = el("div", "week-btns");
+      if (r.state === "henter" || r.state === "konverterer") btns.appendChild(el("span", "spin"));
+      if (r.state === "feilet") {
+        var again = button("btn", "Prøv igjen");
+        again.addEventListener("click", function () { again.disabled = true; vidAct("/api/review/videos/retry", { id: r.id }, "Prøver igjen: " + (r.title || r.youtubeId), again); });
+        btns.appendChild(again);
+      }
+      row.appendChild(btns);
+      q.appendChild(row);
+    });
+    // The playlist, in its order: what reaches his kiosk.
+    var items = out.list || [];
+    var lsig = JSON.stringify(items) + recSig + "#" + Object.keys(vidEdit).join(",");
+    if (lsig !== vidSig.list) { vidSig.list = lsig; paintVidList(items, records); }
+    var s = out.sync || {};
+    $("vid-sync-status").textContent = s.syncing ? "Synker …" : s.error ? sayError("Siste synk feilet. ", s.error) : s.at ? "Synket " + vidClock(s.at) : "";
+    var meta2 = "yt-dlp " + (out.ytdlp || "finnes ikke på serveren");
+    if (out.lastFailure) meta2 += " · Siste feil " + vidClock(out.lastFailure.at) + ": " + out.lastFailure.message;
+    $("vid-meta").textContent = meta2;
+  }
+  function paintVidList(items, records) {
+    var list = $("vid-list");
+    list.textContent = "";
+    var present = {};
+    items.forEach(function (v) { present[v.id] = true; });
+    Object.keys(vidEdit).forEach(function (k) { if (!present[k]) delete vidEdit[k]; });
+    if (!items.length) list.appendChild(el("p", "hint", "Lista er tom. Lim inn en lenke over, eller legg videoer i spillelisten i Jellyfin."));
+    items.forEach(function (v) {
+      var row = el("div", "mini week-row");
+      var frames = v.frames || [];
+      var pic = v.picture !== null && v.picture !== undefined && frames[v.picture] ? frames[v.picture] : v.cover;
+      row.appendChild(art(pic ? { cover: { sm: pic, lg: pic } } : null, "art vid"));
+      var meta = el("div", "meta");
+      meta.appendChild(el("div", "artist", v.title));
+      meta.appendChild(el("div", "sub", (v.artist || "—") + (v.durationSec ? " · " + vidLen(v.durationSec) : "")));
+      var rec = el("div", "vid-rec");
+      if (v.record) {
+        rec.appendChild(art(v.record.cover ? v.record : null, "art"));
+        rec.appendChild(el("span", null, "Plate: " + vidRecName(v.record) + (v.record.auto ? " (automatisk)" : "")));
+      } else rec.appendChild(el("span", null, v.recordNone ? "Plate: ingen" : "Plate: ingen passer"));
+      meta.appendChild(rec);
+      var seen = v.firstSeen ? Date.parse(v.firstSeen) : NaN;
+      var fresh = !v.plays && isFinite(seen) && Date.now() - seen < 7 * 24 * 3600 * 1000;
+      var playsLine = el("div", "detail");
+      if (fresh) { playsLine.appendChild(el("span", "vid-new", "Nytt")); playsLine.appendChild(document.createTextNode(" · ")); }
+      playsLine.appendChild(document.createTextNode(vidPlays(v.plays || 0)));
+      meta.appendChild(playsLine);
+      var state = v.ready ? (v.kind === "convert" ? "Klar (konvertert)" : "Klar")
+        : v.converting ? "Konverteres nå …"
+        : v.failed ? "Feil format: " + (v.why || "") + ". " + v.failed
+        : "Konverteres (" + (v.why || "") + ")";
+      meta.appendChild(el("div", "detail" + (v.failed ? " vid-err" : ""), state));
+      row.appendChild(meta);
+      var btns = el("div", "week-btns");
+      if (v.failed) {
+        var again = button("btn", "Prøv igjen");
+        again.addEventListener("click", function () { again.disabled = true; vidAct("/api/review/videos/convert-retry", { id: v.id }, "Konverterer på nytt: " + v.title, again); });
+        btns.appendChild(again);
+      }
+      var change = button("btn", vidEdit[v.id] ? "Lukk" : "Endre");
+      change.setAttribute("aria-expanded", String(!!vidEdit[v.id]));
+      change.addEventListener("click", function () {
+        if (vidEdit[v.id]) delete vidEdit[v.id];
+        else vidEdit[v.id] = { picture: v.picture === undefined ? null : v.picture, record: v.recordNone ? "" : v.record && !v.record.auto ? v.record.uri : "*" };
+        vidSig.list = "";
+        if (vidLast) paintVideos(vidLast);
+      });
+      btns.appendChild(change);
+      btns.appendChild(twoStep("Fjern fra lista", "Fjerne? Fila blir", function (b) {
+        vidAct("/api/review/videos/remove", { id: v.id }, "Fjernet fra lista: " + v.title + ". Fila ligger der fortsatt.", b);
+      }));
+      var del = twoStep("Slett fila", "Slett for godt?", function (b) {
+        vidAct("/api/review/videos/delete", { id: v.id, confirm: true }, "Slettet: " + v.title, b);
+      });
+      del.className = "btn danger";
+      btns.appendChild(del);
+      row.appendChild(btns);
+      if (vidEdit[v.id]) row.appendChild(vidEditBox(v, records));
+      list.appendChild(row);
+    });
+  }
+  $("vid-on").addEventListener("change", function (ev) {
+    var on = ev.target.checked;
+    ev.target.disabled = true;
+    post("/api/review/videos/settings", { enabled: on }).then(function (out) {
+      toast(on ? "Videoer er på for ham." : "Videoer er av. Han ser ingenting av dem.", { ms: 3500 });
+      paintVidSettings(out);
+    }).catch(function (e) { ev.target.checked = !on; showError(e.message); })
+      .then(function () { ev.target.disabled = false; });
+  });
+  $("vid-always").addEventListener("change", function (ev) {
+    if (!ev.target.checked) {
+      vidHoursDirty = true;
+      $("vid-hours-row").hidden = false;
+      $("vid-from").value = vidHours ? vidHours.from : "07:00";
+      $("vid-to").value = vidHours ? vidHours.to : "19:00";
+      $("vid-open").textContent = "Velg tidene og trykk Lagre.";
+      return;
+    }
+    ev.target.disabled = true;
+    post("/api/review/videos/settings", { hours: null }).then(function (out) {
+      vidHoursDirty = false;
+      toast("Videoer er åpne hele dagen.", { ms: 3000 });
+      paintVidSettings(out);
+    }).catch(function (e) { ev.target.checked = false; showError(e.message); })
+      .then(function () { ev.target.disabled = false; });
+  });
+  $("vid-from").addEventListener("input", function () { vidHoursDirty = true; });
+  $("vid-to").addEventListener("input", function () { vidHoursDirty = true; });
+  $("vid-hours-save").addEventListener("click", function () {
+    var b = $("vid-hours-save"), from = $("vid-from").value, to = $("vid-to").value;
+    b.disabled = true;
+    post("/api/review/videos/settings", { hours: { from: from, to: to } }).then(function (out) {
+      vidHoursDirty = false;
+      toast("Åpent " + from + "–" + to + ".", { ms: 3000 });
+      paintVidSettings(out);
+    }).catch(function (e) { $("vid-open").textContent = sayError("Ikke lagret. ", e.message); })
+      .then(function () { b.disabled = false; });
+  });
+  $("vid-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var text = $("vid-links").value;
+    if (!text.trim()) return;
+    var go = $("vid-go"), status = $("vid-status");
+    go.disabled = true;
+    status.textContent = "";
+    status.appendChild(el("span", "spin"));
+    status.appendChild(document.createTextNode(" Leser lenkene …"));
+    post("/api/review/videos/import", { text: text }).then(function (out) {
+      $("vid-links").value = "";
+      var parts = [];
+      parts.push(out.added === 1 ? "1 video i køen." : out.added + " videoer i køen.");
+      if (out.existing && out.existing.length) parts.push(out.existing.length + " fantes fra før (" + out.existing.map(function (x) { return VID_STATE[x.state] || x.state; }).join(", ") + ").");
+      if (out.bad && out.bad.length) parts.push("Ikke YouTube-lenker: " + out.bad.join(" "));
+      if (out.errors && out.errors.length) parts.push("Feil: " + out.errors.join("; "));
+      status.textContent = parts.join(" ");
+      loadVideos();
+    }).catch(function (e) { status.textContent = sayError("Ikke hentet. ", e.message); })
+      .then(function () { go.disabled = false; });
+  });
+  $("vid-sync").addEventListener("click", function () {
+    var b = $("vid-sync");
+    b.disabled = true;
+    $("vid-sync-status").textContent = "Synker …";
+    post("/api/review/videos/sync", {}).then(function (out) { toast("Lista er synket: " + out.count + " videoer.", { ms: 3000 }); loadVideos(); })
+      .catch(function (e) { $("vid-sync-status").textContent = sayError("Synk feilet. ", e.message); })
+      .then(function () { b.disabled = false; });
+  });
+
   /* ── Uke ──────────────────────────────────────────────────────────
    * The weekly digest for an open-gate profile (plan §5.8): what was pinned and what was
    * played, from /api/review/digest, with a block button for the record and for the artist.
@@ -3172,6 +3652,8 @@ const ADMIN_HTML = `<!doctype html>
       var def = allProfiles.filter(function (p) { return p.default; })[0];
       defaultId = def ? def.id : null;
       openProfiles = allProfiles.filter(function (p) { return p.gate === "open-with-review"; });
+      var vp = allProfiles.filter(function (p) { return p.videos; })[0];
+      videoProfile = vp ? vp.id : null;
       var saved = null;
       try { saved = localStorage.getItem(SCOPE_KEY); } catch (e) { /* storage blocked */ }
       var ids = [defaultId].concat(openProfiles.map(function (p) { return p.id; }));
@@ -4369,6 +4851,7 @@ const ADMIN_HTML = `<!doctype html>
     refresh();
     loadHealth();
     if (current === "stats") loadStats();
+    if (current === "videos") loadVideos();
     if (herScope()) loadWeek();
     if (crateAlbums !== null) loadCrate();
   });

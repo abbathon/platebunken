@@ -75,3 +75,13 @@ test("the hidden attribute is made to actually hide things", () => {
   // unlocked queue. Caught in a browser, not by any test or type — hence this one.
   assert.match(adminHtml(), /\[hidden\]\s*\{\s*display:\s*none\s*!important/);
 });
+
+test("Videoer starts hidden and appears only for the profile the server gives videos", () => {
+  const page = adminHtml();
+  assert.match(page, /<button class="tab" role="tab" id="tab-videos" data-tab="videos" hidden>Videoer<\/button>/);
+  assert.ok(page.includes("p.videos"), "the tab follows /api/profiles' videos flag");
+  for (const route of ["/api/review/videos/import", "/api/review/videos/retry", "/api/review/videos/remove", "/api/review/videos/delete", "/api/review/videos/sync", "/api/review/videos/convert-retry"]) {
+    assert.ok(page.includes(route), route);
+  }
+  assert.ok(page.includes("confirm: true"), "Slett fila sends its confirmation, after the two-step button");
+});
