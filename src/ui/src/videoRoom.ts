@@ -298,6 +298,21 @@ export function createPlayer(v: Video, d: PlayerDeps): Player {
   if (v.picture) video.poster = v.picture;
   video.src = `/video/${encodeURIComponent(v.id)}`;
   p.setVolume();
-  void video.play().catch(() => { el.dataset.paused = "1"; });
+  /**
+   * It starts by itself: the press that chose it is the go. His screen acts as the finger goes
+   * down, and Safari does not count that as a gesture that may start sound, so a refused start
+   * is tried again on the same press's release (click, touchend, keyup), which every browser
+   * counts. The kiosk's Chromium allows it outright (--autoplay-policy).
+   */
+  void video.play().catch((e: DOMException) => {
+    if (e.name !== "NotAllowedError") { el.dataset.paused = "1"; return; }
+    const again = () => {
+      for (const t of ["click", "touchend", "keyup"]) removeEventListener(t, again, true);
+      if (video.paused && !p.ended) void video.play().catch(() => { el.dataset.paused = "1"; });
+    };
+    for (const t of ["click", "touchend", "keyup"]) addEventListener(t, again, { capture: true, once: true });
+    // No release coming (the press already ended): show the play mark, and a tap starts it.
+    setTimeout(() => { if (video.paused && !p.ended) el.dataset.paused = "1"; }, 800);
+  });
   return p;
 }

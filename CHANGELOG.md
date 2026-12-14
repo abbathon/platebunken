@@ -5,6 +5,26 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.49] — 2026-12-14
+
+### Added
+- **Video suggestions from his records** (/admin → Videoer, "Forslag fra platene hans"): "Finn
+  forslag" looks up the official video for each song he plays most (one YouTube search each,
+  metadata only) and offers the best match, saying which song and how often he played it. "Hent"
+  fetches it like a pasted link, and it waits for approval; "Ikke denne" hides it for good.
+- **Followed YouTube playlists** ("Spillelister som følges"): link an unlisted playlist once; the
+  server looks at it every hour (and on "Sjekk nå") and fetches what is new, which waits for
+  approval. A private playlist cannot be read without an account, and /admin says so.
+- A video the parent rejects, deletes or hides is never fetched again from a followed playlist or
+  offered as a suggestion; pasting its link by hand fetches it after all.
+
+### Fixed
+- **A chosen video starts by itself in Safari too.** Safari refused to start sound on the
+  finger-down press his screen acts on; the player now tries again on the same press's release.
+  (Chrome and the kiosk already started it.)
+- When Jellyfin has not found an imported file, /admin now says to scan the library in Jellyfin
+  and press "Prøv igjen" (Jellyfin does not notice new files on the NAS by itself).
+
 ## [0.9.48] — 2026-12-14
 
 ### Added

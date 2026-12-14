@@ -833,6 +833,19 @@ const ADMIN_HTML = `<!doctype html>
     <p class="hint">Serveren henter i 720p, lager bilder fra videoen og et kort klipp, og legger den i Jellyfin-mappa. Så venter den på at du godkjenner den før den kommer på lista hans. Over 15 minutter og direktesendinger hentes ikke, og en video som er hentet før, hentes ikke igjen.</p>
     <p class="plan-status" id="vid-status" role="status"></p>
   </form>
+  <h2 id="vid-fol-h">Spillelister som følges</h2>
+  <form class="note" id="vid-fol-form" autocomplete="off">
+    <label for="vid-fol-url">Følg en YouTube-spilleliste</label>
+    <input type="url" id="vid-fol-url" placeholder="https://www.youtube.com/playlist?list=…" autocapitalize="off" spellcheck="false">
+    <div class="note-row"><button class="btn yes" type="submit" id="vid-fol-go">Følg</button><button class="btn" type="button" id="vid-fol-check">Sjekk nå</button></div>
+    <p class="hint">Sett spillelisten til «Ikke oppført» (Unlisted) på YouTube: en privat liste kan ikke leses uten innlogging. Serveren ser etter nye videoer hver time og henter dem; de venter på godkjenning her. En video du avviser eller sletter, hentes ikke igjen selv om den ligger i spillelisten.</p>
+    <p class="plan-status" id="vid-fol-status" role="status"></p>
+  </form>
+  <div id="vid-fol"></div>
+  <h2 id="vid-sug-h">Forslag fra platene hans</h2>
+  <p class="hint">Musikkvideoer til sangene han spiller mest, funnet på YouTube. «Hent» henter en som om du limte inn lenka, og den venter på godkjenning etterpå. «Ikke denne» foreslås aldri igjen.</p>
+  <div class="note-row"><button class="btn" type="button" id="vid-sug-go">Finn forslag</button><span class="plan-status" id="vid-sug-status" role="status"></span></div>
+  <div id="vid-sug"></div>
   <h2 id="vid-wait-h" hidden>Til godkjenning</h2>
   <p class="hint" id="vid-wait-hint" hidden>Ingenting kommer til ham før du godkjenner det. Trykk på et bilde for å velge bildet han ser. «Avvis» sletter fila.</p>
   <div id="vid-wait"></div>
@@ -3278,7 +3291,7 @@ const ADMIN_HTML = `<!doctype html>
       paintVideos(out);
       var running = out.busy || !!(out.sync && (out.sync.syncing || out.sync.converting)) || (out.imports || []).some(function (r) {
         return r.state === "venter" || r.state === "henter" || r.state === "konverterer" || (r.state === "i_jellyfin" && !r.jellyfinId);
-      }) || (out.list || []).some(function (v) { return !v.ready && !v.failed; });
+      }) || (out.list || []).some(function (v) { return !v.ready && !v.failed; }) || !!(out.suggestions && out.suggestions.running);
       vidPoll(running);
     }).catch(function (e) {
       $("vid-list").textContent = "";
@@ -3448,9 +3461,112 @@ const ADMIN_HTML = `<!doctype html>
     if (!o.enabled) say += " Videoene er av, så han ser dem ikke uansett.";
     $("vid-open").textContent = say;
   }
+  /*
+   * Suggestions from his records (server videoSuggest.ts): one search per song he plays most.
+   * "Hent" imports it like a pasted link; "Ikke denne" hides it for good. Redrawn only on change.
+   */
+  var vidFolSig = "";
+  function paintFollows(list) {
+    var sig = JSON.stringify(list || []);
+    if (sig === vidFolSig) return;
+    vidFolSig = sig;
+    var box = $("vid-fol");
+    box.textContent = "";
+    $("vid-fol-check").hidden = !(list || []).length;
+    (list || []).forEach(function (f) {
+      var row = el("div", "mini week-row");
+      var meta = el("div", "meta");
+      meta.appendChild(el("div", "artist", f.title || f.listId));
+      meta.appendChild(el("div", "sub", f.count + (f.count === 1 ? " video" : " videoer") + (f.checkedAt ? " · sjekket " + vidClock(f.checkedAt) : "")));
+      if (f.error) meta.appendChild(el("div", "detail vid-err", vidSay(f.error)));
+      row.appendChild(meta);
+      var btns = el("div", "week-btns");
+      btns.appendChild(twoStep("Slutt å følge", "Slutte? Videoene blir", function (b) {
+        vidAct("/api/review/videos/unfollow", { listId: f.listId }, "Følger ikke lenger: " + (f.title || f.listId), b);
+      }));
+      row.appendChild(btns);
+      box.appendChild(row);
+    });
+  }
+  $("vid-fol-form").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var url = $("vid-fol-url").value.trim();
+    if (!url) return;
+    var go = $("vid-fol-go"), st = $("vid-fol-status");
+    go.disabled = true;
+    st.textContent = "";
+    st.appendChild(el("span", "spin"));
+    st.appendChild(document.createTextNode(" Leser spillelisten …"));
+    post("/api/review/videos/follow", { url: url }).then(function (out) {
+      $("vid-fol-url").value = "";
+      st.textContent = "Følger «" + (out.follow.title || out.follow.listId) + "»: " + out.follow.count + " videoer hentes og venter på godkjenning.";
+      loadVideos();
+    }).catch(function (e) { st.textContent = sayError("Ikke fulgt. ", e.message); })
+      .then(function () { go.disabled = false; });
+  });
+  $("vid-fol-check").addEventListener("click", function () {
+    var b = $("vid-fol-check");
+    b.disabled = true;
+    post("/api/review/videos/follow/check", {}).then(function () {
+      toast("Ser etter nye videoer …", { ms: 2500 });
+      setTimeout(function () { b.disabled = false; loadVideos(); }, 4000);
+    }).catch(function (e) { b.disabled = false; showError(e.message); });
+  });
+
+  var vidSugSig = "";
+  function paintSuggestions(sg) {
+    var box = $("vid-sug"), st = $("vid-sug-status"), go = $("vid-sug-go");
+    if (!sg) { $("vid-sug-h").hidden = go.parentNode.hidden = true; box.textContent = ""; return; }
+    go.disabled = !!sg.running;
+    st.textContent = sg.running
+      ? "Leter … " + (sg.progress ? sg.progress.done + " av " + sg.progress.of + " sanger" : "")
+      : sg.error && !(sg.items || []).length ? sayError("Fant ingen. ", sg.error)
+      : sg.at ? (sg.items || []).length + " forslag, funnet " + vidClock(sg.at) + "." : "Ingen søk ennå.";
+    var sig = JSON.stringify([sg.items || [], !!sg.running, sg.at]);
+    if (sig === vidSugSig) return;
+    vidSugSig = sig;
+    box.textContent = "";
+    if (sg.at && !(sg.items || []).length && !sg.running) box.appendChild(el("p", "hint", "Ingen nye forslag. Han må spille litt mer, eller du har hentet alt som ble funnet."));
+    (sg.items || []).forEach(function (x) {
+      var row = el("div", "mini week-row");
+      row.appendChild(art({ cover: { sm: x.thumbnail, lg: x.thumbnail } }, "art vid"));
+      var meta = el("div", "meta");
+      meta.appendChild(el("div", "artist", x.title));
+      meta.appendChild(el("div", "sub", (x.channel || "—") + (x.durationS ? " · " + vidLen(x.durationS) : "")));
+      meta.appendChild(el("div", "detail", x.song
+        ? "Til «" + x.song + "» av " + x.artist + (x.plays ? ", spilt " + x.plays + (x.plays === 1 ? " gang" : " ganger") : "")
+        : "Fra " + x.artist + ", som han spiller"));
+      row.appendChild(meta);
+      var btns = el("div", "week-btns");
+      var get = button("btn yes", "Hent");
+      get.addEventListener("click", function () {
+        get.disabled = true;
+        vidAct("/api/review/videos/import", { text: x.url }, "Hentes: " + x.title, get);
+      });
+      var no = button("btn", "Ikke denne");
+      no.addEventListener("click", function () {
+        no.disabled = true;
+        vidAct("/api/review/videos/suggest/skip", { youtubeId: x.youtubeId }, "", no);
+      });
+      btns.appendChild(get);
+      btns.appendChild(no);
+      row.appendChild(btns);
+      box.appendChild(row);
+    });
+  }
+  $("vid-sug-go").addEventListener("click", function () {
+    var b = $("vid-sug-go");
+    b.disabled = true;
+    $("vid-sug-status").textContent = "Leter …";
+    post("/api/review/videos/suggest", {}).then(function () { loadVideos(); })
+      .catch(function (e) { b.disabled = false; $("vid-sug-status").textContent = sayError("Ikke startet. ", e.message); });
+  });
+
   function paintVideos(out) {
     $("vid-list-h").textContent = "På lista " + hns();
     paintVidSettings(out);
+    paintSuggestions(out.suggestions);
+    paintFollows(out.follows);
     var records = out.records || [];
     var recSig = records.map(function (x) { return x.uri; }).join("|");
     // Waiting for the parent: nothing reaches him before "Godkjenn".

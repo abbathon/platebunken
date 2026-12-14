@@ -27,6 +27,11 @@
  *   POST /api/review/videos/remove { id }   "Fjern fra lista": out of the playlist, the file stays
  *   POST /api/review/videos/delete { id, confirm: true }  "Slett fila"
  *   GET  /api/review/videos/asset/<key>/<n | preview>  frames and clips, also of a video not yet approved
+ *   POST /api/review/videos/follow { url }   follow an unlisted YouTube playlist: new videos every hour
+ *   POST /api/review/videos/unfollow { listId }
+ *   POST /api/review/videos/follow/check     look at the followed playlists now
+ *   POST /api/review/videos/suggest          "Finn forslag": look up videos for his most-played songs
+ *   POST /api/review/videos/suggest/skip { youtubeId }  "Ikke denne": never offered again
  *
  * Downloading is never reachable from a kiosk: no child route here starts an import.
  */
@@ -41,6 +46,7 @@ import { artistTitle } from "./videoImport.ts";
 import { importKey, readAssets, assetsDir, FRAME_COUNT } from "./videoAssets.ts";
 import type { VideoEntry, VideoLibrary } from "./videoLibrary.ts";
 import type { VideoImporter } from "./videoImport.ts";
+import type { VideoSuggester } from "./videoSuggest.ts";
 import { recordFor, type CrateRecord } from "./videoRecords.ts";
 
 export interface VideoFeature {
@@ -49,6 +55,8 @@ export interface VideoFeature {
   importer: VideoImporter;
   /** Where the frames are (VIDEO_CACHE_DIR), for a video not yet on the list. */
   cacheDir: string;
+  /** Videos suggested from his records (videoSuggest.ts). Optional: tests may leave it out. */
+  suggester?: VideoSuggester;
 }
 
 export const isVideoChildRoute = (route: string): boolean =>
@@ -174,6 +182,8 @@ export async function handleVideos(c: VideoCtx): Promise<boolean> {
       lastFailure: importer.lastFailure(),
       busy: importer.busy(),
       frameCount: FRAME_COUNT,
+      suggestions: videos.suggester?.status() ?? null,
+      follows: importer.followed(),
       records: crate.map(wireRecord),
       sync: { at: st.syncedAt, error: st.error, syncing: st.syncing, converting: st.converting },
       list: st.items.map((v) => {
@@ -215,6 +225,32 @@ export async function handleVideos(c: VideoCtx): Promise<boolean> {
     }), true;
   }
   const p = await body(req);
+
+  if (route === "/api/review/videos/follow") {
+    try {
+      const f = await importer.follow(typeof p.url === "string" ? p.url : "");
+      return json(res, 200, { ok: true, follow: f }), true;
+    } catch (e) {
+      return json(res, 400, { ok: false, error: (e as Error).message }), true;
+    }
+  }
+  if (route === "/api/review/videos/unfollow") {
+    const ok = typeof p.listId === "string" && importer.unfollow(p.listId);
+    return json(res, ok ? 200 : 404, ok ? { ok: true } : { ok: false, error: "not followed" }), true;
+  }
+  if (route === "/api/review/videos/follow/check") {
+    void importer.checkFollowed();
+    return json(res, 202, { ok: true }), true;
+  }
+  if (route === "/api/review/videos/suggest") {
+    if (!videos.suggester) return json(res, 404, { ok: false, error: "not available" }), true;
+    void videos.suggester.find();
+    return json(res, 202, { ok: true, ...videos.suggester.status() }), true;
+  }
+  if (route === "/api/review/videos/suggest/skip") {
+    const ok = !!videos.suggester && typeof p.youtubeId === "string" && videos.suggester.skip(p.youtubeId);
+    return json(res, ok ? 200 : 400, ok ? { ok: true } : { ok: false, error: "youtubeId required" }), true;
+  }
 
   if (route === "/api/review/videos/settings") {
     const patch: Record<string, unknown> = {};

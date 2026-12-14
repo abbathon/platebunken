@@ -30,7 +30,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, sep } from "node:path";
 import {
-  byJellyfinId, enqueue, forgetImport, importById, imports, nextWaiting, resumeInterrupted, retryImport, updateImport,
+  byJellyfinId, enqueue, forgetImport, importById, imports, skipId, skippedIds, unskipIds, nextWaiting, resumeInterrupted, retryImport, updateImport,
   type NewImport, type VideoImport,
 } from "../store/videoImport.ts";
 import { setSettings, settings } from "../store/crate.ts";
@@ -50,6 +50,27 @@ export const FIND_TIMEOUT_MS = 10 * 60_000;
 export const FIND_EVERY_MS = 15_000;
 /** A pasted playlist is cut here: a parent's list, not a channel's whole history. */
 export const PLAYLIST_MAX = 200;
+/** How often a followed playlist is looked at for new videos. */
+export const FOLLOW_EVERY_MS = 60 * 60_000;
+/** At most this many followed playlists. */
+export const FOLLOW_MAX = 10;
+
+/**
+ * A YouTube playlist the parent follows (owner, 2026-12-14): unlisted, so it needs no account.
+ * Checked every hour; what is new on it is imported and waits for approval like a pasted link.
+ * Kept in the setting `videoFollow`.
+ */
+export interface Followed {
+  listId: string;
+  url: string;
+  title: string | null;
+  addedAt: string;
+  checkedAt: string | null;
+  /** How many videos the playlist had at the last check. */
+  count: number;
+  error: string | null;
+}
+const FOLLOW_KEY = "videoFollow";
 
 /**
  * At most 720p. H.264 + AAC in MP4 first (the kiosk plays it, nothing to convert); else any
@@ -269,7 +290,7 @@ export function createVideoImporter(d: ImporterDeps) {
     for (;;) {
       const id = await d.jellyfin.findByFileName(name);
       if (id) return id;
-      if (Date.now() >= until || stopped) throw new Error(`Jellyfin fant ikke fila innen ${Math.round(findTimeout / 60_000)} min. Er sanntidsovervåking på for biblioteket?`);
+      if (Date.now() >= until || stopped) throw new Error(`Jellyfin fant ikke fila innen ${Math.round(findTimeout / 60_000)} min. Skann biblioteket i Jellyfin, og trykk Prøv igjen.`);
       await sleep(findEvery);
     }
   }
@@ -347,16 +368,61 @@ export function createVideoImporter(d: ImporterDeps) {
 
   /** `yt-dlp --flat-playlist -J`: the playlist's videos, without downloading any. */
   async function expandPlaylist(url: string): Promise<NewImport[]> {
+    return (await readPlaylist(url)).items;
+  }
+
+  async function readPlaylist(url: string): Promise<{ title: string | null; items: NewImport[] }> {
     const r = await run(d.ytdlpBin, ["--ignore-config", "--flat-playlist", "--js-runtimes", "node", "-J", "--", url], { timeoutMs: META_TIMEOUT_MS });
     if (r.code !== 0) throw new Error(whyFailed(r, "yt-dlp"));
-    let out: { entries?: Record<string, unknown>[] };
+    let out: { title?: unknown; entries?: Record<string, unknown>[] };
     try { out = JSON.parse(r.stdout); } catch { throw new Error("yt-dlp: svarte ikke med JSON"); }
-    return (out.entries ?? []).filter((e) => typeof e.id === "string" && YT_ID.test(e.id as string)).slice(0, PLAYLIST_MAX).map((e) => ({
+    const items = (out.entries ?? []).filter((e) => typeof e.id === "string" && YT_ID.test(e.id as string)).slice(0, PLAYLIST_MAX).map((e) => ({
       youtubeId: e.id as string, url: watchUrl(e.id as string),
       title: typeof e.title === "string" ? e.title.slice(0, 300) : null,
       channel: typeof e.channel === "string" ? e.channel.slice(0, 200) : typeof e.uploader === "string" ? e.uploader.slice(0, 200) : null,
       durationS: typeof e.duration === "number" ? Math.round(e.duration) : null,
     }));
+    return { title: typeof out.title === "string" ? out.title.slice(0, 200) : null, items };
+  }
+
+  /* ── followed playlists ──────────────────────────────────────────── */
+
+  const followed = (): Followed[] => {
+    const v = settings(d.db)[FOLLOW_KEY];
+    return Array.isArray(v) ? (v as Followed[]).filter((f) => f && typeof f.listId === "string") : [];
+  };
+  const saveFollowed = (list: Followed[]) => setSettings(d.db, { [FOLLOW_KEY]: list });
+  let followTimer: NodeJS.Timeout | null = null;
+  let checking: Promise<void> | null = null;
+
+  /** Queue what is new on one playlist: not imported before, not turned down. */
+  function queueNew(items: NewImport[]): number {
+    const skip = skippedIds(d.db);
+    const { added } = enqueue(d.db, items.filter((i) => !skip.has(i.youtubeId)));
+    if (added.length) void kick();
+    return added.length;
+  }
+
+  /** Look at every followed playlist now. One check at a time. */
+  function checkFollowed(): Promise<void> {
+    if (checking) return checking;
+    checking = (async () => {
+      for (const f of followed()) {
+        if (stopped) return;
+        let patch: Partial<Followed>;
+        try {
+          const pl = await readPlaylist(f.url);
+          const n = queueNew(pl.items);
+          if (n) log(`${n} new from followed playlist ${f.listId}`);
+          patch = { title: pl.title ?? f.title, count: pl.items.length, error: null, checkedAt: new Date().toISOString() };
+        } catch (e) {
+          patch = { error: (e as Error).message.slice(0, 300), checkedAt: new Date().toISOString() };
+        }
+        // Read again: the parent may have unfollowed it while this ran.
+        saveFollowed(followed().map((x) => (x.listId === f.listId ? { ...x, ...patch } : x)));
+      }
+    })().finally(() => { checking = null; });
+    return checking;
   }
 
   /** The path, if it is a file inside VIDEO_DIR; else null. */
@@ -391,10 +457,43 @@ export function createVideoImporter(d: ImporterDeps) {
       for (const pl of links.playlists) {
         try { items.push(...await expandPlaylist(pl)); } catch (e) { errors.push(`${pl}: ${(e as Error).message}`); }
       }
+      // A link pasted by hand is the parent asking for it: it overrides an earlier "Avvis".
+      unskipIds(d.db, links.videos.map((v) => v.youtubeId));
       const { added, existing } = enqueue(d.db, items);
       if (added.length) void kick();
       return { added: added.length, existing, bad: links.bad, errors };
     },
+    /**
+     * Follow an unlisted (or public) YouTube playlist: read it now, queue what is on it, and look
+     * again every hour. A private playlist cannot be read without an account, and says so.
+     */
+    async follow(text: string): Promise<Followed> {
+      const url = parseLinks(text).playlists[0];
+      if (!url) throw new Error("Lim inn en lenke til en YouTube-spilleliste (youtube.com/playlist?list=…).");
+      const listId = new URL(url).searchParams.get("list")!;
+      if (followed().some((f) => f.listId === listId)) throw new Error("Den spillelisten følges allerede.");
+      if (followed().length >= FOLLOW_MAX) throw new Error(`Høyst ${FOLLOW_MAX} spillelister.`);
+      let pl: { title: string | null; items: NewImport[] };
+      try { pl = await readPlaylist(url); } catch (e) {
+        const m = (e as Error).message;
+        throw new Error(/private|sign in|log in|does not exist|unavailable/i.test(m)
+          ? "YouTube viser ikke spillelisten uten innlogging. Sett den til «Ikke oppført» (Unlisted), ikke «Privat»."
+          : m);
+      }
+      const f: Followed = { listId, url, title: pl.title, addedAt: new Date().toISOString(), checkedAt: new Date().toISOString(), count: pl.items.length, error: null };
+      saveFollowed([...followed(), f]);
+      queueNew(pl.items);
+      return f;
+    },
+    unfollow(listId: string): boolean {
+      const before = followed();
+      const after = before.filter((f) => f.listId !== listId);
+      if (after.length === before.length) return false;
+      saveFollowed(after);
+      return true;
+    },
+    followed,
+    checkFollowed,
     /**
      * The parent approved it, having seen its frames: onto his list, with the record and picture
      * chosen (undefined leaves the server's match and YouTube's thumbnail).
@@ -423,6 +522,7 @@ export function createVideoImporter(d: ImporterDeps) {
       rmSync(assetsDir(d.cacheDir, importKey(row.youtubeId)), { recursive: true, force: true });
       if (row.jellyfinId) forgetChoice(d.db, row.jellyfinId);
       forgetImport(d.db, id);
+      skipId(d.db, row.youtubeId);
       return { deleted };
     },
     retry(id: number): boolean {
@@ -458,6 +558,7 @@ export function createVideoImporter(d: ImporterDeps) {
       if (f?.row) {
         rmSync(assetsDir(d.cacheDir, importKey(f.row.youtubeId)), { recursive: true, force: true });
         forgetImport(d.db, f.row.id);
+        skipId(d.db, f.row.youtubeId);
       }
       await d.library.sync();
       return { deleted };
@@ -479,8 +580,11 @@ export function createVideoImporter(d: ImporterDeps) {
       const n = resumeInterrupted(d.db);
       if (n) log(`${n} interrupted ${n === 1 ? "import waits" : "imports wait"} again`);
       void kick();
+      void checkFollowed();
+      followTimer = setInterval(() => void checkFollowed(), FOLLOW_EVERY_MS);
+      followTimer.unref();
     },
-    stop(): void { stopped = true; },
+    stop(): void { stopped = true; if (followTimer) clearInterval(followTimer); followTimer = null; },
     idle: async () => { while (loop) await loop; },
   };
 }

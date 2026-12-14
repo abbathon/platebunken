@@ -7,6 +7,7 @@
  * at boot (`resumeInterrupted`), so nothing is stuck half-way forever.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { setSettings as setSettingsSkip, settings as settingsSkip } from "./crate.ts";
 
 export const IMPORT_STATES = ["venter", "henter", "konverterer", "i_jellyfin", "til_godkjenning", "på_lista", "feilet"] as const;
 export type ImportState = typeof IMPORT_STATES[number];
@@ -122,4 +123,32 @@ export function resumeInterrupted(db: DatabaseSync): number {
 /** The file was deleted: the row goes, so the same video can be imported again later. */
 export function forgetImport(db: DatabaseSync, id: number): void {
   db.prepare(`DELETE FROM video_import WHERE id = ?`).run(id);
+}
+
+/* ── videos not to fetch again ──────────────────────────────────────── */
+
+/**
+ * YouTube ids the parent turned down ("Avvis", "Slett fila", "Ikke denne"). A followed playlist and
+ * the suggestions leave them out, so a video does not come back at the next hourly check just
+ * because it is still on the YouTube playlist. A link the parent pastes by hand takes it off again.
+ * Kept in the setting `videoSkip`, the last 1000.
+ */
+const SKIP_KEY = "videoSkip";
+
+export function skippedIds(db: DatabaseSync): Set<string> {
+  const v = settingsSkip(db)[SKIP_KEY];
+  return new Set(Array.isArray(v) ? (v as unknown[]).filter((x): x is string => typeof x === "string") : []);
+}
+
+export function skipId(db: DatabaseSync, youtubeId: string): void {
+  const s = skippedIds(db);
+  s.delete(youtubeId);
+  setSettingsSkip(db, { [SKIP_KEY]: [...s, youtubeId].slice(-1000) });
+}
+
+export function unskipIds(db: DatabaseSync, ids: readonly string[]): void {
+  const s = skippedIds(db);
+  if (!ids.some((id) => s.has(id))) return;
+  for (const id of ids) s.delete(id);
+  setSettingsSkip(db, { [SKIP_KEY]: [...s] });
 }

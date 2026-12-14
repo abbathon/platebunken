@@ -72,9 +72,11 @@ const a = process.argv.slice(2);
 fs.appendFileSync(process.env.PB_FAKE_LOG, JSON.stringify({ bin: "yt-dlp", args: a }) + "\\n");
 if (a[0] === "--version") { console.log("2026.12.06"); process.exit(0); }
 const url = a[a.indexOf("--") + 1];
-const id = (url.match(/v=([A-Za-z0-9_-]{11})/) || [])[1];
+const id = (url.match(/v=([A-Za-z0-9_-]{11})/) || [])[1] || "";
 if (a.includes("--flat-playlist")) {
-  console.log(JSON.stringify({ _type: "playlist", entries: [{ id: "pl1aaaaaaaa", title: "One", duration: 100, channel: "C" }, { id: "pl2aaaaaaaa", title: "Two" }, { id: "bad" }] }));
+  if (url.includes("PRIVATE")) { console.error("ERROR: [youtube:tab] PLPRIVATE: The playlist does not exist or is private"); process.exit(1); }
+  const ids = process.env.PB_FAKE_PL ? process.env.PB_FAKE_PL.split(",") : ["pl1aaaaaaaa", "pl2aaaaaaaa", "bad"];
+  console.log(JSON.stringify({ _type: "playlist", title: "Hans liste", entries: ids.map((id, i) => ({ id, title: "T" + i, duration: 100, channel: "C" })) }));
   process.exit(0);
 }
 if (id.startsWith("FAIL")) { console.error("WARNING: something"); console.error("ERROR: [youtube] " + id + ": Video unavailable"); process.exit(1); }
@@ -309,4 +311,32 @@ test("Fjern fra lista removes the entry and keeps the file", async (t) => {
   assert.deepEqual(s.removed, [[`e-jf-${A}`]]);
   assert.equal(readdirSync(s.videoDir).length, 3);
   assert.equal(byYoutubeId(s.db, A)!.state, "i_jellyfin");
+});
+
+test("a followed playlist: read now, new videos queued at each check, turned-down ones never again", async (t) => {
+  const s = setup(t);
+  delete process.env.PB_FAKE_PL;
+  await assert.rejects(s.imp.follow("https://youtu.be/aaaaaaaaaaa"), /spilleliste/);
+  await assert.rejects(s.imp.follow("https://www.youtube.com/playlist?list=PRIVATExxxxxx"), /Ikke oppført/);
+  const f = await s.imp.follow("https://www.youtube.com/playlist?list=PL0123456789abcdef");
+  assert.equal(f.title, "Hans liste");
+  assert.equal(f.count, 2);
+  await assert.rejects(s.imp.follow("https://www.youtube.com/playlist?list=PL0123456789abcdef"), /allerede/);
+  await s.imp.idle();
+  assert.deepEqual(imports(s.db).map((r) => r.youtubeId).sort(), ["pl1aaaaaaaa", "pl2aaaaaaaa"]);
+  // The parent turns one down; the playlist still has it, and gains a new one.
+  const one = byYoutubeId(s.db, "pl1aaaaaaaa")!;
+  assert.equal(one.state, "til_godkjenning");
+  await s.imp.reject(one.id);
+  process.env.PB_FAKE_PL = "pl1aaaaaaaa,pl2aaaaaaaa,pl3aaaaaaaa";
+  t.after(() => { delete process.env.PB_FAKE_PL; });
+  await s.imp.checkFollowed();
+  await s.imp.idle();
+  assert.deepEqual(imports(s.db).map((r) => r.youtubeId).sort(), ["pl2aaaaaaaa", "pl3aaaaaaaa"], "the turned-down one stays out");
+  assert.equal(s.imp.followed()[0].count, 3);
+  // Pasted by hand, it is wanted after all.
+  const again = await s.imp.add("https://youtu.be/pl1aaaaaaaa");
+  assert.equal(again.added, 1);
+  assert.equal(s.imp.unfollow("PL0123456789abcdef"), true);
+  assert.deepEqual(s.imp.followed(), []);
 });

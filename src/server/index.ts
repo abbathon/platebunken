@@ -17,6 +17,7 @@ import { createTelegram } from "./telegram.ts";
 import { createJellyfin } from "./jellyfin.ts";
 import { createVideoLibrary } from "./videoLibrary.ts";
 import { createVideoImporter } from "./videoImport.ts";
+import { createVideoSuggester } from "./videoSuggest.ts";
 import { videoConfigSummary } from "./videoConfig.ts";
 import type { VideoFeature } from "./videoRoutes.ts";
 import { wakeFor } from "./chatRoutes.ts";
@@ -134,7 +135,8 @@ const videos: VideoFeature | null = (() => {
   const importer = createVideoImporter({
     db, jellyfin, library, videoDir: c.videoDir, cacheDir: c.cacheDir, ytdlpBin: c.ytdlpBin, ffmpegBin: c.ffmpegBin,
   });
-  return { profileId: c.profileId, library, importer, cacheDir: c.cacheDir };
+  const suggester = createVideoSuggester({ db, profileId: c.profileId, ytdlpBin: c.ytdlpBin });
+  return { profileId: c.profileId, library, importer, cacheDir: c.cacheDir, suggester };
 })();
 const server = createServer(createApp(db, {
   alarm, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract, telegram, videos,

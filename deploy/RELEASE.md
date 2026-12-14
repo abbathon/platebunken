@@ -6,6 +6,19 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.49
+
+Tagged 2026-12-14. The owner asked for it (2026-12-14). Video suggestions from his records, followed
+YouTube playlists, Safari autoplay, a clearer Jellyfin message.
+
+- **Routine: yes.** No schema migration, no compose change, no new or changed `.env` keys.
+- **Store:** new settings only (`videoSuggestions`, `videoFollow`, `videoSkip`), no table.
+- **Outbound traffic:** the same YouTube hosts as 0.9.48, from yt-dlp: searches on "Finn forslag",
+  and an hourly read of each followed playlist (none until the parent links one).
+- **After deploy:** /admin → Videoer shows "Spillelister som følges" and "Forslag fra platene hans".
+  Logs: `docker compose logs platebunken | grep -E '\[video-suggest\]|\[video-import\]'`.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.48`, `docker compose up -d`. 0.9.48 ignores the new settings.
+
 ## v0.9.48
 
 Tagged 2026-12-14. The owner asked for it (2026-12-14). Carries his music videos
