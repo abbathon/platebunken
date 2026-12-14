@@ -6,6 +6,15 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.51
+
+Tagged 2026-12-14. The owner asked for it (2026-12-14). /admin only: followed playlists shown first.
+
+- **Routine: yes.** No schema migration, no compose change, no new or changed `.env` keys, no new
+  outbound traffic.
+- **After deploy:** /admin → Videoer lists "Platebunken Kiosk-1" under "Spillelister som følges".
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.50`, `docker compose up -d`.
+
 ## v0.9.50
 
 Tagged 2026-12-14. The owner asked for it (2026-12-14). Imports stop waiting for Jellyfin; faster
