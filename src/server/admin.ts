@@ -834,14 +834,14 @@ const ADMIN_HTML = `<!doctype html>
     <p class="plan-status" id="vid-status" role="status"></p>
   </form>
   <h2 id="vid-fol-h">Spillelister som følges</h2>
+  <div id="vid-fol"></div>
   <form class="note" id="vid-fol-form" autocomplete="off">
-    <label for="vid-fol-url">Følg en YouTube-spilleliste</label>
+    <label for="vid-fol-url" id="vid-fol-label">Følg en YouTube-spilleliste</label>
     <input type="url" id="vid-fol-url" placeholder="https://www.youtube.com/playlist?list=…" autocapitalize="off" spellcheck="false">
     <div class="note-row"><button class="btn yes" type="submit" id="vid-fol-go">Følg</button><button class="btn" type="button" id="vid-fol-check">Sjekk nå</button></div>
     <p class="hint">Sett spillelisten til «Ikke oppført» (Unlisted) på YouTube: en privat liste kan ikke leses uten innlogging. Serveren ser etter nye videoer hver time og henter dem; de venter på godkjenning her. En video du avviser eller sletter, hentes ikke igjen selv om den ligger i spillelisten.</p>
     <p class="plan-status" id="vid-fol-status" role="status"></p>
   </form>
-  <div id="vid-fol"></div>
   <h2 id="vid-sug-h">Forslag fra platene hans</h2>
   <p class="hint">Musikkvideoer til sangene han spiller mest, funnet på YouTube. «Hent» henter en som om du limte inn lenka, og den venter på godkjenning etterpå. «Ikke denne» foreslås aldri igjen.</p>
   <div class="note-row"><button class="btn" type="button" id="vid-sug-go">Finn forslag</button><span class="plan-status" id="vid-sug-status" role="status"></span></div>
@@ -3477,11 +3477,17 @@ const ADMIN_HTML = `<!doctype html>
     var box = $("vid-fol");
     box.textContent = "";
     $("vid-fol-check").hidden = !(list || []).length;
+    $("vid-fol-label").textContent = (list || []).length ? "Følg en spilleliste til" : "Følg en YouTube-spilleliste";
+    if (!(list || []).length) box.appendChild(el("p", "hint", "Ingen ennå."));
     (list || []).forEach(function (f) {
       var row = el("div", "mini week-row");
       var meta = el("div", "meta");
       meta.appendChild(el("div", "artist", f.title || f.listId));
       meta.appendChild(el("div", "sub", f.count + (f.count === 1 ? " video" : " videoer") + (f.checkedAt ? " · sjekket " + vidClock(f.checkedAt) : "")));
+      var link = el("a", "detail", f.url);
+      link.href = f.url; link.target = "_blank"; link.rel = "noopener noreferrer";
+      link.style.wordBreak = "break-all";
+      meta.appendChild(link);
       if (f.error) meta.appendChild(el("div", "detail vid-err", vidSay(f.error)));
       row.appendChild(meta);
       var btns = el("div", "week-btns");

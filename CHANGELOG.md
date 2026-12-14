@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.51] — 2026-12-14
+
+### Fixed
+- **/admin → Videoer shows the playlists you follow first**, with their link, under "Spillelister
+  som følges". They were kept all along, but listed below the empty input box and its hint, out of
+  view on a phone, so a followed playlist looked lost after a deploy.
+
 ## [0.9.50] — 2026-12-14
 
 ### Fixed
