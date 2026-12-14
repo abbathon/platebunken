@@ -14,6 +14,11 @@
  */
 import { createChartLists } from "./chartLists.ts";
 import { createTelegram } from "./telegram.ts";
+import { createJellyfin } from "./jellyfin.ts";
+import { createVideoLibrary } from "./videoLibrary.ts";
+import { createVideoImporter } from "./videoImport.ts";
+import { videoConfigSummary } from "./videoConfig.ts";
+import type { VideoFeature } from "./videoRoutes.ts";
 import { wakeFor } from "./chatRoutes.ts";
 import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
 import { createSleepRunner, maSleepRoom, SLEEP_TICK_MS } from "./sleepRunner.ts";
@@ -116,8 +121,23 @@ const charts = createChartLists(db, { ma: async () => { try { return maConfigure
 /** Her chat's adults (telegram.ts): off without TELEGRAM_BOT_TOKEN. A message may wake her screen (chatRoutes.ts). */
 const telegram = createTelegram({ db, token: config.telegramToken, onIncoming: (pid) => { wakeFor(db, pid); } });
 telegram.start();
+/**
+ * His music videos (videoLibrary.ts, videoImport.ts): a Jellyfin playlist, synced every 5 minutes,
+ * converted where the kiosk cannot play it, and the parent's YouTube imports. Off without the
+ * Jellyfin keys and VIDEO_PROFILE_ID (videoConfig.ts); then no worker runs and no route answers.
+ */
+const videos: VideoFeature | null = (() => {
+  const c = config.videos;
+  if (!c) return null;
+  const jellyfin = createJellyfin({ ...c.jellyfin, version: VERSION });
+  const library = createVideoLibrary({ db, jellyfin, cacheDir: c.cacheDir, videoDir: c.videoDir, ffmpegBin: c.ffmpegBin });
+  const importer = createVideoImporter({
+    db, jellyfin, library, videoDir: c.videoDir, cacheDir: c.cacheDir, ytdlpBin: c.ytdlpBin, ffmpegBin: c.ffmpegBin,
+  });
+  return { profileId: c.profileId, library, importer, cacheDir: c.cacheDir };
+})();
 const server = createServer(createApp(db, {
-  alarm, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract, telegram,
+  alarm, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract, telegram, videos,
 }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 /**
@@ -177,6 +197,7 @@ function announce(): void {
   console.log(`  speech   ${config.haSpeech ? "notes read aloud by Home Assistant's Piper" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_TTS_VOICE)"}`);
   console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_WEATHER_ENTITY)"}`);
   console.log(`  light    ${config.haLights ? "her room light through Home Assistant (lights chosen per wall in /admin)" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN)"}`);
+  console.log(`  videos   ${videoConfigSummary(config.videos)}`);
   console.log(`  ha       ${config.mqtt.host ? `the alarm, rooms and kiosks over MQTT${config.mqtt.username ? "" : " (no MQTT_USER: the broker will likely refuse)"}` : "off (MQTT_HOST)"}`);
   console.log(`  crate    ${c.inCrate} albums, ${c.waitingToRelease} waiting to release, ${c.pending} in the review queue`);
   if (c.inCrate === 0) {
@@ -456,6 +477,9 @@ server.listen(config.port, config.host, () => {
   setInterval(() => void checkContract(), CONTRACT_EVERY_MS).unref();
   setTimeout(() => void charts.tick(), 3 * 60_000).unref();
   setInterval(() => void charts.tick(), 3600_000).unref();
+  // After the server is up: the first sync and any waiting import must not hold up the crate.
+  videos?.library.start();
+  videos?.importer.start();
 });
 
 /**
@@ -474,6 +498,8 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
     console.log(`\n${sig} — closing`);
     ha?.close();
     telegram.stop();
+    videos?.library.stop();
+    videos?.importer.stop();
     server.close(() => {
       closeMa();
       db.close();

@@ -10,7 +10,8 @@
 #      server is `node:http`, and the Music Assistant client is the global WebSocket. So the
 #      runtime stage carries no node_modules at all, and there is no supply chain to audit or
 #      to patch at 11pm. §5.1 made that choice for the database; it turned out to hold for the
-#      whole server.
+#      whole server. (No npm dependencies, that is: the music-video worker needs two programs,
+#      ffmpeg and a pinned, checksummed yt-dlp, installed near the end of this file.)
 #
 #   2. There is no compile step for the server. Node strips the types and runs the .ts files
 #      directly, so what is deployed is what is in the repo — no dist/ of compiled server code
@@ -99,6 +100,32 @@ RUN printf '#!/bin/sh\nexec node /app/src/cli.ts "$@"\n' > /usr/local/bin/pb \
 # coming up unable to write the one file that matters.
 RUN mkdir -p /data && chown -R node:node /data
 VOLUME ["/data"]
+
+# His music videos (docs/plans/2026-12-13-music-videos.md): ffmpeg and a pinned yt-dlp. The only
+# programs this image carries besides node, and only the server's video worker runs them, with
+# argument arrays (src/server/proc.ts).
+#
+#   - ffmpeg from Alpine's own packages (this image is Alpine, not Debian): converts what the
+#     kiosk cannot play, and merges yt-dlp's separate video and audio.
+#   - yt-dlp as the official standalone musl build, pinned and checked against the release's
+#     SHA2-256SUMS. Standalone because it bundles its own Python and yt-dlp-ejs (YouTube's
+#     JavaScript challenges); node, already here, is the JS runtime it is told to use
+#     (`--js-runtimes node`). No pip and no Python in the image. YouTube breaks yt-dlp now and
+#     then: /admin → Videoer shows the version and the last failure, and a release bumps these
+#     three ARGs (the version, and both sums from that release's SHA2-256SUMS).
+ARG TARGETARCH
+ARG YTDLP_VERSION=2026.12.06
+ARG YTDLP_SHA256_AMD64=de21a46c4d117fcf3f5385772a25e906923718a0d9540a5826abb8c77eeead80
+ARG YTDLP_SHA256_ARM64=cec99908fc61561d909a8b36fba78c089eb95594ffb23d58778378526e76ff47
+RUN apk add --no-cache ffmpeg ca-certificates \
+ && case "$TARGETARCH" in \
+      amd64) f=yt-dlp_musllinux; sum="$YTDLP_SHA256_AMD64" ;; \
+      arm64) f=yt-dlp_musllinux_aarch64; sum="$YTDLP_SHA256_ARM64" ;; \
+      *) echo "no yt-dlp build for $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+ && wget -q -O /usr/local/bin/yt-dlp "https://github.com/yt-dlp/yt-dlp/releases/download/$YTDLP_VERSION/$f" \
+ && echo "$sum  /usr/local/bin/yt-dlp" | sha256sum -c - \
+ && chmod 0755 /usr/local/bin/yt-dlp
 
 USER node
 EXPOSE 8080

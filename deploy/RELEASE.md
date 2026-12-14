@@ -6,6 +6,66 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.48
+
+Tagged 2026-12-14. The owner asked for it (2026-12-14). Carries his music videos
+(docs/plans/2026-12-13-music-videos.md), **switched off**: the owner turns them on in /admin →
+Videoer for Christmas. Nothing runs without the keys below; with them and the switch off, his
+screen is unchanged and his video routes answer 404.
+
+- **Routine: no** (schema migration, new `.env` keys, compose change, new outbound traffic).
+- **Schema migration: yes, v12** (additive: three new tables, `video_import`, `video_choice`,
+  `video_watch`, and their indexes; no existing row is touched). Take the usual backup first.
+- **New `.env` keys** (all optional; without the first five the feature is off and nothing changes):
+  `JELLYFIN_URL` (the Jellyfin host's LAN address), `JELLYFIN_USER`, `JELLYFIN_PASSWORD` (Bitwarden
+  `JELLYFIN_PLATEBUNKEN_PASSWORD`, through `push-env.sh`; the agent never sees it),
+  `JELLYFIN_PLAYLIST_ID`, `VIDEO_PROFILE_ID` (kiosk-1's profile id). Defaults that need no line:
+  `VIDEO_DIR=/videos`, `VIDEO_CACHE_DIR=/data/videos`. `YTDLP_BIN`/`FFMPEG_BIN` are for development
+  only; leave them out.
+- **Compose change:** the NAS folder for kiosk-1's videos as an NFSv3 docker volume, mounted
+  read-write at `/videos` in the platebunken service (NFSv4 is refused by the NAS). Generic shape:
+
+  ```yaml
+  services:
+    platebunken:
+      volumes:
+        # (the existing /data volume stays as it is)
+        - videos-kiosk1:/videos
+  volumes:
+    videos-kiosk1:
+      driver: local
+      driver_opts:
+        type: nfs
+        o: "addr=<nas-ip>,nfsvers=3,nolock,rw"
+        device: ":<export-path>"
+  ```
+
+  The container runs as `node` (uid 1000): that uid must be able to create and delete files in the
+  export. Check once after deploy: `docker compose exec platebunken sh -c 'touch /videos/.pb && rm /videos/.pb'`.
+  Converted copies, frames and 3-second preview clips go to `/data/videos` on the existing data
+  volume (the docker host had about 12 GB free on 2026-12-13; frames and a clip are well under 1 MB
+  a video); nothing new to mount for that.
+- **New outbound traffic:** YouTube and its media hosts (`www.youtube.com`, `*.googlevideo.com`,
+  `i.ytimg.com`) over HTTPS, from yt-dlp, only when the parent imports in /admin; the Jellyfin host on
+  the LAN (HTTP to its port: login, the playlist, images, and the video stream the server proxies).
+  The image build itself now fetches yt-dlp from `github.com` releases (checksummed).
+- **Image:** gains ffmpeg (Alpine package) and yt-dlp 2026.12.06 (official `yt-dlp_musllinux` /
+  `_aarch64` build, SHA-256 pinned in the Dockerfile). Larger image (ffmpeg's libraries).
+- **Behaviour on deploy:** with the keys unset, nothing changes and the boot log says
+  `videos   off (…)`. With them set, the boot log says `videos   his music videos from a Jellyfin
+  playlist …`, the playlist syncs at once and every 5 minutes, frames are made for anything on it,
+  and /admin on his kiosk's page gains the "Videoer" tab. His kiosk shows nothing new until the
+  parent ticks "Videoer på kiosk-1" (`videosEnabled`, default off).
+- **After deploy:** /admin → Videoer shows the playlist and `yt-dlp 2026.12.06`; "Synk nå" says how
+  many. Paste one short test link and watch it go Venter → Henter → I Jellyfin → Til godkjenning,
+  with its frames; approving it puts it on the list. Leave "Videoer på kiosk-1" off. Logs:
+  `docker compose logs platebunken | grep -E '\[videos\]|\[video-import\]'`.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.47`, `docker compose up -d`. 0.9.47 opens a v12 store as is
+  (`migrate` applies only migrations past `user_version`, and v12 is ahead of its list, so it applies
+  none) and never reads the three new tables; it ignores the unknown settings `videosEnabled` and
+  `videoHours`. The `/videos` mount can stay; nothing reads it. Files
+  imported meanwhile stay on the NAS and in Jellyfin.
+
 ## v0.9.47
 
 Tagged 2026-12-13. The owner asked for it (2026-12-13). Carries chat, off for her (docs/plans/2026-12-12-kiosk-chat.md).

@@ -133,6 +133,17 @@ export interface StoredSettings {
   studioMic: string;
   /** Each knob's encoding, knob 1 first. Always STUDIO_KNOBS long. */
   studioKnobs: StudioKnobMode[];
+  /**
+   * His music videos (docs/plans/2026-12-13-music-videos.md): the video shelf on his rail and
+   * every child video route. Off by default, and strictly true to be on (the owner turns it on
+   * for Christmas, 2026-12-14). Only the profile the server gives videos (VIDEO_PROFILE_ID) uses it.
+   */
+  videosEnabled: boolean;
+  /**
+   * When videos are open, "HH:MM" to "HH:MM" in the server's time, or null for always. Outside
+   * these hours the shelf is there but asleep; a video already playing plays to its end.
+   */
+  videoHours: VideoHours | null;
   sources: { listenbrainz: boolean; lastfm: boolean; deezer: boolean; charts: boolean };
   /** The MA player the crate plays to. Null means "whatever .env says". */
   playerId: string | null;
@@ -186,12 +197,31 @@ export const DEFAULTS: StoredSettings = {
   studioLight: null,
   studioMic: "",
   studioKnobs: Array<StudioKnobMode>(STUDIO_KNOBS).fill("absolute"),
+  videosEnabled: false,
+  videoHours: null,
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   playerId: null,
   playerName: null,
   ttsVoice: null,
   ttsSpeaker: null,
 };
+
+export interface VideoHours { from: string; to: string }
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Two valid, different times, or null (always open). */
+export function videoHours(v: unknown): VideoHours | null {
+  if (!v || typeof v !== "object") return null;
+  const { from, to } = v as Record<string, unknown>;
+  return typeof from === "string" && typeof to === "string" && HHMM.test(from) && HHMM.test(to) && from !== to ? { from, to } : null;
+}
+
+/** Whether videos are open at this moment. A window may run past midnight ("07:00"–"01:00"). */
+export function videosOpen(hours: VideoHours | null, at = new Date()): boolean {
+  if (!hours) return true;
+  const mins = (s: string) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
+  const now = at.getHours() * 60 + at.getMinutes(), a = mins(hours.from), b = mins(hours.to);
+  return a < b ? now >= a && now < b : now >= a || now < b;
+}
 
 const isMark = (v: unknown): v is FavouriteMark =>
   typeof v === "string" && (FAVOURITE_MARKS as readonly string[]).includes(v);
@@ -240,6 +270,8 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
       const m = Array.isArray(s.studioKnobs) ? (s.studioKnobs as unknown[])[i] : undefined;
       return (STUDIO_KNOB_MODES as readonly unknown[]).includes(m) ? m as StudioKnobMode : "absolute";
     }),
+    videosEnabled: s.videosEnabled === true,
+    videoHours: videoHours(s.videoHours),
     sources: {
       listenbrainz: bool(src.listenbrainz, true),
       lastfm: bool(src.lastfm, true),
@@ -279,6 +311,10 @@ export function wireSettings(db: DatabaseSync, profileId?: string) {
     sourcesAvailable: SOURCE_AVAILABLE,
     /** The themes this profile's screen has: his crate's worlds, or the wall's paints (/admin). */
     themes: isDefaultProfile(profileId) ? CRATE_THEMES : WALL_THEMES,
+    /** Whether this profile is the one the server gives music videos (VIDEO_PROFILE_ID with Jellyfin set). */
+    videosAvailable: !!config.videos && config.videos.profileId === (profileId || config.profile.id),
+    /** Whether the video hours let him in right now (the server's clock, not the kiosk's). */
+    videosOpenNow: videosOpen(videoHours(load(db, profileId).videoHours)),
     /** The studio's record guard acts on the default profile's speaker only (app.ts, studio.ts). */
     studioAvailable: isDefaultProfile(profileId),
     /** What the studio games can reach: a room light (HA), and a voice for "Premiere". */

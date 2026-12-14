@@ -559,4 +559,53 @@ export const MIGRATIONS: readonly string[] = [
     gave_up_at  TEXT
   ) STRICT;
   `,
+
+  /* v12 ────────────────────────────────────────────────────────────────── */ `
+  -- His music videos (docs/plans/2026-12-13-music-videos.md §2). Additive only: three new
+  -- tables, and no existing row is touched. The videos themselves are read from Jellyfin, never
+  -- copied in here.
+  --
+  -- video_import: the parent's imports from YouTube links, one row per YouTube id, so a video is
+  -- never fetched twice. The states are the words /admin shows: venter -> henter -> konverterer
+  -- -> i_jellyfin -> til_godkjenning -> paa lista, or feilet with the reason in error. A video
+  -- reaches his playlist only when the parent approves it, having seen its frames.
+  CREATE TABLE video_import (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    url         TEXT NOT NULL,
+    youtube_id  TEXT NOT NULL UNIQUE CHECK (youtube_id GLOB '[A-Za-z0-9_-]*' AND length(youtube_id) = 11),
+    title       TEXT,
+    channel     TEXT,
+    duration_s  INTEGER,
+    thumbnail   TEXT,
+    state       TEXT NOT NULL DEFAULT 'venter'
+                CHECK (state IN ('venter', 'henter', 'konverterer', 'i_jellyfin', 'til_godkjenning', 'på_lista', 'feilet')),
+    error       TEXT,
+    file_path   TEXT,
+    jellyfin_id TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX video_import_state ON video_import (state, id);
+
+  -- The parent's choices for one video, by Jellyfin item id, imported or placed by hand.
+  -- record_uri: NULL = the record the server matches by artist, '' = none, else an album uri.
+  -- picture:    NULL = the video's own thumbnail (YouTube's), else the index of one of its frames.
+  -- first_seen: when it first reached his list, for "Nytt!".
+  CREATE TABLE video_choice (
+    jellyfin_id TEXT PRIMARY KEY,
+    record_uri  TEXT,
+    picture     INTEGER CHECK (picture IS NULL OR picture BETWEEN 0 AND 31),
+    first_seen  TEXT,
+    updated_at  TEXT NOT NULL
+  ) STRICT;
+
+  -- He watched a video: one row per watch, for his most-watched order. Like the play log.
+  CREATE TABLE video_watch (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    profile_id  TEXT NOT NULL,
+    jellyfin_id TEXT NOT NULL,
+    at          TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX video_watch_by ON video_watch (profile_id, jellyfin_id);
+  `,
 ];

@@ -5,6 +5,53 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.48] — 2026-12-14
+
+### Added
+- **His music videos on kiosk-1** (docs/plans/2026-12-13-music-videos.md). **Off by default:**
+  the parent turns them on in /admin → Videoer (the owner's plan: Christmas). Nothing runs without
+  the Jellyfin keys and `VIDEO_PROFILE_ID`; with them and the switch off, his routes answer 404
+  and his screen is unchanged.
+  - **His video shelf:** a fifth slot on his rail, a TV, shown only while videos are on. Behind it
+    the same 3x3 wall as his records. A video tied to one of his records wears that sleeve with a
+    small screen; the focused tile's screen grows and plays a 3-second silent preview clip after a
+    beat (its frames where no clip was made). New, unwatched videos lead with the "Nytt" star;
+    then the most watched; then the playlist's order.
+  - **The player:** full screen, his record paused under it and carried on after; tap to pause;
+    volume follows his blocks inside the room's ceiling. At the end, nothing plays by itself:
+    "again" (largest, first), the next video, and the record it belongs to.
+  - **A TV mark on a record in his crate** that has a video: pressing it plays the video.
+  - **Video hours** (optional, /admin): outside them the shelf is there but asleep.
+  - **Approval:** an imported video waits in /admin ("Til godkjenning") with its frames and preview
+    until the parent approves it; "Avvis" deletes the file. The parent picks its record (or none;
+    else matched by artist and song) and its picture (YouTube's thumbnail or one of its frames).
+  - **Frames and preview clips** (server/videoAssets.ts): ten stills and a 3-second clip per video,
+    made by ffmpeg at import from the local copy, and for videos placed by hand from the folder.
+  - **Schema v12:** `video_import`, `video_choice` (record, picture, first seen) and `video_watch`.
+  - **Jellyfin client** (server/jellyfin.ts): a dedicated non-admin user logs in with
+    `AuthenticateByName`; the token goes only in the `MediaBrowser Token` header and a 401 logs in
+    again. Reads the owner's playlist in order, adds and removes entries, finds a new file by name.
+  - **The list** (server/videoLibrary.ts): synced every 5 minutes and on "Synk nå", kept in the
+    store so a restart has it at once. MP4 with H.264 (8-bit, at most 1080p) and AAC is served as
+    it is; anything else is converted once by ffmpeg to 720p H.264 High / AAC with `+faststart`,
+    one at a time, keyed by item id and etag, with the reason kept when it fails.
+  - **His routes:** `GET /api/videos`, `GET /video/<id>` (the converted copy, or Jellyfin's file
+    proxied with Range: 206, Content-Range) and `GET /video/<id>/cover`. Only for
+    `VIDEO_PROFILE_ID`, only ids in the playlist; the kiosk never sees Jellyfin or its token.
+  - **Import from YouTube links** (server/videoImport.ts, schema v12 `video_import`): parent-only.
+    Videos, youtu.be, shorts and playlists (expanded with `--flat-playlist`). Metadata first: live
+    streams and anything over 15 minutes are refused with a reason. Then at most 720p, H.264/AAC
+    MP4 when YouTube has it, else converted; written into the Jellyfin folder as
+    `<Artist> - <Title> [<id>].mp4` with a `.nfo` and a `-poster.jpg`, found in Jellyfin, and added
+    to the playlist. One job at a time; a YouTube id is never fetched twice; "Prøv igjen" redoes
+    only what is left.
+  - **/admin → Videoer** (on his kiosk's page, for the video profile only): a paste box and "Hent",
+    the queue with Norwegian states and reasons and "Prøv igjen", the playlist with pictures,
+    "Fjern fra lista" (the file stays) and "Slett fila" (two taps), "Synk nå", yt-dlp's version
+    and the last failure.
+- **The image** gains ffmpeg (Alpine package) and yt-dlp 2026.12.06 (the official musl build,
+  checked against its SHA-256), with node as yt-dlp's JavaScript runtime for YouTube.
+
 ## [0.9.47] — 2026-12-13
 
 ### Added

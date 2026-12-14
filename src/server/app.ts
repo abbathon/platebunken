@@ -13,6 +13,8 @@
  *   /api/blocks           the parent's block list, for both children. Behind the parent's login.
  *   /api/search           the open gate's catalogue search, filtered here (openSearch.ts).
  *   /api/listen-shelves   the radio, podcasts and books a parent chose for a profile.
+ *   /api/videos, /video/* his music videos, for VIDEO_PROFILE_ID only (videoRoutes.ts). The
+ *                         Jellyfin stream is proxied here; the kiosk never sees Jellyfin.
  *
  * Every child route is scoped to one profile (`surfaceOf`, below). A request that names none
  * is the default profile and gets exactly what it got before profiles existed.
@@ -34,6 +36,7 @@ import { createLyrics } from "./lyrics.ts";
 import { announce, createSpeech, isVoiceName, noteLevel, speakerNumber, type ListedVoice, type SpeechVoice } from "./speech.ts";
 import { createPinGuard } from "./pinGuard.ts";
 import { handleChat, isChatRoute, wakeFor } from "./chatRoutes.ts";
+import { handleVideos, isVideoChildRoute, type VideoFeature } from "./videoRoutes.ts";
 import { deviceCookie } from "./device.ts";
 import { wireStats } from "./stats.ts";
 import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings, tracks as storedTracks } from "../store/crate.ts";
@@ -121,7 +124,7 @@ function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
     || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill")
-    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route)) return "child";
+    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isVideoChildRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
 }
@@ -198,6 +201,8 @@ export interface AppDeps {
   light?: RoomLight;
   /** Her chat's adults (telegram.ts). index.ts makes one when TELEGRAM_BOT_TOKEN is set; the default is off. */
   telegram?: { configured: boolean; link(code: string): string | null };
+  /** His music videos (videoRoutes.ts). index.ts makes them when Jellyfin is configured; the default is off. */
+  videos?: VideoFeature | null;
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -440,6 +445,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         incoming: (pid) => { wakeFor(db, pid); },
       })) return;
 
+      /* His music videos, and /admin → Videoer (videoRoutes.ts). VIDEO_PROFILE_ID only. */
+      if (await handleVideos({ db, req, res, route, method, profile, videos: deps.videos ?? null })) return;
+
       /* ── health ──────────────────────────────────────────────────────
        * Asks the app, not the port. A container whose socket is open but whose store will not
        * open is a container that must not be reported healthy — it will serve an empty crate,
@@ -611,7 +619,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /** The parent's list of profiles. Gates are changed with `pb profile`, never from here. */
       if (route === "/api/profiles" && method === "GET") {
         return json(res, 200, {
-          profiles: listProfiles(db).map((p) => ({ ...p, default: p.id === config.profile.id })),
+          profiles: listProfiles(db).map((p) => ({ ...p, default: p.id === config.profile.id, videos: !!deps.videos && deps.videos.profileId === p.id })),
         });
       }
 

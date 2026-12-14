@@ -15,6 +15,7 @@ import { haWeatherConfig } from "./weather.ts";
 import { haLightsConfig } from "./haLights.ts";
 import { haSpeechConfig } from "./speech.ts";
 import { haLightConfig } from "./studioLight.ts";
+import { videoConfig } from "./videoConfig.ts";
 
 const str = (k: string, fallback = ""): string => (process.env[k] ?? "").trim() || fallback;
 
@@ -307,6 +308,17 @@ export const config = {
    * in Bitwarden and in the server's `.env`; never sent to a browser, never logged.
    */
   telegramToken: str("TELEGRAM_BOT_TOKEN") || null,
+  /**
+   * His music videos (videoConfig.ts, plan 2026-12-13-music-videos.md): a Jellyfin playlist, a
+   * dedicated non-admin Jellyfin user, and the profile that gets them. null (off) unless
+   * JELLYFIN_URL, JELLYFIN_USER, JELLYFIN_PASSWORD, JELLYFIN_PLAYLIST_ID and VIDEO_PROFILE_ID are
+   * all set. The password is a secret, never sent to a browser, never logged.
+   */
+  videos: videoConfig({
+    JELLYFIN_URL: str("JELLYFIN_URL"), JELLYFIN_USER: str("JELLYFIN_USER"), JELLYFIN_PASSWORD: str("JELLYFIN_PASSWORD"),
+    JELLYFIN_PLAYLIST_ID: str("JELLYFIN_PLAYLIST_ID"), VIDEO_PROFILE_ID: str("VIDEO_PROFILE_ID"),
+    VIDEO_DIR: str("VIDEO_DIR"), VIDEO_CACHE_DIR: str("VIDEO_CACHE_DIR"), YTDLP_BIN: str("YTDLP_BIN"), FFMPEG_BIN: str("FFMPEG_BIN"),
+  }),
 
   /**
    * ListenBrainz submission. Empty disables it entirely — silent, not broken.

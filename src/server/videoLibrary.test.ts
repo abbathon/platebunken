@@ -1,0 +1,203 @@
+/**
+ * His video list (videoLibrary.ts) against a fake Jellyfin and a fake ffmpeg: what plays as it is,
+ * what is converted (once, one at a time, keyed by id and etag), failures kept with their reason,
+ * and the stream and cover served with Range and without ever naming Jellyfin.
+ *
+ *   node --test src/server/videoLibrary.test.ts
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import { openStore } from "../store/db.ts";
+import type { Jellyfin, JfItem } from "./jellyfin.ts";
+import { classify, convertArgs, convertedName, createVideoLibrary, findInDir } from "./videoLibrary.ts";
+import type { ProcResult, RunProc } from "./proc.ts";
+
+const ok720 = { codec: "h264", profile: "High", width: 1280, height: 720, bitDepth: 8 };
+const item = (id: string, o: Partial<JfItem> = {}): JfItem => ({
+  id, entryId: `e-${id}`, title: `T ${id}`, artist: "A", durationSec: 200, etag: `etag-${id}`, imageTag: `img-${id}`,
+  path: `/media/x/videoer/${id}.mp4`, container: "mp4", video: ok720, audio: { codec: "aac" }, ...o,
+});
+
+test("classify: MP4, H.264 8-bit up to 1080p and AAC play as they are; anything else is converted", () => {
+  assert.equal(classify(item("a")).kind, "playable");
+  assert.equal(classify(item("a", { container: "mov,mp4,m4a,3gp,3g2,mj2" })).kind, "playable");
+  assert.equal(classify(item("a", { video: { ...ok720, width: 1920, height: 1080 } })).kind, "playable");
+  assert.equal(classify(item("a", { audio: null })).kind, "playable", "a silent video is fine");
+  const hevc = classify(item("b", { container: "mkv", video: { ...ok720, codec: "hevc", height: 2160, width: 3840, bitDepth: 10 }, audio: { codec: "opus" } }));
+  assert.equal(hevc.kind, "convert");
+  assert.equal(hevc.why, "hevc, 10-bit, 2160p, opus i mkv");
+  assert.equal(classify(item("c", { container: "webm" })).kind, "convert");
+  assert.equal(classify(item("d", { video: null })).kind, "convert", "nothing known is not playable");
+});
+
+test("the converted name is the id and etag only, never a path", () => {
+  assert.equal(convertedName("../../etc", "a/b"), "etc-ab.mp4");
+  const args = convertArgs("/in.mkv", "/out.mp4.part", null);
+  assert.ok(args.includes("+faststart") && args.includes("libx264") && args.includes("aac") && args.includes("high"));
+  assert.equal(args.at(-1), "/out.mp4.part");
+  assert.ok(convertArgs("http://jf/x", "/o", 'MediaBrowser Token="t"').includes("-headers"));
+});
+
+test("findInDir looks a few folders down and ignores hidden ones", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pb-find-"));
+  try {
+    mkdirSync(join(dir, "a", "b"), { recursive: true });
+    mkdirSync(join(dir, ".hidden"));
+    writeFileSync(join(dir, "a", "b", "x.mkv"), "");
+    writeFileSync(join(dir, ".hidden", "y.mkv"), "");
+    assert.equal(findInDir(dir, "x.mkv"), join(dir, "a", "b", "x.mkv"));
+    assert.equal(findInDir(dir, "y.mkv"), null);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+function fakeJellyfin(items: JfItem[]) {
+  const streams: (string | null)[] = [];
+  let fail = false;
+  const jf: Jellyfin = {
+    async playlistItems() { if (fail) throw new Error("Jellyfin playlist: HTTP 500"); return items.map((i) => ({ ...i })); },
+    async addToPlaylist() {},
+    async removeFromPlaylist() {},
+    async findByFileName() { return null; },
+    async image(id) { return new Response(new Uint8Array([0xff, 0xd8, id.length]), { status: 200, headers: { "content-type": "image/jpeg" } }); },
+    async stream(id, range) {
+      streams.push(range);
+      const all = new Uint8Array(100).map((_, i) => i);
+      if (range === "bytes=10-19") return new Response(all.slice(10, 20), { status: 206, headers: { "content-type": "video/mp4", "content-length": "10", "content-range": "bytes 10-19/100", "accept-ranges": "bytes", "x-secret": "no" } });
+      return new Response(all, { status: 200, headers: { "content-type": "video/mp4", "content-length": "100" } });
+    },
+    async streamSource(id) { return { url: `http://jf.example/Videos/${id}/stream?static=true`, authorization: 'MediaBrowser Token="tok"' }; },
+  };
+  return { jf, streams, setFail: (v: boolean) => { fail = v; }, items };
+}
+
+function setup(items: JfItem[], ffmpeg?: (args: readonly string[]) => Partial<ProcResult>) {
+  const root = mkdtempSync(join(tmpdir(), "pb-videos-"));
+  const videoDir = join(root, "videos"), cacheDir = join(root, "cache");
+  mkdirSync(videoDir);
+  const runs: string[][] = [];
+  let concurrent = 0, maxConcurrent = 0;
+  const run: RunProc = async (_bin, args) => {
+    runs.push([...args]);
+    concurrent++; maxConcurrent = Math.max(maxConcurrent, concurrent);
+    await new Promise((r) => setTimeout(r, 5));
+    concurrent--;
+    const r = ffmpeg?.(args) ?? {};
+    if ((r.code ?? 0) === 0) writeFileSync(args.at(-1)!, "converted");
+    return { code: 0, stdout: "", stderr: "", timedOut: false, spawnError: null, ...r };
+  };
+  const db = openStore(":memory:");
+  const fake = fakeJellyfin(items);
+  const lib = createVideoLibrary({ db, jellyfin: fake.jf, cacheDir, videoDir, ffmpegBin: "ffmpeg", run, log: () => {} });
+  /** Conversions only: the ffmpeg calls with sound (frames and preview clips have none). */
+  const convs = () => runs.filter((a) => a.includes("-c:a"));
+  return { root, videoDir, cacheDir, db, lib, fake, runs, convs, max: () => maxConcurrent, done: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test("sync keeps the playlist in order; what needs it is converted once, one at a time", async (t) => {
+  const s = setup([item("a"), item("b", { container: "mkv", video: { ...ok720, codec: "vp9" } }), item("c", { container: "webm" })]);
+  t.after(s.done);
+  writeFileSync(join(s.videoDir, "b.mp4"), "the local file");
+  await s.lib.sync();
+  await s.lib.idle();
+  const l = s.lib.list();
+  assert.deepEqual(l.map((v) => v.id), ["a", "b", "c"]);
+  assert.deepEqual(l.map((v) => v.ready), [true, true, true]);
+  assert.equal(s.convs().length, 2);
+  assert.equal(s.max(), 1, "one ffmpeg at a time");
+  assert.equal(s.convs()[0][s.convs()[0].indexOf("-i") + 1], join(s.videoDir, "b.mp4"), "the mounted file when it is there");
+  assert.equal(s.convs()[1][s.convs()[1].indexOf("-i") + 1], "http://jf.example/Videos/c/stream?static=true", "else Jellyfin's stream");
+  // After the conversions: frames and a preview clip for each, placed by hand, so keyed by Jellyfin id.
+  assert.deepEqual(l.map((v) => v.key), ["jf_a", "jf_b", "jf_c"]);
+  assert.deepEqual(l.map((v) => v.assets), [1, 2, 3].map(() => ({ frames: 10, preview: true })));
+  const runsBefore = s.runs.length;
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.equal(s.convs().length, 2, "never converted twice");
+  assert.equal(s.runs.length, runsBefore, "frames are not made twice");
+  // A changed file (new etag) is converted again, and the old copy is pruned.
+  s.fake.items[2] = { ...s.fake.items[2], etag: "etag-c2" };
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.equal(s.convs().length, 3);
+  assert.deepEqual(readdirSync(join(s.cacheDir, "converted")).sort(), [convertedName("b", "etag-b"), convertedName("c", "etag-c2")]);
+});
+
+test("a failed conversion keeps its reason, is not retried by itself, and is retried by hand", async (t) => {
+  let fail = true;
+  const s = setup([item("x", { container: "avi", video: { ...ok720, codec: "mpeg4" } })],
+    () => (fail ? { code: 1, stderr: "x.avi: Invalid data found when processing input\n" } : {}));
+  t.after(s.done);
+  await s.lib.sync();
+  await s.lib.idle();
+  const [v] = s.lib.list();
+  assert.equal(v.ready, false);
+  assert.match(v.failed!, /Invalid data/);
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.equal(s.convs().length, 1, "a failure waits for the parent");
+  fail = false;
+  assert.equal(s.lib.retryConversion("x"), true);
+  await s.lib.idle();
+  assert.equal(s.lib.list()[0].ready, true);
+  assert.equal(s.lib.list()[0].failed, null);
+});
+
+test("Jellyfin down: the last list stays, and the error is said", async (t) => {
+  const s = setup([item("a")]);
+  t.after(s.done);
+  await s.lib.sync();
+  s.fake.setFail(true);
+  await s.lib.sync();
+  assert.equal(s.lib.list().length, 1);
+  assert.match(s.lib.status().error!, /HTTP 500/);
+  // And a fresh start reads the kept list from the store before Jellyfin answers.
+  const again = createVideoLibrary({ db: s.db, jellyfin: s.fake.jf, cacheDir: s.cacheDir, videoDir: s.videoDir, ffmpegBin: "ffmpeg", log: () => {} });
+  assert.deepEqual(again.list().map((v) => v.id), ["a"]);
+});
+
+test("serving: Jellyfin's stream with Range passed through, the converted copy from disk, only listed ids", async (t) => {
+  const s = setup([item("a"), item("b", { container: "mkv" }), item("n", { container: "mkv" })], (args) => (args.includes("http://jf.example/Videos/n/stream?static=true") ? { code: 1 } : {}));
+  t.after(s.done);
+  await s.lib.sync();
+  await s.lib.idle();
+  const server = createServer((req, res) => {
+    const [, , id, cover] = (req.url ?? "").split("/");
+    void (cover ? s.lib.serveCover(res, id) : s.lib.serveVideo(req, res, id));
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  const part = await fetch(`${base}/video/a`, { headers: { range: "bytes=10-19" } });
+  assert.equal(part.status, 206);
+  assert.equal(part.headers.get("content-range"), "bytes 10-19/100");
+  assert.equal(part.headers.get("accept-ranges"), "bytes");
+  assert.equal(part.headers.get("x-secret"), null, "only the headers a video needs");
+  assert.deepEqual([...new Uint8Array(await part.arrayBuffer())], [10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+  assert.equal(s.fake.streams.at(-1), "bytes=10-19");
+
+  const whole = await fetch(`${base}/video/b`);
+  assert.equal(whole.status, 200);
+  assert.equal(await whole.text(), "converted");
+  const tail = await fetch(`${base}/video/b`, { headers: { range: "bytes=3-" } });
+  assert.equal(tail.status, 206);
+  assert.equal(tail.headers.get("content-range"), "bytes 3-8/9");
+  assert.equal(await tail.text(), "verted");
+  const past = await fetch(`${base}/video/b`, { headers: { range: "bytes=50-" } });
+  assert.equal(past.status, 416);
+  await past.arrayBuffer();
+
+  assert.equal((await fetch(`${base}/video/zzz`)).status, 404, "not in the playlist: not served");
+  assert.equal((await fetch(`${base}/video/n`)).status, 409, "not converted (yet): not served");
+
+  const cov = await fetch(`${base}/video/a/cover`);
+  assert.equal(cov.status, 200);
+  assert.equal(cov.headers.get("content-type"), "image/jpeg");
+  await cov.arrayBuffer();
+  assert.ok(existsSync(join(s.cacheDir, "covers")), "kept on disk");
+});
