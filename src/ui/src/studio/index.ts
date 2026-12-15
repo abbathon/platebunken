@@ -244,6 +244,12 @@ export function availableGames(enabled: readonly string[]): GameDef[] {
 }
 export const activeGame = (): GameId | null => game?.id ?? null;
 
+/** The parent's game switches as the page last had them (`studioGames`); a running game reads them live. */
+let switches: readonly string[] = [];
+export function setGameSwitches(enabled: readonly string[]): void {
+  switches = enabled.slice();
+}
+
 const post = (url: string, payload: unknown) => void fetch(url, {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
 }).catch(() => {});
@@ -285,6 +291,7 @@ export function startGame(id: GameId, record: DeckRecord, from?: DOMRect | null)
   };
   void def.start({
     ctx: e.ctx, out: e.gameIn, record, hold: recordHold, mic: gameMic, duet: false, devices, ended,
+    on: (s) => switches.includes(s),
   }, from, () => game !== mine).then((run) => {
     if (!run) return;
     mine.run = run;

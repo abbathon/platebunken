@@ -33,6 +33,7 @@ import { staticServer } from "./static.ts";
 import { cover, wireCrate } from "./crate.ts";
 import { listenHistory, playedOften } from "../store/history.ts";
 import { createLyrics } from "./lyrics.ts";
+import { LEARN_WORDS } from "../ui/src/studio/games/learn/words.ts";
 import { announce, createSpeech, isVoiceName, noteLevel, speakerNumber, type ListedVoice, type SpeechVoice } from "./speech.ts";
 import { createPinGuard } from "./pinGuard.ts";
 import { handleChat, isChatRoute, wakeFor } from "./chatRoutes.ts";
@@ -168,6 +169,8 @@ export interface AppDeps {
     standard?: SpeechVoice | null;
     voices?(): Promise<ListedVoice[] | null>;
     audioUrl(text: string, voice?: SpeechVoice | null): Promise<string | null>;
+    /** The audio itself (the learning games' words); absent in tests that do not need it. */
+    audio?(text: string, voice?: SpeechVoice | null): Promise<{ type: string; bytes: Uint8Array } | null>;
   };
   /** The alarm loop (alarmRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
   alarm?: AlarmRunner;
@@ -238,6 +241,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const gameHold = createGameHold();
   /** What the kiosk's studio hears, for /admin's monitor. In memory only. */
   const studioMonitor = createStudioMonitor();
+  /** The learning games' words as Piper made them, by voice and word (`/api/studio/word`). */
+  const wordClips = new Map<string, { type: string; bytes: Uint8Array }>();
   /** "Premiere" never twice in a row: the server remembers when it last ran. */
   let lastPremiereAt = 0;
   const notePin = createPinGuard(config.notePin);
@@ -1214,6 +1219,32 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        */
       if (surface === "child" && route.startsWith("/api/studio/") && !isDefault) {
         return json(res, 404, { ok: false, error: "no studio for this profile" });
+      }
+      /*
+       * The learning games' words (Telletromma, Bokstavbandet): Piper's audio for one of the
+       * words in studio/games/learn/words.ts and no other, for the page to play on its own
+       * clock through the studio's sound. Kept here once made (59 short clips at most, per
+       * voice), so HA is asked once per word per server run. 404 when there is no voice or
+       * neither game is on (the page then stops asking and counts in chimes); 502 when HA
+       * failed this time (the page asks again next game).
+       */
+      if (route === "/api/studio/word" && method === "GET") {
+        const s = loadSettings(db);
+        if (!s.studioEnabled || !s.studioGames.some((g) => g === "telle" || g === "bokstav") || !speech.configured || !speech.audio) {
+          return json(res, 404, { ok: false });
+        }
+        const text = new URL(req.url ?? "/", "http://localhost").searchParams.get("text") ?? "";
+        if (!LEARN_WORDS.has(text)) return json(res, 400, { ok: false, error: "not one of the games' words" });
+        const voice = voiceOf(profileId);
+        const key = `${voice?.voice ?? ""}|${voice?.speaker ?? ""}|${text}`;
+        const clip = wordClips.get(key) ?? await speech.audio(text, voice);
+        if (!clip) return json(res, 502, { ok: false });
+        wordClips.set(key, clip);
+        res.statusCode = 200;
+        res.setHeader("content-type", clip.type);
+        res.setHeader("cache-control", "private, max-age=86400");
+        res.end(clip.bytes);
+        return;
       }
       if (route === "/api/studio/activity" && method === "POST") {
         const payload = await body(req);

@@ -1,6 +1,8 @@
 /**
- * The studio games: four full-screen scenes (scenes.ts) and the band studio (band/band.ts),
- * each the parent's to switch on (`studioGames`, off by default). The direction is .impeccable/decision/games-brief.md:
+ * The studio games: four full-screen scenes (scenes.ts), karaoke (syng.ts), the band studio
+ * (band/band.ts) and two learning games (learn/: Telletromma counts, Bokstavbandet sings
+ * letters), each the parent's to switch on (`studioGames`, off by default). The direction is
+ * .impeccable/decision/games-brief.md:
  *
  *   A game is not drawn on the machine; it replaces it. The machine slides away and the game owns
  *   the screen edge to edge: the scene above, his record's cover as its sky, and the sixteen pads
@@ -19,6 +21,7 @@
  * has one, and a hit during it is an encore.
  */
 import "./games.css";
+import "./learn/learn.css";
 import type { StudioEvent } from "../midi.ts";
 import { GameDeck, loadImg, type DeckRecord, type Hold } from "./deck.ts";
 import { barSwitch, keyPad } from "./record.ts";
@@ -28,8 +31,14 @@ import { homeButton, takeoverLayer } from "./layer.ts";
 import { startSyng } from "./syng.ts";
 import { SYNG_ICON } from "./syngart.ts";
 import { startBand } from "./band/band.ts";
+import { telle } from "./learn/telle.ts";
+import { bokstav } from "./learn/bokstav.ts";
+import { WINDOWS, afterCall, afterRound, lettersFrom, showsWhere, store, swapOne, telleFrom } from "./learn/progress.ts";
 
-export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band";
+export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band" | "telle" | "bokstav";
+
+/** Bokstavbandet's call ("rop"): a switch of its own in /admin, read every bar, so it works at once. */
+export const BOKSTAV_CALL = "bokstavrop";
 
 export interface Devices { pads: boolean; keys: boolean; mic: boolean }
 
@@ -55,6 +64,37 @@ const scene = (make: (w: World) => Scene): GameDef["start"] => (d, from, cancell
 const crew = (k: number, x: number, y: number, s: number, c: string) =>
   `<g style="--cc:var(${c})" transform="translate(${x} ${y}) scale(${s})">${creature(k).replace(/<\/?svg[^>]*>/g, "")}</g>`;
 const anyHands = (d: Devices) => d.pads || d.keys;
+
+/**
+ * The learning games' progress, on this kiosk's page (learn/progress.ts says why not the
+ * server). Read when a game starts and written after every round, so a reload loses nothing.
+ */
+const telleStore = store("telle", telleFrom);
+const letterStore = store("letters", (raw) => lettersFrom(raw));
+
+/** Telletromma: the window of numbers moves by itself toward about four easy rounds in five. */
+const startTelle: GameDef["start"] = (d, from, cancelled) => {
+  let st = telleStore.load();
+  return startTakeover((w) => telle(w, {
+    window: () => WINDOWS[st.level],
+    result: (_n, _himself, stopped) => { st = afterRound(st, stopped); telleStore.save(st); },
+  }), d, from, cancelled);
+};
+
+/** Bokstavbandet: four letters at a time in Språkløyper's order; the call only with the parent's switch. */
+const startBokstav: GameDef["start"] = (d, from, cancelled) => {
+  let st = letterStore.load();
+  return startTakeover((w) => bokstav(w, {
+    letters: () => st.set,
+    call: () => d.on?.(BOKSTAV_CALL) ?? false,
+    showsWhere: (l, n) => showsWhere(st, l, n),
+    answered: (l, first) => { st = afterCall(st, l, first); letterStore.save(st); },
+    roundDone: () => { st = swapOne(st); letterStore.save(st); return st.set; },
+  }), d, from, cancelled);
+};
+/** The pictures on their keys may use only a numeral or a letter, in the readers' face. */
+const glyph = (x: number, y: number, size: number, ch: string, cls = "") =>
+  `<text x="${x}" y="${y}" text-anchor="middle" font-family="Andika, sans-serif" font-weight="700" font-size="${size}"${cls ? ` class="${cls}"` : ""}>${ch}</text>`;
 
 export const GAMES: readonly GameDef[] = [
   {
@@ -83,6 +123,16 @@ export const GAMES: readonly GameDef[] = [
     icon: `<circle cx="14" cy="22" r="9" fill="var(--k1)"/><rect x="25" y="8" width="14" height="22" rx="6" fill="var(--k2)"/><ellipse cx="50" cy="22" rx="9" ry="10" fill="var(--k3)"/>`
       + `<rect x="5" y="38" width="16" height="10" rx="3" fill="var(--k1)"/><rect x="24" y="38" width="16" height="10" rx="3" fill="var(--k2)" opacity=".45"/><rect x="43" y="38" width="16" height="10" rx="3" fill="var(--k3)"/>`
       + `<rect x="5" y="51" width="16" height="10" rx="3" fill="var(--k1)" opacity=".45"/><rect x="24" y="51" width="16" height="10" rx="3" fill="var(--k2)"/><rect x="43" y="51" width="16" height="10" rx="3" fill="var(--k3)" opacity=".45"/>`,
+  },
+  {
+    id: "telle", label: "Telletromma", needs: anyHands, start: startTelle,
+    icon: `<rect x="3" y="14" width="26" height="40" rx="12" fill="var(--k1)"/><circle cx="11" cy="28" r="3.4" class="ft"/><circle cx="21" cy="28" r="3.4" class="ft"/>`
+      + glyph(47, 36, 32, "3") + `<circle cx="36" cy="50" r="4.5" fill="var(--k2)"/><circle cx="47" cy="50" r="4.5" fill="var(--k2)"/><circle cx="58" cy="50" r="4.5" fill="var(--k2)"/>`,
+  },
+  {
+    id: "bokstav", label: "Bokstavbandet", needs: anyHands, start: startBokstav,
+    icon: crew(0, 2, 30, 0.26, "--k1") + crew(2, 36, 30, 0.26, "--k2")
+      + `<rect x="2" y="2" width="26" height="26" rx="8"/>${glyph(15, 23, 21, "A", "ft")}<rect x="36" y="2" width="26" height="26" rx="8"/>${glyph(49, 23, 21, "B", "ft")}`,
   },
 ];
 
@@ -113,6 +163,8 @@ export interface TakeoverDeps {
   duet: boolean;
   /** What is plugged in now: the band has a voice track only with the studio's microphone. */
   devices: Devices;
+  /** Is this switch of the parent's on now (`studioGames`, e.g. Bokstavbandet's call)? */
+  on?(id: string): boolean;
   /** The game is over (he left, or the studio is going): the core forgets it. */
   ended(): void;
   /** Where the scene goes; the page's body by default. */
@@ -156,12 +208,15 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
   const clock = new Clock(deck.song.bpm, t0);
   let keys: HTMLElement[] = [];
   let sc: Scene | null = null;
+  let glyphs: readonly string[] = [];
   const mics: MediaStream[] = [];
+  /** The strip key a pad lights: its group on the voices strip, its column on the letters strip. */
+  const keyOf = (i: number) => keys[sc?.strip === "voices" ? Math.floor(i / 4) : sc?.strip === "letters" ? i % 4 : i];
 
   const world: World = {
     record: deck.song, cover: img ? d.record.cover : null, clock, duet: d.duet,
     lit(i, v) {
-      const k = keys[sc?.strip === "voices" ? Math.floor(i / 4) : i];
+      const k = keyOf(i);
       if (!k) return;
       k.style.setProperty("--l", String(v));
       setTimeout(() => k.style.setProperty("--l", "0"), 160);
@@ -193,6 +248,10 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
         { transform: "translate(0,0)" }, { transform: `translate(${-px}px, ${px * 0.6}px)` }, { transform: `translate(${px * 0.7}px, ${-px * 0.4}px)` },
         { transform: `translate(${-px * 0.35}px, ${px * 0.2}px)` }, { transform: "translate(0,0)" },
       ], { duration: 380, easing: "ease-out" });
+    },
+    labels(g) {
+      glyphs = g.slice();
+      keys.forEach((k, c) => { const s = k.querySelector(".g"); if (s) s.textContent = glyphs[c] ?? ""; });
     },
     log: (m) => console.info(`[studio] game: ${m}`),
     async mic() {
@@ -231,6 +290,7 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
 
   const strip = buildStrip(sc.strip, d.duet, sc.softRight ?? false, hit);
   keys = strip.keys;
+  world.labels(glyphs);
   const home = homeButton(() => leave());
   const fx = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   fx.setAttribute("class", "fx");
@@ -274,7 +334,7 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
       if (done) return false;
       if (e.kind === "pad") {
         // The strip mirrors the hand: the key lights as a touch would.
-        const k = keys[sc?.strip === "voices" ? Math.floor(e.index / 4) : e.index];
+        const k = keyOf(e.index);
         if (k) { k.style.setProperty("--l", "1"); setTimeout(() => k.style.setProperty("--l", "0"), 140); }
         if (sc?.strip === "voices") keys.forEach((x, n) => x.toggleAttribute("data-on", n === Math.floor(e.index / 4)));
         hit(e.index, e.velocity);
@@ -290,15 +350,21 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
   };
 }
 
-/** The strip of sixteen keys (or four wide ones, Papegøye's voices) along the bottom. */
+/** The strip of sixteen keys (or four wide ones: Papegøye's voices, Bokstavbandet's letters) along the bottom. */
 function buildStrip(kind: Scene["strip"], duet: boolean, softRight: boolean, hit: (i: number, v: number) => void): { el: HTMLElement; keys: HTMLElement[] } {
-  const el = html(`<div class="strip${kind === "voices" ? " voices" : ""}"${duet && kind === "pads" ? " data-duet" : ""}></div>`);
+  const el = html(`<div class="strip${kind === "pads" ? "" : ` ${kind}`}"${duet && kind === "pads" ? " data-duet" : ""}></div>`);
   const keys: HTMLElement[] = [];
   for (let g = 0; g < 4; g++) {
     const grp = html(`<div class="grp"></div>`);
     if (kind === "voices") {
       const k = html(`<button class="k" data-c="${(g % 3) + 1}" aria-label="Stemme ${g + 1}"><svg viewBox="0 0 64 64" aria-hidden="true">${VOICE_ICONS[g]}</svg></button>`);
       k.addEventListener("pointerdown", (e) => { e.preventDefault(); hit(g * 4, 0.85); keys.forEach((x, j) => x.toggleAttribute("data-on", j === g)); });
+      grp.append(k); keys.push(k);
+    } else if (kind === "letters") {
+      // One wide key under each creature: the four pads of its column on the JP-1. Its letter is
+      // the creature's (World.labels); a touch sings it at a full, middle strength.
+      const k = html(`<button class="k" data-c="${g}" aria-label="Bokstav ${g + 1}"><span class="g"></span></button>`);
+      k.addEventListener("pointerdown", (e) => { e.preventDefault(); hit(4 + g, 0.85); });
       grp.append(k); keys.push(k);
     } else {
       for (let j = 0; j < 4; j++) {
