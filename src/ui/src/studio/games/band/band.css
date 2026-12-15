@@ -1,0 +1,199 @@
+/* Bandet (band.ts): the band studio over the whole screen. Everything is scoped to
+   .takeover .bandroom, and every class of its own starts with bn- (the page has its own .rail,
+   .players, .frame; games.css has .stage, .floor, .star, .scene). The cover sets --c1..--c3 on
+   the layer (layer.ts); each track's colour (--tc) is turned from those three. Every target he
+   presses is at least 76 px. */
+.takeover .bandroom {
+  --red: oklch(0.64 0.21 27);
+  --cell-h: max(76px, min(10vh, 92px));
+  --go-w: clamp(84px, 7vw, 100px);
+  position: absolute; inset: 0; padding: 10px;
+  display: grid; gap: 10px; grid-template-columns: clamp(150px, 13vw, 210px) 1fr;
+  background: var(--ink);
+}
+.takeover .bandroom > * { background: var(--body); border-radius: 26px; min-height: 0; }
+
+/* ── the rail: the record and its bar ring, undo (the house sits above it) ── */
+.takeover .bn-rail { display: flex; flex-direction: column; align-items: center; gap: 26px; padding: 124px 16px 24px; }
+.takeover .bn-disc { width: 100%; display: grid; gap: 14px; justify-items: center; }
+.takeover .bn-disc svg { width: 100%; max-width: 170px; filter: drop-shadow(0 14px 22px rgb(0 0 0 / 0.45)); }
+.takeover .bn-disc .ring-bg { fill: none; stroke: var(--well); stroke-width: 5; }
+.takeover .bn-disc .ring { fill: none; stroke: var(--c1); stroke-width: 5; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; transform: rotate(-90deg); transform-origin: 60px 60px; }
+.takeover .bn-disc .vinyl { fill: var(--ink); }
+.takeover .bn-disc .groove { fill: none; stroke: color-mix(in oklab, var(--paper) 10%, transparent); stroke-width: 0.6; }
+.takeover .bn-disc .spin { transform-origin: 60px 60px; }
+.takeover .bn-disc .hole { fill: var(--ink); }
+.takeover .bn-beats { display: flex; gap: 10px; }
+.takeover .bn-beats i { width: 14px; height: 14px; border-radius: 50%; background: var(--well); box-shadow: inset 0 0 0 2px var(--seam); transition: background 80ms; }
+.takeover .bn-beats i[data-on] { background: var(--c1); box-shadow: none; }
+.takeover .bn-beats i:first-child[data-on] { background: var(--paper); }
+
+.takeover .bn-undo {
+  width: 96px; height: 96px; border-radius: 50%; background: var(--well); margin-top: auto;
+  display: grid; place-items: center; box-shadow: inset 0 -6px 0 var(--ink); transition: transform 160ms var(--ease);
+}
+.takeover .bn-undo svg { width: 52px; color: var(--paper); }
+.takeover .bn-undo:active { transform: scale(0.94); }
+.takeover .bn-undo[data-spin] svg { animation: bn-undo-spin 520ms var(--ease); }
+@keyframes bn-undo-spin { from { transform: rotate(0); } 40% { transform: rotate(-50deg) scale(1.1); } to { transform: rotate(0); } }
+
+/* ── main: styles, the stage with the band, the grid ───────────────── */
+.takeover .bn-main { display: grid; grid-template-rows: auto 1fr auto; gap: 12px; padding: 14px 18px 18px; }
+.takeover .bn-styles { display: flex; gap: 12px; justify-content: center; border-radius: 22px; }
+.takeover .bn-style {
+  width: 84px; height: 76px; border-radius: 20px; background: var(--well); display: grid; place-items: center;
+  opacity: 0.55; transition: opacity 200ms, transform 200ms var(--ease), box-shadow 200ms;
+}
+.takeover .bn-style svg { width: 46px; height: 46px; }
+.takeover .bn-style[aria-pressed="true"] { opacity: 1; box-shadow: inset 0 0 0 4px var(--paper); transform: translateY(-2px); }
+.takeover .bn-style[data-press] { animation: bn-press 260ms var(--ease); }
+
+.takeover .bn-stage { position: relative; min-height: 0; border-radius: 22px; overflow: hidden; background: linear-gradient(to bottom, var(--ink), var(--well)); }
+/* Knob 8 closes the filter: the stage dims with the sound. */
+.takeover .bn-stage::after { content: ""; position: absolute; inset: 0; background: var(--ink); opacity: calc(var(--dim, 0) * 0.55); pointer-events: none; transition: opacity 200ms; }
+.takeover .bn-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; }
+.takeover .bn-backdrop > g { opacity: 0; transition: opacity 800ms; }
+.takeover .bn-stage[data-style="pop"] .bd-pop, .takeover .bn-stage[data-style="lofi"] .bd-lofi,
+.takeover .bn-stage[data-style="disco"] .bd-disco, .takeover .bn-stage[data-style="folk"] .bd-folk,
+.takeover .bn-stage[data-style="hiphop"] .bd-hiphop, .takeover .bn-stage[data-style="punk"] .bd-punk,
+.takeover .bn-stage[data-style="metal"] .bd-metal { opacity: 1; }
+.takeover .bn-backdrop .block { fill: color-mix(in oklab, var(--c1) 14%, var(--ink)); }
+.takeover .bn-backdrop .lit { fill: var(--c3); opacity: 0.15; animation: bn-lit 4.4s steps(1) infinite; }
+@keyframes bn-lit { 0%, 40% { opacity: 0.15; } 50%, 100% { opacity: 0.7; } }
+.takeover .bn-backdrop .splat { opacity: 0.35; }
+.takeover .bn-backdrop .bolt { fill: var(--c3); opacity: 0.5; }
+.takeover .bn-backdrop .cab { fill: color-mix(in oklab, var(--c1) 10%, var(--ink)); stroke: var(--seam); stroke-width: 4; }
+.takeover .bn-backdrop .cone { fill: var(--well); stroke: var(--seam); stroke-width: 3; }
+.takeover .bn-backdrop .flame { fill: var(--c1); opacity: 0.55; transform-box: fill-box; transform-origin: 50% 100%; animation: bn-flame 650ms ease-in-out infinite alternate; }
+.takeover .bn-backdrop .flame:nth-child(odd) { fill: var(--c2); }
+@keyframes bn-flame { to { transform: scaleY(1.25) scaleX(0.9); opacity: 0.8; } }
+.takeover .bn-backdrop .beam { opacity: 0.13; mix-blend-mode: screen; transform-box: fill-box; transform-origin: 50% 0; animation: bn-sweep 6s ease-in-out infinite alternate; }
+.takeover .bn-backdrop .beam:nth-child(2) { animation-delay: -2s; }
+.takeover .bn-backdrop .beam:nth-child(3) { animation-delay: -4s; }
+@keyframes bn-sweep { from { transform: rotate(-12deg); } to { transform: rotate(12deg); } }
+.takeover .bn-backdrop .twinkle { fill: var(--paper); animation: bn-twinkle 2.4s ease-in-out infinite alternate; }
+@keyframes bn-twinkle { from { opacity: 0.2; } to { opacity: 0.9; } }
+.takeover .bn-backdrop .moonbite { fill: var(--ink); }
+.takeover .bn-backdrop .window { fill: color-mix(in oklab, var(--c1) 14%, var(--ink)); stroke: var(--seam); stroke-width: 6; }
+.takeover .bn-backdrop .sash { stroke: var(--seam); stroke-width: 5; }
+.takeover .bn-backdrop .ball { transform-origin: 500px 78px; animation: bn-spin 8s linear infinite; }
+@keyframes bn-spin { to { transform: rotate(360deg); } }
+.takeover .bn-backdrop .facet { stroke: var(--ink); stroke-width: 2; opacity: 0.5; }
+.takeover .bn-backdrop .sparks { transform-origin: 500px 80px; animation: bn-spin 14s linear infinite reverse; opacity: 0.5; }
+.takeover .bn-backdrop .aurora { fill: var(--c2); opacity: 0.25; animation: bn-aurora 7s ease-in-out infinite alternate; transform-box: fill-box; }
+@keyframes bn-aurora { to { transform: translateY(14px) scaleY(1.3); opacity: 0.4; } }
+.takeover .bn-backdrop .tree { fill: color-mix(in oklab, var(--c2) 22%, var(--ink)); }
+.takeover .bn-floor { position: absolute; left: 0; right: 0; bottom: 0; height: 16%; background: color-mix(in oklab, var(--seam) 70%, var(--ink)); box-shadow: 0 -4px 0 var(--seam); }
+
+/* The band: one character over each column of the grid. */
+.takeover .bn-players, .takeover .bn-grid { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)) var(--go-w); column-gap: 12px; }
+.takeover .bn-players { position: absolute; inset: 14px 14px 6% 14px; align-items: end; }
+.takeover .bn-ch { position: relative; height: 100%; min-height: 76px; display: grid; align-items: end; justify-items: center; touch-action: none; }
+/* As big as it is loud (knobs 1–6), and the whole band with the band's own level. */
+.takeover .bn-ch svg {
+  --size: calc((0.72 + var(--vol, 0.85) * 0.33) * (0.6 + var(--all, 1) * 0.4));
+  height: min(100%, 26vh); width: auto; max-width: 100%; overflow: visible;
+  transform-origin: 50% 100%; transition: transform 140ms var(--ease), filter 300ms;
+  transform: scale(var(--size));
+}
+.takeover .bn-ch[data-on] svg { transform: translateY(calc(var(--bob, 0) * -8%)) scale(var(--size)) scaleY(calc(1 - var(--bob, 0) * 0.04)); transition: filter 300ms; }
+.takeover .bn-ch:not([data-on]) svg { filter: saturate(0.5) brightness(0.75); }
+.takeover .bn-ch[data-mute] svg { filter: saturate(0.25) brightness(0.55); }
+.takeover .bn-ch::before {
+  content: ""; position: absolute; left: 50%; bottom: 4%; width: 140%; height: 120%; transform: translateX(-50%);
+  background: radial-gradient(ellipse at 50% 0%, color-mix(in oklab, var(--tc) 55%, transparent), transparent 62%);
+  opacity: 0; transition: opacity 400ms; pointer-events: none; clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%);
+}
+.takeover .bn-ch[data-on]:not([data-mute])::before { opacity: 0.5; }
+.takeover .bn-ch[data-solo]::before { opacity: 0.9; }
+.takeover .bn-ch[data-press] { animation: bn-press 260ms var(--ease); }
+.takeover .bn-ch[data-hw] { filter: drop-shadow(0 0 10px color-mix(in oklab, var(--paper) 40%, transparent)); }
+
+.takeover .bn-ch .bd { fill: var(--tc); }
+.takeover .bn-ch .belly { fill: color-mix(in oklab, var(--tc) 55%, var(--paper)); }
+.takeover .bn-ch .acc { fill: color-mix(in oklab, var(--tc) 60%, var(--ink)); stroke: color-mix(in oklab, var(--tc) 60%, var(--ink)); }
+.takeover .bn-ch .acc2 { fill: color-mix(in oklab, var(--tc) 30%, var(--paper)); }
+.takeover .bn-ch .leg { fill: color-mix(in oklab, var(--tc) 65%, var(--ink)); }
+.takeover .bn-ch .ew { fill: var(--paper); }
+.takeover .bn-ch .ep { fill: var(--ink); }
+.takeover .bn-ch .lid { fill: var(--tc); opacity: 0; transition: opacity 160ms; }
+.takeover .bn-ch .shut { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; opacity: 0; transition: opacity 160ms; }
+.takeover .bn-ch[data-mute] .lid, .takeover .bn-ch[data-mute] .shut { opacity: 1; }
+.takeover .bn-ch .mo { fill: var(--ink); transform-box: fill-box; transform-origin: center; transition: transform 160ms ease-out; }
+.takeover .bn-ch[data-hit] .mo { animation: bn-sing 260ms ease-out; }
+@keyframes bn-sing { from { transform: scaleY(calc(1 + var(--m, 1) * 1.6)) scaleX(1.1); } }
+.takeover .bn-ch .stick { transform-box: fill-box; transform-origin: 50% 100%; }
+.takeover .bn-ch .stick rect { fill: color-mix(in oklab, var(--tc) 30%, var(--paper)); }
+.takeover .bn-ch[data-hit] .stick.l { animation: bn-stick-l 200ms ease-out; }
+.takeover .bn-ch[data-hit] .stick.r { animation: bn-stick-r 200ms ease-out; }
+@keyframes bn-stick-l { from { transform: rotate(28deg); } }
+@keyframes bn-stick-r { from { transform: rotate(-28deg); } }
+.takeover .bn-ch .key { stroke: var(--seam); stroke-width: 1.2; }
+.takeover .bn-ch .bkey { fill: var(--ink); }
+.takeover .bn-ch .beak { fill: color-mix(in oklab, var(--c1) 70%, var(--paper)); }
+.takeover .bn-ch .wing { fill: color-mix(in oklab, var(--tc) 70%, var(--ink)); }
+.takeover .bn-ch .mic { fill: var(--print); }
+.takeover .bn-ch .micH { fill: var(--paper); }
+.takeover .bn-ch[data-listen] .micH { fill: var(--red); }
+.takeover .bn-ch .vinyl { fill: var(--ink); }
+.takeover .bn-ch .groove { fill: none; stroke: color-mix(in oklab, var(--paper) 14%, transparent); stroke-width: 1; }
+
+/* ── the grid: four rows of clips, and a row's arrow at each row's end ── */
+.takeover .bn-grid { row-gap: 10px; padding: 0 14px; }
+.takeover .bn-cell {
+  position: relative; height: var(--cell-h); border-radius: 18px; overflow: hidden; container-type: inline-size;
+  background: color-mix(in oklab, var(--tc) 14%, var(--well));
+  box-shadow: inset 0 -5px 0 color-mix(in oklab, var(--tc) 30%, var(--well));
+  transition: background 200ms, transform 160ms var(--ease);
+}
+.takeover .bn-cell .art { position: absolute; inset: 10px 10px 14px; color: var(--tc); }
+.takeover .bn-cell .art svg { width: 100%; height: 100%; fill: color-mix(in oklab, var(--tc) 75%, var(--paper)); }
+.takeover .bn-cell .art svg.empty { width: auto; margin: auto; fill: none; color: color-mix(in oklab, var(--tc) 55%, var(--well)); }
+.takeover .bn-cell .art svg.empty * { fill: currentColor; }
+.takeover .bn-cell .art svg.empty path { fill: none; stroke: currentColor; }
+.takeover .bn-cell[data-empty] { background: var(--well); box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--tc) 30%, var(--well)); }
+.takeover .bn-cell[data-empty] .art { display: grid; }
+.takeover .bn-cell[data-press] { animation: bn-press 260ms var(--ease); }
+@keyframes bn-press { 30% { transform: scale(0.94); } }
+.takeover .bn-cell[data-play] { background: color-mix(in oklab, var(--tc) 55%, var(--well)); box-shadow: inset 0 -5px 0 var(--tc), 0 0 0 3px var(--tc); }
+.takeover .bn-cell[data-play] .art svg { fill: var(--ink); }
+.takeover .bn-cell[data-hit][data-play] { animation: bn-hit 220ms ease-out; }
+@keyframes bn-hit { from { background: color-mix(in oklab, var(--tc) 80%, var(--paper)); } }
+.takeover .bn-cell .ph { position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--paper); opacity: 0; transform: translateX(calc(var(--x, 0) * 100cqw)); }
+.takeover .bn-cell[data-play] .ph { opacity: 0.85; }
+.takeover .bn-cell[data-stopping] { box-shadow: inset 0 -5px 0 var(--tc), 0 0 0 3px var(--tc); animation: bn-fade-out 600ms ease-in-out infinite alternate; }
+@keyframes bn-fade-out { to { background: var(--well); } }
+/* Waiting for the bar: a fuse burns along the bottom until the clip lands. */
+.takeover .bn-cell .fuse { position: absolute; left: 0; right: 0; bottom: 0; height: 6px; background: var(--paper); transform-origin: 0 50%; transform: scaleX(0); opacity: 0; }
+.takeover .bn-cell[data-queued] { box-shadow: inset 0 -5px 0 var(--tc), 0 0 0 3px color-mix(in oklab, var(--tc) 70%, transparent); animation: bn-wait 400ms ease-in-out infinite alternate; }
+.takeover .bn-cell[data-queued] .fuse { opacity: 1; animation: bn-fuse var(--wait, 1s) linear forwards; }
+@keyframes bn-fuse { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes bn-wait { to { background: color-mix(in oklab, var(--tc) 32%, var(--well)); } }
+/* His voice: four counting dots, then a red fill for the two bars. */
+.takeover .bn-cell[data-armed] { background: var(--well); box-shadow: 0 0 0 3px var(--paper); }
+.takeover .bn-cell[data-armed] .art { display: none; }
+.takeover .bn-cell[data-armed]::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 70%; height: 16px;
+  background: radial-gradient(circle, var(--paper) 0 6px, transparent 7px) 0 0 / 25% 100% repeat-x;
+  -webkit-mask: linear-gradient(to right, #000 calc(var(--count, 0) * 25%), rgb(0 0 0 / 0.25) 0);
+  mask: linear-gradient(to right, #000 calc(var(--count, 0) * 25%), rgb(0 0 0 / 0.25) 0);
+}
+.takeover .bn-cell[data-rec] { background: var(--well); box-shadow: 0 0 0 3px var(--red); }
+.takeover .bn-cell[data-rec]::after { content: ""; position: absolute; inset: 0; background: color-mix(in oklab, var(--red) 45%, transparent); transform-origin: 0 50%; animation: bn-fuse var(--rec, 4s) linear forwards; }
+.takeover .bn-cell[data-rec] .art { color: var(--red); }
+.takeover .bn-cell[data-hw] { outline: 2px solid color-mix(in oklab, var(--paper) 45%, transparent); outline-offset: 3px; }
+
+.takeover .bn-go {
+  height: var(--cell-h); border-radius: 18px; background: var(--well); display: grid; place-items: center;
+  grid-template-rows: 1fr auto; padding: 8px 6px; box-shadow: inset 0 -5px 0 var(--ink); transition: transform 160ms var(--ease);
+}
+.takeover .bn-go svg { width: 34px; height: 34px; color: var(--paper); }
+.takeover .bn-go .dots { display: flex; gap: 3px; }
+.takeover .bn-go .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--tc); }
+.takeover .bn-go[data-press] { animation: bn-press 260ms var(--ease); }
+.takeover .bn-go[data-hw] { outline: 2px solid color-mix(in oklab, var(--paper) 45%, transparent); outline-offset: 3px; }
+.takeover .bn-styles[data-hw] { outline: 2px solid color-mix(in oklab, var(--paper) 45%, transparent); outline-offset: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .takeover .bn-backdrop *, .takeover .bn-ch svg, .takeover .bn-cell, .takeover .bn-go { animation: none !important; transition: none !important; }
+}
