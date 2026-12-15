@@ -29,12 +29,17 @@ export interface World {
   mic(): Promise<MediaStream>;
   /** Two children: the strip's left eight keys are one, the right eight the other. */
   duet: boolean;
+  /** The glyphs on the "letters" strip's four keys (Bokstavbandet); nothing on the other strips. */
+  labels(glyphs: readonly string[]): void;
 }
 
 export interface Scene {
   el: HTMLElement;
-  /** "pads": sixteen keys; "voices": four wide keys (Papegøye). */
-  strip: "pads" | "voices";
+  /**
+   * "pads": sixteen keys; "voices": four wide keys, one per group of four pads (Papegøye);
+   * "letters": four wide keys, one per column of pads, each with its letter (Bokstavbandet).
+   */
+  strip: "pads" | "voices" | "letters";
   /** A finger has no strength: the strip's right half is soft (Kjempe og mus' mouse). */
   softRight?: boolean;
   pad(i: number, v: number): void;

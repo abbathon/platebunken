@@ -2695,6 +2695,9 @@ const ADMIN_HTML = `<!doctype html>
     ["papegoye", "Papegøye", "Papegøya hermer det han sier eller synger, med fire stemmer: vanlig, mus, kjempe og robot. Uten mikrofon skriker den på de fire knappene. (Pads, mikrofon)"],
     ["kjempe", "Kjempe og mus", "Hardt slag er kjempen som tramper, mykt er musa som lister seg, i takt med plata. (Pads eller keyboard)"],
     ["konsert", "Konsert", "Han er stjerna på scenen: slag i takt får publikum til å juble, og spiller han en rytme, klapper salen den tilbake. Mikrofonen går gjennom høyttalerne med ekko. (Pads, mikrofon)"],
+    ["telle", "Telletromma", "Et tall kommer opp med prikkene sine, og hvert slag på en pad telles høyt: én prikk, ett tramp fra kjempen, én tone. På det siste lander bandet akkorden. Stopper han, teller kjempen resten. Tallene går fra 1–3 til 6–10 etter hvordan det går, og han ser aldri noen poeng. (Pads eller keyboard)"],
+    ["bokstav", "Bokstavbandet", "Fire figurer med hver sin store bokstav synger på platas takt når han slår padene under dem, og stemmen sier bokstavens navn. Når alle har sunget, spiller bandet dem som en riff, og én figur får neste bokstav (I S O L, E V A T …). (Pads eller keyboard)"],
+    ["bokstavrop", "Bokstavbandet: rop", "Annenhver takt roper stemmen én bokstav. Slår han den figuren, blir den med i bandet; en annen figur synger bare sin egen. Ingenting er feil, og etter tre rop går det videre. Slå av hvis det føles som en prøve."],
     ["premiere", "Premiere", "Av og til, når han har laget en løkke og lytter: stemmen presenterer låten og lyset fester. Aldri to ganger på rad. (Høyttaler, stemme)"],
   ];
   function paintGames(s) {
