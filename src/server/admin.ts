@@ -2695,6 +2695,7 @@ const ADMIN_HTML = `<!doctype html>
     ["papegoye", "Papegøye", "Papegøya hermer det han sier eller synger, med fire stemmer: vanlig, mus, kjempe og robot. Uten mikrofon skriker den på de fire knappene. (Pads, mikrofon)"],
     ["kjempe", "Kjempe og mus", "Hardt slag er kjempen som tramper, mykt er musa som lister seg, i takt med plata. (Pads eller keyboard)"],
     ["konsert", "Konsert", "Han er stjerna på scenen: slag i takt får publikum til å juble, og spiller han en rytme, klapper salen den tilbake. Mikrofonen går gjennom høyttalerne med ekko. (Pads, mikrofon)"],
+    ["band", "Bandet", "Et band av figurer, én per spor: trommer, bass, akkorder, melodi, stemmen hans og plata hans. Han starter klipp og hele rader, alt lander på neste takt i samme toneart og platas tempo. Trykk en figur for å gjøre den stum, hold for å høre bare den, den store pila angrer. Med mikrofon kan han synge inn sine egne løkker. (Pads eller keyboard, mikrofon valgfritt)"],
     ["premiere", "Premiere", "Av og til, når han har laget en løkke og lytter: stemmen presenterer låten og lyset fester. Aldri to ganger på rad. (Høyttaler, stemme)"],
   ];
   function paintGames(s) {
