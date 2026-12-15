@@ -21,8 +21,12 @@
  *
  * THE SHELF OF HIS SONGS. When he has sung for a few seconds and stops, the last stretch of what
  * sounded (the record and his voice, as he heard it) flies as a little sleeve onto the shelf at
- * the top; a tap on it plays it back to him. It lives in the page only: it is never sent or
- * stored, it holds the last six, and it is gone when the page reloads or the studio is turned off.
+ * the top; a tap on it plays it back to him. It is kept for him on the server (keep.ts, store
+ * kind 'syng': mono s16 at about 24 kHz, at most 30 s, ~1.44 MB; his newest six, which is what the
+ * shelf holds), so his songs are still there after a reload or a power cut. The shelf shows the
+ * server's list when Syng med opens; a song's audio is fetched the first time it is tapped. A
+ * song the server could not keep stays on the shelf for this page only. Nothing on screen ever
+ * says whether a save worked.
  *
  * The JP-1's pads and the keyboard's keys pick the voices (voicefx.ts `fxForPad`); the JP-1's
  * first key, the house, and Esc leave, at once.
@@ -36,6 +40,7 @@ import { barSwitch, keyPad } from "./record.ts";
 import { bindSound, ctx, duck, master, paletteFrom, startRecord, stopRecord, swapRecordAt } from "./sound.ts";
 import { DISC, ICONS, SINGER } from "./syngart.ts";
 import { Voice } from "./voice.ts";
+import { keepSong, listSongs, songBuffer, type SongMeta } from "../keep.ts";
 import { EFFECTS, SHELF_MAX, TAKE_MAX_S, fxForPad, mostUsed, pitchHeight, takeDue, type EffectId } from "./voicefx.ts";
 
 const html = (s: string): HTMLElement => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
@@ -44,12 +49,31 @@ const HOME = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l
 /** How long with no voice and no touch before a picture glows at him. */
 const IDLE_MS = 20_000;
 
-// ── the shelf: his songs, newest first, in this page only ─────────────
+// ── the shelf: his songs, newest first, kept on the server ──────────
 
-interface Take { buffer: AudioBuffer; cover: string | null; effect: EffectId }
+/**
+ * One song on the shelf. `id` is the server's once kept (null: not kept, this page only);
+ * `buffer` is null until it is first tapped (a song listed by the server).
+ */
+interface Take { id: string | null; buffer: AudioBuffer | null; cover: string | null; effect: EffectId }
 const takes: Take[] = [];
-/** The context the takes were made on: the studio turned off and on starts an empty shelf. */
+/** The context the buffers were made on: the studio turned off and on fetches them again. */
 let takesCtx: BaseAudioContext | null = null;
+
+/** A cover worth keeping with a song: the server's own image proxy path, short, nothing to escape (it goes into the sleeve's HTML). */
+const keepCover = (c: string | null): string | null => (c && c.length <= 500 && /^\/[\w\-./?=&%:+]*$/.test(c) ? c : null);
+
+/** The shelf from the server's list, newest first: buffers already here are kept, songs not kept stay on top. */
+function mergeShelf(list: readonly SongMeta[]): void {
+  const have = new Map(takes.filter((t) => t.id).map((t) => [t.id!, t]));
+  const local = takes.filter((t) => !t.id);
+  const kept = list.map((m): Take => have.get(m.id) ?? {
+    id: m.id, buffer: null,
+    cover: typeof m.meta.cover === "string" ? keepCover(m.meta.cover) : null,
+    effect: (typeof m.meta.effect === "string" && (EFFECTS as readonly string[]).includes(m.meta.effect) ? m.meta.effect : "plain") as EffectId,
+  });
+  takes.splice(0, takes.length, ...[...local, ...kept].slice(0, SHELF_MAX));
+}
 
 /**
  * The tape: the last TAKE_MAX_S seconds of the games' master (the record and his voice), kept in
@@ -76,7 +100,7 @@ function tapeTake(seconds: number, rate: number): AudioBuffer | null {
 /** Start Syng med over the whole screen, opening out of `from`; null if `cancelled()` first. */
 export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefined, cancelled: () => boolean): Promise<Running | null> {
   bindSound(d.ctx, d.out);
-  if (takesCtx !== d.ctx) { takes.length = 0; takesCtx = d.ctx; }
+  if (takesCtx !== d.ctx) { for (const t of takes) t.buffer = null; takes.splice(0, takes.length, ...takes.filter((t) => t.id)); takesCtx = d.ctx; }
   const [img, deck] = await Promise.all([
     d.record.cover ? loadImg(d.record.cover) : Promise.resolve(null),
     GameDeck.open(d.record, d.hold),
@@ -207,12 +231,26 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
     singer.removeAttribute("data-listen");
     renderShelf(false);
   };
+  /** The sleeve tapped last, while its audio is on its way from the server. */
+  let fetching: Take | null = null;
   const toggle = (t: Take) => {
     const was = playing?.take;
     stopShelf();
     lastTouch = performance.now();
     if (was === t || done) return;
     void ctx.resume();
+    if (!t.buffer) {
+      if (!t.id) return;
+      fetching = t;
+      void songBuffer(ctx, t.id).then((b) => {
+        if (!b || done) return;
+        t.buffer = b;
+        // Still the one he wants, and nothing else started meanwhile: it plays now.
+        if (fetching === t && !playing) { fetching = null; toggle(t); }
+      });
+      return;
+    }
+    fetching = null;
     // Past the tape, straight into the studio's limiter: an old song never ends up in a new one.
     const s = ctx.createBufferSource(); s.buffer = t.buffer;
     s.connect(d.out);
@@ -245,11 +283,21 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
     const buf = tapeTake(secs, rate), effect = mostUsed(fxUse, "plain" as EffectId);
     sungFrames = 0; fxUse.clear();
     if (!buf) return;
-    takes.unshift({ buffer: buf, cover, effect });
+    const take: Take = { id: null, buffer: buf, cover, effect };
+    takes.unshift(take);
     takes.length = Math.min(takes.length, SHELF_MAX);
     if (!leaving) { renderShelf(true); flyToShelf(); }
+    // Kept for him on the server; it is on the shelf now either way.
+    const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
+    void keepSong("syng", chans, buf.sampleRate, { cover: keepCover(cover), effect }).then((song) => { if (song) take.id = song.id; });
   };
   renderShelf(false);
+  // His songs from before (another visit, before a reload), as the server has them.
+  void listSongs("syng").then((list) => {
+    if (!list || done) return;
+    mergeShelf(list);
+    renderShelf(false);
+  });
 
   // ── the ribbon and the singer, every frame ──
   interface Sample { lv: number; y: number | null }

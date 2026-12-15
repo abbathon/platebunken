@@ -18,7 +18,8 @@ import { audible, idle, land, lane, press as pressLane, relane, scene as sceneLa
 /** A slot holds a generated clip, a recorded take, or a stretch of the record. */
 export type Slot =
   | { type: "events"; clip: Clip }
-  | { type: "audio"; buf: AudioBuffer; offset: number; bars: number; srcBpm: number; peaks: number[] };
+  /** `id`: a voice take's id on the server, once kept (band.ts, save.ts). */
+  | { type: "audio"; buf: AudioBuffer; offset: number; bars: number; srcBpm: number; peaks: number[]; id?: string };
 
 export interface Track extends Lane<Slot> { bus: GainNode }
 
