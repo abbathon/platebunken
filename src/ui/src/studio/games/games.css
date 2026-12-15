@@ -56,7 +56,7 @@
 /* The pad strip: the JP-1's sixteen pads, in four groups of four, lit in the game's colours. */
 .takeover .strip {
   position: absolute; left: 0; right: 0; bottom: 0; height: var(--strip-h); z-index: 4;
-  display: flex; align-items: center; justify-content: center; gap: var(--ggap); padding: 14px 24px;
+  display: flex; align-items: center; justify-content: center; gap: var(--ggap); padding: 14px var(--strip-pad, 24px);
   background: var(--body); border-top: 2px solid var(--seam);
 }
 .takeover .strip .grp { display: flex; gap: var(--kgap); }

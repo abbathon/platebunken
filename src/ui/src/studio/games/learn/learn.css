@@ -18,10 +18,7 @@
 .takeover .telle .giant .pu { transform-box: fill-box; }
 .takeover .telle .conductor.free { left: 63%; top: 12%; width: min(46vh, 30vw); }
 .takeover .telle .conductor.free[hidden] { display: none; }
-/* Every pad is a drum here: lit enough to look like something to hit. Never under the 76 px
-   floor: on a 1366 px screen the sixteen keys close their gaps to fit (games.ts fitKeys alone
-   would make them 71 px). */
-.takeover .stage.telle ~ .strip { --kgap: 4px; --ggap: 10px; padding-inline: 12px; }
+/* Every pad is a drum here: lit enough to look like something to hit. */
 .takeover .stage.telle ~ .strip .k {
   width: max(76px, var(--key)); height: max(76px, min(var(--key), calc(var(--strip-h) - 28px)));
   background: color-mix(in oklab, var(--kc) calc(40% + var(--l, 0) * 60%), var(--well));

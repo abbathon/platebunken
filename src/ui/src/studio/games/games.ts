@@ -383,8 +383,20 @@ function buildStrip(kind: Scene["strip"], duet: boolean, softRight: boolean, hit
   return { el, keys };
 }
 
-/** The strip's keys share the width: sixteen keys and their gaps, never past the screen. */
-function fitKeys(layer: HTMLElement): void {
-  const key = Math.min(120, Math.floor((innerWidth - 48 - 12 * 8 - 3 * 18 - 27) / 16));
-  layer.style.setProperty("--key", `${key}px`);
+/**
+ * The strip's keys share the width: sixteen keys and their gaps, never past the screen, and never
+ * under the 76 px floor. The gaps give way first: on the kiosk's 1366 px screen the roomy gaps
+ * leave 71 px keys, so there the gaps close (4 px in a group, 10 px between groups) and the keys
+ * keep 79 px; on a 1280 px screen they close further. The crew over the strip (Remiks) uses the same gaps, so it stays over its pads.
+ */
+export function fitKeys(layer: HTMLElement, width = innerWidth): void {
+  const fit = (pad: number, kgap: number, ggap: number) => Math.floor((width - 2 * pad - 12 * kgap - 3 * ggap) / 16);
+  // Roomy, tight, tightest (a 1280 px screen): the first that keeps the keys at 76 px.
+  const tiers: [number, number, number][] = [[24, 8, 18], [12, 4, 10], [4, 2, 8]];
+  const [pad, kgap, ggap] = tiers.find(([p, k, g]) => fit(p, k, g) >= 76) ?? tiers[2];
+  const key = fit(pad, kgap, ggap);
+  layer.style.setProperty("--key", `${Math.min(120, Math.max(76, key))}px`);
+  layer.style.setProperty("--kgap", `${kgap}px`);
+  layer.style.setProperty("--ggap", `${ggap}px`);
+  layer.style.setProperty("--strip-pad", `${pad}px`);
 }
