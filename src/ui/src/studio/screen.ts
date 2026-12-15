@@ -88,13 +88,8 @@ export interface StudioScreen {
   maker(v: MakerView | null): void;
   /** The games on the shelf, and the one running (plan §9b). */
   games(list: readonly ShelfGame[], active: string | null): void;
-  // What a running game shows (index.ts GameUi):
-  target(pads: readonly number[], bank: Bank): void;
-  targetKeys(notes: readonly number[]): void;
-  turn(side: "pads" | "keys" | null): void;
-  stage(el: HTMLElement | null): void;
-  bloom(): void;
-  setBank(b: Bank): void;
+  /** Where the record's window is on screen: a game opens out of it (games/games.ts). */
+  coverRect(): DOMRect;
   /** Draw the mix, -2 … +2. */
   mix(step: number): void;
   /** Nothing to take (no record on this kiosk): the key shakes once. */
@@ -362,9 +357,6 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   // ── drawing ─────────────────────────────────────────────────────
 
   let recordId: string | null = null;
-  let lastRecord: StudioModel["record"] = null;
-  /** A game's picture, shown in the record's window while the game runs. */
-  let stageEl: HTMLElement | null = null;
   let display: RecordDisplay = "off";
   const last = { pad: new Float32Array(16).fill(-1), key: new Float32Array(KEY_COUNT).fill(-1), knob: new Float32Array(8).fill(-1), v: new Float32Array(8).fill(-1) };
 
@@ -633,10 +625,9 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     el: root,
     sync(m) {
       paintBank();
-      lastRecord = m.record;
       if ((m.record?.id ?? null) !== recordId) {
         recordId = m.record?.id ?? null;
-        if (!stageEl) window_.replaceChildren(m.record ? m.record.sleeve() : empty);
+        window_.replaceChildren(m.record ? m.record.sleeve() : empty);
         sleeve.disabled = !m.record;
       }
       display = m.display;
@@ -656,44 +647,11 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     games(list, active) {
       gameList = list;
       activeGame = active;
-      // Starting a game closes the shelf: the game is on the pads and in the record's window.
+      // Starting a game closes the shelf: the game takes the whole screen.
       if (active && shelfMode === "games") { shelfOpen = false; }
       paintShelf();
     },
-    target(list, bank) {
-      const on = new Set(list);
-      root.dataset.tbank = String(bank);
-      pads.forEach((p, i) => p.toggleAttribute("data-target", on.has(i)));
-    },
-    targetKeys(notes) {
-      const on = new Set(notes.map((n) => n - KEY_LO));
-      keys.forEach((k, i) => k.toggleAttribute("data-target", on.has(i)));
-    },
-    turn(side) {
-      if (side) root.dataset.turn = side;
-      else delete root.dataset.turn;
-    },
-    stage(el) {
-      stageEl = el;
-      window_.replaceChildren(el ?? (lastRecord ? lastRecord.sleeve() : empty));
-      sleeve.disabled = Boolean(el) || !lastRecord;
-    },
-    bloom() {
-      // The record pulses fully, past the three-a-second gate (it is one moment, not a beat),
-      // and shapes fly from four pads at once.
-      pulse = 1;
-      sleeve.style.setProperty("--pulse-c", colours.k1);
-      kick();
-      if (reducedMotion() || !g) return;
-      for (const i of [0, 5, 10, 15]) {
-        const r = pads[i].getBoundingClientRect();
-        launch(r, S.bank, colours[(["k1", "k2", "k3"] as const)[S.bank]], r.width * 0.3);
-      }
-    },
-    setBank(b) {
-      S.setBank(b);
-      paintBank();
-    },
+    coverRect: () => window_.getBoundingClientRect(),
     mix: paintMix,
     nothing() { shake(againBtn); },
     kit(bank, at, of) {

@@ -15,14 +15,15 @@ import { StudioEngine } from "./engine.ts";
 import { studioConnection, type StudioConnection } from "./connection.ts";
 import { ActivityReporter } from "./activity.ts";
 import { PAD_MAP, roleOf, withKnobModes, type Bank, type MidiDevice, type StudioEvent } from "./midi.ts";
-import { gameClaim, inputLister, openMic, pickMic, type InputDevice } from "./mic.ts";
+import { gameClaim, inputLister, micConstraints, pickMic, type InputDevice } from "./mic.ts";
 import { createMonitorClient, type MonitorClient, type MonitorFacts } from "./monitor.ts";
 import { setExtraSource } from "../visualiser.ts";
 import { loadSamples } from "./samples.ts";
 import { cycleKit } from "./voices.ts";
 import type { PadKit } from "./synth.ts";
 import { createMaker, type Maker } from "./maker.ts";
-import { GAMES, type Devices, type Game, type GameDef, type GameHost, type GameId } from "./games/games.ts";
+import { GAMES, startTakeover, type Devices, type GameDef, type GameId, type Running } from "./games/games.ts";
+import type { DeckRecord } from "./games/deck.ts";
 
 let engine: StudioEngine | null = null;
 /** The JP-1's ‹: "again!" (maker.ts). The album playing names the clip's cover on his shelf. */
@@ -115,21 +116,17 @@ const sendActivity = (body: { playing?: boolean; game?: string; run?: string }):
  */
 const listening = gameClaim("mic", { send: sendActivity });
 
-/**
- * "Plata venter" is running: the record plays while he plays and waits when he stops. Every
- * report says so, and between reports a heartbeat does (he may sit still for a long time, and
- * the server lets a game it has not heard from go: studio.ts, GAME_HOLD_MS).
- */
-const waiting = gameClaim("venter", { send: sendActivity });
+/** A game plays his record itself (games/deck.ts): the speaker waits until the game gives it back. */
+const recordHold = gameClaim("record", { send: sendActivity });
 /** A bit of the record looping ("again", his clips): the record waits until it stops (maker.ts). */
 const againHold = gameClaim("again", { send: sendActivity });
 
 /** Fire and forget, like every speaker call: the child never waits on the server. */
 function report(playing: boolean): void {
-  // While a game listens he counts as playing whatever his hands do: an "idle" between two
-  // pad hits must not start the record under the microphone.
+  // While a game listens, or plays his record itself, he counts as playing whatever his hands
+  // do: an "idle" between two pad hits must not start the record under the game.
   sendActivity(listening.run ? { playing: true, game: "mic", run: listening.run }
-    : waiting.run ? { playing, game: "venter", run: waiting.run } : { playing });
+    : recordHold.run ? { playing: true, game: "record", run: recordHold.run } : { playing });
   if (playing !== lastActive) {
     lastActive = playing;
     for (const fn of activityListeners) fn(playing);
@@ -143,6 +140,11 @@ function handle(ev: StudioEvent): void {
     for (const fn of eventListeners) fn(ev);
     return;
   }
+  if (ev.kind === "button" && game) {
+    // In a game the JP-1's first key is the house; the others do nothing.
+    if (ev.index === 0) game.run?.leave();
+    return;
+  }
   if (ev.kind === "button") {
     // The JP-1's transport keys (midi.ts PAD_MAP): the page's listeners alone decide (main.ts,
     // the studio screen's loop and record). They never control Platebunken's records (plan §1),
@@ -150,21 +152,21 @@ function handle(ev: StudioEvent): void {
     for (const fn of eventListeners) fn(ev);
     return;
   }
-  // A game may take a hit for itself (Lysrutenett: the pads set steps instead of playing).
-  const taken = game?.g.capture?.(ev) ?? false;
+  // A game takes his hits for its own scene: the studio's kits stay quiet under it.
+  const taken = game?.run?.input(ev) ?? false;
   if (!taken) {
     engine.play(ev);
     maker?.played(ev);
   }
-  game?.g.input?.(ev);
   if (ev.kind === "pad" || (ev.kind === "key" && ev.on)) reporter?.played();
   for (const fn of eventListeners) fn(ev);
 }
 
-// ── the games (games/games.ts, plan §9b) ─────────────────────────────
+// ── the games (games/games.ts) ───────────────────────────────────────
 
 let devices: Devices = { pads: false, keys: false, mic: false };
-let game: { id: GameId; g: Game } | null = null;
+/** The game on screen; `run` is null while it is still opening. */
+let game: { id: GameId; run: Running | null } | null = null;
 const gameFns = new Set<() => void>();
 const gamesChanged = () => { for (const fn of gameFns) fn(); };
 
@@ -179,10 +181,6 @@ export const availableGames = (enabled: readonly string[]): GameDef[] =>
   engine ? GAMES.filter((g) => enabled.includes(g.id) && g.needs(devices)) : [];
 export const activeGame = (): GameId | null => game?.id ?? null;
 
-/** What a game shows, which only the screen can do. main.ts passes the studio screen's. */
-export type GameUi = Pick<GameHost, "target" | "targetKeys" | "turn" | "stage" | "bloom" | "setBank">;
-
-let lightAt = 0;
 const post = (url: string, payload: unknown) => void fetch(url, {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
 }).catch(() => {});
@@ -192,80 +190,55 @@ let micDevice: InputDevice | null = null;
 let micLabels: string[] = [];
 
 /**
- * The microphone's loudness, frame by frame, on the engine's own context. Never played out.
- * The stop comes back at once (mic.ts `openMic`): a game stopped before the microphone has
- * opened lets go of it the moment it does. The record waits for as long as this listens.
+ * The studio's microphone for a game, never the laptop's own, asked for as research note 15
+ * says (mic.ts `micConstraints`: no automatic gain, which would pump Konsert's echo into a howl,
+ * and no noise suppression, which eats a singing voice). The record is quiet while a game
+ * listens (the browser's echo cancellation does not hear it: it is squeezelite, not the page),
+ * until the game ends.
  */
-function listen(onLevel: (rms: number) => void): () => void {
+async function gameMic(): Promise<MediaStream> {
   const mic = micDevice, media = navigator.mediaDevices;
-  if (!engine || !mic || !media?.getUserMedia) return () => {};
+  if (!mic || !media?.getUserMedia) throw new Error("no studio microphone");
   listening.start();
-  const stop = openMic({
-    getUserMedia: (c) => media.getUserMedia(c),
-    context: () => engine?.ctx ?? null,
-    requestFrame: (fn) => requestAnimationFrame(fn),
-    cancelFrame: (id) => cancelAnimationFrame(id),
-  }, mic.deviceId, onLevel);
-  return () => { stop(); listening.stop(); };
+  return media.getUserMedia(micConstraints(mic.deviceId));
 }
 
-function hostFor(ui: GameUi): GameHost | null {
-  const e = engine, m = maker;
-  if (!e || !m) return null;
-  const echo = (ev: StudioEvent, when?: number) => {
-    const ms = when === undefined ? 0 : Math.max(0, (when - e.ctx.currentTime) * 1000);
-    setTimeout(() => { for (const fn of echoListeners) fn(ev); }, ms);
-  };
-  return {
-    ...ui,
-    now: () => e.ctx.currentTime,
-    bpm: () => m.view().bpm,
-    pad(bank, index, velocity, when) {
-      e.pad(bank, index, velocity, when);
-      echo({ kind: "pad", bank, index, velocity }, when);
-    },
-    key(note, velocity, on, when) {
-      if (on) e.keyOn(note, velocity, when, "played");
-      else e.keyOff(note, when, "played");
-      echo({ kind: "key", note, velocity, on }, when);
-    },
-    addLayer: (hits) => m.addHits(hits),
-    grid: (on) => m.setGrid(on),
-    gridStep: (step) => m.gridTap(step),
-    light(level) {
-      // The server spaces the changes too; this only saves it a request per hit.
-      if (performance.now() - lightAt < 250) return;
-      lightAt = performance.now();
-      post("/api/studio/light", { level });
-    },
-    lightRestore: () => post("/api/studio/light", { restore: true }),
-    waitGame(on) {
-      // Said at once, so the record waits from the start if he is not playing yet; then a
-      // heartbeat that keeps the claim alive and says nothing about him (mic.ts, gameClaim).
-      if (on) waiting.start(studioActive());
-      else waiting.stop();
-    },
-    listen,
-    devices: () => devices,
-    rand: Math.random,
-  };
-}
-
-/** Start a game (stopping any other). Nothing if the studio is off or the game is not here. */
-export function startGame(id: GameId, ui: GameUi): void {
+/**
+ * Start a game over the whole screen (stopping any other), opening out of `from` (the cover on
+ * the studio screen), with the record on his speaker. Nothing if the studio is off or the game
+ * is not here.
+ */
+export function startGame(id: GameId, record: DeckRecord, from?: DOMRect | null): void {
   stopGame();
   const def = GAMES.find((g) => g.id === id);
-  const host = hostFor(ui);
-  if (!def || !host || !def.needs(devices)) return;
-  game = { id, g: def.start(host) };
+  const e = engine;
+  if (!def || !e || !def.needs(devices)) return;
+  const mine = { id, run: null as Running | null };
+  game = mine;
   gamesChanged();
+  const ended = () => {
+    if (game === mine) { game = null; gamesChanged(); }
+    listening.stop();
+  };
+  void startTakeover(def, {
+    ctx: e.ctx, out: e.gameIn, record, hold: recordHold, mic: gameMic, duet: false, ended,
+  }, from, () => game !== mine).then((run) => {
+    if (!run) return;
+    mine.run = run;
+  }).catch((err) => {
+    console.warn(`[studio] ${id} did not start: ${(err as Error).message}`);
+    ended();
+  });
 }
 
+/** End the game at once (the studio is going, the view changed, another game starts). */
 export function stopGame(): void {
   if (!game) return;
-  const g = game.g;
+  const g = game;
   game = null;
-  g.stop();
+  g.run?.leave(true);
+  recordHold.stop();
+  listening.stop();
   gamesChanged();
 }
 
@@ -429,7 +402,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     // held keys are released too; the engine is still there to hear it.
     stopGame();
     // A game ends its own claims; these only make sure no claim outlives the studio.
-    waiting.stop();
+    recordHold.stop();
     listening.stop();
     againHold.stop();
     navigator.mediaDevices?.removeEventListener?.("devicechange", checkMic);

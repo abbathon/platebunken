@@ -19,7 +19,7 @@ import { createPress } from "./press";
 import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setPremiere,
-  nextStudioKit, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio, type GameUi,
+  nextStudioKit, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from "./studio/screen-state.ts";
@@ -1661,7 +1661,11 @@ function studioView(): StudioScreen {
       clip: (id) => studioMaker()?.playClip(id),
       game: (id) => {
         if (activeGame() === id) stopGame();
-        else if (studioScreen) startGame(id as GameId, gameUi(studioScreen));
+        else startGame(id as GameId, {
+          uri: state.now?.album.uri ?? null,
+          cover: state.now?.album.cover?.lg ?? null,
+          playing: state.playing,
+        }, studioScreen?.coverRect());
       },
     },
   });
@@ -1740,12 +1744,6 @@ onStudioEcho((ev) => {
   if (hit) studioScreen.hit(hit);
   else studioScreen.wake();
 });
-/** What a game shows goes to the studio screen (studio/index.ts GameUi). */
-const gameUi = (s: StudioScreen): GameUi => ({
-  target: (p, b) => s.target(p, b), targetKeys: (n) => s.targetKeys(n), turn: (x) => s.turn(x),
-  stage: (el) => s.stage(el), bloom: () => s.bloom(), setBank: (b) => s.setBank(b),
-});
-
 /** The shelf's games: the parent's choice, narrowed to the hardware plugged in now. */
 function paintGames(): void {
   const enabled = state.settings.studioGames ?? [];

@@ -231,10 +231,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const albumTracks = createAlbumTracks(albums);
   const studioLight = deps.studioLight ?? createStudioLight(config.haLight);
   /**
-   * "Plata venter" (plan §9b), and any game that listens through the microphone: while one
-   * runs it decides what the guard does, whatever the parent's mode, for as long as the page
-   * keeps saying so (studio.ts, `createGameHold`). "Plata venter" makes the record wait while he
-   * is NOT playing; a microphone game pauses it for as long as it listens.
+   * A game that plays his record itself, or listens through the microphone: while one runs it
+   * decides what the guard does, whatever the parent's mode, for as long as the page keeps
+   * saying so (studio.ts, `createGameHold`): the record is paused until the game gives it back.
    */
   const gameHold = createGameHold();
   /** What the kiosk's studio hears, for /admin's monitor. In memory only. */
@@ -1237,7 +1236,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (route === "/api/studio/light" && method === "POST") {
         const s = loadSettings(db);
         const p = await body(req);
-        if (!s.studioEnabled || !s.studioLight || !s.studioGames.some((g) => g === "kjempe" || g === "premiere")) return json(res, 200, { ok: false });
+        if (!s.studioEnabled || !s.studioLight || !s.studioGames.includes("premiere")) return json(res, 200, { ok: false });
         if (p.restore === true) await studioLight.restore(s.studioLight);
         else if (typeof p.level === "number") studioLight.level(s.studioLight, p.level);
         return json(res, 200, { ok: true });

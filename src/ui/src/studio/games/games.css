@@ -1,0 +1,228 @@
+/* The studio games (games.ts): full-screen scenes over the studio, the Maskin palette.
+   Everything is scoped to .takeover, the layer a game puts over the page. The theme's glow and
+   its 140° / 220° turns are k1..k3; the record's cover sets --c1..--c3 (games.ts), which default
+   to the theme's own. */
+.takeover {
+  --k1: var(--glow);
+  --k2: oklch(from var(--glow) 0.74 0.14 calc(h + 140));
+  --k3: oklch(from var(--glow) 0.80 0.12 calc(h + 220));
+  --c1: var(--k1); --c2: var(--k2); --c3: var(--k3);
+  --body: oklch(from var(--glow) 0.27 0.022 h);
+  --well: oklch(from var(--glow) 0.19 0.02 h);
+  --seam: oklch(from var(--glow) 0.36 0.025 h);
+  --print: oklch(from var(--glow) 0.58 0.03 h);
+  --ink: oklch(from var(--glow) 0.14 0.02 h);
+  --paper: oklch(from var(--glow) 0.95 0.015 h);
+  --line: 5px;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --strip-h: clamp(96px, 17vh, 150px);
+  --key: 76px; /* set from the window width in games.ts */
+  --kgap: 8px; --ggap: 18px;
+  position: fixed; inset: 0; z-index: 100;
+  color: var(--paper); -webkit-user-select: none; user-select: none; color-scheme: dark;
+}
+.takeover button { font: inherit; color: inherit; border: 0; padding: 0; background: none; cursor: default; -webkit-tap-highlight-color: transparent; }
+.takeover button:focus-visible { outline: 4px solid var(--paper); outline-offset: 4px; }
+.takeover svg { display: block; }
+/* The page's own .stage and .home (the crate's) are not the scene's. */
+.takeover .stage { padding: 0; display: block; gap: 0; height: auto; }
+.takeover .home { bottom: auto; }
+
+/* ── a game's scene: owns the screen edge to edge ─────────────────── */
+.takeover .scene {
+  position: absolute; inset: 0; z-index: 2; overflow: hidden; background: var(--ink);
+  clip-path: inset(var(--from-t, 20%) var(--from-r, 60%) var(--from-b, 20%) var(--from-l, 5%) round 24px);
+  transition: clip-path 900ms var(--ease);
+}
+.takeover[data-open] .scene { clip-path: inset(0 0 0 0 round 0); }
+/* The record paints the world: inside a game the neutrals take the cover's lead hue. */
+.takeover .scene {
+  --glow: var(--c1);
+  --body: oklch(from var(--c1) 0.27 0.045 h);
+  --well: oklch(from var(--c1) 0.19 0.04 h);
+  --seam: oklch(from var(--c1) 0.36 0.05 h);
+  --print: oklch(from var(--c1) 0.58 0.05 h);
+  --ink: oklch(from var(--c1) 0.14 0.03 h);
+}
+.takeover .scene .stage { position: absolute; inset: 0 0 var(--strip-h) 0; }
+.takeover .scene .stage > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.takeover .scene .shake { position: absolute; inset: 0; will-change: transform; }
+
+/* The sky is the record's cover: full bleed, quiet, so the characters stand in front of it. */
+.takeover .sky { position: absolute; inset: 0; background: var(--well); overflow: hidden; }
+.takeover .sky img { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; opacity: 0.42; filter: saturate(1.25); }
+.takeover .sky::after { content: ""; position: absolute; inset: 0; background: color-mix(in oklab, var(--ink) 48%, transparent); }
+
+/* The pad strip: the JP-1's sixteen pads, in four groups of four, lit in the game's colours. */
+.takeover .strip {
+  position: absolute; left: 0; right: 0; bottom: 0; height: var(--strip-h); z-index: 4;
+  display: flex; align-items: center; justify-content: center; gap: var(--ggap); padding: 14px 24px;
+  background: var(--body); border-top: 2px solid var(--seam);
+}
+.takeover .strip .grp { display: flex; gap: var(--kgap); }
+.takeover .strip .k {
+  --kc: var(--c1);
+  width: var(--key); height: min(var(--key), calc(var(--strip-h) - 28px)); border-radius: 16px;
+  background: color-mix(in oklab, var(--kc) calc(22% + var(--l, 0) * 78%), var(--well));
+  box-shadow: inset 0 -6px 0 color-mix(in oklab, var(--kc) 55%, var(--well));
+  transform: translateY(calc(var(--l, 0) * 4px));
+}
+.takeover .strip .k[data-c="2"] { --kc: var(--c2); }
+.takeover .strip .k[data-c="3"] { --kc: var(--c3); }
+.takeover .strip .k[data-call] { box-shadow: inset 0 -6px 0 var(--kc), 0 0 0 5px var(--kc); }
+.takeover .strip .k svg { width: 64%; height: 64%; margin: auto; }
+.takeover .strip[data-duet] .k[data-side="a"] { --kc: var(--c1); }
+.takeover .strip[data-duet] .k[data-side="b"] { --kc: var(--c2); }
+.takeover .strip[data-duet] .grp:nth-child(2) { margin-right: calc(var(--ggap) * 1.5); }
+.takeover .strip.voices .grp { gap: 0; }
+.takeover .strip.voices .k { width: calc(var(--key) * 4 + var(--kgap) * 3); display: grid; place-items: center; color: var(--kc); }
+.takeover .strip.voices .k svg { width: auto; height: 74%; }
+.takeover .strip.voices .k[data-on] { background: var(--kc); color: var(--ink); }
+
+.takeover .home {
+  position: absolute; left: 20px; top: 20px; z-index: 5;
+  width: 84px; height: 84px; border-radius: 50%; background: var(--ink); color: var(--paper);
+  display: grid; place-items: center; box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
+}
+.takeover .home svg { width: 40px; height: 40px; }
+.takeover .home[data-leaving] { background: var(--c1); color: var(--ink); animation: home-throb 600ms var(--ease) infinite alternate; }
+@keyframes home-throb { to { transform: scale(1.12); } }
+
+/* ── Remiks: sixteen creatures, one over each pad ─────────────────── */
+.takeover .crew { position: absolute; left: 0; right: 0; bottom: 7%; height: 50%; display: flex; justify-content: center; gap: var(--ggap); padding: 0 24px; }
+.takeover .crew .grp { display: flex; gap: var(--kgap); align-items: flex-end; }
+.takeover .floor { position: absolute; left: 0; right: 0; bottom: 0; height: 9%; background: var(--body); box-shadow: 0 -4px 0 var(--seam); }
+.takeover .pulse { position: absolute; left: 50%; top: calc(9% + min(17vh, 15vw)); width: min(34vh, 30vw); aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%); border: var(--line) solid var(--c1); opacity: 0; pointer-events: none; }
+.takeover .pulse[data-on] { animation: pulse 900ms var(--ease); }
+@keyframes pulse { from { opacity: 0.7; transform: translate(-50%, -50%) scale(1); } to { opacity: 0; transform: translate(-50%, -50%) scale(2.2); } }
+.takeover .wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.takeover .wires line { stroke: var(--paper); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 2 14; opacity: 0.7; animation: wire 600ms linear infinite; }
+@keyframes wire { to { stroke-dashoffset: -16; } }
+.takeover .cr { width: var(--key); height: 100%; position: relative; }
+.takeover .cr svg { position: absolute; bottom: 0; left: 0; width: 100%; height: auto; overflow: visible; transform-origin: 50% 100%; transition: transform 160ms var(--ease), filter 300ms; }
+.takeover .cr .bd { fill: var(--cc); }
+.takeover .cr .ey { fill: var(--paper); } .takeover .cr .pu { fill: var(--ink); } .takeover .cr .mo { fill: var(--ink); }
+.takeover .cr .lid { fill: var(--cc); opacity: 1; transition: opacity 300ms; }
+.takeover .cr[data-awake] .lid { opacity: 0; }
+.takeover .cr:not([data-awake]) svg { filter: saturate(0.35) brightness(0.62); transform: scaleY(0.86); }
+.takeover .cr[data-awake][data-up] svg { transform: translateY(-14%) scaleY(1.04); }
+.takeover .cr[data-sing] svg { transform: translateY(-26%) scale(1.14) rotate(var(--tilt, -4deg)); }
+.takeover .cr[data-sing] .mo { transform: scaleY(2.4); transform-origin: 50% 70%; }
+.takeover .cr[data-call] svg { filter: drop-shadow(0 0 0 transparent); }
+.takeover .cr[data-wave] svg { animation: wave 380ms ease-in-out infinite alternate; }
+@keyframes wave { from { transform: translateY(-12%) rotate(-12deg); } to { transform: translateY(-12%) rotate(12deg); } }
+.takeover .cr[data-call]::before {
+  content: ""; position: absolute; left: 50%; bottom: 100%; width: 22px; height: 22px; margin-left: -11px;
+  border-radius: 50%; background: var(--cc); animation: call-dot 500ms var(--ease) infinite alternate;
+}
+@keyframes call-dot { to { transform: translateY(-14px) scale(1.3); } }
+
+.takeover .conductor { position: absolute; left: 50%; top: 9%; width: min(34vh, 30vw); aspect-ratio: 1; transform: translateX(-50%); }
+.takeover .conductor svg { width: 100%; height: 100%; animation: spin 2.4s linear infinite; }
+.takeover .conductor .vinyl { fill: var(--ink); } .takeover .conductor .groove { fill: none; stroke: var(--seam); stroke-width: 1.2; }
+.takeover .conductor .label { fill: var(--c1); transition: fill 300ms; }
+.takeover .conductor[data-calling] .label { fill: var(--paper); }
+.takeover .conductor .ring { position: absolute; inset: -10%; border-radius: 50%; border: var(--line) solid var(--c2); opacity: 0; transform: scale(0.8); }
+.takeover .conductor[data-calling] .ring { animation: ring 700ms var(--ease) infinite; }
+@keyframes ring { from { opacity: 0.9; transform: scale(0.85); } to { opacity: 0; transform: scale(1.35); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+.takeover .layers { position: absolute; left: 50%; top: calc(9% + min(34vh, 30vw) + 18px); transform: translateX(-50%); display: flex; gap: 14px; }
+.takeover .layers i { width: 26px; height: 26px; border-radius: 50%; background: var(--well); box-shadow: inset 0 0 0 4px var(--seam); transition: background 400ms, transform 400ms var(--ease); }
+.takeover .layers i[data-on] { background: var(--c3); box-shadow: none; transform: scale(1.25); }
+.takeover .beams { position: absolute; inset: 0; pointer-events: none; }
+.takeover .beams polygon { fill: var(--c2); opacity: 0; transition: opacity 600ms; mix-blend-mode: screen; }
+.takeover .beams[data-l="1"] polygon:nth-child(-n+1), .takeover .beams[data-l="2"] polygon:nth-child(-n+2), .takeover .beams[data-l="3"] polygon:nth-child(-n+3), .takeover .beams[data-l="4"] polygon { opacity: 0.16; }
+
+/* ── bursts: flat shapes thrown on success (shared) ────────────────── */
+.takeover .fx { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+
+/* ── Papegøye ─────────────────────────────────────────────────────── */
+.takeover .parrot { position: absolute; left: 50%; bottom: 0; height: 86%; aspect-ratio: 0.78; transform: translateX(-38%); }
+.takeover .parrot svg { width: 100%; height: 100%; overflow: visible; }
+.takeover .parrot .branch { fill: var(--seam); }
+.takeover .parrot .body { fill: var(--c1); } .takeover .parrot .wing { fill: var(--c2); } .takeover .parrot .tail { fill: var(--c3); }
+.takeover .parrot .belly { fill: color-mix(in oklab, var(--c1) 55%, var(--paper)); }
+.takeover .parrot .beakU, .takeover .parrot .beakL { fill: var(--ink); }
+.takeover .parrot .eyeW { fill: var(--paper); } .takeover .parrot .eyeP { fill: var(--ink); transition: transform 200ms var(--ease); transform-box: fill-box; transform-origin: center; }
+.takeover .parrot .head { transform-box: view-box; transform-origin: 46% 34%; transition: transform 260ms var(--ease); }
+.takeover .parrot .beakL { transform-box: fill-box; transform-origin: 10% 10%; transform: rotate(calc(var(--open, 0) * 28deg)); }
+.takeover .parrot .whole { transform-box: view-box; transform-origin: 50% 92%; transition: transform 300ms var(--ease); }
+.takeover .parrot[data-listen] .head { transform: rotate(-12deg); }
+.takeover .parrot[data-listen] .eyeP { transform: scale(1.35); }
+.takeover .parrot[data-voice="mus"] .whole { transform: scale(0.72); }
+.takeover .parrot[data-voice="kjempe"] .whole { transform: scale(1.12) translateY(2%); }
+.takeover .parrot[data-voice="robot"] .body, .takeover .parrot[data-voice="robot"] .wing, .takeover .parrot[data-voice="robot"] .tail { fill: var(--print); }
+.takeover .parrot .antenna { fill: var(--c3); opacity: 0; transition: opacity 300ms; }
+.takeover .parrot[data-voice="robot"] .antenna { opacity: 1; }
+.takeover .ears { position: absolute; left: calc(50% - 30vh); top: 14%; width: 22vh; height: 22vh; }
+.takeover .ears i { position: absolute; inset: 0; border-radius: 50%; border: var(--line) solid var(--c3); opacity: 0; }
+.takeover .ears[data-on] i { animation: ring 900ms var(--ease) infinite; }
+.takeover .ears[data-on] i:nth-child(2) { animation-delay: 300ms; } .takeover .ears[data-on] i:nth-child(3) { animation-delay: 600ms; }
+.takeover .ears { transform: scale(calc(0.6 + var(--lv, 0) * 1.4)); transition: transform 90ms; }
+
+/* ── Kjempe og mus ────────────────────────────────────────────────── */
+.takeover .land { position: absolute; inset: 0; }
+.takeover .land .ground { fill: var(--body); } .takeover .land .hill1 { fill: var(--seam); } .takeover .land .hill2 { fill: color-mix(in oklab, var(--seam) 60%, var(--body)); }
+.takeover .land .crack { stroke: var(--ink); stroke-width: 6; stroke-linecap: round; fill: none; opacity: 0; }
+.takeover .land[data-crack] .crack { animation: crack 900ms ease-out; }
+@keyframes crack { 0% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+.takeover .giant, .takeover .mouse { position: absolute; bottom: 12%; transition: left 500ms var(--ease); }
+.takeover .giant { height: 66%; aspect-ratio: 0.72; }
+.takeover .mouse { height: 14%; aspect-ratio: 1.3; }
+.takeover .giant svg, .takeover .mouse svg { width: 100%; height: 100%; overflow: visible; }
+.takeover .giant .bd { fill: var(--c1); } .takeover .giant .bl { fill: color-mix(in oklab, var(--c1) 70%, var(--ink)); }
+.takeover .giant .ey { fill: var(--paper); } .takeover .giant .pu, .takeover .giant .mo { fill: var(--ink); }
+.takeover .giant .legL, .takeover .giant .legR { fill: color-mix(in oklab, var(--c1) 70%, var(--ink)); transform-box: fill-box; transform-origin: 50% 0; transition: transform 140ms ease-in; }
+.takeover .giant[data-step="L"] .legL { transform: translateY(-16%) rotate(-8deg); }
+.takeover .giant[data-step="R"] .legR { transform: translateY(-16%) rotate(8deg); }
+.takeover .giant .whole { transform-box: view-box; transform-origin: 50% 100%; transition: transform 140ms ease-in; }
+.takeover .giant[data-breathe] .whole { transform: scaleY(1.025); }
+.takeover .giant[data-stomp] .whole { transform: scaleY(0.94) scaleX(1.04); }
+.takeover .giant .pu { transition: transform 300ms var(--ease); }
+.takeover .giant[data-look] .pu { transform: translate(7px, 6px); }
+.takeover .mouse .bd { fill: var(--c2); } .takeover .mouse .er { fill: color-mix(in oklab, var(--c2) 60%, var(--paper)); }
+.takeover .mouse .ey { fill: var(--ink); } .takeover .mouse .tl { stroke: var(--c2); stroke-width: 6; fill: none; stroke-linecap: round; }
+.takeover .mouse .whole { transform-box: view-box; transform-origin: 50% 100%; transition: transform 180ms var(--ease); }
+.takeover .mouse[data-bob] .whole { transform: translateY(-7%); }
+.takeover .mouse[data-hop] .whole { transform: translateY(-40%) rotate(-6deg); }
+.takeover .dust circle { fill: var(--paper); opacity: 0; }
+.takeover .dust[data-on] circle { animation: dust 700ms ease-out; }
+@keyframes dust { 0% { opacity: 0.8; transform: translate(0, 0) scale(0.4); } 100% { opacity: 0; transform: translate(var(--dx), -40px) scale(1.6); } }
+.takeover .dust circle { transform-box: fill-box; transform-origin: center; }
+.takeover .notes { position: absolute; inset: 0; pointer-events: none; }
+
+/* ── Konsert ──────────────────────────────────────────────────────── */
+.takeover .hall { position: absolute; inset: 0; background: var(--ink); }
+.takeover .screen { position: absolute; left: 50%; top: 4%; width: min(44vh, 34vw); aspect-ratio: 1; transform: translateX(-50%); border-radius: 8px; overflow: hidden; box-shadow: 0 30px 60px rgb(0 0 0 / 0.6); background: var(--well); }
+.takeover .screen img { width: 100%; height: 100%; object-fit: cover; }
+.takeover .screen .disc { width: 100%; height: 100%; }
+.takeover .bars { position: absolute; inset: 0; width: 100%; height: 100%; }
+.takeover .spots { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: screen; }
+.takeover .spots polygon { opacity: 0.22; transform-box: view-box; transition: transform 1.2s var(--ease); }
+.takeover .platform { position: absolute; left: 22%; right: 22%; bottom: 20%; height: 7%; background: var(--seam); border-radius: 6px 6px 0 0; box-shadow: 0 -5px 0 var(--c1); }
+.takeover .star { position: absolute; left: 50%; bottom: 27%; height: 30%; aspect-ratio: 0.8; transform: translateX(-50%); }
+.takeover .star svg { width: 100%; height: 100%; overflow: visible; transform-origin: 50% 100%; transition: transform 140ms var(--ease); }
+.takeover .star[data-up] svg { transform: translateY(-10%) scaleY(1.05); }
+.takeover .star[data-flash] svg { transform: translateY(-18%) scale(1.12) rotate(-5deg); }
+.takeover .star[data-bow] > .cr svg { transform: translateY(8%) rotate(24deg) scaleY(0.9); transition-duration: 500ms; }
+.takeover .star .mo { transform-box: fill-box; transform-origin: center; transform: scaleY(calc(1 + var(--open, 0) * 2.6)); transition: transform 60ms; }
+.takeover .star .mic { position: absolute; left: 96%; bottom: -2%; width: 16%; height: 66%; overflow: visible; display: none; }
+.takeover .star .mic rect { fill: var(--print); } .takeover .star .mic rect:first-child { fill: var(--paper); }
+.takeover .hall[data-mic] .star .mic { display: block; }
+.takeover .crowd { position: absolute; left: 0; right: 0; bottom: 0; height: 22%; }
+.takeover .crowd svg { width: 100%; height: 100%; }
+.takeover .crowd .h { fill: oklch(from var(--glow) 0.42 0.04 h); transform-box: fill-box; transform-origin: 50% 100%; transition: transform 160ms var(--ease); }
+.takeover .crowd .h.b { fill: oklch(from var(--glow) 0.30 0.03 h); }
+.takeover .crowd[data-jump] .h:nth-child(odd) { transform: translateY(-22%); }
+.takeover .crowd[data-jump2] .h:nth-child(even) { transform: translateY(-22%); }
+.takeover .crowd[data-cheer] .h { transform: translateY(-34%); }
+.takeover .crowd .arm { stroke: var(--seam); stroke-width: 9; stroke-linecap: round; opacity: 0; transition: opacity 200ms; }
+.takeover .crowd[data-cheer] .arm { opacity: 1; }
+.takeover .crowd .h[data-hey] { transform: translateY(-38%); }
+.takeover .crowd .h[data-hey] .arm, .takeover .crowd[data-clap] .arm { opacity: 1; }
+.takeover .crowd[data-clap] .h { transform: translateY(-8%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .takeover .scene { transition-duration: 1ms; }
+  .takeover .conductor svg, .takeover .conductor .ring, .takeover .ears i, .takeover .cr[data-call]::before, .takeover .cr[data-wave] svg, .takeover .home[data-leaving] { animation: none; }
+}

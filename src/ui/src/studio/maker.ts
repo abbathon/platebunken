@@ -108,7 +108,7 @@ const toS16 = (x: Float32Array): Uint8Array => {
 const fromS16 = (b: ArrayBuffer): Float32Array => Float32Array.from(new Int16Array(b), (v) => v / 32768);
 
 /** The record's last seconds, from the visualiser feed's tape (platebunken-vis.py). */
-function fetchTape(): Promise<ArrayBuffer | null> {
+export function fetchTape(): Promise<ArrayBuffer | null> {
   return new Promise((resolve) => {
     let ws: WebSocket;
     try { ws = new WebSocket(TAPE_URL); } catch { resolve(null); return; }
