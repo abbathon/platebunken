@@ -512,8 +512,8 @@ test("the microphone and the knobs are settings like the rest", async (t) => {
 
 test("the games are the parent's: only known games are stored, a light must be a light", async (t) => {
   const { call } = await serve(t);
-  const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["konsert", "nonsense", "ekko", "remiks", "remiks"], studioLight: "switch.kettle" } });
-  assert.deepEqual(r.json.studioGames, ["remiks", "konsert"], "known ones, once, in a fixed order; the first round's are gone");
+  const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["band", "konsert", "nonsense", "ekko", "remiks", "remiks"], studioLight: "switch.kettle" } });
+  assert.deepEqual(r.json.studioGames, ["remiks", "konsert", "band"], "known ones, once, in a fixed order; the first round's are gone");
   assert.equal(r.json.studioLight, null);
   assert.equal((await call("/api/settings", { method: "PUT", body: { studioLight: "light.room_1" } })).json.studioLight, "light.room_1");
   assert.deepEqual((await call("/api/settings")).json.studioHa, { light: false, voice: false }, "no HA in this test");

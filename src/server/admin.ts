@@ -2696,6 +2696,7 @@ const ADMIN_HTML = `<!doctype html>
     ["kjempe", "Kjempe og mus", "Hardt slag er kjempen som tramper, mykt er musa som lister seg, i takt med plata. (Pads eller keyboard)"],
     ["konsert", "Konsert", "Han er stjerna på scenen: slag i takt får publikum til å juble, og spiller han en rytme, klapper salen den tilbake. Mikrofonen går gjennom høyttalerne med ekko. (Pads, mikrofon)"],
     ["syng", "Syng med", "Karaoke uten ord: en figur står på plata og synger med stemmen hans, og stemmen blir et fargebånd over skjermen. Ti bilder (eller pad 1–10 og tangentene) gjør stemmen om til ekko, stadion, kor, mus, kjempe, robot, romvesen, telefon, wah eller hule. Når han har sunget og blir stille, havner sangen på en hylle der han kan spille den av igjen; den lagres ikke. Stemmen går ut i høyttaleren litt forsinket: hyler det, flytt mikrofonen lenger fra høyttaleren. (Mikrofon, pads eller keyboard)"],
+    ["band", "Bandet", "Et band av figurer, én per spor: trommer, bass, akkorder, melodi, stemmen hans og plata hans. Han starter klipp og hele rader, alt lander på neste takt i samme toneart og platas tempo. Trykk en figur for å gjøre den stum, hold for å høre bare den, den store pila angrer. Med mikrofon kan han synge inn sine egne løkker. (Pads eller keyboard, mikrofon valgfritt)"],
     ["premiere", "Premiere", "Av og til, når han har laget en løkke og lytter: stemmen presenterer låten og lyset fester. Aldri to ganger på rad. (Høyttaler, stemme)"],
   ];
   function paintGames(s) {
