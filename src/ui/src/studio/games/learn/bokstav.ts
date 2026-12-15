@@ -16,9 +16,10 @@
  *
  * The voice says the letter's NAME ("ess", Piper). Its SOUND ("sss") has to be recorded by a
  * person (research 21 §3.2): the parent records them in /admin, one per letter. Where a letter
- * has one, a hit on its creature (and the riff) plays the sound, and when a creature brings its
- * letter in or a letter is called, the name is said and the sound follows ("ess … sss"). A letter
- * with no recording is said by its name, as before; for the nine vowels the two are the same.
+ * has one, a creature that brings its letter in or a letter that is called says the name and
+ * the sound follows ("ess … sss"). A hit on a creature (and the riff) always says the name (the
+ * owner's choice, 2026-12-15; research 04: names at this age). A letter with no recording is
+ * said by its name everywhere; for the nine vowels the two are the same.
  * With no voice and no recording, a creature sings its note and the letter on screen carries it.
  *
  * His name's letters come first in the queue (the parent types the name in /admin; games.ts
@@ -43,8 +44,8 @@ export interface BokstavCfg {
   roundDone(): string[];
 }
 
-/** A hit: the letter's recorded sound if the parent made one, else its name. */
-const voiced = (l: string, o: SayOpts): boolean => say(hasSound(l) ? soundOf(l) : LETTER_NAMES[l], o);
+/** A hit (and the riff): the letter's name, recorded sound or not. */
+const voiced = (l: string, o: SayOpts): boolean => say(LETTER_NAMES[l], o);
 /** A letter brought in or called: its name, then its recorded sound if there is one. */
 function named(l: string, o: SayOpts): boolean {
   const said = say(LETTER_NAMES[l], o);
@@ -92,8 +93,7 @@ export function bokstav(w: World, cfg: BokstavCfg): Scene {
   const spot = (c: number, on: boolean) => spots.children[c]?.toggleAttribute("data-on", on);
 
   /**
-   * Creature c sings at `when`: its note from the chord, and the voice says its letter (its sound
-   * if recorded). `quiet` is a band loop, not a hit; `intro` brings a letter in: name, then sound.
+   * Creature c sings at `when`: its note from the chord, and the voice says its letter's name. `quiet` is a band loop, not a hit; `intro` brings a letter in: name, then sound.
    */
   const sing = (c: number, v: number, when: number, row = 1, quiet = false, intro = false) => {
     const l = set[c], ch = chordAt(w, when);
