@@ -13,7 +13,7 @@
  * row (a scene). Everything lands on the next bar, in one key and the record's tempo, so nothing
  * he does can sound wrong. Tap a character to mute it (its eyes close), hold it to hear it alone.
  * The big back arrow undoes. There is nothing to read, no score, and nothing fails: an empty cell
- * does nothing, a silent voice take keeps nothing.
+ * does nothing, a silent voice take keeps nothing. A voice cell held empties, for a new take.
  *
  * The tracks: drums, bass, chords and melody, generated in the style he picks (clips.ts); his
  * voice, if the studio's microphone is plugged in; and his record, "Plata": one-bar loops of the
@@ -314,7 +314,10 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
   /** Everything he does goes through here, so the big back arrow can take it back. */
   function act(fn: () => void): void {
     if (done) return;
-    history.push(snap(band.tracks, band.solo, STYLES.indexOf(band.shownStyle)));
+    const s = snap(band.tracks, band.solo, STYLES.indexOf(band.shownStyle));
+    const vt = band.tracks.find((t) => t.kind === "voice");
+    if (vt) s.voice = vt.slots.slice();
+    history.push(s);
     fn();
     paintState();
     keep();
@@ -324,6 +327,8 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
     flash($(".bn-undo"), "data-spin");
     const s = history.pop();
     if (!s) return;
+    const vt = band.tracks.find((t) => t.kind === "voice");
+    if (vt && s.voice) vt.slots = s.voice.slice() as typeof vt.slots;
     const back = restore(band.tracks, s);
     band.solo = back.solo;
     const st = STYLES[back.style];
@@ -339,6 +344,34 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
     if (!t.slots[r]) { if (t.kind === "voice") void takeVoice(i, r); return; }
     act(() => band.press(i, r));
     flash(cells[i]?.[r]);
+    if (t.kind === "voice") holdToEmpty(i, r);
+  }
+
+  /**
+   * His voice cells are kept between visits, so a full one must be able to take a new song:
+   * held, a voice cell empties (it stops at the bar), and the next press records again. The big
+   * back arrow brings the take back.
+   */
+  function holdToEmpty(i: number, r: number): void {
+    const c = cells[i]?.[r];
+    if (!c) return;
+    const timer = window.setTimeout(() => {
+      off();
+      const t = band.tracks[i];
+      if (!t || t.kind !== "voice" || !t.slots[r]) return;
+      act(() => {
+        if (t.playing === r || t.queued === r) t.queued = -1;
+        t.slots[r] = null;
+        savedVoice[r] = null;
+      });
+      paintCells();
+      flash(c);
+    }, HOLD_MS);
+    const off = () => {
+      clearTimeout(timer);
+      for (const ev of ["pointerup", "pointerleave", "pointercancel"] as const) c.removeEventListener(ev, off);
+    };
+    for (const ev of ["pointerup", "pointerleave", "pointercancel"] as const) c.addEventListener(ev, off);
   }
 
   function playRow(r: number): void {

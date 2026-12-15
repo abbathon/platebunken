@@ -77,7 +77,11 @@ export const audible = (lanes: readonly Lane[], solo: number | null, i: number):
 export const toggleSolo = (solo: number | null, i: number): number | null => (solo === i ? null : i);
 
 /** What undo brings back. A few bytes per step. */
-export interface Snap { playing: number[]; muted: boolean[]; solo: number | null; style: number }
+export interface Snap {
+  playing: number[]; muted: boolean[]; solo: number | null; style: number;
+  /** The voice track's slots as they were (band.ts adds them), so an emptied take comes back. */
+  voice?: readonly unknown[];
+}
 
 export const snap = (lanes: readonly Lane[], solo: number | null, style: number): Snap => ({
   // What will be playing once the bar lands: a press he made a moment ago counts as done.
