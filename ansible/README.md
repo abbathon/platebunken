@@ -104,6 +104,12 @@ drop-in, and turns lingering off again if this playbook was what turned it on. T
 system service back and starts it. The PipeWire packages stay installed and inert; to remove
 them too, `apt purge pipewire-pulse wireplumber pipewire-jack` afterwards.
 
+## Karaoke (`kiosk_karaoke`)
+
+Off by default. `kiosk_karaoke: true` in the host's `host_vars` lets the page open a USB microphone
+and makes the visualiser feed keep the last 92 seconds of the record in memory, for recordings.
+Apply with the `kiosk` tag. Turn Synge itself on in /admin.
+
 ## The studio's MIDI feed (`kiosk_studio`)
 
 Off by default. `kiosk_studio: true` installs `platebunken-studio.py` and its system service: it

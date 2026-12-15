@@ -128,6 +128,33 @@ export const history = async () => (await get<{ items: HistoryItem[] } | null>("
 export interface Lyrics { uri: string; synced: boolean; lines: { t: number | null; text: string }[] }
 export const lyrics = () => get<Lyrics | null>("/api/lyrics", null);
 
+/* ── Synge, her karaoke (server/synge.ts). ── */
+/** Whether a parent has it on: false is the server's own no, null is no answer (keep what she has). */
+export async function synge(): Promise<boolean | null> {
+  try {
+    const r = await fetch("/api/synge");
+    return r.ok ? true : r.status === 404 || r.status === 403 ? false : null;
+  } catch { return null; }
+}
+export const syngeNow = async () => (await get<{ now: { playing: boolean; elapsed: number } | null } | null>("/api/synge/now", null))?.now ?? null;
+export async function syngeRestart(): Promise<boolean> {
+  try { const r = await fetch("/api/synge/restart", { method: "POST" }); return r.ok && ((await r.json()) as { ok: boolean }).ok; } catch { return false; }
+}
+export interface SyngeSong { id: string; meta: Record<string, unknown> }
+export const syngeSongs = async () => (await get<{ songs: SyngeSong[] } | null>("/api/synge/songs", null))?.songs ?? null;
+export async function syngeKeep(pcm: Uint8Array<ArrayBuffer>, rate: number, meta: Record<string, unknown>): Promise<SyngeSong | null> {
+  try {
+    const r = await fetch(`/api/synge/songs?${new URLSearchParams({ rate: String(rate), meta: JSON.stringify(meta) })}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: pcm });
+    return r.ok ? ((await r.json()) as { song: SyngeSong }).song : null;
+  } catch { return null; }
+}
+export async function syngeSong(id: string): Promise<{ pcm: ArrayBuffer; rate: number } | null> {
+  try {
+    const r = await fetch(`/api/synge/songs/${encodeURIComponent(id)}.pcm`);
+    return r.ok ? { pcm: await r.arrayBuffer(), rate: Number(r.headers.get("x-rate")) || 24_000 } : null;
+  } catch { return null; }
+}
+
 /* ── her chat (server chatRoutes.ts). In note mode (chat off) only Pappa's messages come. ── */
 export interface ChatContact { id: string; label: string; colour: string }
 export interface ChatPreset { id: number; contactId: string | null; group: "be" | "praktisk" | "musikk"; text: string; request: boolean; music: boolean }

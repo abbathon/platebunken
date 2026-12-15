@@ -347,6 +347,10 @@ const songMeta = (r: SongRow): SongMeta => {
   return { id: r.id, kind: r.kind, madeAt: r.made_at, rate: r.rate, meta };
 };
 
+/** Every sung song of this child gone (/admin → Synge). How many there were. */
+export const clearSongs = (db: DatabaseSync, profileId: string): number =>
+  Number(db.prepare("DELETE FROM studio_song WHERE profile_id = ? AND kind = 'syng'").run(profileId).changes);
+
 /** His songs of one kind, newest first. */
 export function songs(db: DatabaseSync, profileId: string, kind: SongKind): SongMeta[] {
   return (db.prepare("SELECT id, kind, made_at, rate, meta FROM studio_song WHERE profile_id = ? AND kind = ? ORDER BY made_at DESC, rowid DESC")

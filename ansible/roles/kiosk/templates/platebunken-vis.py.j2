@@ -15,7 +15,7 @@
 #   bytes 1..B       band levels, 0–255, bass first
 #   bytes B+1..B+64  waveform, 0–255, 128 is silence
 #
-# The tape (the studio's "chop", plan §9). With the studio on, this also keeps the last
+# The tape (the studio's "chop", plan §9). With the studio or karaoke on, this also keeps the last
 # TAPE_SECONDS of what squeezelite played, stereo s16, in memory only. A page that sends the text
 # frame "tape" gets one binary frame back:
 #   byte 0           0x54 ("T"), so it cannot be mistaken for a spectrum frame (0 or 1)
@@ -30,7 +30,7 @@ PORT = {{ kiosk_vis_port }}
 FPS = {{ kiosk_vis_fps }}
 BANDS = {{ kiosk_vis_bands }}
 ORIGIN = "{{ kiosk_origin }}"
-TAPE_SECONDS = {{ kiosk_tape_seconds if kiosk_studio else 0 }}
+TAPE_SECONDS = {{ kiosk_karaoke_tape_seconds if kiosk_karaoke else (kiosk_tape_seconds if kiosk_studio else 0) }}
 TAPE_HZ = 60               # polls a second: squeezelite's buffer holds ~186 ms at 44.1 kHz
 WAVE = 64
 FFT = 2048                 # frames: ~46 ms at 44.1 kHz, ~21 Hz bins
