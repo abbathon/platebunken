@@ -12,6 +12,11 @@
  */
 import { PENTATONIC } from "./voices.ts";
 import { samplePads, type HeldVoice, type KeyInstrument, type PadKit } from "./synth.ts";
+import type { PackId } from "./packs.ts";
+
+/** The packs packs.ts makes (its PACK_IDS), named here so this module never loads it up front. */
+const PACKS_MADE: readonly string[] = ["808", "lofi", "perc", "bass", "stabs", "piano", "voices", "orchestra", "fx"] satisfies PackId[];
+const isPack = (name: string): name is PackId => PACKS_MADE.includes(name);
 
 const BASE = "studio/samples/";
 
@@ -140,8 +145,17 @@ function pianoKeys(p: Pitched): KeyInstrument {
   };
 }
 
-/** The kits on each bank, in the order › steps through them. Slot 0 is the one a bank starts with. */
-export const KITS = [["drums", "elektro", "tabla"], ["fun", "robots"], ["marimba", "kalimba", "glockenspiel"]] as const;
+/**
+ * The kits on each bank, in the order › steps through them. Slot 0 is the one a bank starts with.
+ * The recorded kits come first; after them the packs made in the browser (packs.ts), each on the
+ * bank whose job it shares: drum machines with the drums, effects and voices with the fun
+ * sounds, anything with notes on bank 3, where its notes are bank 3's.
+ */
+export const KITS = [
+  ["drums", "elektro", "tabla", "808", "lofi", "perc"],
+  ["fun", "robots", "fx", "voices", "orchestra"],
+  ["marimba", "kalimba", "glockenspiel", "piano", "bass", "stabs"],
+] as const;
 
 export type LoadedSounds =
   | { bank: 0 | 1 | 2; slot: number; kit: PadKit }
@@ -171,5 +185,20 @@ export function loadSamples(ctx: BaseAudioContext, ready: (s: LoadedSounds) => v
   return first.then(() => Promise.all([
     pads(0, 1, ELEKTRO_FILES), pads(0, 2, TABLA_FILES), pads(1, 1, ROBOT_FILES),
     notes(1, "kalimba", KALIMBA_ROOTS), notes(2, "glockenspiel", GLOCK_ROOTS, 12),
-  ])).then(() => {});
+  ])).then(() => renderPacks(ctx, kit));
+}
+
+/**
+ * Then the packs made in the browser, one at a time and last of all: rendering is the only work
+ * here that is not waiting on the network, and he may already be playing. Loaded only now, so
+ * the record player without the studio never downloads their recipes.
+ */
+async function renderPacks(ctx: BaseAudioContext, kit: (what: string, load: () => Promise<LoadedSounds>) => Promise<void>): Promise<void> {
+  const { renderPack } = await import("./packs.ts");
+  for (const [bank, names] of KITS.entries()) {
+    for (const [slot, name] of names.entries()) {
+      if (!isPack(name)) continue;
+      await kit(name, async () => ({ bank: bank as 0 | 1 | 2, slot, kit: samplePads(name, await renderPack(name, ctx)) }));
+    }
+  }
 }

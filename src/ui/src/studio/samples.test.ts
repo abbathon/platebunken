@@ -74,3 +74,26 @@ test("every kit's files are in public/studio/samples, sixteen to a pad kit", asy
     for (const r of roots) assert.ok(existsSync(new URL(`${d}/${r}.ogg`, dir)), `${d}/${r}`);
   }
 });
+
+test("the packs made in the browser read only shipped, credited files, and each fills sixteen pads", async () => {
+  const { existsSync, readFileSync } = await import("node:fs");
+  const { PACK_IDS, packFiles, packSize } = await import("./packs.ts");
+  const credits = readFileSync(DIR + "CREDITS.md", "utf8");
+  for (const id of PACK_IDS) {
+    assert.equal(packSize(id), 16, id);
+    for (const f of packFiles(id)) {
+      assert.ok(existsSync(DIR + f), `${id}: ${f} is not shipped`);
+      assert.ok(credits.includes(`\`${f}\``), `${id}: ${f} has no licence line in CREDITS.md`);
+    }
+  }
+});
+
+test("› reaches every pack, each on one bank only, after the bank's recorded kits", async () => {
+  const { KITS } = await import("./samples.ts");
+  const { PACK_IDS } = await import("./packs.ts");
+  const names = KITS.flat() as readonly string[];
+  assert.equal(new Set(names).size, names.length, "no kit is on two banks");
+  for (const id of PACK_IDS) assert.ok(names.includes(id), `${id} is on no bank`);
+  // Slot 0 is what a bank starts with: always a recorded kit, never one still rendering.
+  for (const bank of KITS) assert.ok(!(PACK_IDS as readonly string[]).includes(bank[0]), bank[0]);
+});
