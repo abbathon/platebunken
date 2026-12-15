@@ -20,6 +20,7 @@ import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setPremiere,
   nextStudioKit, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
+  onStudioKits, putStudioKit, studioKits,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from "./studio/screen-state.ts";
@@ -1649,6 +1650,12 @@ function studioView(): StudioScreen {
     },
     // The mix: saved for the kiosk, heard at once.
     onMix: (step) => setStudioMix(step),
+    // A sleeve out of the box: that kit on the bank, its dots on the bank's key as › draws them.
+    onKit: (bank, name) => {
+      lastStudioAt = Date.now();
+      const at = putStudioKit(bank, name);
+      if (at) studioScreen?.kit(bank, at.at, at.of);
+    },
     // Making music (plan §9). Each goes to the maker if it has loaded; before that, nothing.
     onMake: {
       chop: () => studioMaker()?.chopRecord() ?? Promise.resolve(false),
@@ -1670,6 +1677,7 @@ function studioView(): StudioScreen {
     },
   });
   paintGames();
+  paintKits();
   studioScreen.mix(state.settings.studioMix ?? 0);
   studioScreen.maker(studioMaker()?.view() ?? null);
   // The quiet return to the crate (§4.4), started with the first studio screen and not before.
@@ -1752,10 +1760,18 @@ function paintGames(): void {
 }
 onStudioGames(paintGames);
 
+/** The box's sleeves: the kits loaded so far and the one on each bank (a kit loaded, ›, the box, a chop). */
+function paintKits(): void {
+  const k = studioKits();
+  studioScreen?.kits(k?.loaded ?? [], k?.on ?? []);
+}
+onStudioKits(paintKits);
+
 let unwatchMaker: (() => void) | null = null;
 onStudioMaker((m) => {
   unwatchMaker?.();
-  unwatchMaker = m ? m.onChange(() => studioScreen?.maker(m.view())) : null;
+  // A chop lands on bank 2 through the maker: the box key wears it from then on.
+  unwatchMaker = m ? m.onChange(() => { studioScreen?.maker(m.view()); paintKits(); }) : null;
   studioScreen?.maker(m?.view() ?? null);
 });
 
