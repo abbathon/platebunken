@@ -14,14 +14,20 @@
  * and a creature passed over twice joins by itself. A new letter's creature waves when it is
  * called (errorless); a letter he knows is called once without the wave, so he has to listen.
  *
- * The voice says the letter's NAME ("ess"): its SOUND ("sss") has to be recorded by a person
- * (research 21 §3.2), and there are no recordings yet. For the nine vowels the two are the same.
- * With no voice at all, a creature sings its note and the letter on screen carries it.
+ * The voice says the letter's NAME ("ess", Piper). Its SOUND ("sss") has to be recorded by a
+ * person (research 21 §3.2): the parent records them in /admin, one per letter. Where a letter
+ * has one, a hit on its creature (and the riff) plays the sound, and when a creature brings its
+ * letter in or a letter is called, the name is said and the sound follows ("ess … sss"). A letter
+ * with no recording is said by its name, as before; for the nine vowels the two are the same.
+ * With no voice and no recording, a creature sings its note and the letter on screen carries it.
+ *
+ * His name's letters come first in the queue (the parent types the name in /admin; games.ts
+ * asks for its letters as the game starts, progress.ts orders them).
  */
 import { cheer, crowdClap, ctx, duck, note } from "../sound.ts";
 import { creature, type Scene, type World } from "../scenes.ts";
 import { at, chordAt, html, nextBeat } from "./stage.ts";
-import { hush, prepare, say, voiceNote } from "./voice.ts";
+import { hasSound, hush, prepare, prepareLetters, say, soundOf, voiceNote, type SayOpts } from "./voice.ts";
 import { BOKSTAV_WORDS, LETTER_NAMES } from "./words.ts";
 
 export interface BokstavCfg {
@@ -37,12 +43,22 @@ export interface BokstavCfg {
   roundDone(): string[];
 }
 
+/** A hit: the letter's recorded sound if the parent made one, else its name. */
+const voiced = (l: string, o: SayOpts): boolean => say(hasSound(l) ? soundOf(l) : LETTER_NAMES[l], o);
+/** A letter brought in or called: its name, then its recorded sound if there is one. */
+function named(l: string, o: SayOpts): boolean {
+  const said = say(LETTER_NAMES[l], o);
+  if (!hasSound(l)) return said;
+  return say(soundOf(l), { ...o, queue: said });
+}
+
 /** The pad rows shift a creature's note: the bottom row an octave down, the top row an octave up. */
 const ROW = [-12, 0, 0, 12];
 
 export function bokstav(w: World, cfg: BokstavCfg): Scene {
   let set = cfg.letters().slice();
   prepare([...set.map((l) => LETTER_NAMES[l]), ...BOKSTAV_WORDS]);
+  prepareLetters();
   const el = html(`<div class="stage band-stage"><div class="sky">${w.cover ? `<img src="${w.cover}" alt="">` : ""}</div>
     <svg class="lights" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>
     <div class="floor"></div>
@@ -75,15 +91,18 @@ export function bokstav(w: World, cfg: BokstavCfg): Scene {
   addEventListener("resize", placeSpots);
   const spot = (c: number, on: boolean) => spots.children[c]?.toggleAttribute("data-on", on);
 
-  /** Creature c sings at `when`: its note from the chord, and the voice says its letter. `quiet` is a band loop, not a hit. */
-  const sing = (c: number, v: number, when: number, row = 1, quiet = false) => {
+  /**
+   * Creature c sings at `when`: its note from the chord, and the voice says its letter (its sound
+   * if recorded). `quiet` is a band loop, not a hit; `intro` brings a letter in: name, then sound.
+   */
+  const sing = (c: number, v: number, when: number, row = 1, quiet = false, intro = false) => {
     const l = set[c], ch = chordAt(w, when);
     const n = ch[c % ch.length] + (c === 3 ? 12 : 0) + ROW[row];
     void note("marimba", n, { when, gain: quiet ? 0.3 : 0.25 + v * 0.5 });
     const lc = lcs[c];
     at(when, () => {
       if (!alive) return;
-      if (!quiet) say(LETTER_NAMES[l], { volume: 0.4 + v * 0.6 });
+      if (!quiet) (intro ? named : voiced)(l, { volume: 0.4 + v * 0.6 });
       lc.style.setProperty("--v", String(quiet ? 0.4 : v));
       lc.removeAttribute("data-sing"); void lc.offsetWidth; lc.dataset.sing = "";
       setTimeout(() => lc.removeAttribute("data-sing"), 320);
@@ -138,7 +157,7 @@ export function bokstav(w: World, cfg: BokstavCfg): Scene {
     at(when + 1.5 * w.clock.beat, () => { if (alive && phase === "play") duck(0.6, 0.4); });
     // No voice: the called creature sings its own note instead, and waves whatever it knows.
     at(when, () => {
-      if (!alive || say(LETTER_NAMES[l], { loud: true })) return;
+      if (!alive || named(l, { loud: true })) return;
       lcs[c].toggleAttribute("data-wave", true); w.call(c, true);
       sing(c, 0.8, when);
     });
@@ -175,7 +194,7 @@ export function bokstav(w: World, cfg: BokstavCfg): Scene {
       if (!bar) return;
       const c = intro.shift();
       if (c === undefined) { phase = "play"; playBars = 0; }
-      else { sing(c, 0.9, when); return; }
+      else { sing(c, 0.9, when, 1, false, true); return; }
     }
     if (phase === "riff") {
       // Two bars: the four, one a beat, over the record at full level.

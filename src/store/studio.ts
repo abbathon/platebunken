@@ -157,6 +157,93 @@ export function deleteTrack(db: DatabaseSync, profileId: string, id: string): bo
   return Number(n) > 0;
 }
 
+/*
+ * Letter SOUNDS for Bokstavbandet ("sss", "mmm"): a speech voice can only say a letter's name,
+ * so the parent records the sounds in /admin, one per letter. What the parent's browser recorded
+ * is kept as it came (webm/opus, ogg or mp4), with its content type. The parent manages them in
+ * their own section of /admin, one delete per letter; `clearStudio` (his own things) leaves them.
+ *
+ * Next to them, the letters of his name ('name-letters' in studio_state), which jump the
+ * game's queue. Only the distinct letters are kept, never the name.
+ */
+
+/** The 29 letters of the Norwegian alphabet, in order (the game's LETTER_NAMES keys). */
+export const STUDIO_LETTERS: readonly string[] = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZÆØÅ"];
+/** A ~1.5 s recording is 10–40 KB in the browser's own codecs; anything near this is not a letter. */
+export const LETTER_MAX_BYTES = 200 * 1024;
+
+export const isStudioLetter = (x: unknown): x is string => typeof x === "string" && STUDIO_LETTERS.includes(x);
+/** `audio/webm;codecs=opus` and the like: audio, a sane length, no line breaks. */
+export const isAudioType = (x: unknown): x is string =>
+  typeof x === "string" && x.length <= 100 && /^audio\/[\w.+-]+(\s*;[\w\s=.,"+-]*)?$/i.test(x);
+
+export interface LetterMeta { letter: string; madeAt: string }
+
+/** Keep (or replace) a letter's sound. Throws on a letter not of the 29, a non-audio type, or an empty or oversized recording. */
+export function saveLetter(db: DatabaseSync, profileId: string, letter: string, type: string, audio: Uint8Array): LetterMeta {
+  if (!isStudioLetter(letter)) throw new Error("not a letter");
+  if (!isAudioType(type)) throw new Error("not audio");
+  if (audio.length === 0 || audio.length > LETTER_MAX_BYTES) throw new Error("audio size");
+  const meta: LetterMeta = { letter, madeAt: now() };
+  db.prepare(`
+    INSERT INTO studio_letter (profile_id, letter, type, audio, made_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (profile_id, letter) DO UPDATE SET type = excluded.type, audio = excluded.audio, made_at = excluded.made_at
+  `).run(profileId, letter, type, audio, meta.madeAt);
+  return meta;
+}
+
+/** The letters that have a sound, in the alphabet's order. */
+export function letterSounds(db: DatabaseSync, profileId: string): LetterMeta[] {
+  const rows = db.prepare("SELECT letter, made_at FROM studio_letter WHERE profile_id = ?").all(profileId) as { letter: string; made_at: string }[];
+  return rows.filter((r) => isStudioLetter(r.letter))
+    .sort((a, b) => STUDIO_LETTERS.indexOf(a.letter) - STUDIO_LETTERS.indexOf(b.letter))
+    .map((r) => ({ letter: r.letter, madeAt: r.made_at }));
+}
+
+export function letterAudio(db: DatabaseSync, profileId: string, letter: string): { type: string; audio: Uint8Array; madeAt: string } | null {
+  const r = db.prepare("SELECT type, audio, made_at FROM studio_letter WHERE profile_id = ? AND letter = ?").get(profileId, letter) as
+    { type: string; audio: Uint8Array; made_at: string } | undefined;
+  return r ? { type: r.type, audio: r.audio, madeAt: r.made_at } : null;
+}
+
+export function deleteLetter(db: DatabaseSync, profileId: string, letter: string): boolean {
+  return Number(db.prepare("DELETE FROM studio_letter WHERE profile_id = ? AND letter = ?").run(profileId, letter).changes) > 0;
+}
+
+/** His name's distinct letters, in the order they come in it (uppercase, only the 29). The name itself is never kept. */
+export function lettersOfName(name: string): string[] {
+  const out: string[] = [];
+  for (const ch of name.toLocaleUpperCase("nb")) if (isStudioLetter(ch) && !out.includes(ch)) out.push(ch);
+  return out;
+}
+
+const NAME_KEY = "name-letters";
+
+export function nameLetters(db: DatabaseSync, profileId: string): string[] {
+  const r = db.prepare("SELECT value FROM studio_state WHERE profile_id = ? AND key = ?").get(profileId, NAME_KEY) as { value: string } | undefined;
+  if (!r) return [];
+  try {
+    const v: unknown = JSON.parse(r.value);
+    return Array.isArray(v) ? lettersOfName(v.filter((x) => typeof x === "string").join("")) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Keep the distinct letters of `name`; an empty name forgets them. Returns what is kept. */
+export function setNameLetters(db: DatabaseSync, profileId: string, name: string): string[] {
+  const letters = lettersOfName(name);
+  if (!letters.length) {
+    db.prepare("DELETE FROM studio_state WHERE profile_id = ? AND key = ?").run(profileId, NAME_KEY);
+    return [];
+  }
+  db.prepare(`
+    INSERT INTO studio_state (profile_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (profile_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  `).run(profileId, NAME_KEY, JSON.stringify(letters), now());
+  return letters;
+}
+
 /** A clip is at most ~12 s of mono s16 at 48 kHz; the page sends two bars, ≤ 10 s. */
 export const CLIP_MAX_BYTES = 1_200_000;
 /** His newest clips are kept; the oldest go beyond this. */

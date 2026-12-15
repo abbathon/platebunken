@@ -4,9 +4,10 @@
  * ask Piper for these words and no others.
  *
  * Research 21 §3.2: the number words and the letter names come from Piper, the house's own voice.
- * Letter SOUNDS ("sss", "mmm") cannot: a speech voice given "s" says the name. They have to be
- * recorded by a person, and are not here yet, so Bokstavbandet says the letter's name. For the
- * nine vowels the name is the sound.
+ * Letter SOUNDS ("sss", "mmm") cannot: a speech voice given "s" says the name. They are
+ * recorded by the parent in /admin (store/studio.ts, `studio_letter`) and are not words: they
+ * are not here, and Piper is never asked for them. A letter with no recording is said by its
+ * name. For the nine vowels the name is the sound.
  */
 
 /** én … ti, by number (0 is never said). */
