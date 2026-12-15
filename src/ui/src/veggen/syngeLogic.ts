@@ -98,7 +98,7 @@ export function howlBin(db: Float32Array, over = 24, loud = -38): number {
   for (let i = 4; i < db.length; i++) if (Math.abs(i - top) > 4 && db[i] > second) second = db[i];
   return db[top] - second > over ? top : -1;
 }
-export const HOWL_MS = 600;
+export const HOWL_MS = 350;
 
 // ── a recording ───────────────────────────────────────────────────────
 export const TAKE_MAX_S = 90;

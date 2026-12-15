@@ -36,7 +36,7 @@ import { fromS16, toS16 } from "../studio/keep.ts";
 import { inputLister, type InputDevice, type MediaLike } from "../studio/mic.ts";
 import { bindSound, paletteFrom } from "../studio/games/sound.ts";
 import { ICONS } from "../studio/games/syngart.ts";
-import { Voice } from "../studio/games/voice.ts";
+import { MAKEUP_BACK, Voice } from "../studio/games/voice.ts";
 import { EFFECTS, mostUsed, pitchHeight, type EffectId } from "../studio/games/voicefx.ts";
 import { HOWL_MS, SongClock, TAKE_MAX_S, TAKE_RATE, howlBin, lineView, mixTake, pickMics, takeClock } from "./syngeLogic.ts";
 
@@ -64,6 +64,8 @@ const NAMES: Record<(typeof EFFECTS)[number], string> = {
  * and the microphone's way in. An estimate until measured on her kiosk.
  */
 const LATE_S = 0.12;
+/** A line lights this long before it is sung: the eye is ahead of the voice (research note 23 §2). */
+const LEAD_S = 0.3;
 const VOICE_KEY = "veggen.synge.stemme", NUDGE_KEY = "veggen.synge.tekst";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -198,7 +200,9 @@ async function sound(): Promise<AudioContext> {
   limiter.threshold.value = -10; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.001; limiter.release.value = 0.1;
   const ceiling = c.createWaveShaper();
   ceiling.curve = ceilingCurve(2049, CEILING); ceiling.oversample = "2x";
-  voices.connect(mine).connect(limiter).connect(ceiling).connect(out).connect(c.destination);
+  // The limiter's own make-up gain (+5.7 dB), taken back: research note 23 §4.
+  const back = c.createGain(); back.gain.value = 0.52;
+  voices.connect(mine).connect(limiter).connect(back).connect(ceiling).connect(out).connect(c.destination);
   bindSound(c, limiter);
   const url = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" }));
   try {
@@ -217,7 +221,8 @@ function levels(): void {
   const { level, ceiling } = host.level();
   out.gain.setTargetAtTime(volumeGain(level, 0, ceiling), ctx.currentTime, 0.05);
   // Silent while a recording plays, so an old song is never sung back into the room twice.
-  mine.gain.setTargetAtTime(playing ? 0 : stemme * stemme * 2, ctx.currentTime, 0.03);
+  // Two open microphones hear the speaker twice: 3 dB less each.
+  mine.gain.setTargetAtTime(playing ? 0 : stemme * stemme * 4 * (mics.length > 1 ? 0.71 : 1), ctx.currentTime, 0.03);
 }
 
 /** Open the microphones that are plugged in now, and let go of those that went. */
@@ -232,7 +237,7 @@ async function plug(v: number): Promise<void> {
       const duck = c.createGain(), an = c.createAnalyser();
       an.fftSize = 2048; an.smoothingTimeConstant = 0.3;
       duck.connect(an); duck.connect(voices);
-      const voice = await Voice.open(stream, { dest: duck, beat: () => 0.5 });
+      const voice = await Voice.open(stream, { dest: duck, beat: () => 0.5, after: MAKEUP_BACK });
       if (v !== visit) { voice.close(); duck.disconnect(); continue; }
       voice.setEffect(fx);
       const m: Mic = { id: d.deviceId, voice, duck, an, db: new Float32Array(an.frequencyBinCount), howl: -1, since: 0, level: 1, line: [] };
@@ -278,7 +283,7 @@ export function openSynge(): void {
   if (open || !syngeReady()) return;
   open = true;
   const v = ++visit;
-  stemme = load(VOICE_KEY, 0.6, 0.1, 1); nudge = load(NUDGE_KEY, 0, -2, 2);
+  stemme = load(VOICE_KEY, 0.5, 0.1, 1); nudge = load(NUDGE_KEY, 0, -2, 2);
   fx = "plain"; shape = ""; wordsFor = ""; heardKey = ""; clock.reset(); lastSung = Date.now();
   const room = $<HTMLElement>(".sy");
   room.hidden = false;
@@ -379,7 +384,7 @@ function frame(): void {
   $<HTMLElement>("[data-sy-bar]").style.transform = `scaleX(${np.duration ? Math.min(1, e / np.duration) : 0})`;
   const data = np.state === "idle" ? null : host.words(np).data;
   if (data?.synced) {
-    const l = lineView(data.lines, e - nudge);
+    const l = lineView(data.lines, e - nudge + LEAD_S);
     const s = `${l.at}|${l.resting}`;
     if (s !== shape) {
       const moved = shape.split("|")[0] !== String(l.at);

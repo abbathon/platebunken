@@ -52,11 +52,11 @@
 .sy-count { height: 30px; margin-bottom: 18px; display: flex; gap: 18px; justify-content: center; }
 .sy-count i { width: 26px; height: 26px; border-radius: 50%; background: var(--c1); transform: scale(0); transition: transform 160ms cubic-bezier(.16,1,.3,1); }
 .sy-count i[data-on] { transform: none; }
-.sy-words .sy-now { min-height: 2.3em; display: grid; align-content: center; font-size: 70px; line-height: 1.15; font-weight: 700; }
-.sy-words .sy-now.is-long { font-size: 56px; min-height: 2.87em; }
+.sy-words .sy-now { min-height: 2.3em; display: grid; align-content: center; font-size: 82px; line-height: 1.12; font-weight: 700; }
+.sy-words .sy-now.is-long { font-size: 62px; min-height: 3em; }
 .sy-words .sy-now.is-coming { color: rgb(255 247 234 / .72); }
 .sy-words .sy-now--say { font-size: 38px; font-weight: 600; color: rgb(255 247 234 / .86); }
-.sy-words .sy-next { margin-top: 26px; min-height: 1.25em; font-size: 38px; line-height: 1.25; font-weight: 500; color: rgb(255 247 234 / .74); }
+.sy-words .sy-next { margin-top: 26px; min-height: 1.25em; font-size: 46px; line-height: 1.25; font-weight: 500; color: rgb(255 247 234 / .74); }
 .sy-words .sy-after { margin-top: 12px; min-height: 1.25em; font-size: 30px; line-height: 1.25; color: rgb(255 247 234 / .55); }
 .sy-read { position: absolute; left: 440px; right: 60px; top: 110px; height: 490px; overflow-y: auto; font-size: 34px; line-height: 1.5; text-align: center; scrollbar-width: none; }
 .sy-voice { color: var(--c1); outline-color: var(--c2); position: absolute; left: 440px; top: 610px; width: 1207px; height: 130px; }

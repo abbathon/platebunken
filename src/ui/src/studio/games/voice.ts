@@ -108,7 +108,11 @@ function crunch(amount: number): WaveShaperNode {
   return w;
 }
 
-/** An effect: wires `input` to `output` and returns what tears it down. */
+/**
+ * An effect: wires `input` to `output` and returns what tears it down. Never more than
+ * ~2 dB louder than the plain voice, quiet or loud (measured with a voice-like tone, 2026-12-15):
+ * every dB above it is a dB closer to a howl.
+ */
 type Build = (input: AudioNode, output: AudioNode, beat: number) => () => void;
 
 const BUILD: Record<EffectId, Build> = {
@@ -150,7 +154,7 @@ const BUILD: Record<EffectId, Build> = {
 
   // Giant: down a fifth and a bit, big in the low end, in a hall.
   kjempe: (i, o) => {
-    const s = shifter(0.66), lo = filter("lowshelf", 220), lp = filter("lowpass", 3400), g = gain(1.3);
+    const s = shifter(0.66), lo = filter("lowshelf", 220), lp = filter("lowpass", 3400), g = gain(0.85);
     lo.gain.value = 9;
     const cv = ctx.createConvolver(); cv.buffer = room(1.8, 2.5); const wet = gain(0.3);
     i.connect(s).connect(lo).connect(lp).connect(g).connect(o); g.connect(cv).connect(wet).connect(o);
@@ -162,7 +166,7 @@ const BUILD: Record<EffectId, Build> = {
     const ring = gain(0), car = lfo(70, 1, "square");
     car.out.connect(ring.gain);
     const comb = ctx.createDelay(0.05); comb.delayTime.value = 0.009;
-    const fb = gain(0.55), g = gain(1.4), lp = filter("lowpass", 4200);
+    const fb = gain(0.5), g = gain(0.65), lp = filter("lowpass", 4200);
     i.connect(ring); ring.connect(comb); comb.connect(fb).connect(comb); ring.connect(lp); comb.connect(lp); lp.connect(g).connect(o);
     return () => { i.disconnect(); car.stop(); [ring, comb, fb, g, lp, car.out].forEach((x) => x.disconnect()); };
   },
@@ -181,8 +185,8 @@ const BUILD: Record<EffectId, Build> = {
   // An old telephone or radio: a narrow band, a bit of grit.
   telefon: (i, o) => {
     const hp = filter("highpass", 450, 1.1), lp = filter("lowpass", 2800, 1.4), peak = filter("peaking", 1500, 1.2);
-    peak.gain.value = 8;
-    const pre = gain(3.5), sh = crunch(4), g = gain(0.55);
+    peak.gain.value = 5;
+    const pre = gain(1.2), sh = crunch(2.5), g = gain(0.28);
     i.connect(hp).connect(peak).connect(pre).connect(sh).connect(lp).connect(g).connect(o);
     return () => { i.disconnect(); [hp, lp, peak, pre, sh, g].forEach((x) => x.disconnect()); };
   },
@@ -198,7 +202,7 @@ const BUILD: Record<EffectId, Build> = {
   // Cave: dark and dripping, a long low room and a slow far echo.
   hule: (i, o) => {
     const cv = ctx.createConvolver(); cv.buffer = room(4.5, 1.8, 0.82);
-    const lp = filter("lowpass", 1800), wet = gain(1.1), dry = gain(0.55);
+    const lp = filter("lowpass", 1800), wet = gain(0.35), dry = gain(0.55);
     const d = ctx.createDelay(2); d.delayTime.value = 0.62; const fb = gain(0.35);
     i.connect(lp); lp.connect(dry).connect(o); lp.connect(cv).connect(wet).connect(o); lp.connect(d); d.connect(fb).connect(d); d.connect(cv);
     return () => { i.disconnect(); [cv, lp, wet, dry, d, fb].forEach((x) => x.disconnect()); };
@@ -212,7 +216,13 @@ export interface VoiceOpts {
   dest: AudioNode;
   /** The record's beat in seconds now, for the echo and the wah. */
   beat: () => number;
+  /**
+   * Level after the voice's limiter (default 1). Chromium's compressor always adds make-up gain,
+   * +6.5 dB with these settings (research note 23 §4); Synge takes it back with MAKEUP_BACK.
+   */
+  after?: number;
 }
+export const MAKEUP_BACK = 0.47;
 
 export class Voice {
   /** 0..1, how loud he is right now. */
@@ -229,6 +239,7 @@ export class Voice {
   #fxIn = gain(1);
   #out: GainNode;
   #limit: DynamicsCompressorNode;
+  #after: GainNode;
   #an = ctx.createAnalyser();
   #buf = new Float32Array(2048);
   #teardown: () => void = () => {};
@@ -251,7 +262,8 @@ export class Voice {
     this.#limit.threshold.value = -14; this.#limit.knee.value = 6; this.#limit.ratio.value = 12;
     this.#limit.attack.value = 0.003; this.#limit.release.value = 0.15;
     this.#src.connect(hp); hp.connect(this.#an); hp.connect(this.#gate).connect(this.#fxIn);
-    this.#out.connect(this.#limit).connect(opts.dest);
+    this.#after = gain(opts.after ?? 1);
+    this.#out.connect(this.#limit).connect(this.#after).connect(opts.dest);
     this.setEffect("plain");
     this.#timer = window.setInterval(() => this.#tick(), 30);
   }
@@ -309,6 +321,6 @@ export class Voice {
     clearInterval(this.#timer);
     this.#gate.gain.setTargetAtTime(0, ctx.currentTime, 0.03);
     for (const t of this.#stream.getTracks()) t.stop();
-    setTimeout(() => { this.#teardown(); this.#src.disconnect(); this.#out.disconnect(); this.#limit.disconnect(); }, 300);
+    setTimeout(() => { this.#teardown(); this.#src.disconnect(); this.#out.disconnect(); this.#limit.disconnect(); this.#after.disconnect(); }, 300);
   }
 }
