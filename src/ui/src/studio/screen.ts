@@ -206,7 +206,9 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     return b;
   };
   const chopBtn = makeBtn("chop", "Klipp platen", () => {
-    if (!o.onMake) return;
+    // A press while the cut is being made is the same cut (QC on kiosk-1, 2026-12-04): the
+    // key is already pulsing, and a shake would say "nothing to cut" when there is.
+    if (!o.onMake || mv?.chopping) return;
     void o.onMake.chop().then((ok) => {
       if (ok) { S.setBank(1); paintBank(); return; }
       // Nothing to cut (no record on this kiosk): the key shakes once. No message, no blame.
