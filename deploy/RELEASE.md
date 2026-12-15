@@ -6,6 +6,17 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.54
+
+Tagged 2026-12-15. The owner asked for it (2026-12-15). /admin: studio games can be chosen while the
+studio is off; the record guard's unused "wait" mode removed.
+
+- **Routine: yes.** No schema migration, no compose change, no new or changed `.env` keys, no new
+  outbound traffic.
+- **After deploy:** /admin → Oppsett, his kiosk: the game list shows with the studio off, with the
+  hint that he sees none of them yet. `studioEnabled` stays off.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.53`, `docker compose up -d`.
+
 ## v0.9.53
 
 Tagged 2026-12-15. The owner asked for it (2026-12-15). His Christmas studio: the full-screen games,

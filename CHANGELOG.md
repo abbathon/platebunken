@@ -5,6 +5,19 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.54] — 2026-12-15
+
+Getting his Christmas present ready, so 24 December is one switch.
+
+### Changed
+- **/admin → Oppsett: the studio's games can be ticked while the studio is off.** Choose his games
+  now; he sees none of them until "Studio på kiosken" is turned on (then reload his kiosk from
+  /admin, as it offers).
+
+### Removed
+- The record guard's "wait" mode, which only the retired game "Plata venter" used. A game's claim
+  on his record now means one thing: the record is paused while the game runs.
+
 ## [0.9.53] — 2026-12-15
 
 All of this is his Christmas studio on kiosk-1, and stays hidden while the studio is switched off
