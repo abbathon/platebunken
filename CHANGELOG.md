@@ -5,6 +5,24 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.56] — 2026-12-15
+
+Karaoke for her wall, ready for Christmas Eve. Hidden until it is switched on in /admin.
+
+### Added
+- **Synge: karaoke on her wall.** With a USB microphone plugged in, "Syng" at the bottom of the
+  wall (or Y) opens a room with the song's words, large, and dots that count her in after a pause.
+  Ten voices, her own volume, and one or two microphones at once. Without a microphone, "Syng med"
+  shows the words as before.
+- **"Ta opp"** keeps up to 90 seconds of the song and her voice. The six newest are stored on our
+  server only. /admin has the switch (off) and a button that deletes the recordings.
+- `kiosk_karaoke` (Ansible) lets a kiosk's page use a USB microphone and keeps the last 92 seconds
+  of the record in memory for recordings. Off by default.
+
+### Fixed
+- The telephone, robot, giant and cave voices were far louder than the others, in his Syng med too.
+  They are now about as loud as the plain voice, which also makes a howl less likely.
+
 ## [0.9.55] — 2026-12-15
 
 His Christmas studio keeps what he makes, and Bokstavbandet gets your voice. All of it stays
