@@ -439,6 +439,70 @@ test("a clip (the bit he asked to hear again) is kept for him, listed, served ba
   assert.deepEqual((await call("/api/studio/clips")).json.clips, []);
 });
 
+test("his songs and voice takes are kept for him, listed by kind, served back with their rate, and not hers", async (t) => {
+  const { call, base } = await serve(t);
+  const pcm = new Uint8Array(24000 * 2).fill(4);   // one second of mono s16 at 24 kHz
+  const post = (q: string, body: Uint8Array<ArrayBuffer>, profile?: string) => fetch(`${base}/api/studio/songs?${q}`, {
+    method: "POST", body, headers: { "content-type": "application/octet-stream", ...(profile ? { "x-platebunken-profile": profile } : {}) },
+  });
+  const meta = encodeURIComponent(JSON.stringify({ cover: "/c.jpg", effect: "robot" }));
+  const r = await post(`kind=syng&rate=24000&meta=${meta}`, pcm);
+  assert.equal(r.status, 200);
+  const { song } = await r.json() as { song: { id: string; meta: unknown } };
+  assert.deepEqual(song.meta, { cover: "/c.jpg", effect: "robot" });
+  assert.equal((await post("kind=voice&rate=24000&meta=%7B%22bpm%22%3A100%7D", pcm)).status, 200);
+  assert.deepEqual((await call("/api/studio/songs?kind=syng")).json.songs.map((x: { id: string }) => x.id), [song.id]);
+  assert.equal((await call("/api/studio/songs?kind=voice")).json.songs.length, 1);
+  const before = (await call("/api/studio/songs?kind=syng")).json.songs.length;
+  assert.equal((await call("/api/studio/songs")).status, 400, "a kind is needed");
+  const back = await fetch(`${base}/api/studio/songs/${song.id}.pcm`);
+  assert.equal(back.headers.get("x-rate"), "24000");
+  assert.equal((await back.arrayBuffer()).byteLength, pcm.length);
+  // A bad kind, rate, meta, or too little or too much audio: refused.
+  assert.equal((await post("kind=rap&rate=24000", pcm)).status, 400);
+  assert.equal((await post("kind=syng&rate=7", pcm)).status, 400);
+  assert.equal((await post("kind=syng&rate=24000&meta=%5B%5D", pcm)).status, 400);
+  assert.equal((await post("kind=syng&rate=24000", new Uint8Array(100))).status, 400);
+  // Past the cap the upload is cut off (http.ts rawBody): refused either way, nothing kept.
+  assert.notEqual(await post("kind=syng&rate=24000", new Uint8Array(1_700_000)).then((x) => x.status, () => "cut off"), 200);
+  assert.equal((await call("/api/studio/songs?kind=syng")).json.songs.length, before, "nothing refused was kept");
+  // Hers they are not; the parent sees them and clears them.
+  assert.equal((await post("kind=syng&rate=24000", pcm, SIS)).status, 404);
+  assert.equal((await call("/api/studio/songs?kind=syng", { profile: SIS })).status, 404);
+  assert.equal((await fetch(`${base}/api/studio/songs/${song.id}.pcm`, { headers: { "x-platebunken-profile": SIS } })).status, 404);
+  const counts = (await call("/api/studio/admin")).json;
+  assert.equal(counts.songs, 1);
+  assert.equal(counts.voices, 1);
+  const cleared = (await call("/api/studio/admin", { method: "DELETE" })).json.cleared;
+  assert.equal(cleared.songs, 1);
+  assert.equal(cleared.voices, 1);
+  assert.deepEqual((await call("/api/studio/songs?kind=syng")).json.songs, []);
+});
+
+test("the studio remembers his band and kits by name: a small JSON object, two names only, his alone", async (t) => {
+  const { call, base } = await serve(t);
+  const put = (key: string, body: string, method = "PUT", profile?: string) => fetch(`${base}/api/studio/state?key=${key}`, {
+    method, body, headers: { "content-type": "application/json", ...(profile ? { "x-platebunken-profile": profile } : {}) },
+  });
+  assert.deepEqual((await call("/api/studio/state?key=band")).json, { key: "band", value: null });
+  assert.equal((await put("band", JSON.stringify({ v: 1, style: "punk" }))).status, 200);
+  assert.equal((await put("kits", JSON.stringify({ banks: ["808", null, "piano"] }), "POST")).status, 200, "POST too, for a page closing");
+  assert.deepEqual((await call("/api/studio/state?key=band")).json.value, { v: 1, style: "punk" });
+  assert.deepEqual((await call("/api/studio/state?key=kits")).json.value, { banks: ["808", null, "piano"] });
+  // Only his two names; only an object; not too big; not hers.
+  assert.equal((await put("name-letters", "{}")).status, 400);
+  assert.equal((await call("/api/studio/state?key=name-letters")).status, 400);
+  assert.equal((await put("band", "not json")).status, 400);
+  assert.equal((await put("band", "[1,2]")).status, 400);
+  assert.notEqual(await put("band", JSON.stringify({ x: "y".repeat(40_000) })).then((x) => x.status, () => "cut off"), 200, "too big");
+  assert.deepEqual((await call("/api/studio/state?key=band")).json.value, { v: 1, style: "punk" }, "and the band is as it was");
+  assert.equal((await put("band", "{}", "PUT", SIS)).status, 404);
+  assert.equal((await call("/api/studio/state?key=band", { profile: SIS })).status, 404);
+  assert.equal((await call("/api/studio/admin")).json.band, true);
+  assert.equal((await call("/api/studio/admin", { method: "DELETE" })).json.cleared.state, 2);
+  assert.equal((await call("/api/studio/state?key=band")).json.value, null);
+});
+
 test("the studio's routes are his: her kiosk gets 404 for every one, and the parent's stay the parent's", async (t) => {
   const { call } = await serve(t);
   for (const [path, body] of [
@@ -474,7 +538,7 @@ test("a track is saved and listed; the parent sees counts and clears it", async 
   assert.equal((await call("/api/studio/tracks")).json.tracks.length, 1);
   assert.deepEqual((await call(`/api/studio/tracks/${id}`)).json.track.events, events);
   assert.equal((await call("/api/studio/tracks", { body: { bpm: 100, lengthS: 2, events: [] } })).status, 400, "an empty track is nothing");
-  assert.deepEqual((await call("/api/studio/admin")).json, { chop: false, tracks: 1, clips: 0 });
+  assert.deepEqual((await call("/api/studio/admin")).json, { chop: false, tracks: 1, clips: 0, songs: 0, voices: 0, band: false });
   assert.equal((await call("/api/studio/admin", { method: "DELETE" })).status, 200);
   assert.equal((await call("/api/studio/tracks")).json.tracks.length, 0);
 });

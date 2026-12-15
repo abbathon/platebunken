@@ -937,7 +937,7 @@ const ADMIN_HTML = `<!doctype html>
         </div>
         <div id="kset-made" hidden>
           <p class="kset-fact" id="kset-made-fact"></p>
-          <button class="btn" type="button" id="kset-made-clear">Slett klippet, låtene og bitene hans</button>
+          <button class="btn" type="button" id="kset-made-clear">Slett alt han har laget i studioet</button>
         </div>
       </div>
       <p class="kset-fact" id="kset-volume"></p>
@@ -3094,7 +3094,8 @@ const ADMIN_HTML = `<!doctype html>
     gearFetch();
   });
 
-  // What the studio keeps (plan §9): his chop of a record and his own tracks. Shown as a fact,
+  // What the studio keeps (plan §9): his chop of a record, his own tracks and clips, his Syng med
+  // songs, his band and its voice takes. Shown as a fact,
   // with the one way to clear it; the clear asks for a second tap, never a dialog.
   var madeArmed = null;
   function paintMade(on) {
@@ -3107,19 +3108,22 @@ const ADMIN_HTML = `<!doctype html>
       f.textContent = (c.chop ? "Han har klippet en plate til pad-bank 2" : "Ingen klipp ennå") + ", " +
         (c.tracks === 1 ? "én egen låt" : c.tracks + " egne låter") + " og " +
         (clips === 1 ? "én bit han ville høre igjen" : clips + " biter han ville høre igjen") +
-        " (platens egen lyd, noen sekunder hver, høyst 12). Lagret på serveren, aldri delt.";
-      $("kset-made-clear").hidden = !c.chop && !c.tracks && !clips;
+        " (platens egen lyd, noen sekunder hver, høyst 12). " +
+        "Syng med: " + (c.songs === 1 ? "én sang" : (c.songs || 0) + " sanger") + " (høyst 6, inntil 30 sekunder hver). " +
+        "Bandet: " + (c.band ? "bandet hans er lagret" : "ikke noe band lagret") + ", " +
+        (c.voices === 1 ? "ett stemmeopptak" : (c.voices || 0) + " stemmeopptak") + ". Lagret på serveren, aldri delt.";
+      $("kset-made-clear").hidden = !c.chop && !c.tracks && !clips && !c.songs && !c.voices && !c.band;
     }, function () { box.hidden = true; });
   }
   $("kset-made-clear").addEventListener("click", function () {
     var b = $("kset-made-clear");
     if (!madeArmed) {
       b.textContent = "Trykk igjen for å slette";
-      madeArmed = setTimeout(function () { madeArmed = null; b.textContent = "Slett klippet, låtene og bitene hans"; }, 4000);
+      madeArmed = setTimeout(function () { madeArmed = null; b.textContent = "Slett alt han har laget i studioet"; }, 4000);
       return;
     }
     clearTimeout(madeArmed); madeArmed = null;
-    b.textContent = "Slett klippet, låtene og bitene hans";
+    b.textContent = "Slett alt han har laget i studioet";
     fetch(ksetPath("/api/studio/admin"), { method: "DELETE" }).then(function (r) {
       kset.status.textContent = r.ok ? "Slettet. Bank 2 har dyrelydene igjen når siden lastes på nytt." : sayError("Ikke slettet. ", "HTTP " + r.status);
       paintMade(true);

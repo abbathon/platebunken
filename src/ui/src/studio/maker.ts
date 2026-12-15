@@ -57,6 +57,8 @@ export interface MakerView {
 type ToneModule = typeof import("tone");
 
 export interface Maker {
+  /** Settles once his chop (if any) is on bank 2 and his tracks are listed: the kits on the banks are as they start. */
+  readonly ready: Promise<void>;
   view(): MakerView;
   /** Something changed that the screen should draw. */
   onChange(fn: () => void): () => void;
@@ -245,7 +247,7 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
     } catch { /* no server: no shelf */ }
   }
 
-  void (async () => {
+  const ready = (async () => {
     try {
       const r = await fetch("/api/studio/chop");
       const meta = r.ok ? ((await r.json()) as { chop: { id: string; rate: number; slices: Slice[] } | null }).chop : null;
@@ -317,6 +319,7 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
 
   // ── the controls ───────────────────────────────────────────────
   const api: Maker = {
+    ready,
     view: () => v,
     onChange(fn) { changeFns.add(fn); return () => changeFns.delete(fn); },
     onEcho(fn) { echoFns.add(fn); return () => echoFns.delete(fn); },
