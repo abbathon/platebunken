@@ -54,8 +54,9 @@ export function telleFrom(raw: unknown): TelleState {
 // ── letters ────────────────────────────────────────────────────────
 
 /**
- * The order letters come in. Research 21 lets his own name's letters jump the queue; the name
- * would be the parent's to type in /admin (never in the repo), and until it is, the queue is
+ * The order letters come in. Research 21 lets his own name's letters jump the queue: the parent
+ * types his name in /admin (never in the repo), the server keeps only its distinct letters, and
+ * the game asks for them (`/api/studio/name-letters`) as it starts. With none, the queue is
  * Språkløyper's order.
  */
 export function letterQueue(name = ""): string[] {
@@ -67,8 +68,14 @@ export function letterQueue(name = ""): string[] {
 export interface LetterState {
   /** The four on stage, by creature. */
   set: string[];
-  /** Where in the queue the next new letter comes from. */
+  /** Where in the queue the next letter comes from, once every letter has been on stage. */
   next: number;
+  /**
+   * Every letter that has been on stage. A new letter is the first in the queue not seen yet, so
+   * a queue that changes (his name typed in /admin after he has played) brings his name's
+   * letters next, and nothing he has had comes round again before the rest.
+   */
+  seen: string[];
   swaps: number;
   /** Times he answered a letter's first call. Three makes it "known". */
   hits: Record<string, number>;
@@ -77,14 +84,21 @@ export interface LetterState {
 }
 
 export function letters0(queue: readonly string[] = ORDER): LetterState {
-  return { set: queue.slice(0, 4), next: 4, swaps: 0, hits: {}, calls: [] };
+  return { set: queue.slice(0, 4), next: 4, swaps: 0, hits: {}, calls: [], seen: queue.slice(0, 4) };
 }
 
-/** A round is done: the creature that has had its letter longest gets the next one in the queue. */
+/**
+ * A round is done: the creature that has had its letter longest gets the next one: the first
+ * in the queue he has not had yet, and when he has had them all, round the queue again.
+ */
 export function swapOne(s: LetterState, queue: readonly string[] = ORDER): LetterState {
+  const set = s.set.slice(), fresh = queue.find((l) => !s.seen.includes(l) && !s.set.includes(l));
+  if (fresh) {
+    set[s.swaps % 4] = fresh;
+    return { ...s, set, next: s.next + 1, swaps: s.swaps + 1, seen: [...s.seen, fresh] };
+  }
   let next = s.next, l = queue[next % queue.length];
   while (s.set.includes(l)) l = queue[++next % queue.length];
-  const set = s.set.slice();
   set[s.swaps % 4] = l;
   return { ...s, set, next: next + 1, swaps: s.swaps + 1 };
 }
@@ -114,9 +128,14 @@ export function lettersFrom(raw: unknown, queue: readonly string[] = ORDER): Let
   if (!r || set.length !== 4 || new Set(set).size !== 4 || !set.every((l) => queue.includes(l))) return letters0(queue);
   const hits: Record<string, number> = {};
   for (const [l, n] of Object.entries(r.hits ?? {})) if (queue.includes(l) && Number.isInteger(n) && n > 0) hits[l] = n;
+  const next = Number.isInteger(r.next) && (r.next as number) >= 0 ? (r.next as number) : 4;
+  // Kept before `seen` existed: the queue was Språkløyper's then, so what he had is its first `next`.
+  const had = Array.isArray(r.seen) ? r.seen.filter((l): l is string => typeof l === "string") : ORDER.slice(0, next);
+  const seen = [...new Set([...had, ...set, ...Object.keys(hits)])].filter((l) => queue.includes(l));
   return {
     set: set.slice(),
-    next: Number.isInteger(r.next) && (r.next as number) >= 0 ? (r.next as number) : 4,
+    seen,
+    next,
     swaps: Number.isInteger(r.swaps) && (r.swaps as number) >= 0 ? (r.swaps as number) : 0,
     hits,
     calls: Array.isArray(r.calls) ? r.calls.filter((x): x is boolean => typeof x === "boolean").slice(-8) : [],

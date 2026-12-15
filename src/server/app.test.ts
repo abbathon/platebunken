@@ -566,6 +566,68 @@ test("the learning games' words: no voice on the server is a 404, and the page c
   assert.equal((await call("/api/studio/word?text=ess")).status, 404);
 });
 
+test("Bokstavbandet's letter sounds: the parent records them, his kiosk plays them, only with the game on", async (t) => {
+  const { call, base } = await serve(t);
+  const S = "/api/studio/admin/letters/S", AE = `/api/studio/admin/letters/${encodeURIComponent("Æ")}`;
+  const put = (path: string, bytes: number[], type = "audio/webm;codecs=opus", pin: string | null = PIN) => fetch(base + path, {
+    method: "PUT", body: new Uint8Array(bytes), headers: { "content-type": type, ...(pin ? { "x-platebunken-pin": pin } : {}) },
+  });
+  assert.equal((await put(S, [1, 2, 3], "audio/webm", null)).status, 401, "the parent's, behind the login");
+  assert.equal((await put(S, [1, 2, 3])).status, 200);
+  assert.equal((await put(AE, [4, 5], "audio/ogg")).status, 200, "Æ, Ø and Å too");
+  assert.equal((await put("/api/studio/admin/letters/s", [1])).status, 400, "one of the 29, as capitals");
+  assert.equal((await put("/api/studio/admin/letters/%C3%9C", [1])).status, 400, "Ü is not a Norwegian letter");
+  assert.equal((await put(S, [1], "video/webm")).status, 400, "audio only");
+  assert.equal((await put(S, [])).status, 400, "something recorded");
+  // Too long is refused before it is read; the server may close the socket on the rest of it.
+  const big = await put(S, Array(200 * 1024 + 1).fill(0)).then((r) => r.status, () => "closed");
+  assert.ok(big === 413 || big === "closed", "short: a letter, not a song");
+  const list = (await call("/api/studio/admin/letters")).json;
+  assert.deepEqual(list.letters.map((l: { letter: string }) => l.letter), ["S", "Æ"]);
+  assert.deepEqual(list.nameLetters, []);
+  const heard = await fetch(base + S, { headers: { "x-platebunken-pin": PIN } });
+  assert.equal(heard.headers.get("content-type"), "audio/webm;codecs=opus", "the parent hears the saved one");
+  assert.deepEqual([...new Uint8Array(await heard.arrayBuffer())], [1, 2, 3]);
+
+  // His kiosk: nothing until the studio and the game are on.
+  assert.equal((await call("/api/studio/letters")).status, 404);
+  assert.equal((await call("/api/studio/letter/S")).status, 404);
+  await call("/api/settings", { method: "PUT", body: { studioEnabled: true, studioGames: ["telle"] } });
+  assert.equal((await call("/api/studio/letters")).status, 404, "Telletromma alone needs no letters");
+  await call("/api/settings", { method: "PUT", body: { studioGames: ["bokstav"] } });
+  assert.deepEqual((await call("/api/studio/letters")).json.letters.map((l: { letter: string }) => l.letter), ["S", "Æ"]);
+  const r = await fetch(`${base}/api/studio/letter/${encodeURIComponent("Æ")}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-type"), "audio/ogg");
+  assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [4, 5]);
+  assert.equal((await call("/api/studio/letter/B")).status, 404, "no recording yet");
+  assert.equal((await call("/api/studio/letter/%E0%A4%A")).status, 404, "nonsense is not a letter");
+  assert.equal((await call("/api/studio/letters", { profile: SIS })).status, 404, "only on his kiosk");
+  assert.equal((await call("/api/studio/letter/S", { profile: SIS })).status, 404);
+
+  // The parent's clear of his things leaves the letters; a delete is one letter.
+  await call("/api/studio/admin", { method: "DELETE" });
+  assert.equal((await call("/api/studio/letters")).json.letters.length, 2);
+  assert.deepEqual((await call(S, { method: "DELETE" })).json, { ok: true, deleted: true });
+  assert.equal((await call("/api/studio/letter/S")).status, 404);
+  assert.deepEqual((await call("/api/studio/letters")).json.letters.map((l: { letter: string }) => l.letter), ["Æ"]);
+});
+
+test("his name's letters: the parent types the name, only its letters are kept, his kiosk gets them first", async (t) => {
+  const { call } = await serve(t);
+  const name = (n: unknown) => call("/api/studio/admin/name-letters", { method: "PUT", body: { name: n } });
+  assert.equal((await name(42)).status, 400);
+  assert.deepEqual((await name("abc cab")).json, { ok: true, letters: ["A", "B", "C"] });
+  assert.deepEqual((await call("/api/studio/admin/letters")).json.nameLetters, ["A", "B", "C"]);
+  assert.equal((await call("/api/studio/name-letters")).status, 404, "the game is off");
+  await call("/api/settings", { method: "PUT", body: { studioEnabled: true, studioGames: ["bokstav"] } });
+  assert.deepEqual((await call("/api/studio/name-letters")).json, { letters: ["A", "B", "C"] });
+  assert.equal((await call("/api/studio/name-letters", { profile: SIS })).status, 404);
+  assert.deepEqual((await name("")).json.letters, []);
+  assert.deepEqual((await call("/api/studio/name-letters")).json, { letters: [] });
+  assert.equal((await call("/api/studio/admin/name-letters", { method: "PUT", body: { name: "abc" }, pin: null })).status, 401);
+});
+
 test("the light and premiere do nothing unless premiere is on", async (t) => {
   const { call } = await serve(t);
   await call("/api/settings", { method: "PUT", body: { studioEnabled: true, studioLight: "light.room_1", studioGames: [] } });

@@ -10,7 +10,9 @@ import { ensureProfile } from "./crate.ts";
 import {
   CLIPS_KEPT, clipAudio, clips, saveClip, TRACKS_KEPT, chopAudio, chopById, clearStudio, currentChop, deleteTrack, saveChop, saveTrack, studioCounts, track, tracks,
   validEvents, validSlices,
+  LETTER_MAX_BYTES, STUDIO_LETTERS, deleteLetter, letterAudio, letterSounds, lettersOfName, nameLetters, saveLetter, setNameLetters,
 } from "./studio.ts";
+import { LETTER_NAMES } from "../ui/src/studio/games/learn/words.ts";
 
 const HIM = "child_a", OTHER = "child_b";
 function store() {
@@ -109,4 +111,68 @@ test("his newest clips are kept, newest first, each with its own audio, and only
   assert.equal(clipAudio(db, HIM, list[0].id)?.rate, 44100 + CLIPS_KEPT + 2);
   assert.equal(clipAudio(db, OTHER, list[0].id), null, "not hers to read");
   assert.equal(clips(db, OTHER).length, 1);
+});
+
+/* ── Bokstavbandet: the letter sounds and his name's letters ───────────── */
+
+test("the 29 letters are the game's own", () => {
+  assert.deepEqual([...STUDIO_LETTERS].sort(), Object.keys(LETTER_NAMES).sort());
+});
+
+test("a letter's sound is kept with its type, replaced by a new one, listed in the alphabet's order, and only his", async () => {
+  const db = store();
+  saveLetter(db, HIM, "S", "audio/webm;codecs=opus", pcm(100));
+  saveLetter(db, HIM, "Æ", "audio/ogg", pcm(50));
+  saveLetter(db, HIM, "A", "audio/mp4", pcm(60));
+  assert.deepEqual(letterSounds(db, HIM).map((l) => l.letter), ["A", "S", "Æ"]);
+  const first = letterAudio(db, HIM, "S")!;
+  assert.equal(first.type, "audio/webm;codecs=opus");
+  assert.equal(first.audio.length, 100);
+  await later();
+  saveLetter(db, HIM, "S", "audio/ogg", pcm(30));
+  const again = letterAudio(db, HIM, "S")!;
+  assert.equal(again.type, "audio/ogg");
+  assert.equal(again.audio.length, 30);
+  assert.notEqual(again.madeAt, first.madeAt, "a new recording, a new time (the page fetches it afresh)");
+  assert.equal(letterSounds(db, HIM).length, 3, "one per letter");
+  assert.equal(letterAudio(db, OTHER, "S"), null);
+  assert.deepEqual(letterSounds(db, OTHER), []);
+  assert.ok(deleteLetter(db, HIM, "S"));
+  assert.equal(deleteLetter(db, HIM, "S"), false);
+  assert.deepEqual(letterSounds(db, HIM).map((l) => l.letter), ["A", "Æ"]);
+});
+
+test("a letter's sound is checked: one of the 29, audio, and short", () => {
+  const db = store();
+  assert.throws(() => saveLetter(db, HIM, "s", "audio/ogg", pcm()), /letter/);
+  assert.throws(() => saveLetter(db, HIM, "SS", "audio/ogg", pcm()), /letter/);
+  assert.throws(() => saveLetter(db, HIM, "Ü", "audio/ogg", pcm()), /letter/);
+  assert.throws(() => saveLetter(db, HIM, "S", "video/webm", pcm()), /audio/);
+  assert.throws(() => saveLetter(db, HIM, "S", "audio/ogg\r\nx: y", pcm()), /audio/);
+  assert.throws(() => saveLetter(db, HIM, "S", "audio/ogg", pcm(0)), /size/);
+  assert.throws(() => saveLetter(db, HIM, "S", "audio/ogg", pcm(LETTER_MAX_BYTES + 1)), /size/);
+  assert.deepEqual(letterSounds(db, HIM), []);
+});
+
+test("the parent's clear leaves the letter sounds and his name's letters (they have their own section)", () => {
+  const db = store();
+  saveLetter(db, HIM, "S", "audio/ogg", pcm());
+  setNameLetters(db, HIM, "Abc");
+  clearStudio(db, HIM);
+  assert.equal(letterSounds(db, HIM).length, 1);
+  assert.deepEqual(nameLetters(db, HIM), ["A", "B", "C"]);
+});
+
+test("his name: only its distinct letters are kept, uppercased, in its order; an empty name forgets them", () => {
+  assert.deepEqual(lettersOfName("abba-øya 2"), ["A", "B", "Ø", "Y"]);
+  assert.deepEqual(lettersOfName("Éxü"), ["X"], "letters outside the 29 are left out");
+  const db = store();
+  assert.deepEqual(nameLetters(db, HIM), []);
+  assert.deepEqual(setNameLetters(db, HIM, "abc cab"), ["A", "B", "C"]);
+  assert.deepEqual(nameLetters(db, HIM), ["A", "B", "C"]);
+  assert.deepEqual(nameLetters(db, OTHER), []);
+  const row = db.prepare("SELECT value FROM studio_state WHERE profile_id = ?").get(HIM) as { value: string };
+  assert.equal(row.value, JSON.stringify(["A", "B", "C"]), "the letters, never the name");
+  assert.deepEqual(setNameLetters(db, HIM, "  "), []);
+  assert.deepEqual(nameLetters(db, HIM), []);
 });
