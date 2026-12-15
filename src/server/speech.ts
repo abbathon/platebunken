@@ -126,6 +126,35 @@ export function createSpeech(
   const socket = opts.socket ?? ((url: string) => new WebSocket(url) as unknown as SocketLike);
   const now = opts.now ?? Date.now;
   let voicesCache: { at: number; list: ListedVoice[] } | null = null;
+
+  /** Piper's audio for a message: HA's link to it, and the audio fetched from there and checked. */
+  async function make(message: string, voice?: SpeechVoice | null): Promise<{ url: string; type: string; bytes: Uint8Array } | null> {
+    if (!cfg || !message.trim()) return null;
+    const v = voice ?? { voice: cfg.voice, speaker: cfg.speaker };
+    try {
+      const r = await fetch(`${cfg.url}/api/tts_get_url`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          engine_id: "tts.piper", message, cache: true,
+          options: v.speaker === null ? { voice: v.voice } : { voice: v.voice, speaker: String(v.speaker) },
+        }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!r.ok) { log(`HA answered ${r.status} for tts_get_url`); return null; }
+      const url = String(((await r.json()) as { url?: unknown }).url ?? "");
+      if (!/^https?:\/\//.test(url)) { log("HA gave no audio link"); return null; }
+      const a = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const type = a.headers.get("content-type") ?? "";
+      const bytes = await a.arrayBuffer().catch(() => null);
+      if (!a.ok || !type.startsWith("audio/") || !bytes) { log(`the audio is not there (${a.status} ${type || "no type"}); is the voice on the Piper server?`); return null; }
+      return { url, type, bytes: new Uint8Array(bytes) };
+    } catch (e) {
+      log((e as Error).message);
+      return null;
+    }
+  }
+
   return {
     configured: cfg !== null,
     /** The standard voice, from `.env`; null when speech is off. */
@@ -148,30 +177,15 @@ export function createSpeech(
      * profile's own choice; without one it is the standard voice.
      */
     async audioUrl(message: string, voice?: SpeechVoice | null): Promise<string | null> {
-      if (!cfg || !message.trim()) return null;
-      const v = voice ?? { voice: cfg.voice, speaker: cfg.speaker };
-      try {
-        const r = await fetch(`${cfg.url}/api/tts_get_url`, {
-          method: "POST",
-          headers: { authorization: `Bearer ${cfg.token}`, "content-type": "application/json" },
-          body: JSON.stringify({
-            engine_id: "tts.piper", message, cache: true,
-            options: v.speaker === null ? { voice: v.voice } : { voice: v.voice, speaker: String(v.speaker) },
-          }),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-        });
-        if (!r.ok) { log(`HA answered ${r.status} for tts_get_url`); return null; }
-        const url = String(((await r.json()) as { url?: unknown }).url ?? "");
-        if (!/^https?:\/\//.test(url)) { log("HA gave no audio link"); return null; }
-        const a = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-        const type = a.headers.get("content-type") ?? "";
-        await a.arrayBuffer().catch(() => null);
-        if (!a.ok || !type.startsWith("audio/")) { log(`the audio is not there (${a.status} ${type || "no type"}); is the voice on the Piper server?`); return null; }
-        return url;
-      } catch (e) {
-        log((e as Error).message);
-        return null;
-      }
+      return (await make(message, voice))?.url ?? null;
+    },
+    /**
+     * The audio itself, for a page to play through its own sound (the learning games' words,
+     * app.ts `/api/studio/word`); null on any doubt.
+     */
+    async audio(message: string, voice?: SpeechVoice | null): Promise<{ type: string; bytes: Uint8Array } | null> {
+      const a = await make(message, voice);
+      return a ? { type: a.type, bytes: a.bytes } : null;
     },
   };
 }

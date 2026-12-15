@@ -60,9 +60,9 @@ function fixture() {
   return db;
 }
 
-async function serve(t: { after: (fn: () => void) => void }) {
+async function serve(t: { after: (fn: () => void) => void }, deps: Record<string, unknown> = {}) {
   const db = fixture();
-  const server: Server = createServer(createApp(db));
+  const server: Server = createServer(createApp(db, deps as never));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -517,6 +517,44 @@ test("the games are the parent's: only known games are stored, a light must be a
   assert.equal(r.json.studioLight, null);
   assert.equal((await call("/api/settings", { method: "PUT", body: { studioLight: "light.room_1" } })).json.studioLight, "light.room_1");
   assert.deepEqual((await call("/api/settings")).json.studioHa, { light: false, voice: false }, "no HA in this test");
+});
+
+test("the learning games and Bokstavbandet's call are switches of their own, in the shelf's order", async (t) => {
+  const { call } = await serve(t);
+  const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["premiere", "bokstavrop", "telle", "bokstav", "kjempe"] } });
+  assert.deepEqual(r.json.studioGames, ["kjempe", "telle", "bokstav", "bokstavrop", "premiere"]);
+});
+
+test("the learning games' words: Piper's audio for the listed words only, made once, and only with a game on", async (t) => {
+  const asked: string[] = [];
+  const speech = {
+    configured: true, standard: { voice: "no_NO-talesyntese-medium", speaker: null },
+    audioUrl: async () => null,
+    audio: async (text: string) => { asked.push(text); return text === "ti" ? null : { type: "audio/mpeg", bytes: new Uint8Array([1, 2, 3, 4]) }; },
+  };
+  const { call, base } = await serve(t, { speech });
+  const word = (w: string) => `/api/studio/word?text=${encodeURIComponent(w)}`;
+  assert.equal((await call(word("tre"))).status, 404, "the studio is off");
+  await call("/api/settings", { method: "PUT", body: { studioEnabled: true, studioGames: ["kjempe"] } });
+  assert.equal((await call(word("tre"))).status, 404, "neither learning game is on");
+  await call("/api/settings", { method: "PUT", body: { studioGames: ["telle"] } });
+  const r = await fetch(base + word("tre"));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get("content-type"), "audio/mpeg");
+  assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], [1, 2, 3, 4]);
+  assert.equal((await call(word("tre"))).status, 200);
+  assert.equal((await call(word("Sammen ble det tre slag."))).status, 200, "the praise too");
+  assert.equal((await call(word("ess"))).status, 200, "and the letter names");
+  assert.deepEqual(asked, ["tre", "Sammen ble det tre slag.", "ess"], "each word made once");
+  assert.equal((await call(word("Hei, alle sammen"))).status, 400, "nothing else: Piper is not an open mouth");
+  assert.equal((await call(word("ti"))).status, 502, "HA failed this time");
+  assert.equal((await call(word("tre"), { profile: SIS })).status, 404, "only on his kiosk, not his sister's");
+});
+
+test("the learning games' words: no voice on the server is a 404, and the page counts in chimes", async (t) => {
+  const { call } = await serve(t);
+  await call("/api/settings", { method: "PUT", body: { studioEnabled: true, studioGames: ["bokstav"] } });
+  assert.equal((await call("/api/studio/word?text=ess")).status, 404);
 });
 
 test("the light and premiere do nothing unless premiere is on", async (t) => {

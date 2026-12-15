@@ -18,7 +18,7 @@ import { GRACE_MS, albumOf, blocksFor, clampCursor as clampTo, nextRow, playInte
 import { createPress } from "./press";
 import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
-  activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setPremiere,
+  activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setGameSwitches, setPremiere,
   nextStudioKit, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
@@ -1748,6 +1748,7 @@ onStudioEcho((ev) => {
 function paintGames(): void {
   const enabled = state.settings.studioGames ?? [];
   setPremiere(enabled.includes("premiere"));
+  setGameSwitches(enabled);
   studioScreen?.games(availableGames(enabled).map((g) => ({ id: g.id, label: g.label, icon: g.icon })), activeGame());
 }
 onStudioGames(paintGames);
