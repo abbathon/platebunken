@@ -22,7 +22,7 @@ import { loadSamples } from "./samples.ts";
 import { cycleKit } from "./voices.ts";
 import type { PadKit } from "./synth.ts";
 import { createMaker, type Maker } from "./maker.ts";
-import { GAMES, startTakeover, type Devices, type GameDef, type GameId, type Running } from "./games/games.ts";
+import { GAMES, type Devices, type GameDef, type GameId, type Running } from "./games/games.ts";
 import type { DeckRecord } from "./games/deck.ts";
 
 let engine: StudioEngine | null = null;
@@ -220,7 +220,7 @@ export function startGame(id: GameId, record: DeckRecord, from?: DOMRect | null)
     if (game === mine) { game = null; gamesChanged(); }
     listening.stop();
   };
-  void startTakeover(def, {
+  void def.start({
     ctx: e.ctx, out: e.gameIn, record, hold: recordHold, mic: gameMic, duet: false, ended,
   }, from, () => game !== mine).then((run) => {
     if (!run) return;
