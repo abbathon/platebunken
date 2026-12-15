@@ -519,6 +519,15 @@ test("the games are the parent's: only known games are stored, a light must be a
   assert.deepEqual((await call("/api/settings")).json.studioHa, { light: false, voice: false }, "no HA in this test");
 });
 
+test("Syng med is the parent's too: off until switched on, stored in its place, and it listens", async (t) => {
+  const { call } = await serve(t);
+  assert.deepEqual((await call("/api/settings")).json.studioGames, [], "off by default, as every game");
+  const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["premiere", "syng", "remiks"] } });
+  assert.deepEqual(r.json.studioGames, ["remiks", "syng", "premiere"]);
+  const { STUDIO_MIC_GAMES } = await import("./settings.ts");
+  assert.ok(STUDIO_MIC_GAMES.includes("syng"), "while he sings, the record on the speaker waits");
+});
+
 test("the light and premiere do nothing unless premiere is on", async (t) => {
   const { call } = await serve(t);
   await call("/api/settings", { method: "PUT", body: { studioEnabled: true, studioLight: "light.room_1", studioGames: [] } });
