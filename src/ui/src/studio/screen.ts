@@ -343,7 +343,11 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   // In a column as tall as the banks', so the key sits level with the first bank's.
   const kitCol = h("div", "kitcol");
   kitCol.append(kitKey);
-  padsM.append(banks, gridEl, box, kitCol, shelf);
+  // The pads and the box share one well as wide as the box, so opening the box, or the key
+  // turning up when a second kit loads, moves nothing else on the screen.
+  const padWell = h("div", "padwell");
+  padWell.append(gridEl, box);
+  padsM.append(banks, padWell, kitCol, shelf);
 
   // The keyboard: it mirrors the Yamaha, and it plays by touch too (the parent's rule: nothing on
   // the face may look playable and not be). A key held down sounds until the finger lifts or
@@ -444,6 +448,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   /** The box and the key that opens it: the sleeves loaded, and which bank each is on now. */
   function paintBox(): void {
     // Nothing to choose between until two kits have loaded: until then there is no key.
+    // Its place stays kept (visibility, not display: see .kitcol), so nothing moves when it comes.
     kitKey.hidden = kitsLoaded.length < 2;
     if (kitKey.hidden) boxOpen = false;
     box.hidden = !boxOpen;
