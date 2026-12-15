@@ -24,6 +24,7 @@ import type { PadKit } from "./synth.ts";
 import { createMaker, type Maker } from "./maker.ts";
 import { GAMES, warmGames, type Devices, type GameDef, type GameId, type Running } from "./games/games.ts";
 import type { DeckRecord } from "./games/deck.ts";
+import { loadState, stateSaver } from "./keep.ts";
 
 let engine: StudioEngine | null = null;
 /** The JP-1's ‹: "again!" (maker.ts). The album playing names the clip's cover on his shelf. */
@@ -33,6 +34,43 @@ export function studioAgain(albumUri: string | null): Promise<boolean> {
 
 /** Each bank's loaded kits by slot (samples.ts KITS), for › to step through. */
 let kitSlots: PadKit[][] = [[], [], []];
+
+/*
+ * The kit on each bank is remembered between visits (store key 'kits': `{ v: 1, banks: [name, name,
+ * name] }`), saved a moment after he changes one. Opened again, each bank gets its kit back as
+ * soon as that kit has loaded, unless he has changed that bank first. Restoring stops once every
+ * kit has loaded and his chop is on bank 2 (Maker.ready): from then on only he changes a bank.
+ * His chop is "chop" by name: it is put back only if he still has one (it is on bank 2 by itself
+ * then); a chop that is gone leaves the bank's own first kit.
+ */
+const kitSaver = stateSaver("kits", 1000);
+/** The saved kit per bank still to put back; null: nothing (more) to restore on that bank. */
+let wantKits: [string | null, string | null, string | null] = [null, null, null];
+
+/** The page going takes a waiting save with it. */
+const flushKits = () => kitSaver.flush();
+
+/** Put back what can be put back now. */
+function restoreKits(e: StudioEngine): void {
+  let changed = false;
+  for (const bank of [0, 1, 2] as Bank[]) {
+    const name = wantKits[bank];
+    if (!name || e.kit(bank).name === name) continue;
+    // His chop is bank 2's, and only while he has one; never a kit of that name from anywhere else.
+    const kit = name === "chop" ? (bank === 1 ? e.chopKit : null) : kitSlots.flat().find((k) => k?.name === name);
+    if (!kit) continue;
+    e.selectKit(bank, kit);
+    changed = true;
+  }
+  if (changed) kitsChanged();
+}
+
+/** He changed a bank's kit: it is his choice now, and kept. */
+function kitPicked(e: StudioEngine, bank: Bank): void {
+  wantKits[bank] = null;
+  // A bank still waiting for its kit to load keeps the kit it is waiting for.
+  kitSaver.save({ v: 1, banks: ([0, 1, 2] as Bank[]).map((b) => wantKits[b] ?? e.kit(b).name) });
+}
 
 /** A bank's loaded kits in the order › steps through them, his chop first on bank 2 while there is one. */
 function kitOptions(e: StudioEngine, bank: Bank): PadKit[] {
@@ -51,6 +89,7 @@ export function nextStudioKit(bank: Bank): { at: number; of: number } | null {
   const next = cycleKit(options, engine.kit(bank));
   if (!next || options.length < 2) return null;
   engine.selectKit(bank, next.kit);
+  kitPicked(engine, bank);
   kitsChanged();
   return { at: next.at, of: options.length };
 }
@@ -92,6 +131,7 @@ export function putStudioKit(bank: Bank, name: string): { at: number; of: number
   const kit = kitSlots.flat().find((k) => k?.name === name);
   if (!e || !kit) return null;
   e.selectKit(bank, kit);
+  kitPicked(e, bank);
   const t = e.ctx.currentTime + 0.03;
   for (let k = 0; k < 4; k++) {
     e.padWith(kit, k, 0.7, t + k * TASTE_GAP_S);
@@ -430,19 +470,35 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     }
     const e = engine;
     kitSlots = [[], [], []];
-    void loadSamples(e.ctx, (s) => {
+    wantKits = [null, null, null];
+    // The kits he had on the banks last time (fail-soft: none known, each bank's first).
+    const kitsKnown = loadState("kits").then((v) => {
+      const banks = (v as { banks?: unknown } | null)?.banks;
+      if (engine !== e || !Array.isArray(banks)) return;
+      wantKits = [0, 1, 2].map((b) => (typeof banks[b] === "string" && (banks[b] as string).length <= 40 ? banks[b] as string : null)) as typeof wantKits;
+      restoreKits(e);
+    });
+    const kitsLoaded = loadSamples(e.ctx, (s) => {
       if (engine !== e) return;          // turned off (or on again) while loading
       if ("piano" in s) { e.setKeys(s.piano); return; }
       kitSlots[s.bank][s.slot] = s.kit;
       if (s.slot === 0) e.setKit(s.bank, s.kit);
+      restoreKits(e);
       kitsChanged();
     });
-    void createMaker(e, { hold: (on) => (on ? againHold.start() : againHold.stop()) }).then((m) => {
+    const makerReady = createMaker(e, { hold: (on) => (on ? againHold.start() : againHold.stop()) }).then((m) => {
       if (engine !== e) { m.stop(); return; }
       maker = m;
       m.onEcho((ev) => { for (const fn of echoListeners) fn(ev); });
       for (const fn of makerFns) fn(m);
+      return m.ready;
     }).catch((err) => console.warn(`[studio] no maker: ${(err as Error).message}`));
+    // Every kit in and his chop on bank 2: the last putting back, then the banks are his alone.
+    void Promise.allSettled([kitsKnown, kitsLoaded, makerReady]).then(() => {
+      if (engine !== e) return;
+      restoreKits(e);
+      wantKits = [null, null, null];
+    });
     reporter = new ActivityReporter({ send: report, held: () => e.held });
     monitor = createMonitorClient({
       post: async (body) => {
@@ -466,8 +522,10 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     conn.start();
     setExtraSource((bands, wave) => e.readBands(bands, wave));
     addEventListener("pointerdown", wake, { capture: true, passive: true });
+    addEventListener("pagehide", flushKits);
   } else {
     removeEventListener("pointerdown", wake, { capture: true });
+    removeEventListener("pagehide", flushKits);
     setExtraSource(null);
     // Stopping the connection lets go of every held key, through `handle`, so the screen's
     // held keys are released too; the engine is still there to hear it.
@@ -489,6 +547,8 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     maker = null;
     for (const fn of makerFns) fn(null);
     reporter?.stop();
+    kitSaver.flush();
+    wantKits = [null, null, null];
     void engine?.close();
     conn = null;
     reporter = null;

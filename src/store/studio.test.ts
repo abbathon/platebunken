@@ -9,7 +9,7 @@ import { openStore } from "./db.ts";
 import { ensureProfile } from "./crate.ts";
 import {
   CLIPS_KEPT, clipAudio, clips, saveClip, TRACKS_KEPT, chopAudio, chopById, clearStudio, currentChop, deleteTrack, saveChop, saveTrack, studioCounts, track, tracks,
-  validEvents, validSlices,
+  validEvents, validSlices, SONGS_KEPT, saveSong, songs, songAudio, setStudioState, studioState, validSongMeta, validState, STATE_MAX_BYTES,
 } from "./studio.ts";
 
 const HIM = "child_a", OTHER = "child_b";
@@ -77,9 +77,17 @@ test("the parent clears everything for one child", () => {
   saveTrack(db, HIM, { chopId: a.id, bpm: 100, lengthS: 3, events: [] });
   saveChop(db, OTHER, 44100, SLICES, pcm());
   saveClip(db, HIM, { rate: 44100, bpm: null, albumUri: null }, pcm());
-  assert.deepEqual(studioCounts(db, HIM), { chop: true, tracks: 1, clips: 1 });
-  assert.deepEqual(clearStudio(db, HIM), { chops: 1, tracks: 1, clips: 1 });
-  assert.deepEqual(studioCounts(db, HIM), { chop: false, tracks: 0, clips: 0 });
+  saveSong(db, HIM, { kind: "syng", rate: 24000, meta: {} }, pcm());
+  saveSong(db, HIM, { kind: "voice", rate: 24000, meta: { bpm: 100 } }, pcm());
+  setStudioState(db, HIM, "band", { style: "pop" });
+  setStudioState(db, HIM, "kits", { banks: ["drums", null, null] });
+  // Not his work and not the studio page's: a key another part keeps for the parent stays.
+  db.prepare("INSERT INTO studio_state (profile_id, key, value, updated_at) VALUES (?, 'name-letters', '[]', '')").run(HIM);
+  assert.deepEqual(studioCounts(db, HIM), { chop: true, tracks: 1, clips: 1, songs: 1, voices: 1, band: true });
+  assert.deepEqual(clearStudio(db, HIM), { chops: 1, tracks: 1, clips: 1, songs: 1, voices: 1, state: 2 });
+  assert.deepEqual(studioCounts(db, HIM), { chop: false, tracks: 0, clips: 0, songs: 0, voices: 0, band: false });
+  assert.equal(studioState(db, HIM, "kits"), null);
+  assert.ok(db.prepare("SELECT 1 FROM studio_state WHERE profile_id = ? AND key = 'name-letters'").get(HIM));
   assert.ok(currentChop(db, OTHER));
 });
 
@@ -109,4 +117,40 @@ test("his newest clips are kept, newest first, each with its own audio, and only
   assert.equal(clipAudio(db, HIM, list[0].id)?.rate, 44100 + CLIPS_KEPT + 2);
   assert.equal(clipAudio(db, OTHER, list[0].id), null, "not hers to read");
   assert.equal(clips(db, OTHER).length, 1);
+});
+
+test("his songs: newest first, each kind kept to its own number, each with its audio, and only his", () => {
+  const db = store();
+  for (let i = 0; i < SONGS_KEPT.syng + 2; i++) saveSong(db, HIM, { kind: "syng", rate: 24000, meta: { n: i } }, pcm());
+  for (let i = 0; i < 3; i++) saveSong(db, HIM, { kind: "voice", rate: 22050, meta: { bpm: 100 + i } }, pcm(64));
+  saveSong(db, OTHER, { kind: "syng", rate: 24000, meta: {} }, pcm());
+  const sung = songs(db, HIM, "syng");
+  assert.equal(sung.length, SONGS_KEPT.syng);
+  assert.deepEqual(sung[0].meta, { n: SONGS_KEPT.syng + 1 }, "newest first");
+  const voices = songs(db, HIM, "voice");
+  assert.equal(voices.length, 3, "the voice takes are not pruned by the songs");
+  assert.equal(songAudio(db, HIM, voices[0].id)?.rate, 22050);
+  assert.equal(songAudio(db, HIM, voices[0].id)?.pcm.length, 64);
+  assert.equal(songAudio(db, OTHER, voices[0].id), null, "not hers to read");
+});
+
+test("a song's meta is a small JSON object or nothing", () => {
+  assert.deepEqual(validSongMeta(null), {});
+  assert.deepEqual(validSongMeta('{"bpm":100}'), { bpm: 100 });
+  assert.equal(validSongMeta("[1]"), null);
+  assert.equal(validSongMeta("nope"), null);
+  assert.equal(validSongMeta(JSON.stringify({ x: "y".repeat(3000) })), null);
+});
+
+test("studio state is one JSON object per key and child, replaced on each save", () => {
+  const db = store();
+  assert.equal(studioState(db, HIM, "band"), null);
+  setStudioState(db, HIM, "band", { style: "pop" });
+  setStudioState(db, HIM, "band", { style: "punk" });
+  assert.deepEqual(studioState(db, HIM, "band"), { style: "punk" });
+  assert.equal(studioState(db, OTHER, "band"), null);
+  assert.deepEqual(validState('{"a":1}'), { a: 1 });
+  assert.equal(validState("null"), null);
+  assert.equal(validState("[]"), null);
+  assert.equal(validState(JSON.stringify({ x: "y".repeat(STATE_MAX_BYTES) })), null, "too big");
 });

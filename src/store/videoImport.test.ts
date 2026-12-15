@@ -14,9 +14,9 @@ import {
 const A = "aaaaaaaaaaa", B = "bbbbbbbbbbb";
 const url = (id: string) => `https://www.youtube.com/watch?v=${id}`;
 
-test("schema v12 is the newest, and the table refuses what is not a YouTube id or a known state", () => {
+test("schema v12 is in, and the table refuses what is not a YouTube id or a known state", () => {
   const db = openStore(":memory:");
-  assert.equal(MIGRATIONS.length, 12);
+  assert.ok(MIGRATIONS.length >= 12);
   const t = new Date().toISOString();
   assert.throws(() => db.prepare(`INSERT INTO video_import (url, youtube_id, created_at, updated_at) VALUES ('x', 'short', ?, ?)`).run(t, t));
   assert.throws(() => db.prepare(`INSERT INTO video_import (url, youtube_id, state, created_at, updated_at) VALUES ('x', ?, 'done', ?, ?)`).run(A, t, t));

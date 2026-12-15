@@ -11,6 +11,10 @@
  * A **clip** is the bit of a record he asked to hear again (the JP-1's ‹): the record's own
  * audio, a few seconds of it. His newest CLIPS_KEPT are kept, for him alone.
  *
+ * A **song** is what he made in a game, with its audio: a Syng med song or a voice take in
+ * Bandet. His newest few of each are kept. His **band** and the **kit on each bank** are kept as
+ * small JSON state.
+ *
  * The parent can clear all of it (`clearStudio`, from /admin).
  */
 import type { DatabaseSync } from "node:sqlite";
@@ -196,24 +200,145 @@ export function clipAudio(db: DatabaseSync, profileId: string, id: string): { ra
   return r ? { rate: r.rate, pcm: r.pcm } : null;
 }
 
-/** Everything the studio keeps for this child. For /admin. */
-export function clearStudio(db: DatabaseSync, profileId: string): { chops: number; tracks: number; clips: number } {
+/*
+ * His songs: what he made in the studio's games, with its audio (schema v13 studio_song).
+ *
+ *   'syng'  a Syng med song: the record and his voice as he heard them, at most TAKE_MAX_S (30 s,
+ *           games/voicefx.ts). The page sends it mono s16 at about 24 kHz (games/keep.ts), so a
+ *           full one is ~1.44 MB. His newest SONGS_KEPT.syng are kept: the shelf shows six.
+ *   'voice' a voice take in Bandet: two bars of his voice alone, ≤ 12 s at the slowest tempo
+ *           (40 bpm), ~576 KB at 24 kHz. His band has four voice slots and a slot is never
+ *           emptied, so the newest SONGS_KEPT.voice cover them with room to spare.
+ *
+ * Worst case for one child: 6 × 1.44 MB + 8 × 0.58 MB ≈ 13 MB; a usual one is a few MB.
+ */
+export type SongKind = "syng" | "voice";
+export const SONG_KINDS: readonly SongKind[] = ["syng", "voice"];
+/** 30 s of mono s16 at 24 kHz is 1.44 MB; anything bigger is refused. */
+export const SONG_MAX_BYTES = 1_600_000;
+/** The page's own words about a song (cover, effect, tempo), as JSON. Small. */
+export const SONG_META_MAX = 2048;
+export const SONGS_KEPT: Record<SongKind, number> = { syng: 6, voice: 8 };
+
+export interface SongMeta { id: string; kind: SongKind; madeAt: string; rate: number; meta: Record<string, unknown> }
+
+export const isSongKind = (x: unknown): x is SongKind => x === "syng" || x === "voice";
+
+/** The page's meta for a song: a JSON object of at most SONG_META_MAX characters, or null. */
+export function validSongMeta(raw: string | null): Record<string, unknown> | null {
+  if (raw === null || raw === "") return {};
+  if (raw.length > SONG_META_MAX) return null;
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+export function saveSong(db: DatabaseSync, profileId: string,
+  s: { kind: SongKind; rate: number; meta: Record<string, unknown> }, pcm: Uint8Array): SongMeta {
+  const out: SongMeta = { id: randomUUID(), kind: s.kind, madeAt: now(), rate: s.rate, meta: s.meta };
+  db.exec("BEGIN");
+  try {
+    db.prepare("INSERT INTO studio_song (id, profile_id, kind, made_at, rate, meta, pcm) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(out.id, profileId, s.kind, out.madeAt, s.rate, JSON.stringify(s.meta), pcm);
+    db.prepare(`
+      DELETE FROM studio_song WHERE profile_id = ? AND kind = ? AND id NOT IN
+        (SELECT id FROM studio_song WHERE profile_id = ? AND kind = ? ORDER BY made_at DESC, rowid DESC LIMIT ?)
+    `).run(profileId, s.kind, profileId, s.kind, SONGS_KEPT[s.kind]);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+  return out;
+}
+
+type SongRow = { id: string; kind: SongKind; made_at: string; rate: number; meta: string };
+const songMeta = (r: SongRow): SongMeta => {
+  let meta: Record<string, unknown> = {};
+  try { meta = JSON.parse(r.meta); } catch { /* checked on the way in */ }
+  return { id: r.id, kind: r.kind, madeAt: r.made_at, rate: r.rate, meta };
+};
+
+/** His songs of one kind, newest first. */
+export function songs(db: DatabaseSync, profileId: string, kind: SongKind): SongMeta[] {
+  return (db.prepare("SELECT id, kind, made_at, rate, meta FROM studio_song WHERE profile_id = ? AND kind = ? ORDER BY made_at DESC, rowid DESC")
+    .all(profileId, kind) as SongRow[]).map(songMeta);
+}
+
+export function songAudio(db: DatabaseSync, profileId: string, id: string): { rate: number; pcm: Uint8Array } | null {
+  const r = db.prepare("SELECT rate, pcm FROM studio_song WHERE profile_id = ? AND id = ?").get(profileId, id) as { rate: number; pcm: Uint8Array } | undefined;
+  return r ? { rate: r.rate, pcm: r.pcm } : null;
+}
+
+/*
+ * Small things the studio remembers (schema v13 studio_state), as JSON by name. Only these keys
+ * are the studio page's to read and write: 'band' (Bandet: style, what plays, mutes, volumes,
+ * which voice take is in which slot) and 'kits' (the kit on each pad bank). No audio here.
+ */
+export type StateKey = "band" | "kits";
+export const STATE_KEYS: readonly StateKey[] = ["band", "kits"];
+export const STATE_MAX_BYTES = 32 * 1024;
+export const isStateKey = (x: unknown): x is StateKey => x === "band" || x === "kits";
+
+/** A state value as the page sent it: a JSON object of at most STATE_MAX_BYTES, or null. */
+export function validState(raw: string): Record<string, unknown> | null {
+  if (Buffer.byteLength(raw) > STATE_MAX_BYTES) return null;
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null;
+  } catch { return null; }
+}
+
+export function studioState(db: DatabaseSync, profileId: string, key: StateKey): unknown {
+  const r = db.prepare("SELECT value FROM studio_state WHERE profile_id = ? AND key = ?").get(profileId, key) as { value: string } | undefined;
+  if (!r) return null;
+  try { return JSON.parse(r.value); } catch { return null; }
+}
+
+export function setStudioState(db: DatabaseSync, profileId: string, key: StateKey, value: Record<string, unknown>): void {
+  db.prepare(`
+    INSERT INTO studio_state (profile_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (profile_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+  `).run(profileId, key, JSON.stringify(value), now());
+}
+
+export interface Cleared { chops: number; tracks: number; clips: number; songs: number; voices: number; state: number }
+
+/**
+ * Everything the studio keeps for this child. For /admin. The studio's own state goes too (his
+ * band, his kits); state another part of the studio keeps for the parent (the letters of his
+ * name) is not his work and stays.
+ */
+export function clearStudio(db: DatabaseSync, profileId: string): Cleared {
   db.exec("BEGIN");
   try {
     const tracksGone = Number(db.prepare("DELETE FROM studio_track WHERE profile_id = ?").run(profileId).changes);
     const chopsGone = Number(db.prepare("DELETE FROM studio_chop WHERE profile_id = ?").run(profileId).changes);
     const clipsGone = Number(db.prepare("DELETE FROM studio_clip WHERE profile_id = ?").run(profileId).changes);
+    const songsGone = Number(db.prepare("DELETE FROM studio_song WHERE profile_id = ? AND kind = 'syng'").run(profileId).changes);
+    const voicesGone = Number(db.prepare("DELETE FROM studio_song WHERE profile_id = ? AND kind = 'voice'").run(profileId).changes);
+    const stateGone = Number(db.prepare(`DELETE FROM studio_state WHERE profile_id = ? AND key IN (${STATE_KEYS.map(() => "?").join(", ")})`)
+      .run(profileId, ...STATE_KEYS).changes);
     db.exec("COMMIT");
-    return { chops: chopsGone, tracks: tracksGone, clips: clipsGone };
+    return { chops: chopsGone, tracks: tracksGone, clips: clipsGone, songs: songsGone, voices: voicesGone, state: stateGone };
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;
   }
 }
 
+export interface StudioCounts { chop: boolean; tracks: number; clips: number; songs: number; voices: number; band: boolean }
+
 /** Counts, for /admin. */
-export function studioCounts(db: DatabaseSync, profileId: string): { chop: boolean; tracks: number; clips: number } {
-  const t = db.prepare("SELECT COUNT(*) AS n FROM studio_track WHERE profile_id = ?").get(profileId) as { n: number };
-  const c = db.prepare("SELECT COUNT(*) AS n FROM studio_clip WHERE profile_id = ?").get(profileId) as { n: number };
-  return { chop: currentChop(db, profileId) !== null, tracks: Number(t.n), clips: Number(c.n) };
+export function studioCounts(db: DatabaseSync, profileId: string): StudioCounts {
+  const n = (sql: string, ...args: string[]) => Number((db.prepare(sql).get(profileId, ...args) as { n: number }).n);
+  return {
+    chop: currentChop(db, profileId) !== null,
+    tracks: n("SELECT COUNT(*) AS n FROM studio_track WHERE profile_id = ?"),
+    clips: n("SELECT COUNT(*) AS n FROM studio_clip WHERE profile_id = ?"),
+    songs: n("SELECT COUNT(*) AS n FROM studio_song WHERE profile_id = ? AND kind = ?", "syng"),
+    voices: n("SELECT COUNT(*) AS n FROM studio_song WHERE profile_id = ? AND kind = ?", "voice"),
+    band: n("SELECT COUNT(*) AS n FROM studio_state WHERE profile_id = ? AND key = ?", "band") > 0,
+  };
 }
