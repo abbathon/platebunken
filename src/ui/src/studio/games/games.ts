@@ -33,7 +33,7 @@ import { SYNG_ICON } from "./syngart.ts";
 import { startBand } from "./band/band.ts";
 import { telle } from "./learn/telle.ts";
 import { bokstav } from "./learn/bokstav.ts";
-import { WINDOWS, afterCall, afterRound, lettersFrom, showsWhere, store, swapOne, telleFrom } from "./learn/progress.ts";
+import { WINDOWS, afterCall, afterRound, letterQueue, lettersFrom, showsWhere, store, swapOne, telleFrom } from "./learn/progress.ts";
 
 export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band" | "telle" | "bokstav";
 
@@ -81,15 +81,30 @@ const startTelle: GameDef["start"] = (d, from, cancelled) => {
   }), d, from, cancelled);
 };
 
-/** Bokstavbandet: four letters at a time in Språkløyper's order; the call only with the parent's switch. */
-const startBokstav: GameDef["start"] = (d, from, cancelled) => {
-  let st = letterStore.load();
+/**
+ * His name's letters, as the parent typed the name in /admin (the server keeps only the letters).
+ * Asked as the game starts, and not waited on for long: with none, Språkløyper's order.
+ */
+async function nameLetters(): Promise<string> {
+  try {
+    const r = await fetch("/api/studio/name-letters", { signal: AbortSignal.timeout(1500) });
+    if (!r.ok) return "";
+    const v = ((await r.json()) as { letters?: unknown }).letters;
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string").join("") : "";
+  } catch { return ""; }
+}
+
+/** Bokstavbandet: four letters at a time, his name's first, then Språkløyper's order; the call only with the parent's switch. */
+const startBokstav: GameDef["start"] = async (d, from, cancelled) => {
+  const queue = letterQueue(await nameLetters());
+  if (cancelled()) return null;
+  let st = store("letters", (raw) => lettersFrom(raw, queue)).load();
   return startTakeover((w) => bokstav(w, {
     letters: () => st.set,
     call: () => d.on?.(BOKSTAV_CALL) ?? false,
     showsWhere: (l, n) => showsWhere(st, l, n),
     answered: (l, first) => { st = afterCall(st, l, first); letterStore.save(st); },
-    roundDone: () => { st = swapOne(st); letterStore.save(st); return st.set; },
+    roundDone: () => { st = swapOne(st, queue); letterStore.save(st); return st.set; },
   }), d, from, cancelled);
 };
 /** The pictures on their keys may use only a numeral or a letter, in the readers' face. */

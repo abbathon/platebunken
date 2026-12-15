@@ -11,6 +11,12 @@
  *   3. Nothing to say it with: `say` returns false and the game uses sound instead (a number is
  *      that many chimes, a counted hit is its rising note, a letter is its creature's note).
  *
+ * A letter's SOUND ("sss") is not a word: no speech voice can say it. When the parent has
+ * recorded one in /admin, `prepareLetters` fetches it (`/api/studio/letters`, `/api/studio/letter/<L>`)
+ * and it plays like a Piper clip, through the same queue, under the studio's limiter and his
+ * volume; `soundOf(letter)` is its key for `say`. A letter with no recording has no sound, and
+ * `say(soundOf(l))` is false (the browser's voice is never handed one).
+ *
  * Every word waits its turn in speech-queue.ts. A word that never reports its end (Chrome's
  * speechSynthesis loses an `onend` now and then; a clip may fail to start) is ended by a guard
  * after its own length, so one lost word never silences the rest or holds the game.
@@ -31,12 +37,17 @@ const asked = new Set<string>();
 /** The server said there is no voice (no HA, the game off): ask no more this page. */
 let noClips = false;
 
+/** Clips are decoded for one context: a new studio context starts the cache afresh. */
+function fresh(): void {
+  if (clipCtx !== ctx) { clipCtx = ctx; clips.clear(); asked.clear(); soundAt.clear(); }
+}
+
 /**
  * Fetch the clips for these words, a few at a time, in the order given (the first are needed
  * first). Fire and forget: a word with no clip yet is said the next way down.
  */
 export function prepare(texts: readonly string[]): void {
-  if (clipCtx !== ctx) { clipCtx = ctx; clips.clear(); asked.clear(); }
+  fresh();
   const todo = [...new Set(texts)].filter((t) => !asked.has(t));
   for (const t of todo) asked.add(t);
   const c = ctx;
@@ -60,6 +71,44 @@ export function prepare(texts: readonly string[]): void {
 }
 
 export const hasClip = (text: string): boolean => clipCtx === ctx && clips.has(text);
+
+// ── 1b. letter sounds, recorded by the parent ──────────────────────
+
+/** A key no word can be: a letter's recorded sound, in the clip cache. */
+const SOUND = "\u0000lyd:";
+export const soundOf = (letter: string): string => SOUND + letter;
+export const hasSound = (letter: string): boolean => hasClip(soundOf(letter));
+/** Which recording of each letter is decoded (its made-at time), so a re-recording is fetched again. */
+const soundAt = new Map<string, string>();
+
+/**
+ * Fetch the parent's recorded letter sounds, new or re-recorded ones only, and forget deleted
+ * ones. Fire and forget, like `prepare`: until a sound is here, the letter's name is said.
+ */
+export function prepareLetters(): void {
+  fresh();
+  const c = ctx;
+  void (async () => {
+    try {
+      const r = await fetch("/api/studio/letters");
+      if (!r.ok) return;   // 404: the game is off, or not his kiosk
+      const list = ((await r.json()) as { letters?: { letter: string; madeAt: string }[] }).letters ?? [];
+      if (clipCtx !== c) return;
+      const now = new Set(list.map((l) => l.letter));
+      for (const l of [...soundAt.keys()]) if (!now.has(l)) { soundAt.delete(l); clips.delete(soundOf(l)); }
+      for (const { letter, madeAt } of list) {
+        if (soundAt.get(letter) === madeAt) continue;
+        try {
+          const a = await fetch(`/api/studio/letter/${encodeURIComponent(letter)}?v=${encodeURIComponent(madeAt)}`);
+          if (!a.ok) continue;
+          const b = await c.decodeAudioData(await a.arrayBuffer());
+          if (clipCtx !== c) return;
+          clips.set(soundOf(letter), b); soundAt.set(letter, madeAt);
+        } catch { /* a recording this browser cannot decode: the name is said instead */ }
+      }
+    } catch { /* a network blip: asked again next game */ }
+  })();
+}
 
 // ── 2. the browser's voice ─────────────────────────────────────────
 
@@ -110,7 +159,7 @@ const words = new SpeechQueue<Line>({
 });
 
 /** Can this word be said now, one way or the other? */
-export const canSay = (text: string): boolean => hasClip(text) || (synth !== null && voice !== null);
+export const canSay = (text: string): boolean => hasClip(text) || (!text.startsWith(SOUND) && synth !== null && voice !== null);
 
 /** Say it (by default now, cutting off what was being said). False if there is nothing to say it with. */
 export function say(text: string, o: SayOpts = {}): boolean {
@@ -124,8 +173,11 @@ export function hush(): void { words.hush(); }
 
 /** For the parent's console: which voice the game has. */
 export function voiceNote(): string {
-  if (clipCtx === ctx && clips.size) return `Piper clips (${clips.size})`;
-  if (voice) return `browser voice ${voice.name} (${voice.lang})`;
+  const sounds = clipCtx === ctx ? soundAt.size : 0, words = clipCtx === ctx ? clips.size - sounds : 0;
+  const rec = sounds ? `, ${sounds} recorded letter sound${sounds === 1 ? "" : "s"}` : "";
+  if (words) return `Piper clips (${words})${rec}`;
+  if (voice) return `browser voice ${voice.name} (${voice.lang})${rec}`;
+  if (sounds) return `no voice for names: chimes and notes${rec}`;
   return noClips ? "no voice (the server has none): chimes and notes" : "no voice yet: chimes and notes until the clips arrive";
 }
 

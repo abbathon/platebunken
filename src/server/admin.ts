@@ -466,6 +466,16 @@ const ADMIN_HTML = `<!doctype html>
   .knobs label { font-size: 12.5px; color: var(--dim); font-weight: 400; }
   /* A grid child is as wide as its widest line unless told otherwise; the log scrolls instead. */
   #kset-studio { min-width: 0; }
+  /* Bokstavbandet's letter sounds: 29 letter keys, a dot on those with a recording. */
+  .letter-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; margin: 8px 0 10px; }
+  .letter-keys button { position: relative; min-height: 44px; border: 1px solid var(--line); background: var(--raise); color: var(--ink);
+    border-radius: 10px; font-weight: 700; font-size: 18px; padding: 0; }
+  .letter-keys button.has { border-color: #5f9a58; }
+  .letter-keys button.has::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--yes); }
+  .letter-keys button[aria-pressed=true] { background: #3a3128; border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+  .letter-rec { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .letter-rec .btn.rec { border-color: var(--hot); }
+  .letter-rec .btn.recording { background: #4a2420; border-color: var(--hot); color: #f6d5cf; }
   .mon-log { font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); background: var(--raise);
     border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0 0; max-height: 320px;
     overflow: auto; white-space: pre; font-variant-numeric: tabular-nums; box-sizing: border-box; max-width: 100%; }
@@ -890,6 +900,25 @@ const ADMIN_HTML = `<!doctype html>
           <label for="kset-light" style="margin-top: 8px">Lys i rommet (Home Assistant, valgfritt)</label>
           <input id="kset-light" type="text" placeholder="light.…" autocomplete="off" spellcheck="false">
           <p class="hint" id="kset-light-hint"></p>
+        </div>
+        <div id="kset-letters" hidden>
+          <div class="field-label" style="margin-top: 12px">Bokstavlyder til Bokstavbandet</div>
+          <p class="hint">Stemmen kan bare si bokstavens navn («ess»). Lyden («sss», «mmm») må en av dere spille inn. Trykk en bokstav, trykk «Ta opp» og si lyden kort; opptaket stopper selv etter halvannet sekund. Hør på det, og lagre eller ta opp igjen. Bokstaver med grønn prikk har en lyd. Uten lyd sier spillet navnet.</p>
+          <div class="letter-keys" id="kset-letter-keys" role="group" aria-label="Bokstaver"></div>
+          <p class="kset-fact" id="kset-letter-fact"></p>
+          <div class="letter-rec" id="kset-letter-rec" hidden>
+            <button class="btn rec" type="button" id="kset-letter-record">Ta opp</button>
+            <button class="btn" type="button" id="kset-letter-play" hidden>Spill av</button>
+            <button class="btn yes" type="button" id="kset-letter-save" hidden>Lagre</button>
+            <button class="btn" type="button" id="kset-letter-delete" hidden>Slett lyden</button>
+          </div>
+          <p class="plan-status" id="kset-letter-status" role="status"></p>
+          <label for="kset-name" style="margin-top: 10px">Bokstavene i navnet hans</label>
+          <div class="note-row">
+            <input id="kset-name" type="text" autocomplete="off" spellcheck="false" maxlength="60" placeholder="Skriv navnet hans">
+            <button class="btn" type="button" id="kset-name-save">Lagre</button>
+          </div>
+          <p class="hint" id="kset-name-hint">Bokstavene i navnet hans kommer først i spillet. Bare bokstavene lagres, ikke navnet.</p>
         </div>
         <div id="kset-gear" hidden>
           <div class="field-label" style="margin-top: 12px">Utstyret i studioet</div>
@@ -2681,6 +2710,7 @@ const ADMIN_HTML = `<!doctype html>
     }
     paintMade(s.studioAvailable && s.studioEnabled);
     paintGames(s);
+    paintLetters(s);
     paintGear(s);
     var v = $("kset-volume");
     v.textContent = "";
@@ -2699,7 +2729,7 @@ const ADMIN_HTML = `<!doctype html>
     ["syng", "Syng med", "Karaoke uten ord: en figur står på plata og synger med stemmen hans, og stemmen blir et fargebånd over skjermen. Ti bilder (eller pad 1–10 og tangentene) gjør stemmen om til ekko, stadion, kor, mus, kjempe, robot, romvesen, telefon, wah eller hule. Når han har sunget og blir stille, havner sangen på en hylle der han kan spille den av igjen; den lagres ikke. Stemmen går ut i høyttaleren litt forsinket: hyler det, flytt mikrofonen lenger fra høyttaleren. (Mikrofon, pads eller keyboard)"],
     ["band", "Bandet", "Et band av figurer, én per spor: trommer, bass, akkorder, melodi, stemmen hans og plata hans. Han starter klipp og hele rader, alt lander på neste takt i samme toneart og platas tempo. Trykk en figur for å gjøre den stum, hold for å høre bare den, den store pila angrer. Med mikrofon kan han synge inn sine egne løkker. (Pads eller keyboard, mikrofon valgfritt)"],
     ["telle", "Telletromma", "Et tall kommer opp med prikkene sine, og hvert slag på en pad telles høyt: én prikk, ett tramp fra kjempen, én tone. På det siste lander bandet akkorden. Stopper han, teller kjempen resten. Tallene går fra 1–3 til 6–10 etter hvordan det går, og han ser aldri noen poeng. (Pads eller keyboard)"],
-    ["bokstav", "Bokstavbandet", "Fire figurer med hver sin store bokstav synger på platas takt når han slår padene under dem, og stemmen sier bokstavens navn. Når alle har sunget, spiller bandet dem som en riff, og én figur får neste bokstav (I S O L, E V A T …). (Pads eller keyboard)"],
+    ["bokstav", "Bokstavbandet", "Fire figurer med hver sin store bokstav synger på platas takt når han slår padene under dem, og stemmen sier bokstavens navn, eller lyden hvis dere har spilt den inn (under). Bokstavene i navnet hans kommer først. Når alle har sunget, spiller bandet dem som en riff, og én figur får neste bokstav (I S O L, E V A T …). (Pads eller keyboard)"],
     ["bokstavrop", "Bokstavbandet: rop", "Annenhver takt roper stemmen én bokstav. Slår han den figuren, blir den med i bandet; en annen figur synger bare sin egen. Ingenting er feil, og etter tre rop går det videre. Slå av hvis det føles som en prøve."],
     ["premiere", "Premiere", "Av og til, når han har laget en løkke og lytter: stemmen presenterer låten og lyset fester. Aldri to ganger på rad. (Høyttaler, stemme)"],
   ];
@@ -2738,6 +2768,221 @@ const ADMIN_HTML = `<!doctype html>
     if (v && !/^light\.[a-z0-9_]{1,64}$/.test(v)) { kset.status.textContent = "Det må være en lys-entitet: den begynner med light."; return; }
     putKset({ studioLight: v || null }, v ? "Lyset er valgt." : "Ingen lys.", false);
   });
+
+  /*
+   * Bokstavbandet's letter SOUNDS (studio/games/learn/bokstav.ts): a speech voice can only say a
+   * letter's name, so the parent records the sound here, one letter at a time, with this
+   * phone's microphone. The recording is trimmed of its silence, evened out and sent as a short
+   * WAV (any kiosk browser plays that); if this browser cannot decode its own recording, it is
+   * sent as it came. And his name's letters, which jump the game's queue: only the letters are
+   * kept. Shown while Bokstavbandet is ticked, studio on or off.
+   */
+  var LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZÆØÅ".split("");
+  var LETTER_MAX_S = 1.5;
+  var lt = { has: {}, pick: null, rec: null, take: null, takeUrl: null, audio: null, armed: null, seq: 0 };
+  function letterPath(l) { return ksetPath("/api/studio/admin/letters/" + encodeURIComponent(l)); }
+  function paintLetters(s) {
+    var box = $("kset-letters");
+    var on = !!s.studioAvailable && (s.studioGames || []).indexOf("bokstav") >= 0;
+    var was = !box.hidden;
+    box.hidden = !on;
+    if (!on) { stopLetter(); return; }
+    if (!$("kset-letter-keys").children.length) {
+      LETTERS.forEach(function (l) {
+        var b = el("button", null, l);
+        b.type = "button"; b.setAttribute("data-l", l); b.setAttribute("aria-pressed", "false");
+        $("kset-letter-keys").appendChild(b);
+      });
+    }
+    if (!was) loadLetters();
+  }
+  function loadLetters() {
+    var seq = ++lt.seq;
+    getJSON(ksetPath("/api/studio/admin/letters")).then(function (out) {
+      if (seq !== lt.seq) return;
+      lt.has = {};
+      (out.letters || []).forEach(function (x) { lt.has[x.letter] = x.madeAt; });
+      var kept = out.nameLetters || [];
+      $("kset-name").placeholder = kept.length ? "Lagret: " + kept.join(" ") : "Skriv navnet hans";
+      paintLetterKeys();
+    }, function (e) { $("kset-letter-status").textContent = sayError("Fikk ikke hentet bokstavlydene. ", e.message); });
+  }
+  function paintLetterKeys() {
+    var n = 0;
+    Array.prototype.forEach.call($("kset-letter-keys").children, function (b) {
+      var l = b.getAttribute("data-l");
+      b.classList.toggle("has", !!lt.has[l]);
+      b.setAttribute("aria-pressed", l === lt.pick ? "true" : "false");
+      b.setAttribute("aria-label", l + (lt.has[l] ? ", har lyd" : ", ingen lyd"));
+      if (lt.has[l]) n++;
+    });
+    $("kset-letter-fact").textContent = n === 0 ? "Ingen bokstaver har lyd ennå."
+      : (n === 1 ? "Én bokstav har lyd." : n + " av 29 bokstaver har lyd.");
+    var rec = $("kset-letter-rec"), recording = !!lt.rec;
+    rec.hidden = !lt.pick;
+    if (!lt.pick) return;
+    var r = $("kset-letter-record");
+    r.textContent = recording ? "Stopp" : (lt.take || lt.has[lt.pick] ? "Ta opp igjen" : "Ta opp");
+    r.classList.toggle("recording", recording);
+    $("kset-letter-play").hidden = recording || !(lt.take || lt.has[lt.pick]);
+    $("kset-letter-save").hidden = recording || !lt.take;
+    $("kset-letter-delete").hidden = recording || !!lt.take || !lt.has[lt.pick];
+    if (!lt.armed) $("kset-letter-delete").textContent = "Slett lyden";
+  }
+  function letterSay(t) { $("kset-letter-status").textContent = t; }
+  function dropTake() {
+    if (lt.takeUrl) URL.revokeObjectURL(lt.takeUrl);
+    lt.take = null; lt.takeUrl = null;
+  }
+  function stopLetter() {
+    if (lt.rec) { lt.rec.cancelled = true; try { lt.rec.mr.stop(); } catch (e) { /* already */ } }
+    if (lt.audio) { lt.audio.pause(); lt.audio = null; }
+  }
+  $("kset-letter-keys").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button"); if (!b) return;
+    stopLetter(); dropTake();
+    lt.pick = b.getAttribute("data-l");
+    if (lt.armed) { clearTimeout(lt.armed); lt.armed = null; }
+    letterSay(lt.has[lt.pick] ? lt.pick + " har en lyd. Trykk «Spill av» for å høre den." : lt.pick + " har ingen lyd ennå.");
+    paintLetterKeys();
+  });
+  /** The best this browser records: Opus where it can. */
+  function recType() {
+    var types = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"];
+    for (var i = 0; i < types.length; i++) if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(types[i])) return types[i];
+    return "";
+  }
+  $("kset-letter-record").addEventListener("click", function () {
+    if (lt.rec) { lt.rec.mr.stop(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      letterSay("Denne nettleseren kan ikke ta opp her. Opptak trenger https (eller localhost) og en nettleser med mikrofon.");
+      return;
+    }
+    stopLetter(); dropTake();
+    var letter = lt.pick;
+    letterSay("Gjør klar mikrofonen …");
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
+      var type = recType(), mr = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream);
+      var chunks = [], r = { mr: mr, cancelled: false };
+      lt.rec = r;
+      mr.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      mr.onstop = function () {
+        clearTimeout(r.timer);
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        if (lt.rec === r) lt.rec = null;
+        if (r.cancelled || lt.pick !== letter) { paintLetterKeys(); return; }
+        var raw = new Blob(chunks, { type: mr.mimeType || type || "audio/webm" });
+        letterSay("Gjør opptaket klart …");
+        tidy(raw).then(function (blob) {
+          if (lt.pick !== letter) return;
+          lt.take = blob; lt.takeUrl = URL.createObjectURL(blob);
+          letterSay("Hør på det. «Lagre» hvis det er bra, ellers «Ta opp igjen».");
+          paintLetterKeys();
+          playLetter();
+        });
+      };
+      mr.start();
+      r.timer = setTimeout(function () { if (mr.state === "recording") mr.stop(); }, LETTER_MAX_S * 1000);
+      letterSay("Si lyden til " + letter + " nå …");
+      paintLetterKeys();
+    }, function (e) {
+      letterSay("Fikk ikke bruke mikrofonen" + (e && e.name === "NotAllowedError" ? ": nettleseren sa nei. Tillat mikrofonen for denne siden." : "."));
+    });
+  });
+  /**
+   * The recording made fit for a letter: silence off both ends (a sound starts on the beat),
+   * the loudest point at 90%, mono at 22.05 kHz, as WAV. The raw recording if anything fails.
+   */
+  function tidy(raw) {
+    var AC = window.AudioContext || window.webkitAudioContext, OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!AC || !OAC) return Promise.resolve(raw);
+    var ac = new AC();
+    return raw.arrayBuffer().then(function (ab) { return ac.decodeAudioData(ab); }).then(function (buf) {
+      var rate = 22050, len = Math.max(1, Math.ceil(buf.duration * rate));
+      var off = new OAC(1, len, rate), src = off.createBufferSource();
+      src.buffer = buf; src.connect(off.destination); src.start();
+      return off.startRendering();
+    }).then(function (mono) {
+      var d = mono.getChannelData(0), peak = 0, i;
+      for (i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+      if (peak < 0.01) throw new Error("silent");
+      var gate = peak * 0.08, a = 0, b = d.length - 1;
+      while (a < b && Math.abs(d[a]) < gate) a++;
+      while (b > a && Math.abs(d[b]) < gate) b--;
+      a = Math.max(0, a - Math.round(0.015 * 22050));
+      b = Math.min(d.length - 1, b + Math.round(0.06 * 22050));
+      var n = b - a + 1, gain = 0.9 / peak, fade = Math.min(n, Math.round(0.01 * 22050));
+      var out = new DataView(new ArrayBuffer(44 + n * 2));
+      function str(o, t) { for (var k = 0; k < t.length; k++) out.setUint8(o + k, t.charCodeAt(k)); }
+      str(0, "RIFF"); out.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt ");
+      out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+      out.setUint32(24, 22050, true); out.setUint32(28, 44100, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true);
+      str(36, "data"); out.setUint32(40, n * 2, true);
+      for (i = 0; i < n; i++) {
+        var env = i >= n - fade ? (n - 1 - i) / fade : 1;
+        var v = Math.max(-1, Math.min(1, d[a + i] * gain * env));
+        out.setInt16(44 + i * 2, Math.round(v * 32767), true);
+      }
+      return new Blob([out.buffer], { type: "audio/wav" });
+    }).catch(function () { return raw; }).then(function (blob) { ac.close(); return blob; });
+  }
+  function playLetter() {
+    if (lt.audio) lt.audio.pause();
+    var url = lt.takeUrl || (lt.pick && lt.has[lt.pick]
+      ? ksetPath("/api/studio/admin/letters/" + encodeURIComponent(lt.pick) + "?v=" + encodeURIComponent(lt.has[lt.pick])) : null);
+    if (!url) return;
+    lt.audio = new Audio(url);
+    lt.audio.play().catch(function () { letterSay("Fikk ikke spilt av opptaket i denne nettleseren."); });
+  }
+  $("kset-letter-play").addEventListener("click", playLetter);
+  $("kset-letter-save").addEventListener("click", function () {
+    var letter = lt.pick, blob = lt.take;
+    if (!letter || !blob) return;
+    if (blob.size > 200 * 1024) { letterSay("Opptaket er for langt. Ta opp igjen, kortere."); return; }
+    letterSay("Lagrer …");
+    fetch(letterPath(letter), { method: "PUT", headers: { "content-type": blob.type || "audio/webm" }, body: blob }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (out) {
+        if (!r.ok || !out.ok) throw new Error(out.error || "HTTP " + r.status);
+        lt.has[letter] = out.letter.madeAt;
+        if (lt.pick === letter) dropTake();
+        letterSay(letter + " er lagret. Spillet bruker lyden neste gang Bokstavbandet starter.");
+        paintLetterKeys();
+      });
+    }).catch(function (e) { letterSay(sayError("Ikke lagret. ", e.message)); });
+  });
+  $("kset-letter-delete").addEventListener("click", function () {
+    var b = $("kset-letter-delete"), letter = lt.pick;
+    if (!letter) return;
+    if (!lt.armed) {
+      b.textContent = "Trykk igjen for å slette";
+      lt.armed = setTimeout(function () { lt.armed = null; b.textContent = "Slett lyden"; }, 4000);
+      return;
+    }
+    clearTimeout(lt.armed); lt.armed = null;
+    b.textContent = "Slett lyden";
+    fetch(letterPath(letter), { method: "DELETE" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      delete lt.has[letter];
+      letterSay("Lyden til " + letter + " er slettet. Spillet sier navnet igjen.");
+      paintLetterKeys();
+    }).catch(function (e) { letterSay(sayError("Ikke slettet. ", e.message)); });
+  });
+  function saveName() {
+    var v = $("kset-name").value;
+    fetch(ksetPath("/api/studio/admin/name-letters"), {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: v })
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (out) {
+        if (!r.ok || !out.ok) throw new Error(out.error || "HTTP " + r.status);
+        var kept = out.letters || [];
+        $("kset-name").value = "";
+        $("kset-name").placeholder = kept.length ? "Lagret: " + kept.join(" ") : "Skriv navnet hans";
+        letterSay(kept.length ? "Lagret: " + kept.join(" ") + " kommer først i Bokstavbandet." : "Ingen navnebokstaver. Spillet følger vanlig rekkefølge.");
+      });
+    }).catch(function (e) { letterSay(sayError("Ikke lagret. ", e.message)); });
+  }
+  $("kset-name-save").addEventListener("click", saveName);
+  $("kset-name").addEventListener("keydown", function (ev) { if (ev.key === "Enter") saveName(); });
 
   /*
    * The studio's hardware: which microphone, how each knob encodes a turn, and a monitor of
