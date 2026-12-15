@@ -6,6 +6,22 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.53
+
+Tagged 2026-12-15. The owner asked for it (2026-12-15). His Christmas studio: the full-screen games,
+Syng med, Bandet, the learning games, more pad kits. All hidden while `studioEnabled` is off.
+
+- **Routine: yes.** No schema migration, no compose change, no new or changed `.env` keys. The
+  Dockerfile copies one more source file (the learning games' word list) into the image.
+- **Outbound traffic:** nothing new. A new route `GET /api/studio/word` asks the existing Home
+  Assistant Piper (the same HA URL and token as her notes) for one of a fixed list of 59 words, only
+  on his kiosk with the studio and a learning game switched on, and keeps the audio in memory.
+- **Settings:** stored `studioGames` ids from the first-round games are no longer known and drop
+  out when read; nothing to do.
+- **After deploy:** /admin → Studio lists Remiks, Papegøye, Kjempe og mus, Konsert, Syng med,
+  Bandet, Telletromma, Bokstavbandet, its call mode and Premiere. `studioEnabled` stays off.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.52`, `docker compose up -d`.
+
 ## v0.9.52
 
 Tagged 2026-12-14. The owner asked for it (2026-12-14). His video player: rewind, forward, scrubber.
