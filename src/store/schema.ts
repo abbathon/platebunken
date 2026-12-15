@@ -608,4 +608,47 @@ export const MIGRATIONS: readonly string[] = [
   ) STRICT;
   CREATE INDEX video_watch_by ON video_watch (profile_id, jellyfin_id);
   `,
+
+  /* v13 ────────────────────────────────────────────────────────────────── */ `
+  -- What he makes in the studio's games, kept between visits (2026-12-15). Additive only: three
+  -- new tables, no existing row touched. All of it is his alone, served back only to his own
+  -- kiosk, and cleared with the rest of the studio from /admin (studio.ts clearStudio).
+  --
+  -- studio_song: a recording of his, with its audio: a Syng med song ('syng', the record and his
+  -- voice as he heard them) or a voice take in Bandet ('voice'). meta is JSON the page wrote
+  -- (record, tempo, which cell), checked on the way in. The newest few of each kind are kept.
+  CREATE TABLE studio_song (
+    id         TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL REFERENCES profile(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL CHECK (kind IN ('syng', 'voice')),
+    made_at    TEXT NOT NULL,
+    rate       INTEGER NOT NULL CHECK (rate BETWEEN 8000 AND 192000),
+    meta       TEXT NOT NULL DEFAULT '{}',
+    pcm        BLOB NOT NULL
+  ) STRICT;
+  CREATE INDEX studio_song_profile ON studio_song (profile_id, kind, made_at);
+
+  -- studio_state: small things the studio remembers, as JSON by name: his band ('band': style,
+  -- what is in the grid, mutes), the kit on each bank ('kits'), the letters of his name
+  -- ('name-letters', set by the parent in /admin). No audio here.
+  CREATE TABLE studio_state (
+    profile_id TEXT NOT NULL REFERENCES profile(id) ON DELETE CASCADE,
+    key        TEXT NOT NULL CHECK (length(key) BETWEEN 1 AND 40),
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (profile_id, key)
+  ) STRICT;
+
+  -- studio_letter: a letter's SOUND ("sss", "mmm") for Bokstavbandet, recorded by the parent in
+  -- /admin (a speech voice can only say the letter's name). One per letter and child; audio is
+  -- what the parent's browser recorded, with its content type.
+  CREATE TABLE studio_letter (
+    profile_id TEXT NOT NULL REFERENCES profile(id) ON DELETE CASCADE,
+    letter     TEXT NOT NULL CHECK (length(letter) = 1),
+    type       TEXT NOT NULL,
+    audio      BLOB NOT NULL,
+    made_at    TEXT NOT NULL,
+    PRIMARY KEY (profile_id, letter)
+  ) STRICT;
+  `,
 ];
