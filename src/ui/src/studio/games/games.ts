@@ -1,6 +1,6 @@
 /**
- * The studio games: four full-screen scenes (scenes.ts), each the parent's to switch on
- * (`studioGames`, off by default). The direction is .impeccable/decision/games-brief.md:
+ * The studio games: four full-screen scenes (scenes.ts) and the band studio (band/band.ts),
+ * each the parent's to switch on (`studioGames`, off by default). The direction is .impeccable/decision/games-brief.md:
  *
  *   A game is not drawn on the machine; it replaces it. The machine slides away and the game owns
  *   the screen edge to edge: the scene above, his record's cover as its sky, and the sixteen pads
@@ -23,11 +23,13 @@ import type { StudioEvent } from "../midi.ts";
 import { GameDeck, loadImg, type DeckRecord, type Hold } from "./deck.ts";
 import { barSwitch, keyPad } from "./record.ts";
 import { VOICE_ICONS, creature, kjempe, konsert, papegoye, remiks, type Scene, type World } from "./scenes.ts";
-import { Clock, STYLES, bindSound, ctx, demoSong, paletteFrom, retimeAt, startRecord, stopRecord, swapRecordAt } from "./sound.ts";
+import { Clock, STYLES, bindSound, ctx, demoSong, retimeAt, startRecord, stopRecord, swapRecordAt } from "./sound.ts";
+import { homeButton, takeoverLayer } from "./layer.ts";
 import { startSyng } from "./syng.ts";
 import { SYNG_ICON } from "./syngart.ts";
+import { startBand } from "./band/band.ts";
 
-export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng";
+export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band";
 
 export interface Devices { pads: boolean; keys: boolean; mic: boolean }
 
@@ -74,6 +76,14 @@ export const GAMES: readonly GameDef[] = [
   // Karaoke for the younger one (syng.ts): a mode with a screen of its own, his voice through ten
   // voices. Only with the studio's microphone: without it there is nothing to sing into.
   { id: "syng", label: "Syng med", needs: (d) => d.mic, start: startSyng, icon: SYNG_ICON },
+  {
+    // The band studio (band/band.ts): a screen of its own, not a scene. Three of the band over
+    // a row of lit clips.
+    id: "band", label: "Bandet", needs: anyHands, start: startBand,
+    icon: `<circle cx="14" cy="22" r="9" fill="var(--k1)"/><rect x="25" y="8" width="14" height="22" rx="6" fill="var(--k2)"/><ellipse cx="50" cy="22" rx="9" ry="10" fill="var(--k3)"/>`
+      + `<rect x="5" y="38" width="16" height="10" rx="3" fill="var(--k1)"/><rect x="24" y="38" width="16" height="10" rx="3" fill="var(--k2)" opacity=".45"/><rect x="43" y="38" width="16" height="10" rx="3" fill="var(--k3)"/>`
+      + `<rect x="5" y="51" width="16" height="10" rx="3" fill="var(--k1)" opacity=".45"/><rect x="24" y="51" width="16" height="10" rx="3" fill="var(--k2)"/><rect x="43" y="51" width="16" height="10" rx="3" fill="var(--k3)" opacity=".45"/>`,
+  },
 ];
 
 let warmed = false;
@@ -101,6 +111,8 @@ export interface TakeoverDeps {
   mic(): Promise<MediaStream>;
   /** Two children: the strip's left eight keys are one, the right eight the other. */
   duet: boolean;
+  /** What is plugged in now: the band has a voice track only with the studio's microphone. */
+  devices: Devices;
   /** The game is over (he left, or the studio is going): the core forgets it. */
   ended(): void;
   /** Where the scene goes; the page's body by default. */
@@ -119,7 +131,6 @@ export interface Running {
 const IDLE_MS = 20_000;
 const html = (s: string): HTMLElement => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const HOME = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg>`;
 
 /**
  * Start a game over the whole screen. Its scene opens out of the record's window (`from`, the
@@ -137,17 +148,7 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
   if (cancelled()) { deck.stop(); return null; }
 
   const root = d.root ?? document.body;
-  const layer = html(`<div class="takeover"><div class="scene"></div></div>`);
-  const scene = layer.firstElementChild as HTMLElement;
-  if (from) {
-    scene.style.setProperty("--from-t", `${from.top}px`); scene.style.setProperty("--from-l", `${from.left}px`);
-    scene.style.setProperty("--from-r", `${innerWidth - from.right}px`); scene.style.setProperty("--from-b", `${innerHeight - from.bottom}px`);
-  }
-  if (img) {
-    let pal: string[] = [];
-    try { pal = paletteFrom(img); } catch { /* a cover the canvas may not read: the theme's colours */ }
-    for (let i = 0; i < 3; i++) layer.style.setProperty(`--c${i + 1}`, pal[i] ?? `var(--k${i + 1})`);
-  }
+  const { layer, scene } = takeoverLayer(from, img);
   fitKeys(layer);
   root.append(layer);
 
@@ -230,8 +231,7 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
 
   const strip = buildStrip(sc.strip, d.duet, sc.softRight ?? false, hit);
   keys = strip.keys;
-  const home = html(`<button class="home" aria-label="Hjem">${HOME}</button>`);
-  home.addEventListener("click", () => leave());
+  const home = homeButton(() => leave());
   const fx = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   fx.setAttribute("class", "fx");
   scene.append(sc.el, fx, strip.el, home);

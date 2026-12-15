@@ -199,8 +199,10 @@ function handle(ev: StudioEvent): void {
     return;
   }
   if (ev.kind === "button" && game) {
-    // In a game the JP-1's first key is the house; the others do nothing.
+    // In a game the JP-1's first key is the house; the others are the game's (the band's second
+    // undoes), and nothing in a scene game.
     if (ev.index === 0) game.run?.leave();
+    else game.run?.input(ev);
     return;
   }
   if (ev.kind === "button") {
@@ -282,7 +284,7 @@ export function startGame(id: GameId, record: DeckRecord, from?: DOMRect | null)
     listening.stop();
   };
   void def.start({
-    ctx: e.ctx, out: e.gameIn, record, hold: recordHold, mic: gameMic, duet: false, ended,
+    ctx: e.ctx, out: e.gameIn, record, hold: recordHold, mic: gameMic, duet: false, devices, ended,
   }, from, () => game !== mine).then((run) => {
     if (!run) return;
     mine.run = run;
