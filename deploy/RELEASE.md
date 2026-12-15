@@ -6,6 +6,24 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.55
+
+Tagged 2026-12-15. The owner asked for it (2026-12-15). His studio keeps what he makes (Syng med
+songs, Bandet, kit per bank); /admin records letter sounds and his name's letters for Bokstavbandet;
+the kit box no longer shifts the layout. All hidden while `studioEnabled` is off.
+
+- **Routine: no** (schema migration).
+- **Schema migration: yes, v13** (additive: three new tables, `studio_song`, `studio_state`,
+  `studio_letter`, and one index; no existing row is touched). Take the usual backup first.
+- No compose change, no new or changed `.env` keys, no new outbound traffic.
+- **Storage:** at most about 13 MB of his recordings in the store (6 songs, 8 voice takes), plus
+  29 short letter sounds (200 KB each at most).
+- **After deploy:** the boot log shows the store at v13 and the crate line unchanged. /admin →
+  Oppsett, his kiosk: with Bokstavbandet ticked, the letter-sound section shows. `studioEnabled`
+  stays off.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.54`, `docker compose up -d`. 0.9.54 ignores the three new
+  tables; to drop them, restore the pre-deploy backup instead.
+
 ## v0.9.54
 
 Tagged 2026-12-15. The owner asked for it (2026-12-15). /admin: studio games can be chosen while the
