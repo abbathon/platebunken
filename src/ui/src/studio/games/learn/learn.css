@@ -1,0 +1,120 @@
+/* The learning games (learn/telle.ts, learn/bokstav.ts), on top of games.css: the takeover, the
+   strip, the giant and the land are the four games' own. Scoped to .takeover like them.
+   The only type on his screen is a numeral or a capital letter, in Andika (drawn for beginning
+   readers, self-hosted in /fonts), never a word. */
+.takeover .scene {
+  --c4: color-mix(in oklab, var(--c1) 42%, var(--paper));
+  --glyph: Andika, Archivo, sans-serif;
+}
+
+/* ── Telletromma ──────────────────────────────────────────────────── */
+.takeover .telle .giant { height: 62%; transition: left 500ms var(--ease), transform 200ms var(--ease); }
+.takeover .telle .giant .armL, .takeover .telle .giant .armR { transform-box: fill-box; transform-origin: 50% 90%; transition: transform 220ms var(--ease); }
+.takeover .telle .giant[data-cheer] .armL { transform: translateY(-62%) rotate(-22deg); }
+.takeover .telle .giant[data-cheer] .armR { transform: translateY(-62%) rotate(22deg); }
+.takeover .telle .giant[data-cheer] .mo { height: 30px; }
+.takeover .telle .giant[data-jump] { transform: translateY(-9%); }
+.takeover .telle .giant .dust { height: auto; aspect-ratio: 200 / 60; }
+.takeover .telle .giant .pu { transform-box: fill-box; }
+.takeover .telle .conductor.free { left: 63%; top: 12%; width: min(46vh, 30vw); }
+.takeover .telle .conductor.free[hidden] { display: none; }
+/* Every pad is a drum here: lit enough to look like something to hit. Never under the 76 px
+   floor: on a 1366 px screen the sixteen keys close their gaps to fit (games.ts fitKeys alone
+   would make them 71 px). */
+.takeover .stage.telle ~ .strip { --kgap: 4px; --ggap: 10px; padding-inline: 12px; }
+.takeover .stage.telle ~ .strip .k {
+  width: max(76px, var(--key)); height: max(76px, min(var(--key), calc(var(--strip-h) - 28px)));
+  background: color-mix(in oklab, var(--kc) calc(40% + var(--l, 0) * 60%), var(--well));
+}
+.takeover .telle .count {
+  position: absolute; left: 63%; top: 3%; transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center; gap: 1.2vh;
+}
+.takeover .telle .count[hidden] { display: none; }
+.takeover .telle .num {
+  font: 700 min(43vh, 27vw)/0.92 var(--glyph); color: var(--paper); letter-spacing: -0.02em;
+  text-shadow: 0 0.035em 0 var(--c2), 0 0.07em 0.12em rgb(0 0 0 / 0.5);
+  transition: transform 180ms var(--ease);
+  font-variant-numeric: lining-nums;
+}
+.takeover .telle .count[data-done] .num { transform: scale(1.06); }
+.takeover .telle .count[data-done][data-b] .num { transform: scale(1.14) rotate(-2deg); }
+.takeover .telle .dotbox {
+  --dot: min(8.6vh, 5vw); --gap: calc(var(--dot) * 0.2);
+  padding: calc(var(--dot) * 0.24); border-radius: calc(var(--dot) * 0.5);
+  background: color-mix(in oklab, var(--ink) 72%, transparent); box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+}
+.takeover .telle .dots { display: grid; gap: var(--gap); }
+.takeover .telle .dots.row { grid-auto-flow: column; grid-auto-columns: var(--dot); }
+.takeover .telle .dots.dice { --dot: min(6.2vh, 3.8vw); grid-template-columns: repeat(3, var(--dot)); }
+.takeover .telle .dots.ten { grid-template-columns: repeat(5, var(--dot)); }
+.takeover .telle .dots > * { width: var(--dot); aspect-ratio: 1; border-radius: 50%; }
+/* A dot to hit: an open ring. Hit: filled in the record's colour (the second row of five in the next). */
+.takeover .telle .d { --dc: var(--c2); background: var(--well); box-shadow: inset 0 0 0 4px var(--paper); transition: background 120ms, transform 160ms var(--ease); }
+.takeover .telle .d[data-r="2"] { --dc: var(--c3); }
+.takeover .telle .dots.dice .d, .takeover .telle .dots.row .d { --dc: var(--c3); }
+.takeover .telle .d[data-on] { background: var(--dc); box-shadow: inset 0 -0.5vh 0 rgb(0 0 0 / 0.22); }
+.takeover .telle .ghost { box-shadow: inset 0 0 0 3px color-mix(in oklab, var(--paper) 16%, transparent); }
+.takeover .telle .count[data-done][data-b] .d:nth-of-type(odd), .takeover .telle .count[data-done]:not([data-b]) .d:nth-of-type(even) { transform: translateY(-14%); }
+
+/* ── Bokstavbandet ────────────────────────────────────────────────── */
+.takeover .band-stage .floor { height: 11%; }
+.takeover .band-stage .lights { position: absolute; inset: 0; width: 100%; height: 100%; mix-blend-mode: screen; pointer-events: none; }
+.takeover .band-stage .lights polygon { opacity: 0; transition: opacity 500ms; fill: var(--c1); }
+.takeover .band-stage .lights polygon:nth-child(2) { fill: var(--c2); }
+.takeover .band-stage .lights polygon:nth-child(3) { fill: var(--c3); }
+.takeover .band-stage .lights polygon:nth-child(4) { fill: var(--c4); }
+.takeover .band-stage .lights polygon[data-on] { opacity: 0.2; }
+.takeover .band-stage[data-riff] .lights polygon { opacity: 0.34; }
+.takeover .band {
+  position: absolute; left: 0; right: 0; top: 0; bottom: 5%;
+  display: flex; justify-content: center; align-items: flex-end; gap: var(--ggap); padding: 0 24px;
+}
+.takeover .lc { --cc: var(--c1); width: calc(var(--key) * 4 + var(--kgap) * 3); display: flex; flex-direction: column; align-items: center; }
+.takeover .lc[data-c="1"] { --cc: var(--c2); } .takeover .lc[data-c="2"] { --cc: var(--c3); } .takeover .lc[data-c="3"] { --cc: var(--c4); }
+.takeover .lc .bubble {
+  position: relative; width: min(27vh, 84%); aspect-ratio: 1; border-radius: 30%; margin-bottom: 4.4vh; transform-origin: 50% 100%;
+  background: var(--paper); display: grid; place-items: center;
+  box-shadow: inset 0 0 0 0.9vh var(--cc), 0 14px 30px rgb(0 0 0 / 0.4);
+  transition: transform 160ms var(--ease);
+}
+.takeover .lc .bubble::after {
+  content: ""; position: absolute; left: 50%; top: calc(100% - 1px); width: 5vh; height: 2.8vh; margin-left: -2.5vh;
+  background: var(--cc); clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+.takeover .lc .g { font: 700 min(20vh, 14vw)/1 var(--glyph); color: var(--ink); }
+.takeover .lc .body { height: min(31vh, 30vw); aspect-ratio: 100 / 130; }
+.takeover .lc .body svg { width: 100%; height: 100%; overflow: visible; transform-origin: 50% 100%; transition: transform 160ms var(--ease); }
+.takeover .lc .bd { fill: var(--cc); } .takeover .lc .ey { fill: var(--paper); } .takeover .lc .pu, .takeover .lc .mo { fill: var(--ink); } .takeover .lc .lid { display: none; }
+.takeover .lc .mo { transform-box: fill-box; transform-origin: center; transition: transform 100ms; }
+.takeover .band-stage[data-up] .lc .body svg { transform: translateY(-2.5%) scaleY(1.02); }
+.takeover .band-stage[data-up] .lc[data-joined] .body svg, .takeover .band-stage[data-riff][data-up] .lc .body svg { transform: translateY(-10%) scaleY(1.04); }
+.takeover .lc[data-sing] .bubble { transform: scale(calc(1.05 + var(--v, 1) * 0.17)) rotate(-2deg); }
+.takeover .lc[data-sing] .body svg, .takeover .band-stage[data-up] .lc[data-sing] .body svg { transform: translateY(calc(-2% - var(--v, 1) * 4%)) scale(calc(1.02 + var(--v, 1) * 0.07)) rotate(-4deg); }
+.takeover .lc[data-sing] .mo { transform: scale(1.25, calc(1.6 + var(--v, 1) * 1.6)); }
+.takeover .lc[data-wave] .body svg { animation: wave 380ms ease-in-out infinite alternate; }
+.takeover .lc[data-wave] .bubble { animation: bub 460ms var(--ease) infinite alternate; }
+@keyframes bub { to { transform: scale(1.1); box-shadow: inset 0 0 0 0.9vh var(--cc), 0 0 0 1.2vh color-mix(in oklab, var(--cc) 55%, transparent), 0 14px 30px rgb(0 0 0 / 0.4); } }
+
+/* The letters strip: one wide key under each creature, in its colour, with its letter. Never
+   under the 76 px floor, whatever the window. */
+.takeover .strip.letters .grp { gap: 0; }
+.takeover .strip.letters .k {
+  width: calc(var(--key) * 4 + var(--kgap) * 3); height: max(76px, calc(var(--strip-h) - 28px)); display: grid; place-items: center;
+  background: color-mix(in oklab, var(--kc) calc(40% + var(--l, 0) * 60%), var(--well));
+}
+.takeover .strip.letters .k[data-c="0"] { --kc: var(--c1); }
+.takeover .strip.letters .k[data-c="1"] { --kc: var(--c2); }
+.takeover .strip.letters .k[data-c="2"] { --kc: var(--c3); }
+.takeover .strip.letters .k[data-c="3"] { --kc: var(--c4); }
+.takeover .strip.letters .k .g { font: 700 calc(max(76px, var(--strip-h) - 28px) * 0.72)/1 var(--glyph); color: var(--paper); text-shadow: 0 2px 0 rgb(0 0 0 / 0.3); }
+
+@media (prefers-reduced-motion: reduce) {
+  .takeover .lc[data-wave] .body svg, .takeover .lc[data-wave] .bubble { animation: none; }
+  /* Telletromma: the giant stands still and the dots fill without popping; colour and sound carry it. */
+  .takeover .telle .giant, .takeover .telle .giant *, .takeover .telle .num, .takeover .telle .d { transition: none; }
+  .takeover .telle .giant[data-jump], .takeover .telle .giant .whole, .takeover .telle .giant .legL, .takeover .telle .giant .legR { transform: none !important; }
+  .takeover .telle .giant .dust circle, .takeover .telle .land[data-crack] .crack { animation: none; }
+  .takeover .telle .count[data-done] .num, .takeover .telle .count[data-done][data-b] .num { transform: none; }
+  .takeover .telle .count[data-done] .d { transform: none !important; }
+}

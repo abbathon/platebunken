@@ -158,3 +158,14 @@ test("voices: a refused token is null and a log line; a good answer is kept 10 m
   assert.equal(ha.urls.length, 2);
   assert.equal(await createSpeech(null).voices(), null, "speech off: no list");
 });
+
+test("the audio itself, for the learning games to play through the studio's own sound", async () => {
+  const f = fakeFetch();
+  const s = createSpeech(cfg, { fetch: f.fetch });
+  const a = await s.audio("tre");
+  assert.equal(a?.type, "audio/mpeg");
+  assert.equal(a?.bytes.length, 4000);
+  assert.equal(f.calls[1].auth, null, "the token never goes to the audio link");
+  assert.equal(await createSpeech(cfg, { fetch: fakeFetch({ status: 404, type: "text/plain" }).fetch, log: () => {} }).audio("tre"), null);
+  assert.equal(await createSpeech(null).audio("tre"), null, "no voice configured");
+});
