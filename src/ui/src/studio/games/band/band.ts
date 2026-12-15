@@ -27,7 +27,11 @@
  * 7 the tempo, 8 a filter over the band. The keyboard plays the melody instrument, always in the
  * band's key. The JP-1's first key is the house (index.ts), its second undoes.
  *
- * What he makes lives as long as the mode is open: nothing is saved yet (that needs the server).
+ * What he makes is kept for him on the server (save.ts, keep.ts): his style, what each track
+ * plays, mutes and volumes (store key 'band', saved a moment after each change and as he leaves),
+ * and his voice takes with their audio (store kind 'voice', mono s16 at about 24 kHz). Opened
+ * again, the band is as he left it, his record track cut from the record playing now. If the
+ * server is not there the band starts as new, and nothing on screen says so.
  */
 import "./band.css";
 import type { StudioEvent } from "../../midi.ts";
@@ -43,6 +47,20 @@ import { Band, loadInstruments, type Slot } from "./engine.ts";
 import { History, ROWS, kindsFor, restore, snap, toggleSolo, type TrackKind } from "./grid.ts";
 import { cutoffOf, keyNote, knobOfTempo, knobTarget, padTarget, tempoOf, tracksOfBank } from "./pads.ts";
 import { peaks, recordLoops, stitch, takeWindow } from "./take.ts";
+import { keepSong, loadState, songBuffer, stateSaver } from "../../keep.ts";
+import { bandToSave, readBand, type SavedBand, type SavedVoice } from "./save.ts";
+
+/** A change he makes is saved this long after the last one (a knob turned is one save). */
+const SAVE_AFTER_MS = 1500;
+
+/** His last band from the server, and the voice takes in it, fetched with the mode. Null: a new band. */
+async function loadBand(mic: boolean): Promise<{ saved: SavedBand; voices: (AudioBuffer | null)[] } | null> {
+  const saved = readBand(await loadState("band"), STYLES.map((s) => s.id));
+  if (!saved) return null;
+  // Without his microphone there is no voice track to put them in: they wait for the next visit.
+  const voices = mic ? await Promise.all(saved.voice.map((v) => (v ? songBuffer(ctx, v.id) : Promise.resolve(null)))) : saved.voice.map(() => null);
+  return { saved, voices };
+}
 
 /** The demo beats' own keys (sound.ts STYLES: C major, A minor, D minor), so the band and the record agree. */
 const DEMO_KEYS: Record<DemoStyle, Key> = { sol: { root: 60, minor: false }, hav: { root: 57, minor: true }, skog: { root: 62, minor: true } };
@@ -115,10 +133,11 @@ function clipArt(slot: Slot | null, kind: TrackKind): string {
  */
 export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefined, cancelled: () => boolean): Promise<Running | null> {
   bindSound(d.ctx, d.out);
-  const [img, deck] = await Promise.all([
+  const [img, deck, , kept] = await Promise.all([
     d.record.cover ? loadImg(d.record.cover) : Promise.resolve(null),
     GameDeck.open(d.record, d.hold),
     loadInstruments(),
+    loadBand(d.devices.mic).catch(() => null),
   ]);
   if (cancelled()) { deck.stop(); return null; }
 
@@ -128,6 +147,38 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
   band.bpm = deck.song.bpm;
   let song: Song = deck.song;
   let done = false;
+
+  // ── his band as he left it (save.ts) ─────────────────────────────
+  const saver = stateSaver("band", SAVE_AFTER_MS);
+  /** The voice takes saved last time: kept for a slot that is empty only because its take did not come back. */
+  let savedVoice: (SavedVoice | null)[] = kept?.saved.voice ?? [];
+  if (kept) {
+    const { saved, voices } = kept;
+    const st = STYLES.find((x) => x.id === saved.style);
+    if (st) band.setStyle(st);
+    band.tracks.forEach((t) => {
+      const s = saved.tracks[t.kind];
+      if (s) { t.muted = s.muted; t.vol = s.vol; }
+      if (t.kind !== "voice") return;
+      voices.forEach((buf, r) => {
+        const v = saved.voice[r];
+        if (!buf || !v) return;
+        const data = buf.getChannelData(0);
+        t.slots[r] = { type: "audio", buf, offset: 0, bars: 2, srcBpm: v.bpm, peaks: peaks(data, 0, data.length), id: v.id };
+      });
+    });
+    band.mix();
+  }
+  // The page going (a reload, the kiosk switched off) takes a waiting save with it.
+  const flushNow = () => saver.flush();
+  addEventListener("pagehide", flushNow);
+  /** Save the band a moment from now (the last change wins). */
+  function keep(): void {
+    if (done) return;
+    const value = bandToSave(band.tracks, band.shownStyle.id, savedVoice);
+    savedVoice = value.voice;
+    saver.save(value);
+  }
 
   // ── the page ─────────────────────────────────────────────────────
   const { layer, scene } = takeoverLayer(from, img);
@@ -266,6 +317,7 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
     history.push(snap(band.tracks, band.solo, STYLES.indexOf(band.shownStyle)));
     fn();
     paintState();
+    keep();
   }
 
   function undo(): void {
@@ -277,6 +329,7 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
     const st = STYLES[back.style];
     if (st && st !== band.shownStyle) band.setStyle(st);
     band.mix(); paintCells();
+    keep();
   }
   $(".bn-undo").addEventListener("pointerdown", (e) => { e.preventDefault(); undo(); });
 
@@ -390,9 +443,16 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
       const buf = ctx.createBuffer(1, out.length, rate); buf.copyToChannel(out, 0);
       const t = band.tracks[i];
       if (!t || t.kind !== "voice") return;
-      t.slots[r] = { type: "audio", buf, offset: 0, bars: 2, srcBpm: band.bpm, peaks: peaks(out, 0, out.length) };
+      const slot = { type: "audio" as const, buf, offset: 0, bars: 2, srcBpm: band.bpm, peaks: peaks(out, 0, out.length) } as Slot & { type: "audio" };
+      t.slots[r] = slot;
       act(() => band.press(i, r));
       paintCells();
+      // Kept for him on the server; it plays now either way. Once kept, the band is saved with it.
+      void keepSong("voice", [out], rate, { bpm: slot.srcBpm }).then((s) => {
+        if (!s) return;
+        slot.id = s.id;
+        keep();
+      });
     }, (w.to - ctx.currentTime + 0.35) * 1000);
   }
 
@@ -413,6 +473,7 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
     else if (tg.type === "tempo") { const bpm = tempoOf(v); if (bpm !== band.bpm) band.setBpm(bpm); }
     else { filterV = v; band.filter.frequency.setTargetAtTime(cutoffOf(v), ctx.currentTime, 0.05); stage.style.setProperty("--dim", (1 - v).toFixed(2)); }
     syncVols();
+    if (tg.type === "volume") keep();
   }
   /** Each character is as big as it is loud (knobs 1–6), the whole band with the band's level. */
   function syncVols(): void {
@@ -467,8 +528,17 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
   render();
   band.start();
   const drums = band.tracks.findIndex((t) => t.kind === "drums"), rec = band.tracks.findIndex((t) => t.kind === "record");
-  band.press(drums, 0);
-  band.press(rec, 0);
+  const was = kept?.saved.tracks;
+  if (was && band.tracks.some((t) => t.kind !== "record" && (was[t.kind]?.playing ?? -1) >= 0)) {
+    // What played when he left plays again (the record from its first loop, as always).
+    band.tracks.forEach((t, i) => {
+      const p = t.kind === "record" ? 0 : was[t.kind]?.playing ?? -1;
+      if (p >= 0 && t.slots[p]) band.press(i, p);
+    });
+  } else {
+    band.press(drums, 0);
+    band.press(rec, 0);
+  }
   paintState();
   raf = requestAnimationFrame(frame);
   // The scene's clip opens from the cover to the screen, a frame after it is in place.
@@ -476,6 +546,9 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
 
   function leave(): void {
     if (done) return;
+    keep();
+    saver.flush();
+    removeEventListener("pagehide", flushNow);
     done = true;
     cancelAnimationFrame(raf);
     for (const t of timers) clearTimeout(t);

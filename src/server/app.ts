@@ -97,6 +97,7 @@ import { createStudioLight, type StudioLight } from "./studioLight.ts";
 import {
   CHOP_MAX_BYTES, CLIP_MAX_BYTES, TRACK_MAX_S, chopAudio, clipAudio, clips as studioClips, saveClip, chopById, clearStudio, currentChop, saveChop, saveTrack, studioCounts, track as studioTrack,
   tracks as studioTracks, validEvents, validSlices,
+  SONG_MAX_BYTES, STATE_MAX_BYTES, isSongKind, isStateKey, saveSong, setStudioState, songAudio, songs as studioSongs, studioState, validSongMeta, validState,
 } from "../store/studio.ts";
 
 /**
@@ -1343,6 +1344,60 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           res.writeHead(200, { "content-type": "application/octet-stream", "content-length": c.pcm.length, "x-rate": String(c.rate), "cache-control": "private, max-age=31536000, immutable" });
           res.end(c.pcm);
           return;
+        }
+      }
+      /*
+       * His songs (Syng med) and his voice takes (Bandet), with their audio: raw mono s16 like a
+       * clip, `?kind=` and `?rate=`, the page's few words about it in `?meta=` (JSON). Kept for
+       * him, his newest few of each (store/studio.ts SONGS_KEPT), served back only to his kiosk.
+       */
+      if (route === "/api/studio/songs" && method === "GET") {
+        const kind = new URL(req.url ?? "/", "http://x").searchParams.get("kind");
+        if (!isSongKind(kind)) return json(res, 400, { ok: false, error: "kind" });
+        return json(res, 200, { songs: studioSongs(db, profileId, kind) });
+      }
+      if (route === "/api/studio/songs" && method === "POST") {
+        const q = new URL(req.url ?? "/", "http://x").searchParams;
+        const kind = q.get("kind");
+        if (!isSongKind(kind)) return json(res, 400, { ok: false, error: "kind" });
+        const rate = Number(q.get("rate"));
+        if (!Number.isInteger(rate) || rate < 8000 || rate > 192000) return json(res, 400, { ok: false, error: "rate" });
+        const meta = validSongMeta(q.get("meta"));
+        if (!meta) return json(res, 400, { ok: false, error: "meta" });
+        const pcm = await rawBody(req, SONG_MAX_BYTES);
+        // At least half a second: a song is never shorter than that.
+        if (!pcm || pcm.length < rate || pcm.length % 2) return json(res, 400, { ok: false, error: "audio" });
+        return json(res, 200, { ok: true, song: saveSong(db, profileId, { kind, rate, meta }, pcm) });
+      }
+      {
+        const m = /^\/api\/studio\/songs\/([\w-]{1,64})\.pcm$/.exec(route);
+        if (m && method === "GET") {
+          const a = songAudio(db, profileId, m[1]!);
+          if (!a) return json(res, 404, { ok: false });
+          res.writeHead(200, { "content-type": "application/octet-stream", "content-length": a.pcm.length, "x-rate": String(a.rate), "cache-control": "private, max-age=31536000, immutable" });
+          res.end(a.pcm);
+          return;
+        }
+      }
+      /*
+       * What the studio remembers between visits, by name: his band ('band') and the kit on
+       * each bank ('kits'). A JSON object, replaced whole; PUT or POST (a page closing sends
+       * POST with keepalive). Nothing else is the page's to write here.
+       */
+      if (route === "/api/studio/state") {
+        const key = new URL(req.url ?? "/", "http://x").searchParams.get("key");
+        if (method === "GET") {
+          if (!isStateKey(key)) return json(res, 400, { ok: false, error: "key" });
+          return json(res, 200, { key, value: studioState(db, profileId, key) });
+        }
+        if (method === "PUT" || method === "POST") {
+          if (!isStateKey(key)) return json(res, 400, { ok: false, error: "key" });
+          const raw = await rawBody(req, STATE_MAX_BYTES);
+          if (!raw) return json(res, 413, { ok: false, error: "too big" });
+          const value = validState(raw.toString("utf8"));
+          if (!value) return json(res, 400, { ok: false, error: "value" });
+          setStudioState(db, profileId, key, value);
+          return json(res, 200, { ok: true });
         }
       }
       if (route === "/api/studio/tracks" && method === "GET") {
