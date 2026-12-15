@@ -11,6 +11,9 @@
  * own sound as soon as the kiosk's tape has enough of it, and then the speaker waits until the
  * game ends. Off the kiosk (no tape) the demo beat plays the whole game.
  *
+ * Next to the four scenes the shelf holds Syng med (syng.ts), karaoke with ten live voices, which
+ * brings its own screen and the same record.
+ *
  * The JP-1's pads (all three banks) and the keyboard's keys play the strip, with how hard he hit;
  * the JP-1's first key, the home target, and Esc leave. Leaving is a goodbye show where the scene
  * has one, and a hit during it is an encore.
@@ -21,8 +24,10 @@ import { GameDeck, loadImg, type DeckRecord, type Hold } from "./deck.ts";
 import { barSwitch, keyPad } from "./record.ts";
 import { VOICE_ICONS, creature, kjempe, konsert, papegoye, remiks, type Scene, type World } from "./scenes.ts";
 import { Clock, STYLES, bindSound, ctx, demoSong, paletteFrom, retimeAt, startRecord, stopRecord, swapRecordAt } from "./sound.ts";
+import { startSyng } from "./syng.ts";
+import { SYNG_ICON } from "./syngart.ts";
 
-export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert";
+export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng";
 
 export interface Devices { pads: boolean; keys: boolean; mic: boolean }
 
@@ -66,6 +71,9 @@ export const GAMES: readonly GameDef[] = [
     id: "konsert", label: "Konsert", needs: anyHands, start: scene(konsert),
     icon: `<polygon points="14,4 22,4 34,46 18,46" fill="var(--k3)" opacity=".6"/><polygon points="42,4 50,4 46,46 30,46" fill="var(--k2)" opacity=".6"/><rect x="8" y="46" width="48" height="8" rx="3" fill="var(--k1)"/><circle cx="32" cy="36" r="8" fill="var(--k1)"/>`,
   },
+  // Karaoke for the younger one (syng.ts): a mode with a screen of its own, his voice through ten
+  // voices. Only with the studio's microphone: without it there is nothing to sing into.
+  { id: "syng", label: "Syng med", needs: (d) => d.mic, start: startSyng, icon: SYNG_ICON },
 ];
 
 let warmed = false;
