@@ -63,6 +63,49 @@ test("letters: after a round one creature gets the next letter, in turn, never o
   for (let i = 0; i < 60; i++) { s = swapOne(s); assert.equal(new Set(s.set).size, 4); }
 });
 
+test("letters: his name's letters come first, on stage from the start and then in the name's order", () => {
+  const q = letterQueue("Bøtte");   // a placeholder, not a child's name
+  let s = letters0(q);
+  assert.deepEqual(s.set, ["B", "Ø", "T", "E"]);
+  s = swapOne(s, q);
+  assert.deepEqual(s.set, ["I", "Ø", "T", "E"], "then Språkløyper's order");
+  s = swapOne(s, q);
+  assert.deepEqual(s.set, ["I", "S", "T", "E"]);
+  const longer = letterQueue("Abcdefg");
+  let t = letters0(longer);
+  t = swapOne(t, longer);
+  assert.deepEqual(t.set, ["E", "B", "C", "D"], "the fifth letter of the name is next");
+  t = swapOne(t, longer);
+  assert.deepEqual(t.set, ["E", "F", "C", "D"]);
+});
+
+test("letters: a name typed after he has played brings its new letters next, and what he knows stays known", () => {
+  // Played before: I S O L, then E and V, with I known.
+  let s = afterCall(afterCall(afterCall(swapOne(swapOne(letters0())), "I", true), "I", true), "I", true);
+  assert.deepEqual(s.set, ["E", "V", "O", "L"]);
+  assert.ok(isKnown(s, "I"));
+  const q = letterQueue("Limvir");   // a placeholder: L, I, V had, M and R new
+  s = lettersFrom(JSON.parse(JSON.stringify(s)), q);
+  assert.deepEqual(s.set, ["E", "V", "O", "L"], "the stage he left");
+  assert.ok(isKnown(s, "I"), "known stays known");
+  s = swapOne(s, q);
+  assert.equal(s.set[2], "M", "his name's first new letter");
+  s = swapOne(s, q);
+  assert.equal(s.set[3], "R");
+  s = swapOne(s, q);
+  assert.equal(s.set[0], "A", "then the rest, in Språkløyper's order, skipping what he has had");
+  for (let i = 0; i < 60; i++) { s = swapOne(s, q); assert.equal(new Set(s.set).size, 4); }
+  assert.equal(new Set(s.seen).size, 29, "every letter once before any comes round again");
+});
+
+test("letters: progress kept before letters were tracked as seen reads as Språkløyper's order so far", () => {
+  const old = { set: ["E", "V", "O", "L"], next: 6, swaps: 2, hits: { I: 3 }, calls: [true] };
+  const s = lettersFrom(old, letterQueue("Abc"));
+  assert.deepEqual(s.seen, ["I", "S", "O", "L", "E", "V"]);
+  assert.equal(swapOne(s, letterQueue("Abc")).set[2], "A", "his name's letters he has not had come next");
+  assert.deepEqual(swapOne(lettersFrom(old)).set, ["E", "V", "A", "L"], "with no name, exactly as before");
+});
+
 test("letters: a known letter is called without a hint the first time; new ones always show where", () => {
   let s = letters0();
   assert.ok(showsWhere(s, "I", 1), "new: the creature waves");

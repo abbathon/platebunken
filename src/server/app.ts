@@ -98,6 +98,10 @@ import {
   CHOP_MAX_BYTES, CLIP_MAX_BYTES, TRACK_MAX_S, chopAudio, clipAudio, clips as studioClips, saveClip, chopById, clearStudio, currentChop, saveChop, saveTrack, studioCounts, track as studioTrack,
   tracks as studioTracks, validEvents, validSlices,
 } from "../store/studio.ts";
+// Bokstavbandet's letter sounds and his name's letters: an import of their own, to keep merges apart.
+import {
+  LETTER_MAX_BYTES, deleteLetter, isAudioType, isStudioLetter, letterAudio, letterSounds, nameLetters, saveLetter, setNameLetters,
+} from "../store/studio.ts";
 
 /**
  * A failure reaching Music Assistant is a 502 and a log line, never an exception that takes
@@ -1245,6 +1249,56 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         res.setHeader("cache-control", "private, max-age=86400");
         res.end(clip.bytes);
         return;
+      }
+      /*
+       * Bokstavbandet's letter SOUNDS ("sss"), recorded by the parent in /admin (a speech voice
+       * can only say the name), and the letters of his name, which come first in the game's
+       * queue. His kiosk reads them; like the words, a 404 unless the studio and the game are on.
+       * The parent's side is /api/studio/admin/letters…: list, record, hear, delete, and the name.
+       */
+      {
+        /** One letter's sound, by its (URL-encoded) letter: as it was recorded, with its type. */
+        const sendLetter = (enc: string): void => {
+          let letter = "";
+          try { letter = decodeURIComponent(enc); } catch { /* not a letter */ }
+          const a = isStudioLetter(letter) ? letterAudio(db, profileId, letter) : null;
+          if (!a) return json(res, 404, { ok: false });
+          // Re-recorded under the same URL: the page asks with ?v=<madeAt>, so a day's cache is safe.
+          res.writeHead(200, { "content-type": a.type, "content-length": a.audio.length, "cache-control": "private, max-age=86400" });
+          res.end(a.audio);
+        };
+        const letterRoute = route === "/api/studio/letters" || route === "/api/studio/name-letters" || route.startsWith("/api/studio/letter/");
+        if (letterRoute && method === "GET") {
+          const s = loadSettings(db);
+          if (!s.studioEnabled || !s.studioGames.includes("bokstav")) return json(res, 404, { ok: false });
+          if (route === "/api/studio/letters") return json(res, 200, { letters: letterSounds(db, profileId) });
+          if (route === "/api/studio/name-letters") return json(res, 200, { letters: nameLetters(db, profileId) });
+          return sendLetter(route.slice("/api/studio/letter/".length));
+        }
+        if (route === "/api/studio/admin/letters" && method === "GET") {
+          return json(res, 200, { letters: letterSounds(db, profileId), nameLetters: nameLetters(db, profileId) });
+        }
+        if (route === "/api/studio/admin/name-letters" && method === "PUT") {
+          const p = await body(req);
+          if (typeof p.name !== "string" || p.name.length > 200) return json(res, 400, { ok: false, error: "name" });
+          return json(res, 200, { ok: true, letters: setNameLetters(db, profileId, p.name) });
+        }
+        if (route.startsWith("/api/studio/admin/letters/")) {
+          const enc = route.slice("/api/studio/admin/letters/".length);
+          if (method === "GET") return sendLetter(enc);
+          let letter = "";
+          try { letter = decodeURIComponent(enc); } catch { /* checked below */ }
+          if (!isStudioLetter(letter)) return json(res, 400, { ok: false, error: "letter" });
+          if (method === "DELETE") return json(res, 200, { ok: true, deleted: deleteLetter(db, profileId, letter) });
+          if (method === "PUT") {
+            const type = (req.headers["content-type"] ?? "").trim();
+            if (!isAudioType(type)) return json(res, 400, { ok: false, error: "type" });
+            if (Number(req.headers["content-length"] ?? 0) > LETTER_MAX_BYTES) return json(res, 413, { ok: false, error: "too long" });
+            const audio = await rawBody(req, LETTER_MAX_BYTES);
+            if (!audio || audio.length === 0) return json(res, 400, { ok: false, error: "audio" });
+            return json(res, 200, { ok: true, letter: saveLetter(db, profileId, letter, type, audio) });
+          }
+        }
       }
       if (route === "/api/studio/activity" && method === "POST") {
         const payload = await body(req);
