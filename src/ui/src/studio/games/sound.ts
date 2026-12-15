@@ -343,8 +343,13 @@ export function paletteFrom(img: HTMLImageElement): string[] {
 }
 
 const demos = new Map<string, Promise<Song>>();
-/** A style's demo beat, rendered once per page. */
+/** A style's demo beat, rendered once per page (on its own offline context, so before any game). A failed render is tried again next time. */
 export function demoSong(style: keyof typeof STYLES): Promise<Song> {
-  if (!demos.has(style)) demos.set(style, demoRecord(STYLES[style], style));
-  return demos.get(style)!;
+  let p = demos.get(style);
+  if (!p) {
+    p = demoRecord(STYLES[style], style);
+    demos.set(style, p);
+    p.catch(() => demos.delete(style));
+  }
+  return p;
 }

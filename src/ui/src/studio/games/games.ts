@@ -20,7 +20,7 @@ import type { StudioEvent } from "../midi.ts";
 import { GameDeck, loadImg, type DeckRecord, type Hold } from "./deck.ts";
 import { barSwitch, keyPad } from "./record.ts";
 import { VOICE_ICONS, creature, kjempe, konsert, papegoye, remiks, type Scene, type World } from "./scenes.ts";
-import { Clock, bindSound, ctx, paletteFrom, retimeAt, startRecord, stopRecord, swapRecordAt } from "./sound.ts";
+import { Clock, STYLES, bindSound, ctx, demoSong, paletteFrom, retimeAt, startRecord, stopRecord, swapRecordAt } from "./sound.ts";
 
 export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert";
 
@@ -67,6 +67,19 @@ export const GAMES: readonly GameDef[] = [
     icon: `<polygon points="14,4 22,4 34,46 18,46" fill="var(--k3)" opacity=".6"/><polygon points="42,4 50,4 46,46 30,46" fill="var(--k2)" opacity=".6"/><rect x="8" y="46" width="48" height="8" rx="3" fill="var(--k1)"/><circle cx="32" cy="36" r="8" fill="var(--k1)"/>`,
   },
 ];
+
+let warmed = false;
+/**
+ * Render the three demo beats before he asks for a game, when the page is idle, so a game opens
+ * the moment he taps it instead of after the render (a second or so on the kiosk's laptop).
+ * Once per page; studio/index.ts calls it when the shelf has a game on it.
+ */
+export function warmGames(): void {
+  if (warmed) return;
+  warmed = true;
+  const idle = (fn: () => void) => ("requestIdleCallback" in window ? requestIdleCallback(fn, { timeout: 10_000 }) : setTimeout(fn, 2000));
+  for (const s of Object.keys(STYLES) as (keyof typeof STYLES)[]) idle(() => void demoSong(s).catch(() => { /* rendered again when a game asks */ }));
+}
 
 /** What a game needs from the studio core (index.ts). */
 export interface TakeoverDeps {

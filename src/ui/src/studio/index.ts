@@ -22,7 +22,7 @@ import { loadSamples } from "./samples.ts";
 import { cycleKit } from "./voices.ts";
 import type { PadKit } from "./synth.ts";
 import { createMaker, type Maker } from "./maker.ts";
-import { GAMES, type Devices, type GameDef, type GameId, type Running } from "./games/games.ts";
+import { GAMES, warmGames, type Devices, type GameDef, type GameId, type Running } from "./games/games.ts";
 import type { DeckRecord } from "./games/deck.ts";
 
 let engine: StudioEngine | null = null;
@@ -177,8 +177,11 @@ export function onStudioGames(fn: () => void): () => void {
 }
 
 /** The games the parent switched on whose hardware is here now, in their fixed order. */
-export const availableGames = (enabled: readonly string[]): GameDef[] =>
-  engine ? GAMES.filter((g) => enabled.includes(g.id) && g.needs(devices)) : [];
+export function availableGames(enabled: readonly string[]): GameDef[] {
+  const list = engine ? GAMES.filter((g) => enabled.includes(g.id) && g.needs(devices)) : [];
+  if (list.length) warmGames();
+  return list;
+}
 export const activeGame = (): GameId | null => game?.id ?? null;
 
 const post = (url: string, payload: unknown) => void fetch(url, {
