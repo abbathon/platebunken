@@ -27,10 +27,16 @@
  * sixteen pads are the loop's sixteen steps, read like a page (top-left first), for the sound he
  * last hit; a tap sets or clears a step and the step sounding now is ringed. His tracks open as a
  * shelf of discs over the pads; a tap plays one, a second tap stops it.
+ *
+ * The box (the key on the pads' right, wearing the sleeve of the kit on the bank that is up)
+ * opens in the pads' place with every kit's sleeve, a row for each bank's own: a tap puts that
+ * kit on the bank that is up, any kit on any bank, and the pads answer with a taste of it. The
+ * bank keys stay where they are while it is open, so choosing the bank first still works.
  */
 import type { Bank } from "./midi.ts";
 import type { MakerView } from "./maker.ts";
 import { KNOBS } from "./voices.ts";
+import { sleeveOf } from "./sleeves.ts";
 import {
   BANK_SHAPES, KEY_COUNT, KEY_LO, MAX_BURSTS, PulseGate, ScreenState, isBlack, knobTone, padAt,
   type Hit, type RecordDisplay, type RecordMode,
@@ -62,6 +68,8 @@ export interface StudioScreenOptions {
     /** One of his clips on the shelf: loop it, or stop it. */
     clip(id: string): void;
   };
+  /** A kit's sleeve tapped in the box: put that kit on this bank. */
+  onKit?: (bank: Bank, name: string) => void;
   /** A clip's record, as a sleeve (the cover), or null when it is not in his crate now. */
   clipSleeve?: (albumUri: string | null) => HTMLElement | null;
 }
@@ -96,6 +104,8 @@ export interface StudioScreen {
   nothing(what: "again"): void;
   /** A bank's kit changed (the JP-1's ›): which of how many, drawn as dots on its bank key. */
   kit(bank: Bank, at: number, of: number): void;
+  /** The kits loaded (in the box, by the bank they belong to) and the kit on each bank now, by name. */
+  kits(loaded: readonly { name: string; home: Bank }[], on: readonly string[]): void;
 }
 
 // ── drawings ──────────────────────────────────────────────────────
@@ -212,6 +222,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   const openShelf = (which: "tracks" | "games") => {
     shelfOpen = !(shelfOpen && shelfMode === which);
     shelfMode = which;
+    if (shelfOpen) boxOpen = false;
     paintShelf();
   };
   const shake = (b: HTMLElement) => { b.removeAttribute("data-no"); void b.offsetWidth; b.setAttribute("data-no", ""); };
@@ -309,7 +320,28 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   let shelfOpen = false;
   let shelfMode: "tracks" | "games" = "tracks";
   let shelfIds = "";
-  padsM.append(banks, gridEl, shelf);
+  // The box: every kit's sleeve, in the pads' place while it is open (see the top of the file).
+  const box = h("div", "box");
+  box.hidden = true;
+  const boxRows = ([0, 1, 2] as Bank[]).map((b) => {
+    const row = h("div", "box__row");
+    row.dataset.b = String(b);
+    box.append(row);
+    return row;
+  });
+  const kitKey = h("button", "kitkey");
+  kitKey.type = "button";
+  kitKey.setAttribute("aria-label", "Lydkassen");
+  kitKey.hidden = true;
+  onPress(kitKey, () => { boxOpen = !boxOpen; if (boxOpen) shelfOpen = false; paintShelf(); });
+  let boxOpen = false;
+  let kitsLoaded: readonly { name: string; home: Bank }[] = [];
+  let kitsOn: readonly string[] = [];
+  let boxIds = "";
+  // In a column as tall as the banks', so the key sits level with the first bank's.
+  const kitCol = h("div", "kitcol");
+  kitCol.append(kitKey);
+  padsM.append(banks, gridEl, box, kitCol, shelf);
 
   // The keyboard: it mirrors the Yamaha, and it plays by touch too (the parent's rule: nothing on
   // the face may look playable and not be). A key held down sounds until the finger lifts or
@@ -404,6 +436,52 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
       d.toggleAttribute("data-on", d.dataset.id === mv?.playing || (d.dataset.id !== undefined && d.dataset.id === mv?.clipping));
     }
     paintGames();
+    paintBox();
+  }
+
+  /** The box and the key that opens it: the sleeves loaded, and which bank each is on now. */
+  function paintBox(): void {
+    // Nothing to choose between until two kits have loaded: until then there is no key.
+    kitKey.hidden = kitsLoaded.length < 2;
+    if (kitKey.hidden) boxOpen = false;
+    box.hidden = !boxOpen;
+    gridEl.hidden = boxOpen;
+    kitKey.toggleAttribute("data-on", boxOpen);
+    const on = kitsOn[S.bank];
+    if (kitKey.dataset.kit !== on) {
+      kitKey.dataset.kit = on ?? "";
+      kitKey.innerHTML = svg("0 0 100 100", sleeveOf(on ?? "").art);
+    }
+    const ids = kitsLoaded.map((k) => k.name).join(",");
+    if (ids !== boxIds) {
+      boxIds = ids;
+      boxRows.forEach((row, b) => row.replaceChildren(...kitsLoaded.filter((k) => k.home === b).map((k) => {
+        const sl = sleeveOf(k.name);
+        const x = h("button", "kit", `${svg("0 0 100 100", sl.art)}<span class="kit__on" aria-hidden="true"></span>`);
+        x.type = "button";
+        x.dataset.kit = k.name;
+        x.setAttribute("aria-label", sl.label);
+        onPress(x, () => {
+          o.onKit?.(S.bank, k.name);
+          boxOpen = false;
+          paintShelf();
+        });
+        return x;
+      })));
+    }
+    if (!boxOpen) return;
+    // The one on the bank that is up is lifted and ringed in its colour; one on another bank
+    // wears that bank's shape, small, in the corner: where it is, without a word.
+    for (const x of Array.from(box.querySelectorAll<HTMLElement>(".kit"))) {
+      const name = x.dataset.kit!;
+      x.toggleAttribute("data-up", kitsOn[S.bank] === name);
+      const elsewhere = ([0, 1, 2] as Bank[]).find((b) => b !== S.bank && kitsOn[b] === name);
+      const mark = x.querySelector<HTMLElement>(".kit__on")!;
+      if (elsewhere === undefined) { mark.hidden = true; continue; }
+      mark.hidden = false;
+      mark.dataset.b = String(elsewhere);
+      mark.innerHTML = svg("0 0 100 100", SHAPE_SVG[BANK_SHAPES[elsewhere]]);
+    }
   }
 
   let gameIds = "";
@@ -457,6 +535,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   function paintBank(): void {
     root.dataset.bank = String(S.bank);
     bankBtns.forEach((b, i) => b.toggleAttribute("data-on", i === S.bank));
+    paintBox();
   }
 
   function paintLevels(els: HTMLElement[], levels: Float32Array, prev: Float32Array): void {
@@ -665,6 +744,11 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
       b.removeAttribute("data-kit");
       void b.offsetWidth;
       b.setAttribute("data-kit", "");
+    },
+    kits(loaded, on) {
+      kitsLoaded = loaded;
+      kitsOn = on;
+      paintBox();
     },
   };
 }
