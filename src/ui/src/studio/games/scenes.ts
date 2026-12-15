@@ -35,6 +35,8 @@ export interface Scene {
   el: HTMLElement;
   /** "pads": sixteen keys; "voices": four wide keys (Papegøye). */
   strip: "pads" | "voices";
+  /** A finger has no strength: the strip's right half is soft (Kjempe og mus' mouse). */
+  softRight?: boolean;
   pad(i: number, v: number): void;
   stop(): void;
   /** Nobody has touched anything for a while: invite him back, without words. */
@@ -434,7 +436,7 @@ export function kjempe(w: World): Scene {
   };
 
   return {
-    el, strip: "pads",
+    el, strip: "pads", softRight: true,
     // Alone: hard is the giant, soft the mouse. Two children: left keys the giant, right the mouse.
     pad(i, v) { if (w.duet ? i < 8 : v >= 0.6) stomp(Math.max(v, 0.6)); else tiptoe(Math.min(v, 0.5)); w.lit(i, 1); },
     stop() { offBeat(); duck(1, 0.3); },

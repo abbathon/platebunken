@@ -26,15 +26,24 @@ export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert";
 
 export interface Devices { pads: boolean; keys: boolean; mic: boolean }
 
+/**
+ * Anything on the studio's games shelf: a key with a picture that takes over the screen. The four
+ * scene games run through `startTakeover`; a mode with a screen of its own (karaoke, the learning
+ * games, …) brings its own `start`, with the same deps and the same `Running` back.
+ */
 export interface GameDef {
   id: GameId;
   label: string;
   /** The picture on its key: an SVG body for viewBox 0 0 64 64, in the scenes' own colours. */
   icon: string;
-  /** Offered only with something to play it on. The microphone is a bonus, never a need. */
+  /** Offered only with something to play it on. */
   needs(d: Devices): boolean;
-  make(w: World): Scene;
+  /** Up over the whole screen, opening out of `from`; null if `cancelled()` before it was up. */
+  start(d: TakeoverDeps, from: DOMRect | null | undefined, cancelled: () => boolean): Promise<Running | null>;
 }
+
+/** A scene game (scenes.ts) as a shelf entry. */
+const scene = (make: (w: World) => Scene): GameDef["start"] => (d, from, cancelled) => startTakeover(make, d, from, cancelled);
 
 const crew = (k: number, x: number, y: number, s: number, c: string) =>
   `<g style="--cc:var(${c})" transform="translate(${x} ${y}) scale(${s})">${creature(k).replace(/<\/?svg[^>]*>/g, "")}</g>`;
@@ -42,19 +51,19 @@ const anyHands = (d: Devices) => d.pads || d.keys;
 
 export const GAMES: readonly GameDef[] = [
   {
-    id: "remiks", label: "Remiks", needs: anyHands, make: remiks,
+    id: "remiks", label: "Remiks", needs: anyHands, start: scene(remiks),
     icon: crew(0, 4, 14, 0.36, "--k1") + crew(2, 24, 6, 0.42, "--k2") + crew(3, 44, 16, 0.34, "--k3"),
   },
   {
-    id: "papegoye", label: "Papegøye", needs: anyHands, make: papegoye,
+    id: "papegoye", label: "Papegøye", needs: anyHands, start: scene(papegoye),
     icon: `<ellipse cx="30" cy="44" rx="14" ry="16" fill="var(--k1)"/><circle cx="32" cy="22" r="12" fill="var(--k1)"/><circle cx="35" cy="20" r="3.5" fill="var(--paper)"/><path d="M42 22c8 0 12 6 10 12-3-3-7-4-11-4z" fill="var(--ink)"/><path d="M18 40c-6 8-4 18 4 22l6-2c-4-6-4-14-2-20z" fill="var(--k2)"/>`,
   },
   {
-    id: "kjempe", label: "Kjempe og mus", needs: anyHands, make: kjempe,
+    id: "kjempe", label: "Kjempe og mus", needs: anyHands, start: scene(kjempe),
     icon: `<rect x="6" y="10" width="30" height="40" rx="13" fill="var(--k1)"/><circle cx="16" cy="24" r="3.5" fill="var(--paper)"/><circle cx="26" cy="24" r="3.5" fill="var(--paper)"/><ellipse cx="48" cy="50" rx="10" ry="6" fill="var(--k2)"/><circle cx="52" cy="42" r="4.5" fill="var(--k2)"/>`,
   },
   {
-    id: "konsert", label: "Konsert", needs: anyHands, make: konsert,
+    id: "konsert", label: "Konsert", needs: anyHands, start: scene(konsert),
     icon: `<polygon points="14,4 22,4 34,46 18,46" fill="var(--k3)" opacity=".6"/><polygon points="42,4 50,4 46,46 30,46" fill="var(--k2)" opacity=".6"/><rect x="8" y="46" width="48" height="8" rx="3" fill="var(--k1)"/><circle cx="32" cy="36" r="8" fill="var(--k1)"/>`,
   },
 ];
@@ -96,7 +105,7 @@ const HOME = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l
  * cover's rectangle on the studio screen) and grows to the edges. Resolves once it is up; a
  * game left before then (`cancelled`) never shows.
  */
-export async function startTakeover(def: GameDef, d: TakeoverDeps, from?: DOMRect | null, cancelled: () => boolean = () => false): Promise<Running | null> {
+export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, from?: DOMRect | null, cancelled: () => boolean = () => false): Promise<Running | null> {
   bindSound(d.ctx, d.out);
   // His cover is the sky, and its colours are the scene's. The demo beat is ready at once
   // (rendered once per page); his record's own sound follows (deck.ts).
@@ -107,7 +116,7 @@ export async function startTakeover(def: GameDef, d: TakeoverDeps, from?: DOMRec
   if (cancelled()) { deck.stop(); return null; }
 
   const root = d.root ?? document.body;
-  const layer = html(`<div class="takeover" data-game="${def.id}"><div class="scene"></div></div>`);
+  const layer = html(`<div class="takeover"><div class="scene"></div></div>`);
   const scene = layer.firstElementChild as HTMLElement;
   if (from) {
     scene.style.setProperty("--from-t", `${from.top}px`); scene.style.setProperty("--from-l", `${from.left}px`);
@@ -163,7 +172,7 @@ export async function startTakeover(def: GameDef, d: TakeoverDeps, from?: DOMRec
         { transform: `translate(${-px * 0.35}px, ${px * 0.2}px)` }, { transform: "translate(0,0)" },
       ], { duration: 380, easing: "ease-out" });
     },
-    log: (m) => console.info(`[studio] ${def.id}: ${m}`),
+    log: (m) => console.info(`[studio] game: ${m}`),
     async mic() {
       const s = await d.mic();
       // Opened after the game ended (the microphone is slow to come): let go at once.
@@ -172,7 +181,7 @@ export async function startTakeover(def: GameDef, d: TakeoverDeps, from?: DOMRec
       return s;
     },
   };
-  sc = def.make(world);
+  sc = make(world);
 
   // His record's own sound arrived: it takes over at the next bar line, the count running on.
   deck.onchange = (song) => {
@@ -198,7 +207,7 @@ export async function startTakeover(def: GameDef, d: TakeoverDeps, from?: DOMRec
     sc.pad(i, v);
   };
 
-  const strip = buildStrip(sc.strip, d.duet, def.id, hit);
+  const strip = buildStrip(sc.strip, d.duet, sc.softRight ?? false, hit);
   keys = strip.keys;
   const home = html(`<button class="home" aria-label="Hjem">${HOME}</button>`);
   home.addEventListener("click", () => leave());
@@ -261,7 +270,7 @@ export async function startTakeover(def: GameDef, d: TakeoverDeps, from?: DOMRec
 }
 
 /** The strip of sixteen keys (or four wide ones, Papegøye's voices) along the bottom. */
-function buildStrip(kind: Scene["strip"], duet: boolean, game: GameId, hit: (i: number, v: number) => void): { el: HTMLElement; keys: HTMLElement[] } {
+function buildStrip(kind: Scene["strip"], duet: boolean, softRight: boolean, hit: (i: number, v: number) => void): { el: HTMLElement; keys: HTMLElement[] } {
   const el = html(`<div class="strip${kind === "voices" ? " voices" : ""}"${duet && kind === "pads" ? " data-duet" : ""}></div>`);
   const keys: HTMLElement[] = [];
   for (let g = 0; g < 4; g++) {
@@ -277,7 +286,7 @@ function buildStrip(kind: Scene["strip"], duet: boolean, game: GameId, hit: (i: 
         k.addEventListener("pointerdown", (e) => {
           e.preventDefault();
           // A finger has no strength: in Kjempe og mus the right half is the mouse's, soft.
-          hit(i, game === "kjempe" && !duet && i >= 8 ? 0.3 : 0.92);
+          hit(i, softRight && !duet && i >= 8 ? 0.3 : 0.92);
         });
         grp.append(k); keys.push(k);
       }
