@@ -6,6 +6,20 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.56
+
+Tagged 2026-12-15. The owner asked for it (2026-12-15). Synge: karaoke on the older child's wall,
+**switched off** until the owner turns it on in /admin. Evener voice effects in Syng med.
+
+- **Routine: yes.** No schema migration (her recordings use v13's `studio_song`), no compose change,
+  no new or changed `.env` keys, no new outbound traffic.
+- **Storage:** at most about 26 MB of her recordings in the store, and so in each backup.
+- **After deploy:** /admin, her profile, shows "Synge: karaoke på veggen hennes", unticked.
+  `/api/synge` answers 404 for her until it is ticked.
+- **Not part of the deploy:** the microphone on her kiosk needs the kiosk role with
+  `kiosk_karaoke: true`, with the owner's OK.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.55`, `docker compose up -d`.
+
 ## v0.9.55
 
 Tagged 2026-12-15. The owner asked for it (2026-12-15). His studio keeps what he makes (Syng med
