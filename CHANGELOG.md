@@ -5,6 +5,27 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.55] — 2026-12-15
+
+His Christmas studio keeps what he makes, and Bokstavbandet gets your voice. All of it stays
+hidden while the studio is switched off in /admin (it is).
+
+### Added
+- **What he makes is kept.** His Syng med songs (the newest six) stay on the shelf, his band in
+  Bandet comes back as he left it (style, what plays, mutes, volumes and his voice takes), and
+  each bank keeps the kit he chose, through a reload or the kiosk being switched off. /admin shows
+  how much is kept, and its clear button clears it.
+- **Bandet: hold a voice cell to empty it** for a new take; the back arrow brings it back.
+- **/admin → Oppsett, his kiosk: letter sounds for Bokstavbandet.** Record each letter's sound
+  ("sss", "mmm") in your own voice. When a new letter comes in or is called, the game says its name
+  and then your sound. Open /admin over https to record.
+- **His name's letters first.** Type his name in the same place; only its letters are kept, and
+  Bokstavbandet brings them in first.
+
+### Fixed
+- The studio's kit box no longer moves the pads and the bank keys when it opens, or when its key
+  turns up.
+
 ## [0.9.54] — 2026-12-15
 
 Getting his Christmas present ready, so 24 December is one switch.
