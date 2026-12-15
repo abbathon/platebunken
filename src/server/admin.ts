@@ -885,6 +885,7 @@ const ADMIN_HTML = `<!doctype html>
         <div id="kset-games" hidden>
           <div class="field-label" style="margin-top: 12px">Spill i studioet</div>
           <p class="hint">Av som standard. Et spill vises bare når utstyret det trenger er koblet til. Ingen poeng eller stjerner: når han får det til, blir musikken større.</p>
+          <p class="hint" id="kset-games-off" hidden>Studioet er av, så han ser ingen av dem ennå. Kryss av nå; de kommer når du slår på studioet over.</p>
           <div id="kset-games-list"></div>
           <label for="kset-light" style="margin-top: 8px">Lys i rommet (Home Assistant, valgfritt)</label>
           <input id="kset-light" type="text" placeholder="light.…" autocomplete="off" spellcheck="false">
@@ -2702,9 +2703,12 @@ const ADMIN_HTML = `<!doctype html>
     ["bokstavrop", "Bokstavbandet: rop", "Annenhver takt roper stemmen én bokstav. Slår han den figuren, blir den med i bandet; en annen figur synger bare sin egen. Ingenting er feil, og etter tre rop går det videre. Slå av hvis det føles som en prøve."],
     ["premiere", "Premiere", "Av og til, når han har laget en løkke og lytter: stemmen presenterer låten og lyset fester. Aldri to ganger på rad. (Høyttaler, stemme)"],
   ];
+  // Shown while the studio is off too, so the games can be ticked ahead of time (his Christmas
+  // present): with the studio off nothing reaches his kiosk, and turning it on is the one switch.
   function paintGames(s) {
     var box = $("kset-games");
-    box.hidden = !(s.studioAvailable && s.studioEnabled);
+    box.hidden = !s.studioAvailable;
+    $("kset-games-off").hidden = !!s.studioEnabled;
     if (box.hidden) return;
     var list = $("kset-games-list"), on = s.studioGames || [];
     list.textContent = "";
