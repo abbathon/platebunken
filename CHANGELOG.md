@@ -5,6 +5,42 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.53] — 2026-12-15
+
+All of this is his Christmas studio on kiosk-1, and stays hidden while the studio is switched off
+in /admin (it is). Each game is its own switch under /admin → Studio, all off by default.
+
+### Added
+- **Four full-screen games replace the first nine.** Remiks, Papegøye, Kjempe og mus and Konsert
+  take over the whole screen when he starts one from the studio's games shelf: the scene opens out
+  of the cover, his cover is the sky and its colours, and the JP-1's pads and the keyboard play a
+  strip of sixteen keys with how hard he hits. The game plays his own record: a demo beat at once,
+  then the record from his speaker at a bar line, and the speaker waits until the game ends.
+- **Syng med:** karaoke with no words. A singer on his record sings with him, his voice becomes a
+  ribbon across the screen, and ten pictures (or the pads and keys) turn his voice into echo,
+  stadium, choir, mouse, giant, robot, alien, telephone, wah or cave. What he sang lands on a small
+  shelf to play again (not saved). Needs the studio microphone.
+- **Bandet:** a band of characters over a grid of loops (drums, bass, chords, melody, his voice
+  and his record). Everything starts on the next bar; tap a character to mute it, hold it to hear
+  it alone, the big arrow undoes. The JP-1's knobs are the volumes, the tempo and a filter.
+- **Telletromma and Bokstavbandet**, learning games: a number and its dots, counted aloud hit by
+  hit; four characters with a letter each that sing on his record's beat. Numbers and letter
+  names are spoken by Home Assistant's Piper voice (chimes if there is no voice).
+- **Nine more pad kits** on the JP-1's › (808, lo-fi, percussion, bass, synth stabs, piano,
+  voices, orchestra hits, effects), and **a box of sleeves**: a key beside the pads opens every kit
+  as a picture, and a tap puts that kit on the bank that is up.
+
+### Changed
+- The demo beats are made before he asks for a game, so a game opens at once.
+- Game keys are never smaller than 76 px, on any of the kiosk screens.
+
+### Removed
+- The nine first-round studio games (Ekko, Kjempe, Lysjakt, Plata venter, Lysrutenett, Huskespill,
+  Gjøk, Søskenduett, Følg lysene) and their /admin switches. Switches set for them are dropped.
+
+### Fixed
+- The scissors no longer shake when pressed again while a cut is being made.
+
 ## [0.9.52] — 2026-12-14
 
 ### Added
