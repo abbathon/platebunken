@@ -34,17 +34,75 @@ export function studioAgain(albumUri: string | null): Promise<boolean> {
 /** Each bank's loaded kits by slot (samples.ts KITS), for › to step through. */
 let kitSlots: PadKit[][] = [[], [], []];
 
+/** A bank's loaded kits in the order › steps through them, his chop first on bank 2 while there is one. */
+function kitOptions(e: StudioEngine, bank: Bank): PadKit[] {
+  return [...(bank === 1 && e.chopKit ? [e.chopKit] : []), ...kitSlots[bank].filter(Boolean)];
+}
+
 /**
  * The next kit on a bank (the JP-1's ›): its loaded kits in order, with his chop first on bank 2
  * while there is one. Returns where it is now, for the screen, or null with nothing to step to.
+ * A kit put on the bank from another bank's row of the box is none of these: › goes on from the
+ * bank's first.
  */
 export function nextStudioKit(bank: Bank): { at: number; of: number } | null {
   if (!engine) return null;
-  const options = [...(bank === 1 && engine.chopKit ? [engine.chopKit] : []), ...kitSlots[bank].filter(Boolean)];
+  const options = kitOptions(engine, bank);
   const next = cycleKit(options, engine.kit(bank));
   if (!next || options.length < 2) return null;
   engine.selectKit(bank, next.kit);
+  kitsChanged();
   return { at: next.at, of: options.length };
+}
+
+/** A kit that has loaded, by name, and the bank it belongs to (samples.ts KITS). */
+export interface StudioKit { name: string; home: Bank }
+
+/**
+ * What the box shows (screen.ts): every kit loaded so far, bank by bank in › order, and the name
+ * of the kit on each bank now. Null while the studio is off.
+ */
+export function studioKits(): { loaded: StudioKit[]; on: [string, string, string] } | null {
+  const e = engine;
+  if (!e) return null;
+  const loaded = ([0, 1, 2] as Bank[]).flatMap((home) => kitSlots[home].filter(Boolean).map((k) => ({ name: k.name, home })));
+  return { loaded, on: [e.kit(0).name, e.kit(1).name, e.kit(2).name] };
+}
+
+const kitFns = new Set<() => void>();
+const kitsChanged = () => { for (const fn of kitFns) fn(); };
+
+/** Hear when a kit loads or a bank's kit changes. */
+export function onStudioKits(fn: () => void): () => void {
+  kitFns.add(fn);
+  return () => kitFns.delete(fn);
+}
+
+/** How long apart the four notes of a taste are, in seconds. */
+const TASTE_GAP_S = 0.11;
+
+/**
+ * A kit out of the box onto a bank, any kit onto any bank. It answers with a taste: its bottom
+ * row of pads, quickly, lit on the screen as they sound (through the echo, so a taste never counts
+ * as him playing and never brings the studio up). Returns the bank's dots for the screen, as ›
+ * does, or null when that kit has not loaded.
+ */
+export function putStudioKit(bank: Bank, name: string): { at: number; of: number } | null {
+  const e = engine;
+  const kit = kitSlots.flat().find((k) => k?.name === name);
+  if (!e || !kit) return null;
+  e.selectKit(bank, kit);
+  const t = e.ctx.currentTime + 0.03;
+  for (let k = 0; k < 4; k++) {
+    e.padWith(kit, k, 0.7, t + k * TASTE_GAP_S);
+    setTimeout(() => {
+      if (engine !== e) return;
+      for (const fn of echoListeners) fn({ kind: "pad", bank, index: k, velocity: 0.7 });
+    }, (0.03 + k * TASTE_GAP_S) * 1000);
+  }
+  kitsChanged();
+  const options = kitOptions(e, bank);
+  return { at: options.indexOf(kit), of: options.length };
 }
 
 /** The speaker's volume and ceiling (0..1 of Music Assistant's 0..100) and the mix: the pads follow the record's. */
@@ -368,6 +426,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
       if ("piano" in s) { e.setKeys(s.piano); return; }
       kitSlots[s.bank][s.slot] = s.kit;
       if (s.slot === 0) e.setKit(s.bank, s.kit);
+      kitsChanged();
     });
     void createMaker(e, { hold: (on) => (on ? againHold.start() : againHold.stop()) }).then((m) => {
       if (engine !== e) { m.stop(); return; }
@@ -425,5 +484,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     conn = null;
     reporter = null;
     engine = null;
+    kitSlots = [[], [], []];
+    kitsChanged();
   }
 }

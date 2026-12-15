@@ -1303,6 +1303,51 @@ body[data-vis] .np__art .cover {
 @media (prefers-reduced-motion: reduce) { .studio .mine-disc[data-on] svg { animation: none; outline: 5px solid var(--key-w); border-radius: 50%; } }
 
 .studio .pads { display: grid; grid-template-columns: repeat(4, var(--ps)); gap: var(--pg); }
+.studio .pads[hidden] { display: none; }
+
+/* The box: every kit's sleeve, in the pads' place while it is open, one row for each bank's own.
+   Six sleeves to a row at pad size, so nothing is under the 76 px floor; the key beside the pads
+   wears the sleeve of the kit on the bank that is up, and is lit while the box is open. */
+.studio .kitcol {
+  flex: none; display: flex; flex-direction: column;
+  height: calc(4 * max(var(--target), calc(var(--ps) * 0.86)) + 3 * var(--pg));
+}
+.studio .kitkey {
+  flex: none;
+  width: max(var(--target), calc(var(--ps) * 0.86)); aspect-ratio: 1; border: 0; padding: 0;
+  border-radius: 12px; overflow: hidden; background: var(--well);
+  box-shadow: 3px 4px 0 var(--seam), 6px 8px 0 var(--well);
+  transition: transform 160ms var(--ease), box-shadow 160ms;
+}
+.studio .kitkey[hidden] { display: none; }
+.studio .kitkey svg { width: 100%; height: 100%; }
+.studio .kitkey[data-on] { box-shadow: 0 0 0 5px var(--key-w); }
+.studio .kitkey:active { transform: scale(0.95); }
+.studio .box[hidden] { display: none; }
+.studio .box {
+  display: flex; flex-direction: column; justify-content: center; gap: var(--pg);
+  width: calc(6 * var(--ps) + 5 * var(--pg)); height: calc(4 * var(--ps) + 3 * var(--pg));
+}
+.studio .box__row { display: flex; gap: var(--pg); min-height: var(--ps); }
+.studio .kit {
+  position: relative; flex: none; width: var(--ps); aspect-ratio: 1; border: 0; padding: 0;
+  border-radius: 10px; overflow: hidden; background: var(--well);
+  transition: transform 160ms var(--ease);
+}
+.studio .kit svg { width: 100%; height: 100%; }
+.studio .kit:active { transform: scale(0.94); }
+.studio .kit[data-up] { outline: 5px solid var(--bk); outline-offset: 3px; transform: translateY(-4px); }
+/* Ringed in the colour of the bank it is on: the one that is up. */
+.studio[data-bank="0"] .kit[data-up] { --bk: var(--k1); }
+.studio[data-bank="1"] .kit[data-up] { --bk: var(--k2); }
+.studio[data-bank="2"] .kit[data-up] { --bk: var(--k3); }
+.studio .kit__on {
+  position: absolute; right: 6%; bottom: 6%; width: 30%; aspect-ratio: 1; padding: 5%;
+  border-radius: 50%; background: var(--body); color: var(--bk);
+}
+.studio .kit__on[hidden] { display: none; }
+.studio .kit__on svg { width: 100%; height: 100%; fill: currentColor; }
+@media (prefers-reduced-motion: reduce) { .studio .kit, .studio .kitkey { transition: none; transform: none; } }
 .studio .pad {
   --l: 0;
   position: relative; display: grid; place-items: center;
