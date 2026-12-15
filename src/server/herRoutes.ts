@@ -31,6 +31,7 @@ import { playlistRowsFor, type PlaylistSource } from "./playlists.ts";
 import type { AlbumLookup } from "./albumLookup.ts";
 import { CHART_LISTS, chartStates, chartUri } from "./chartLists.ts";
 import { verdenEnabled, worldFor } from "./world.ts";
+import { handleSynge, isSyngeRoute } from "./synge.ts";
 import { questionPrompt } from "./gameQuestion.ts";
 import { cardsFor, type CardSets } from "./cards.ts";
 import type { AlbumTracks } from "./albumTracks.ts";
@@ -51,7 +52,7 @@ import { parseAction, type RoomLight } from "./roomLight.ts";
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
   route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/album-tracks" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/")
-    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light" || route === "/api/world";
+    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light" || route === "/api/world" || isSyngeRoute(route);
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -150,8 +151,14 @@ const worldMade = new Map<string, string | null>();
 /** true when the request was one of these routes and has been answered. */
 export async function handleHer(c: HerCtx): Promise<boolean> {
   const { db, req, res, route, method, profile } = c;
-  if (!MINE.has(`${method} ${route}`)) return false;
+  if (!MINE.has(`${method} ${route}`) && !isSyngeRoute(route)) return false;
   if (homeFor(profile) !== "veggen") { json(res, 403, { ok: false, error: "only on a wall" }); return true; }
+
+  /** Synge, her karaoke (synge.ts): its switch, the song's place, her recordings. */
+  if (isSyngeRoute(route)) {
+    await handleSynge({ db, req, res, route, method, profileId: profile.id, player: c.player, ma: c.ma });
+    return true;
+  }
 
   /**
    * "Ta ned fra veggen": the store's withdraw, which the parent's /admin already uses for his

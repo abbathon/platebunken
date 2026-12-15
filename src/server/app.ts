@@ -71,6 +71,8 @@ import { CHART_LISTS, type createChartLists } from "./chartLists.ts";
 import { replaceWallPlaylists, wallPlaylistEntries } from "../store/playlists.ts";
 import { playlistRowsFor } from "./playlists.ts";
 import { WORLD_MIN, setVerdenEnabled, verdenEnabled, worldRows } from "./world.ts";
+import { setSyngeEnabled, syngeEnabled } from "./synge.ts";
+import { clearSongs } from "../store/studio.ts";
 import { IDLE, nowFrom } from "./nowPlaying.ts";
 import { metricsText } from "./metrics.ts";
 import type { ContractReport } from "./maContract.ts";
@@ -1119,6 +1121,16 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (typeof p.enabled !== "boolean") return json(res, 400, { ok: false, error: "enabled: true or false" });
         setVerdenEnabled(db, profileId, p.enabled);
         return json(res, 200, { ok: true, enabled: verdenEnabled(db, profileId) });
+      }
+      /* Synge (synge.ts), karaoke on her wall: off until a parent turns it on, and her recordings. */
+      if (route === "/api/review/synge") {
+        if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "Synge is only on her wall" });
+        if (method === "PUT") {
+          const p = await body(req);
+          if (typeof p.enabled !== "boolean") return json(res, 400, { ok: false, error: "enabled: true or false" });
+          setSyngeEnabled(db, profileId, p.enabled);
+        } else if (method === "DELETE") clearSongs(db, profileId);
+        return json(res, 200, { ok: true, enabled: syngeEnabled(db, profileId), songs: studioSongs(db, profileId, "syng").length });
       }
       /* The playlist behind her Topplista (store/chart.ts), as `pb profile --chart set` sets it. */
       if (route === "/api/review/topplista" && method === "PUT") {

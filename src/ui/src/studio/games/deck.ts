@@ -3,7 +3,7 @@
  *
  * A game starts at once on the demo beat his record is given (record.ts `styleFor`), in his
  * cover's colours. If the record is playing on his speaker, the deck asks the kiosk helper for
- * its tape (maker.ts `fetchTape`) until it holds enough of it, and hands over to the record's own
+ * its tape (../tape.ts `fetchTape`) until it holds enough of it, and hands over to the record's own
  * sound at a bar line (`onchange`). From then on the record waits on the speaker (the owner's
  * choice, 2026-12-04): the game IS the record, so he never hears it twice, and it comes back
  * when the game ends (`stop`).
@@ -12,7 +12,7 @@
  * as it is.
  */
 import { estimateBpm } from "../pattern.ts";
-import { fetchTape } from "../maker.ts";
+import { fetchTape } from "../tape.ts";
 import { decodeTape } from "../chop.ts";
 import { barsOf, newest, sounds, styleFor, tapeIsEnough } from "./record.ts";
 import { ctx, demoSong, type Song } from "./sound.ts";

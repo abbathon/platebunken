@@ -1013,6 +1013,12 @@ const ADMIN_HTML = `<!doctype html>
       <div id="shelf-results"></div>
       <p class="plan-status" id="shelf-status" role="status"></p>
     </form>
+    <div class="note" id="sy-box" hidden>
+      <label class="check"><input type="checkbox" id="sy-on"> Synge: karaoke på veggen hennes</label>
+      <p class="hint">Når en USB-mikrofon er koblet til kiosken hennes, åpner «Syng» nederst på veggen et eget rom med sangteksten, stemmeeffekter og opptak. Uten mikrofon er alt som før. Opptakene er stemmen hennes: de lagres bare her på serveren (de seks nyeste, høyst 90 sekunder hver) og blir med i sikkerhetskopien.</p>
+      <div class="note-row"><button class="btn" type="button" id="sy-clear" hidden>Slett opptakene</button></div>
+      <p class="plan-status" id="sy-status" role="status"></p>
+    </div>
     <form class="note" id="pl-box" autocomplete="off" hidden>
       <label for="pl-q">Spillelistene i butikken hennes</label>
       <p class="hint">Hver spilleliste er en kasse i Platebutikken. Gi raden et navn hun forstår, og en overskrift (f.eks. Nytt, Norsk) for å samle kassene. Filteret hennes tar bort eksplisitte sanger.</p>
@@ -4656,6 +4662,7 @@ const ADMIN_HTML = `<!doctype html>
   var plTop = null;
   function loadPlaylists() {
     if (!weekProfile) return Promise.resolve();
+    void loadSynge();
     return getJSON(plPath("/api/review/playlists")).then(function (out) {
       if (!out || !out.list) { plBox.hidden = true; return; }
       plBox.hidden = false;
@@ -4742,6 +4749,40 @@ const ADMIN_HTML = `<!doctype html>
       }
     }).catch(function () { $("ch-h").hidden = true; });
   }
+  /* Synge (synge.ts): the switch, and her recordings. Only on a profile with a wall. */
+  var syArmed = null;
+  function paintSynge(o) {
+    $("sy-box").hidden = false;
+    $("sy-on").checked = !!o.enabled;
+    $("sy-clear").hidden = !o.songs;
+    $("sy-clear").textContent = "Slett opptakene";
+    clearTimeout(syArmed); syArmed = null;
+    $("sy-status").textContent = o.songs ? o.songs + (o.songs === 1 ? " opptak er lagret." : " opptak er lagret.") : "Ingen opptak er lagret.";
+  }
+  function askSynge(method, payload) {
+    return fetch(plPath("/api/review/synge"), { method: method, headers: payload ? { "content-type": "application/json" } : {}, body: payload ? JSON.stringify(payload) : undefined })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); return o; });
+  }
+  function loadSynge() {
+    return askSynge("GET").then(paintSynge).catch(function () { $("sy-box").hidden = true; });
+  }
+  $("sy-on").addEventListener("change", function () {
+    var box = $("sy-on");
+    box.disabled = true;
+    askSynge("PUT", { enabled: box.checked })
+      .then(function (o) { paintSynge(o); toast(o.enabled ? "Synge er på hos henne" : "Synge er skjult", { ms: 3000 }); })
+      .catch(function (e) { box.checked = !box.checked; $("sy-status").textContent = sayError("Ikke lagret. ", e.message); })
+      .then(function () { box.disabled = false; });
+  });
+  $("sy-clear").addEventListener("click", function () {
+    if (!syArmed) {
+      $("sy-clear").textContent = "Trykk igjen for å slette alle";
+      syArmed = setTimeout(function () { syArmed = null; $("sy-clear").textContent = "Slett opptakene"; }, 4000);
+      return;
+    }
+    askSynge("DELETE").then(paintSynge).catch(function (e) { $("sy-status").textContent = sayError("Ikke slettet. ", e.message); });
+  });
   $("vd-on").addEventListener("change", function () {
     var box = $("vd-on");
     box.disabled = true;

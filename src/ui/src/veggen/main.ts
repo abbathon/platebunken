@@ -51,6 +51,8 @@ import * as BS from "./butikkSound.ts";
 import { TOP_MAX, isNy, ownedOn, rankBack, rankMove, rankOnWall, rankOut, rankUp, storyLine, cardCount, type CrateItem } from "./logic.ts";
 import "./butikk.css";
 import "./verden.css";
+import "./synge.css";
+import { closeSynge, initSynge, openSynge, refreshSynge, syngeKey, syngeLastSung, syngeNow, syngeOpen, syngeReady } from "./synge.ts";
 import { VERDEN_ICON, closeVerden, focusVerden, initVerden, openVerden, pauseVerden, refreshWorld, takeHomeFromVerden, verdenKey, verdenOpen, verdenReady } from "./verden.ts";
 import { startChat, type ChatApi } from "./chat.ts";
 import "./forste.css";
@@ -267,6 +269,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <div id="vg-spill-host"></div>
   <div id="vg-shop-host"></div>
   <div id="vg-verden-host"></div>
+  <div id="vg-synge-host"></div>
   <div class="vg-dusk" id="vg-dusk" aria-hidden="true"><i class="vg-dusk__veil"></i><i class="vg-dusk__moon" id="vg-moon" hidden></i></div>
   <div class="vg-dawn" id="vg-dawn" aria-hidden="true" hidden><i class="vg-dawn__veil"></i><i class="vg-dawn__glow"></i></div>
   <div id="vg-wake-host"></div>
@@ -844,8 +847,10 @@ function canSing(np: NowPlaying): boolean {
 function renderDock(): void {
   const np = shown();
   const hearted = np.state === "idle" ? null : isHearted(wallAlbums(), np.uri, np.track);
-  const sing = canSing(np);
-  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.brand?.art ?? ""}|${np.track}|${!!np.seek}|${hearted}|${sing}`;
+  // With Synge on and a microphone plugged in, any song can be sung to, words or not (synge.ts).
+  const mic = syngeReady() && np.state !== "idle" && !!np.duration && !np.seek;
+  const sing = canSing(np) || mic;
+  const shape = np.state === "idle" ? "idle" : `${np.uri}|${np.title}|${np.state}|${np.cover?.lg ?? ""}|${np.brand?.art ?? ""}|${np.track}|${!!np.seek}|${hearted}|${sing}|${mic}`;
   if (shape !== dockShape) {
     dockShape = shape;
     keepFocus(dock, () => {
@@ -864,7 +869,7 @@ function renderDock(): void {
           ${np.duration ? `<button class="vg-dock__btn" type="button" data-nav data-key="next" data-next aria-label="Neste">${I.next}</button>` : ""}
           ${hearted === null ? "" : `<button class="vg-dock__btn vg-dock__heart" type="button" data-nav data-key="heart" data-heart aria-pressed="${hearted}"
             aria-label="${hearted ? "Fjern fra Mine sanger" : "Legg til i Mine sanger"}">${I.heart}</button>`}
-          ${sing ? `<button class="vg-dock__sing" type="button" data-nav data-key="sing" data-sing>Syng med<kbd>Y</kbd></button>` : ""}
+          ${sing ? `<button class="vg-dock__sing" type="button" data-nav data-key="sing" data-sing>${mic ? "Syng" : "Syng med"}<kbd>Y</kbd></button>` : ""}
           ${volumeControl("vol")}`;
     });
     paintVolume();
@@ -873,6 +878,7 @@ function renderDock(): void {
     if (sheet?.kind === "now") renderSheet();
     else if (sheet) markTracks();
   }
+  syngeNow();
   tick();
 }
 
@@ -1554,7 +1560,7 @@ app.addEventListener("click", (e) => {
     if (verdenOpen()) void takeHomeFromVerden(uri); else takeHomeFromPage();
     return;
   }
-  if (t.dataset.sing !== undefined) { openLyrics(); return; }
+  if (t.dataset.sing !== undefined) { singAlong(); return; }
   if (t.dataset.oftenPin) {
     const o = often.find((x) => x.uri === t.dataset.oftenPin);
     if (o) pin({ uri: o.uri, artist: o.artist, title: o.title, year: null, cover: o.cover, pinned: false }, api.FROM_OFTEN);
@@ -1657,6 +1663,7 @@ document.addEventListener("keydown", (e) => {
   if (sheet && inRoom()) return sheetKey(e);
   if (shopOpen()) return shopKey(e);
   if (verdenOpen()) return verdenKey(e);
+  if (syngeOpen()) return syngeKey(e);
   if (state.open) return paletteKey(e);
   if (temaOpen) return temaKey(e);
   if (sheet) return sheetKey(e);
@@ -1668,7 +1675,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/" || e.key === "s" || e.key === "S") { e.preventDefault(); openPalette(); return; }
   if (e.key === "t" || e.key === "T") { e.preventDefault(); openTema(); return; }
   // Y: the words to the song that is on (the now sheet, with them showing).
-  if ((e.key === "y" || e.key === "Y") && shown().state !== "idle" && shown().duration) { e.preventDefault(); openLyrics(); return; }
+  if ((e.key === "y" || e.key === "Y") && shown().state !== "idle" && shown().duration) { e.preventDefault(); singAlong(); return; }
   // I: about the thing she is on. N: what is playing now.
   if (e.key === "i" || e.key === "I") {
     const uri = (document.activeElement as HTMLElement | null)?.dataset.play;
@@ -1870,6 +1877,7 @@ function setRest(r: Rest): void {
   if (r !== "awake" && sheet) closeSheet();
   // Verden rundt too: its globe stops, and the saver or the listening scene shows over her wall.
   if (r !== "awake" && verdenOpen()) closeVerden(true);
+  if (r !== "awake" && syngeOpen()) closeSynge(true);
   if (r === "drift") startSaver();
   else if (from === "drift") endSaver();
   if (r === "lytt") { renderLytt(); tintFromDock(); }
@@ -1897,8 +1905,10 @@ function checkRest(): void {
   if (restPin === "drift" || restPin === "lytt") setRest(restPin);
   else {
     // The shop holds the wall awake; Verden rundt only until the saver's usual time (it closes then, setRest).
+    // Synge holds the wall awake while she sings, as long after as a touch does.
+    const inSynge = syngeOpen() && Date.now() - Math.max(lastInputAt, syngeLastSung()) < SAVER_MS;
     const inVerden = verdenOpen() && Date.now() - lastInputAt < SAVER_MS;
-    const busy = restBusy({ palette: state.open || shopOpen() || inVerden || chat.isOpen(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
+    const busy = restBusy({ palette: state.open || shopOpen() || inVerden || inSynge || chat.isOpen(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
     setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
   }
   if (rest !== "awake") placeSaverClock(false);
@@ -2737,6 +2747,13 @@ function openLyrics(): void {
   openSheet({ kind: "now" });
 }
 
+/** "Syng med" (Y): Synge's room when there is a microphone to sing in, else the words on the now sheet. */
+function singAlong(): void {
+  const np = shown();
+  if (syngeReady() && np.state !== "idle" && np.duration && !np.seek) goShop(() => openSynge());
+  else openLyrics();
+}
+
 function toggleLyrics(): void {
   if (sheet?.kind !== "now") return;
   // From the songs (the footer opened them): the words. From the words: the songs.
@@ -3128,6 +3145,27 @@ async function refreshVerden(): Promise<void> {
   const door = document.querySelector<HTMLElement>("[data-open-verden]");
   if (door && door.hidden === ready) door.hidden = !ready;
 }
+
+// ── Synge (synge.ts) ─────────────────────────────────────────────────
+/** Her room's ceiling, 0..1. Low until the server has said: her voice is never louder than it should be. */
+let ceilingNow = 0.4;
+async function refreshSing(): Promise<void> {
+  await refreshSynge();
+  if (!syngeReady()) return;
+  const cfg = await api.speakerConfig();
+  if (cfg && cfg.ceiling > 0) ceilingNow = cfg.ceiling / 100;
+}
+initSynge({
+  now: shown,
+  words: lyricsFor,
+  songKey,
+  togglePause,
+  volume: (by) => setStep(by),
+  level: () => ({ level: (state.step / api.VOLUME_STEPS) * ceilingNow, ceiling: ceilingNow }),
+  setInert(on) { home.inert = on; dock.inert = on; },
+  backToWall() { (dock.querySelector<HTMLElement>("[data-sing]") ?? firstOnWall())?.focus(); },
+  changed() { renderDock(); void refreshSing(); },
+}, document.getElementById("vg-synge-host")!);
 
 /** A line that says something and goes again, over the wall. */
 function toastLine(text: string, ms = toastMs(text)): void {
@@ -3579,6 +3617,8 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshPlaylists(); }, 10 * 60_000);
   void refreshVerden();
   setInterval(() => { if (!document.hidden) void refreshVerden(); }, 10 * 60_000);
+  void refreshSing();
+  setInterval(() => { if (!document.hidden) void refreshSing(); }, 5 * 60_000);
   void refreshPlan();
   void refreshStars();
   void refreshAlarm();
