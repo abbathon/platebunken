@@ -2689,18 +2689,13 @@ const ADMIN_HTML = `<!doctype html>
     v.appendChild(el("b", null, s.volumeCeiling));
     v.appendChild(document.createTextNode(" av 100. Det er en sikkerhetsgrense satt på serveren, og den endres ikke herfra."));
   }
-  // The studio games (plan §9b): the parent's switches, one per game, all off by default.
+  // The studio games (studio/games/games.ts): the parent's switches, one per game, all off by default.
   var GAMES = [
-    ["ekko", "Ekko", "Maskinen spiller en liten rytme, han spiller den tilbake. Treffer han, blir rytmen en del av løkka. (Pads)"],
-    ["kjempe", "Kjempe og mus", "Hardt slag er kjempen, mykt er musa. Kan skru opp lyset i rommet. (Pads eller keyboard)"],
-    ["lysjakt", "Lysjakt", "En pad lyser, han jager lyset, og jakten blir en melodi. Bom gjør ingenting. (Pads)"],
-    ["venter", "Plata venter", "Plata spiller bare mens han spiller: han dirigerer den. (Pads eller keyboard)"],
-    ["rutenett", "Lysrutenett", "Padene blir 16 trinn i en beat han bygger selv. (Pads)"],
-    ["huske", "Huskespill", "Maskinen viser 2–4 pads, han gjentar dem. Aldri mer enn fire. (Pads)"],
-    ["gjok", "Gjøk", "Gjøken synger «gjøk-gjøk», han synger tilbake. Svarer på hvor høyt og lenge, aldri hvor lyst. (Mikrofon)"],
-    ["duett", "Søskenduett", "Pads og keyboard bytter på hvem som spiller, to takter hver. (Pads og keyboard)"],
+    ["remiks", "Remiks", "Plata hans blir hakket i 16 biter, én figur over hver pad. Figurene roper en rytme, han svarer, og for hver gang blir låta større. (Pads eller keyboard)"],
+    ["papegoye", "Papegøye", "Papegøya hermer det han sier eller synger, med fire stemmer: vanlig, mus, kjempe og robot. Uten mikrofon skriker den på de fire knappene. (Pads, mikrofon)"],
+    ["kjempe", "Kjempe og mus", "Hardt slag er kjempen som tramper, mykt er musa som lister seg, i takt med plata. (Pads eller keyboard)"],
+    ["konsert", "Konsert", "Han er stjerna på scenen: slag i takt får publikum til å juble, og spiller han en rytme, klapper salen den tilbake. Mikrofonen går gjennom høyttalerne med ekko. (Pads, mikrofon)"],
     ["premiere", "Premiere", "Av og til, når han har laget en løkke og lytter: stemmen presenterer låten og lyset fester. Aldri to ganger på rad. (Høyttaler, stemme)"],
-    ["folg", "Følg lysene", "En tangent lyser, han spiller den, og en sang kommer fram. Feil tangent er bare en tone. (Keyboard)"],
   ];
   function paintGames(s) {
     var box = $("kset-games");
@@ -2720,7 +2715,7 @@ const ADMIN_HTML = `<!doctype html>
     if (document.activeElement !== light) light.value = s.studioLight || "";
     light.disabled = !ha.light;
     $("kset-light-hint").textContent = ha.light
-      ? "Brukes av Kjempe og mus og Premiere, og settes tilbake slik det var etterpå. Tomt = ikke noe lys."
+      ? "Brukes av Premiere, og settes tilbake slik det var etterpå. Tomt = ikke noe lys."
       : "Serveren har ikke HA_URL og PLATEBUNKEN_HA_TOKEN, så lyset kan ikke styres.";
     if (!ha.voice && on.indexOf("premiere") >= 0) $("kset-light-hint").textContent += " Premiere trenger også en stemme (HA_TTS_VOICE).";
   }

@@ -61,17 +61,17 @@ export const STUDIO_RECORD_MODES = ["mix", "duck", "pause"] as const;
 export type StudioRecordMode = (typeof STUDIO_RECORD_MODES)[number];
 
 /**
- * The studio's games (plan §9b, research/14), each the parent's to switch on. None is on by
- * default: off, the studio is free play and never asks him anything (plan §2d). A game that is
- * on still shows only when its hardware is there (the page decides that).
+ * The studio's games (src/ui/src/studio/games/games.ts), each the parent's to switch on, and
+ * "premiere", a moment rather than a game (research/14 #9). None is on by default: off, the
+ * studio is free play and never asks him anything (plan §2d). A game that is on still shows
+ * only when its hardware is there (the page decides that). An id from the first round of
+ * games (2026-11) is not known any more and drops out of the stored setting.
  */
-export const STUDIO_GAMES = [
-  "ekko", "kjempe", "lysjakt", "venter", "rutenett", "huske", "gjok", "duett", "premiere", "folg",
-] as const;
+export const STUDIO_GAMES = ["remiks", "papegoye", "kjempe", "konsert", "premiere"] as const;
 export type StudioGame = (typeof STUDIO_GAMES)[number];
 
 /** The games that listen through the microphone. While one runs, the record waits (studio.ts). */
-export const STUDIO_MIC_GAMES: readonly StudioGame[] = ["gjok"];
+export const STUDIO_MIC_GAMES: readonly StudioGame[] = ["papegoye", "konsert"];
 
 /**
  * How one of the pad controller's endless knobs encodes a turn (src/ui/src/studio/midi.ts,

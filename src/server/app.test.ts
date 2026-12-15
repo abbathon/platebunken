@@ -442,7 +442,7 @@ test("a clip (the bit he asked to hear again) is kept for him, listed, served ba
 test("the studio's routes are his: her kiosk gets 404 for every one, and the parent's stay the parent's", async (t) => {
   const { call } = await serve(t);
   for (const [path, body] of [
-    ["/api/studio/activity", { playing: true, game: "venter", run: "r1" }],
+    ["/api/studio/activity", { playing: true, game: "record", run: "r1" }],
     ["/api/studio/chop", undefined],
     ["/api/studio/tracks", undefined],
     ["/api/studio/tracks", { bpm: 100, lengthS: 2, events: [{ t: 0, k: "pad", b: 0, i: 0, v: 1 }] }],
@@ -512,18 +512,20 @@ test("the microphone and the knobs are settings like the rest", async (t) => {
 
 test("the games are the parent's: only known games are stored, a light must be a light", async (t) => {
   const { call } = await serve(t);
-  const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["huske", "nonsense", "ekko", "ekko"], studioLight: "switch.kettle" } });
-  assert.deepEqual(r.json.studioGames, ["ekko", "huske"], "known ones, once, in a fixed order");
+  const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["konsert", "nonsense", "ekko", "remiks", "remiks"], studioLight: "switch.kettle" } });
+  assert.deepEqual(r.json.studioGames, ["remiks", "konsert"], "known ones, once, in a fixed order; the first round's are gone");
   assert.equal(r.json.studioLight, null);
   assert.equal((await call("/api/settings", { method: "PUT", body: { studioLight: "light.room_1" } })).json.studioLight, "light.room_1");
   assert.deepEqual((await call("/api/settings")).json.studioHa, { light: false, voice: false }, "no HA in this test");
 });
 
-test("a game's light and premiere do nothing unless that game is on", async (t) => {
+test("the light and premiere do nothing unless premiere is on", async (t) => {
   const { call } = await serve(t);
   await call("/api/settings", { method: "PUT", body: { studioEnabled: true, studioLight: "light.room_1", studioGames: [] } });
   assert.deepEqual((await call("/api/studio/light", { body: { level: 1 } })).json, { ok: false });
   assert.deepEqual((await call("/api/studio/premiere", { body: {} })).json, { ok: false });
   await call("/api/settings", { method: "PUT", body: { studioGames: ["kjempe"] } });
+  assert.deepEqual((await call("/api/studio/light", { body: { level: 1 } })).json, { ok: false }, "Kjempe og mus no longer lights the room");
+  await call("/api/settings", { method: "PUT", body: { studioGames: ["premiere"] } });
   assert.deepEqual((await call("/api/studio/light", { body: { level: 1 } })).json, { ok: true });
 });

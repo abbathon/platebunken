@@ -3,6 +3,7 @@
  *
  *   pad / key voices ─► inst ─► filter (knob 1) ─┬──────────────► sum ─► compressor ─► ceiling ─► analyser ─► out
  *                                                └► echo (knob 0) ┘        (limiter)   (WaveShaper)  (visualiser tap)
+ *   a game's own sound (games/sound.ts) ─► gameIn ─┘
  *
  * The record does NOT pass through here. It plays from squeezelite, outside the browser, so
  * mix/duck/pause are done to it by the server (src/server/studio.ts), and this graph only ever
@@ -80,6 +81,11 @@ export class StudioEngine {
   #pressureTimer: ReturnType<typeof setTimeout> | undefined;
   /** The speaker's volume (volumeGain), last before the speaker. */
   readonly #out: GainNode;
+  /**
+   * Where a full-screen game's sound comes in (games/sound.ts): past the knobs, before the
+   * limiter, so a game is held to the same ceiling and follows the speaker's volume as the pads.
+   */
+  readonly gameIn: GainNode;
   readonly #filter: BiquadFilterNode;
   readonly #echoWet: GainNode;
   readonly #echoFeedback: GainNode;
@@ -139,6 +145,8 @@ export class StudioEngine {
     delay.connect(this.#echoWet).connect(sum);
     this.#out = ctx.createGain();
     this.#out.gain.value = volumeGain(0.15);
+    this.gameIn = ctx.createGain();
+    this.gameIn.connect(sum);
     sum.connect(limiter).connect(ceiling).connect(this.analyser).connect(this.#out).connect(ctx.destination);
 
     const noise = (this.#noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate));

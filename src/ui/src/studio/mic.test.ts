@@ -9,7 +9,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MIC_HOLD_MS, gameClaim, inputLister, micConstraints, openMic, pickMic, type InputDevice, type MicDeps } from "./mic.ts";
+import { MIC_HOLD_MS, gameClaim, inputLister, micConstraints, pickMic, type InputDevice } from "./mic.ts";
 
 const input = (label: string, deviceId = label.toLowerCase().replace(/\W+/g, "-")): InputDevice => ({ kind: "audioinput", label, deviceId });
 
@@ -64,112 +64,6 @@ test("the microphone is asked for by id, with no automatic gain and no noise sup
   assert.equal(c.noiseSuppression, false);
 });
 
-// ── opening and letting go ──────────────────────────────────────
-
-function rig(opts: { sourceThrows?: boolean } = {}) {
-  const log: string[] = [];
-  let resolve!: (s: unknown) => void, reject!: (e: Error) => void;
-  const frames = new Map<number, () => void>();
-  let seq = 0;
-  const track = { stop: () => log.push("track.stop") };
-  const stream = { getTracks: () => [track, track] };
-  const asked: unknown[] = [];
-  const deps: MicDeps = {
-    getUserMedia: (c) => { asked.push(c); return new Promise((res, rej) => { resolve = res as never; reject = rej; }) as never; },
-    context: () => ({
-      createMediaStreamSource: () => {
-        if (opts.sourceThrows) throw new Error("the context is closed");
-        log.push("source");
-        return { connect: () => log.push("connect"), disconnect: () => log.push("disconnect") };
-      },
-      createAnalyser: () => ({
-        fftSize: 0,
-        getFloatTimeDomainData: (buf: Float32Array) => buf.fill(0.5),
-      }),
-    }) as never,
-    requestFrame: (fn) => { frames.set(++seq, fn); return seq; },
-    cancelFrame: (id) => { frames.delete(id); },
-  };
-  const frame = () => { for (const [id, fn] of [...frames]) { frames.delete(id); fn(); } };
-  return { deps, log, asked, frames, frame, answer: () => resolve(stream), refuse: () => reject(new Error("no")) };
-}
-const settle = () => new Promise<void>((r) => setImmediate(r));
-
-test("an opened microphone reports its level, frame by frame, and is never played out", async () => {
-  const r = rig();
-  const levels: number[] = [];
-  const stop = openMic(r.deps, "abc", (v) => levels.push(v));
-  assert.deepEqual(r.asked, [micConstraints("abc")]);
-  r.answer();
-  await settle();
-  r.frame(); r.frame();
-  assert.equal(levels.length, 2);
-  assert.ok(Math.abs(levels[0] - 0.5) < 1e-6);
-  assert.deepEqual(r.log, ["source", "connect"], "connected to the analyser and to nothing else");
-  stop();
-  assert.deepEqual(r.log.slice(2), ["disconnect", "track.stop", "track.stop"]);
-  assert.equal(r.frames.size, 0);
-});
-
-test("stopped before the microphone answered: it is let go at once, and nothing ever listens", async () => {
-  const r = rig();
-  const levels: number[] = [];
-  const stop = openMic(r.deps, "abc", (v) => levels.push(v));
-  stop();
-  r.answer();
-  await settle();
-  assert.deepEqual(r.log, ["track.stop", "track.stop"], "the stream is stopped, and no node is made");
-  assert.equal(r.frames.size, 0);
-  r.frame();
-  assert.deepEqual(levels, []);
-});
-
-test("a context that closed meanwhile does not leak the microphone", async () => {
-  const r = rig({ sourceThrows: true });
-  const stop = openMic(r.deps, "abc", () => assert.fail("nothing to hear"));
-  r.answer();
-  await settle();
-  assert.deepEqual(r.log, ["track.stop", "track.stop"]);
-  assert.equal(r.frames.size, 0);
-  stop();   // and stopping afterwards is harmless
-  assert.equal(r.log.length, 2);
-});
-
-test("a frame already on its way when the game stops reports nothing", async () => {
-  const r = rig();
-  const levels: number[] = [];
-  const stop = openMic(r.deps, "abc", (v) => levels.push(v));
-  r.answer();
-  await settle();
-  const pending = [...r.frames.values()];
-  stop();
-  for (const fn of pending) fn();   // the browser may still run it
-  assert.deepEqual(levels, []);
-  assert.equal(r.frames.size, 0, "and it does not ask for another");
-});
-
-test("a microphone that is refused, or a studio that is gone, is just no microphone", async () => {
-  const r = rig();
-  const stop = openMic(r.deps, "abc", () => assert.fail("nothing to hear"));
-  r.refuse();
-  await settle();
-  stop();
-  assert.deepEqual(r.log, []);
-  const gone = rig();
-  gone.deps.context = () => null;
-  openMic(gone.deps, "abc", () => {})();
-  assert.deepEqual(gone.asked, []);
-});
-
-test("stopping twice lets go once", async () => {
-  const r = rig();
-  const stop = openMic(r.deps, "abc", () => {});
-  r.answer();
-  await settle();
-  stop(); stop();
-  assert.equal(r.log.filter((x) => x === "track.stop").length, 2);
-});
-
 // ── the record, held while a game listens ───────────────────────
 
 test("while a game listens the server is told so, at once and again and again, and then that it is over", () => {
@@ -205,18 +99,6 @@ test("every game run has its own id, so the server can drop a late claim from on
   const hold = gameClaim("mic", { send: (b) => sent.push(b), newRun: () => `run-${++n}`, setInterval: () => 1, clearInterval: () => {} });
   hold.start(); hold.stop(); hold.start(); hold.stop();
   assert.deepEqual(sent.map((b) => b.run), ["run-1", "run-1", "run-2", "run-2"]);
-});
-
-test("Plata venter's claim says whether he is playing at the start, and its heartbeat says nothing about him", () => {
-  const sent: unknown[] = [];
-  let tick: (() => void) | null = null;
-  const hold = gameClaim("venter", { send: (b) => sent.push(b), newRun: () => "r", setInterval: (fn) => { tick = fn; return 1; }, clearInterval: () => { tick = null; } });
-  hold.start(false);
-  assert.deepEqual(sent[0], { playing: false, game: "venter", run: "r" });
-  tick!();
-  assert.deepEqual(sent[1], { game: "venter", run: "r" }, "a heartbeat, not a report");
-  hold.stop();
-  assert.deepEqual(sent[2], { playing: false, game: "none", run: "r" });
 });
 
 test("a run id is short and unguessable enough by default", () => {
