@@ -187,8 +187,6 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
 
   // The record: the real cover, untouched, with the vinyl behind it saying what it is doing.
   const rec = h("section", "sm sm-rec");
-  const mark = h("span", "sm-rec__mark", `${MARK}<span>Platebunken</span>`);
-  mark.setAttribute("aria-hidden", "true");
   const sleeve = h("button", "sleeve");
   sleeve.type = "button";
   sleeve.setAttribute("aria-label", "Vis platen som spilles");
@@ -237,7 +235,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   gamesBtn.hidden = true;
   makebar.append(chopBtn, loopBtn, recBtn, againBtn, mineBtn, gamesBtn);
   makebar.hidden = true;
-  rec.append(mark, sleeve, makebar);
+  rec.append(sleeve, makebar);
 
   // Knobs: turned on the JP-1, mirrored here. Never turned by a finger.
   const knobsM = h("section", "sm sm-knobs");
@@ -394,7 +392,8 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
 
   // ── drawing ─────────────────────────────────────────────────────
 
-  let recordId: string | null = null;
+  // Not yet drawn: `null` is "no record", which has a drawing of its own (the empty sleeve).
+  let recordId: string | null | undefined;
   let display: RecordDisplay = "off";
   const last = { pad: new Float32Array(16).fill(-1), key: new Float32Array(KEY_COUNT).fill(-1), knob: new Float32Array(8).fill(-1), v: new Float32Array(8).fill(-1) };
 
@@ -429,7 +428,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
         discsEl.replaceChildren(e);
       } else discsEl.replaceChildren(...clipEls, ...tracks.map((t) => {
         const d = h("button", "mine-disc", svg("0 0 100 100",
-          `<circle cx="50" cy="50" r="48"/><circle class="ft" cx="50" cy="50" r="15"/><circle cx="50" cy="50" r="3"/>`));
+          `<circle cx="50" cy="50" r="48"/><path class="shine" d="M50 2a48 48 0 0 1 34 14L50 50Z"/><circle class="ft" cx="50" cy="50" r="15"/><circle cx="50" cy="50" r="3"/>`));
         d.type = "button";
         d.dataset.id = t.id;
         d.style.setProperty("--hue", String(discHue(t.id)));
@@ -695,6 +694,9 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     kick();
     if (x.kind === "pad") paintBank();   // a JP-1 hit says which bank it came from
     if (reducedMotion() || !g) return;
+    // The hit that brings the studio up lands before `sync` has read the theme's colours (it
+    // waits a microtask), and a canvas with no colour paints black: read them now.
+    if (!colours.k1) { readColours(); fit(); }
     if (x.kind === "pad") {
       const r = pads[x.index].getBoundingClientRect();
       const colour = colours[(["k1", "k2", "k3"] as const)[x.bank]];
@@ -715,6 +717,10 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
         recordId = m.record?.id ?? null;
         window_.replaceChildren(m.record ? m.record.sleeve() : empty);
         sleeve.disabled = !m.record;
+        // With no record there is nothing to cut and nothing to hear again: the two keys are
+        // printed, not pressable (style.css `.make[data-off]`). The JP-1's own ‹ still asks.
+        chopBtn.toggleAttribute("data-off", !m.record);
+        againBtn.toggleAttribute("data-off", !m.record);
       }
       display = m.display;
       root.dataset.rec = m.display;

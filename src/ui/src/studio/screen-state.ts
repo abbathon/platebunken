@@ -105,7 +105,7 @@ export type Hit =
   | { kind: "key"; key: number; velocity: number };
 
 /** How quickly a hit's light falls back, per second (e^-rate·t). */
-const PAD_FALL = 5;
+const PAD_FALL = 3;
 const KNOB_FALL = 2;
 
 /**
