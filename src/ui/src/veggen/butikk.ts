@@ -254,7 +254,8 @@ function buildShop(): void {
   addEventListener("resize", () => railEdges(rail));
   shop.addEventListener("click", (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>("[data-bk],[data-crate],[data-sleeve]");
-    if (!t || busy) return;
+    // While a take waits on the server, only Hjem answers: she is never shut in by it.
+    if (!t || (busy && t.dataset.bk !== "home")) return;
     S.wake();
     if (t.dataset.crate !== undefined) return setCrate(Number(t.dataset.crate));
     if (t.dataset.sleeve !== undefined) { const i = Number(t.dataset.sleeve); if (i === idx()) showNow(); else setIndex(i); return; }
@@ -583,6 +584,11 @@ async function takeHome(): Promise<void> {
   const it = item(), c = crate();
   if (!it || !c || busy || owned(it.album)) return;
   busy = true;
+  // Whatever happens on the way (a failed call, a throw), the shop answers her again after.
+  try { await carryHome(it, c); } finally { busy = false; }
+}
+
+async function carryHome(it: CrateItem, c: Crate): Promise<void> {
   const a = it.album;
   const from = crateFrom(c);
   const sleeve = shopEl().querySelector<HTMLElement>(".bk-sleeve.is-focus");
@@ -607,7 +613,8 @@ async function takeHome(): Promise<void> {
   const was = new Map($$("[data-key]", grid).map((el) => [el.dataset.key!, { x: el.offsetLeft, y: el.offsetTop }]));
   host.hang(a, from);
   const target = host.coverOf(a.uri);
-  if (!target || !src || rm()) {
+  // She went home while it was on its way: it just appears on the wall, with no flight from a shop she left.
+  if (!target || !src || rm() || view !== "shop") {
     // Reduced motion (or nothing to fly from): a cut to the wall, and the sound.
     show(null);
     S.land();
@@ -668,6 +675,10 @@ async function takeHome(): Promise<void> {
 export async function landBatch(list: { album: SearchAlbum; rect: DOMRect | null }[], from: string): Promise<void> {
   if (!list.length) return;
   busy = true;
+  try { await landAll(list, from); } finally { busy = false; }
+}
+
+async function landAll(list: { album: SearchAlbum; rect: DOMRect | null }[], from: string): Promise<void> {
   closeDetail(false);
   toastsEl().querySelector(".bk-back")?.remove();
   for (const x of list) host.hang(x.album, from);
@@ -968,7 +979,9 @@ function closeDetail(sound = true): void {
 }
 
 function goHome(): void {
-  if (busy) return;
+  // Leaving is allowed while a take waits on the server (carryHome then hangs it without the
+  // flight); during the flight itself she is already on her way home.
+  if (busy && view !== "shop") return;
   closeDetail(false);
   if (view) S.pop(false);
   show(null);
@@ -998,7 +1011,12 @@ export function shopKey(e: KeyboardEvent): void {
   S.wake();
   const k = e.key, lk = k.toLowerCase();
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (busy) { e.preventDefault(); return; }
+  if (busy) {
+    // Only the way out works while a take waits; every other key could start a second one.
+    e.preventDefault();
+    if (k === "Escape" || lk === "h" || k === "Backspace") goHome();
+    return;
+  }
   if (k === "+" || k === "=" || k === "AudioVolumeUp") { e.preventDefault(); host.volume(1); return; }
   if (k === "-" || k === "_" || k === "AudioVolumeDown") { e.preventDefault(); host.volume(-1); return; }
 

@@ -36,7 +36,7 @@ import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallSh
 import { GAMES_WAKE_LINE, gamesAsleep, ghostAsTile, gridColumns, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, saverDay, wallArtists } from "./logic.ts";
 import { UNDO_MS, SAVER_MS, hangBack, stepIn, takeDown } from "./logic.ts";
-import { ownRows, shelfOf } from "./logic.ts";
+import { oneAtATime, ownRows, shelfOf } from "./logic.ts";
 import { chartShape, chartTiles, type ChartTile } from "./logic.ts";
 import { moreFromName, playlistShape, playlistShelves, type PlaylistShelf, type PlaylistTile } from "./logic.ts";
 import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logic.ts";
@@ -917,7 +917,7 @@ async function poll(): Promise<void> {
     if (state.hope && np.uri === state.hope.np.uri && np.state !== "idle") state.hope = null;
   }
   renderDock();
-  void refreshLight();
+  void lightTick();
 }
 
 // ── doing things ─────────────────────────────────────────────────────
@@ -2379,8 +2379,8 @@ let sending = false;
 async function sendToBrother(uri: string): Promise<void> {
   if (sending) return;
   sending = true;
-  const out = await api.sendToBrother(uri);
-  sending = false;
+  let out: Awaited<ReturnType<typeof api.sendToBrother>>;
+  try { out = await api.sendToBrother(uri); } finally { sending = false; }
   if (out !== "no") toastLine(SEND_LINES[out]);
 }
 
@@ -3303,6 +3303,8 @@ async function refreshLight(): Promise<void> {
   const v = await api.light();
   if (v) paintLight(v);
 }
+/** Asked with every poll of the music, so a slow answer is not asked again over itself. */
+const lightTick = oneAtATime(refreshLight);
 
 function paintLight(v: api.LightView): void {
   lightView = v;
@@ -3574,29 +3576,35 @@ void (async () => {
   document.getElementById("vg-title")!.textContent = title;
   document.title = title;
 
+  // The first load may fail or throw; the pollers below are still set going, and they heal it.
   try {
-    const saved = Number(localStorage.getItem(STEP_KEY));
-    if (Number.isInteger(saved) && saved >= 0 && saved <= api.VOLUME_STEPS && localStorage.getItem(STEP_KEY) !== null) state.step = saved;
-    else throw new Error("unset");
-  } catch {
-    const cfg = await api.speakerConfig();
-    if (cfg && cfg.ceiling > 0) state.step = Math.max(1, Math.round((cfg.start / cfg.ceiling) * api.VOLUME_STEPS));
+    try {
+      const saved = Number(localStorage.getItem(STEP_KEY));
+      if (Number.isInteger(saved) && saved >= 0 && saved <= api.VOLUME_STEPS && localStorage.getItem(STEP_KEY) !== null) state.step = saved;
+      else throw new Error("unset");
+    } catch {
+      const cfg = await api.speakerConfig();
+      if (cfg && cfg.ceiling > 0) state.step = Math.max(1, Math.round((cfg.start / cfg.ceiling) * api.VOLUME_STEPS));
+    }
+
+    const [w, s, f, t10] = await Promise.all([api.wall(), api.shelves(), api.found(), api.top10()]);
+    if (f) state.found = f;
+    if (t10) state.top10 = t10;
+    // null (unreachable) is not an empty wall: no "Veggen er tom" for a server that is restarting.
+    state.wall = w;
+    if (!w) setTimeout(() => void refreshWall(), 3000);
+    if (s) state.shelves = s; else setTimeout(() => void refreshShelves(), 3000);
+    renderWall();
+    renderLower();
+    await poll();
+    focus(firstOnWall());
+    tint();
+  } catch (e) {
+    console.warn(`[veggen] first load: ${(e as Error).message}`);
   }
 
-  const [w, s, f, t10] = await Promise.all([api.wall(), api.shelves(), api.found(), api.top10()]);
-  if (f) state.found = f;
-  if (t10) state.top10 = t10;
-  // null (unreachable) is not an empty wall: no "Veggen er tom" for a server that is restarting.
-  state.wall = w;
-  if (!w) setTimeout(() => void refreshWall(), 3000);
-  if (s) state.shelves = s; else setTimeout(() => void refreshShelves(), 3000);
-  renderWall();
-  renderLower();
-  await poll();
-  focus(firstOnWall());
-  tint();
-
-  setInterval(() => { if (!document.hidden) void poll(); }, 2500);
+  const pollTick = oneAtATime(poll);
+  setInterval(() => { if (!document.hidden) void pollTick(); }, 2500);
   setInterval(() => { if (!document.hidden) tick(); }, 1000);
   setInterval(() => { if (!document.hidden) { void refreshWall(); void refreshFound(); void refreshTop10(); } }, 60_000);
   void refreshCards();
@@ -3622,10 +3630,12 @@ void (async () => {
   void refreshPlan();
   void refreshStars();
   void refreshAlarm();
-  setInterval(() => void refreshAlarm(), ALARM_POLL_MS);
+  const alarmTick = oneAtATime(refreshAlarm);
+  setInterval(() => void alarmTick(), ALARM_POLL_MS);
   // Her light is asked with every poll of the music (poll → refreshLight), every 2.5 s.
   void refreshSleep();
-  setInterval(() => void refreshSleep(), ALARM_POLL_MS);
+  const sleepTick = oneAtATime(refreshSleep);
+  setInterval(() => void sleepTick(), ALARM_POLL_MS);
   setInterval(() => { if (!document.hidden) void refreshPlan(); }, 15 * 60_000);
   setInterval(() => { if (!document.hidden) { paintToday(); if (sheet?.kind === "day" && sheet.view === "dag") renderSheet(); } }, 30_000);
 

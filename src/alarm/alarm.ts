@@ -183,6 +183,17 @@ export function step(s: AlarmState, ev: AlarmEvent): Result {
     return { state: next, effects: [] };
   }
 
+  // Rising light or a snooze for a ring the parent has since turned off or moved: that ring is
+  // gone. Off never rings. A snooze ends as if stopped, and the next ring is the new schedule's.
+  // A light-up is armed again for the new time: still within the lead, the light only moves;
+  // otherwise it goes out ("stopped" puts the wall and HA's room light back, as a stop does).
+  if (s.scheduled === null || nextRing(cfg, s.scheduled - 1) !== s.scheduled) {
+    const stopped: Effect = { kind: "event", name: "stopped" };
+    if (s.phase === "slumrer") return { state: rest(s, done, cfg), effects: [stopped] };
+    const again = step({ ...s, phase: "venter" }, ev);
+    return again.effects.length === 0 ? { state: again.state, effects: [stopped] } : again;
+  }
+
   // Rising light or a snooze: ring when the time comes, unless the ticks stalled past it.
   if (s.ringAt !== null && now >= s.ringAt) {
     if (now - s.ringAt > GRACE_MS) return { state: rest(s, done, cfg), effects: [] };

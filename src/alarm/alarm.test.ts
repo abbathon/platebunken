@@ -122,3 +122,92 @@ test("the sound fades up from almost nothing to her level over a minute, and nev
   assert.equal(fadeLevel(60_000, 80, 50), 50, "a level above the ceiling is held at the ceiling");
   assert.equal(fadeLevel(-5_000, 40, 50), 1);
 });
+
+/* ── the parent changes the alarm during a light-up or a snooze (2026-12-17 review) ──────── */
+
+/** A run whose config can be changed between ticks, as the parent's page does. */
+function runLive(start: AlarmConfig, from: number) {
+  let c = start;
+  let s: AlarmState = initialAlarm(from);
+  const tick = (now: number, playing = false): Effect[] => {
+    const r = step(s, { type: "tick", now, cfg: c, playing, ...SETTINGS });
+    s = r.state;
+    return r.effects;
+  };
+  const press = (type: "snooze" | "stop", now: number): Effect[] => {
+    const r = step(s, { type, now, cfg: c, ...SETTINGS });
+    s = r.state;
+    return r.effects;
+  };
+  return { tick, press, set: (over: Partial<AlarmConfig>) => { c = { ...c, ...over }; }, get state() { return s; } };
+}
+
+test("turned off during the light-up: the light goes out and it never rings", () => {
+  const a = runLive(cfg({ wake: "begge" }), at("2026-12-06T20:00:00Z"));
+  a.tick(RING - 5 * MIN);
+  assert.equal(a.state.phase, "lyser");
+  a.set({ enabled: false });
+  assert.deepEqual(kinds(a.tick(RING - 4 * MIN)), ["event:stopped"]);
+  assert.equal(a.state.phase, "av");
+  assert.equal(a.state.ringAt, null);
+  assert.deepEqual(a.tick(RING), []);
+  assert.deepEqual(a.tick(RING + MIN), []);
+});
+
+test("turned off during a snooze: the snooze ends and it never rings again", () => {
+  const a = runLive(cfg(), at("2026-12-06T20:00:00Z"));
+  a.tick(RING);
+  a.press("snooze", RING + MIN);
+  a.set({ enabled: false });
+  assert.deepEqual(kinds(a.tick(RING + 2 * MIN)), ["event:stopped"]);
+  assert.equal(a.state.phase, "av");
+  assert.deepEqual(a.tick(RING + 10 * MIN), [], "the snooze's end comes and goes in silence");
+  a.set({ enabled: true });
+  a.tick(RING + 11 * MIN);
+  assert.equal(a.state.ringAt, at("2026-12-08T05:45:00Z"), "switched back on: today's ring is done, tomorrow's is next");
+});
+
+test("moved during a snooze: the snooze ends, and the new time rings", () => {
+  const a = runLive(cfg(), at("2026-12-06T20:00:00Z"));
+  a.tick(RING);
+  a.press("snooze", RING + MIN);
+  a.set({ time: "07:15" });
+  assert.deepEqual(kinds(a.tick(RING + 2 * MIN)), ["event:stopped"]);
+  assert.equal(a.state.phase, "venter");
+  assert.equal(a.state.ringAt, RING + 30 * MIN, "07:15 today");
+  assert.deepEqual(a.tick(RING + 10 * MIN), [], "the old snooze does not ring");
+  assert.deepEqual(kinds(a.tick(RING + 30 * MIN)), ["sound", "event:ringing"]);
+});
+
+test("moved later during the light-up: the light goes out, and comes back for the new time", () => {
+  const a = runLive(cfg({ wake: "begge" }), at("2026-12-06T20:00:00Z"));
+  a.tick(RING - 5 * MIN);
+  a.set({ time: "07:15" });
+  assert.deepEqual(kinds(a.tick(RING - 4 * MIN)), ["event:stopped"]);
+  assert.equal(a.state.phase, "venter");
+  assert.equal(a.state.ringAt, RING + 30 * MIN);
+  assert.deepEqual(a.tick(RING), [], "the old time does not ring");
+  assert.deepEqual(kinds(a.tick(RING + 20 * MIN)), ["wakeScreen", "light"]);
+  assert.deepEqual(kinds(a.tick(RING + 30 * MIN)), ["sound", "event:ringing"]);
+});
+
+test("moved a little during the light-up: still within the lead, the light only moves to the new time", () => {
+  const a = runLive(cfg({ wake: "begge" }), at("2026-12-06T20:00:00Z"));
+  a.tick(RING - 8 * MIN);
+  a.set({ time: "06:48" });
+  const e = a.tick(RING - 7 * MIN);
+  assert.deepEqual(kinds(e), ["wakeScreen", "light"]);
+  assert.deepEqual(e[1], { kind: "light", fullAt: RING + 3 * MIN });
+  assert.equal(a.state.phase, "lyser");
+  assert.deepEqual(a.tick(RING), [], "not at the old time");
+  assert.deepEqual(kinds(a.tick(RING + 3 * MIN)), ["sound", "event:ringing"]);
+});
+
+test("only the days or the wake changed during the light-up: the ring it was armed for still comes", () => {
+  const a = runLive(cfg({ wake: "begge" }), at("2026-12-06T20:00:00Z"));
+  a.tick(RING - 5 * MIN);
+  a.set({ days: "alle", wake: "lyd" });
+  assert.deepEqual(a.tick(RING - 4 * MIN), []);
+  assert.equal(a.state.phase, "lyser");
+  assert.deepEqual(kinds(a.tick(RING)), ["sound", "event:ringing"]);
+});

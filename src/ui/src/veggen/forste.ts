@@ -294,7 +294,8 @@ export function openPack(): void {
   document.getElementById("vg-shop-host")!.append(picker);
   picker.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
-    if (busy) return;
+    // While her pick is being sent only "Ikke nå" answers: she is never shut in by a slow server.
+    if (busy && !t.closest("[data-fs-later]")) return;
     S.wake();
     const p = t.closest<HTMLElement>(".fs-pick");
     if (p) { p.focus({ preventScroll: true }); toggle(Number(p.dataset.i)); return; }
@@ -373,29 +374,31 @@ async function take(): Promise<void> {
   if (!pack || busy || chosen.length !== pack.pick || !picker) return;
   busy = true;
   picker.classList.add("is-sending");
-  const rects = new Map(pack.items.map((a, i) => [a.uri, picker!.querySelector<HTMLElement>(`.fs-pick[data-i="${i}"] .fs-pick__art`)?.getBoundingClientRect() ?? null] as const));
-  const pinned = await api.starterTake(chosen);
-  busy = false;
+  const offered = pack.items;
+  const rects = new Map(offered.map((a, i) => [a.uri, picker!.querySelector<HTMLElement>(`.fs-pick[data-i="${i}"] .fs-pick__art`)?.getBoundingClientRect() ?? null] as const));
+  let pinned: string[] | null;
+  try { pinned = await api.starterTake(chosen); } finally { busy = false; }
   if (!pinned || !pinned.length) {
     picker?.classList.remove("is-sending");
     S.nope();
     picker?.querySelector(".fs-count")?.replaceChildren("Det gikk ikke akkurat nå. Prøv igjen litt senere!");
     return;
   }
-  const albums = pinned.map((u) => pack!.items.find((a) => a.uri === u)).filter((a): a is SearchAlbum => !!a);
+  const albums = pinned.map((u) => offered.find((a) => a.uri === u)).filter((a): a is SearchAlbum => !!a);
   state = state ? { ...state, starter: false } : state;
+  // She may have left with "Ikke nå" while it was sent: they still come home, just not flying from a picker that is gone.
   const p = picker; picker = null;
-  host.setInert(false);
-  p.remove();
+  if (p) { host.setInert(false); p.remove(); }
   pack = null;
   host.changed();
-  await landBatch(albums.map((a) => ({ album: { ...a, pinned: true }, rect: rects.get(a.uri) ?? null })), api.FROM_STARTER);
+  await landBatch(albums.map((a) => ({ album: { ...a, pinned: true }, rect: p ? rects.get(a.uri) ?? null : null })), api.FROM_STARTER);
 }
 
 function packKey(e: KeyboardEvent): void {
   const k = e.key;
-  if (busy) { e.preventDefault(); return; }
   if (k === "Escape" || k === "Backspace") { e.preventDefault(); later(); return; }
+  // Only the way out works while her pick is being sent; every other key could send it twice.
+  if (busy) { e.preventDefault(); return; }
   const on = document.activeElement as HTMLElement | null;
   const picks = Array.from(picker!.querySelectorAll<HTMLElement>(".fs-pick"));
   const bar = Array.from(picker!.querySelectorAll<HTMLButtonElement>(".fs-pack__bar button")).filter((b) => !b.disabled);

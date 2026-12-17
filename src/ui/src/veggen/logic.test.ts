@@ -1062,3 +1062,23 @@ test("the shop's playlists come under their headings, the most used first in eac
   assert.equal(crateHasNew(items, ["q://album/x"]), false);
   assert.equal(crateHasNew(items, []), true, "a record she has not seen");
 });
+
+import { oneAtATime } from "./logic.ts";
+
+test("a poller skips its tick while the last request still waits, and asks again once it is answered or failed", async () => {
+  let calls = 0;
+  let answer!: () => void;
+  const tick = oneAtATime(() => { calls++; return new Promise<void>((r) => { answer = r; }); });
+  const first = tick();
+  await tick();
+  await tick();
+  assert.equal(calls, 1, "no second request while the first is unanswered");
+  answer();
+  await first;
+  void tick();
+  assert.equal(calls, 2);
+  const failing = oneAtATime(async () => { calls++; throw new Error("timeout"); });
+  await assert.rejects(failing());
+  await assert.rejects(failing());
+  assert.equal(calls, 4, "a failed request does not leave the poller stuck");
+});

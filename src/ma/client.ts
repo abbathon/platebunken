@@ -88,6 +88,7 @@ export class MassClient {
   #info: ServerInfo | null = null;
   #closing = false;
   #backoff = 1000;
+  #retry: ReturnType<typeof setTimeout> | null = null;
   readonly #opts: Required<Pick<MassClientOptions, "commandTimeoutMs" | "lateReplyCapMs">> & MassClientOptions;
 
   constructor(opts: MassClientOptions) {
@@ -121,7 +122,16 @@ export class MassClient {
         // 1. server info arrives first, unsolicited
         if (!this.#info && msg.server_id && msg.schema_version !== undefined) {
           this.#info = msg as ServerInfo;
-          this.#assertSchema(this.#info);
+          // Refuse this connection, never throw: a throw inside a socket listener is an uncaught
+          // exception, and an MA that upgraded overnight would take the alarm, the sleep timer
+          // and both kiosks down with it. The close below leads to a retry, each with this line.
+          try { this.#assertSchema(this.#info); }
+          catch (e) {
+            console.error(`[ma] ${(e as Error).message}`);
+            fail(e as Error);
+            ws.close();
+            return;
+          }
           ws.send(JSON.stringify({ command: "auth", message_id: "auth", args: { token: this.#opts.token } }));
           return;
         }
@@ -168,15 +178,21 @@ export class MassClient {
     });
   }
 
+  /** For good: closes the socket and stops the retries, one already waiting included. */
   close(): void {
     this.#closing = true;
+    if (this.#retry) clearTimeout(this.#retry);
+    this.#retry = null;
     this.#ws?.close();
   }
 
   #scheduleReconnect(): void {
     const wait = this.#backoff;
     this.#backoff = Math.min(this.#backoff * 2, 30_000);
-    setTimeout(() => {
+    if (this.#retry) clearTimeout(this.#retry);
+    this.#retry = setTimeout(() => {
+      this.#retry = null;
+      if (this.#closing) return;
       this.#info = null;
       this.connect().catch(() => { /* the next close schedules the retry */ });
     }, wait);
