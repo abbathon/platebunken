@@ -5,6 +5,50 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.57] — 2026-12-17
+
+A review of the whole project: the faults most likely to spoil Christmas, fixed, and the studio
+and both karaokes made kinder before they are given. The studio and Synge stay switched off.
+
+### Fixed
+- **The server no longer stops** when a cover is cut off halfway, or when Music Assistant is
+  upgraded to a version it cannot speak. Either used to take both kiosks down.
+- **Music Assistant away at start:** the server used to pile up connections that all came back
+  at once. It now keeps one.
+- **Her wall no longer hangs on a slow answer.** Every request gives up after a while, and she can
+  always leave the shop and the starter pack, also while a record is on its way home.
+- **Sleep timer:** a restart while Music Assistant was away could mark her asleep and leave the
+  music on all night. The timer now waits until it knows.
+- **Alarm:** turned off or moved during the rising light or a snooze, it no longer rings at the
+  old time.
+- **Backups are checked** before they count. A backup cut short used to leave an empty file that
+  passed as the day's backup.
+- A record that was rejected can no longer be put back in his crate from a stale /admin tab.
+- `pb` commands wait for the server instead of failing with "database is locked".
+- A video seek or a closed tab lets go of the file; Konsert and Papegøye let go of their sound
+  when they end; her wall's ribbons rest behind Synge and Spill.
+- A song whose words failed to load is asked for again after a minute, not half an hour.
+- The secret scan now sees private keys (its pattern was never applied).
+
+### Changed
+- **The parent's switches take the parent's login**: videos and their hours, the studio's games,
+  light, microphone and knobs, and the reading voice. They could be set by anything on the
+  network. /admin is unchanged; the kiosk's own settings screen keeps what it had.
+- **Studio (hidden): the scissors cannot cost him his last chop.** They refuse a silent stretch,
+  the new chop plays a taste and is as loud as the kits, his four newest are kept, and the chop
+  has a sleeve in the kit box.
+- **Studio: what he plays is kept.** A take saves itself when he stops playing or walks away. A
+  slip of a key is not kept, so it cannot push his real tracks off the shelf. The stop key stops
+  the loop and keeps the beat; play carries on; stop again clears it.
+- **Studio: no dead knobs or keys.** The pitch knob has a middle, knobs do nothing behind a game,
+  and the back key takes "that bit again" from the crate and a record's page.
+- **Studio: a larger, clearer screen.** Pads, cover, game tiles and his discs are larger; the
+  keyboard picture is smaller; a playing track is seen to play; nothing looks tappable that is not.
+- **Synge (hidden):** a recording sung to the end of the song, or stopped with pause, keeps the
+  music, the title and the cover. A microphone that will not open says so and is tried again. A
+  long clear note no longer turns her voice down for the rest of the visit.
+- **Syng med (hidden):** coughs and talk near the microphone no longer become songs on his shelf.
+
 ## [0.9.56] — 2026-12-15
 
 Karaoke for her wall, ready for Christmas Eve. Hidden until it is switched on in /admin.
