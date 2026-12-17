@@ -4,7 +4,7 @@
  * addon it has to rebuild on every Node upgrade.
  */
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { MIGRATIONS } from "./schema.ts";
 
@@ -18,7 +18,9 @@ export const DEFAULT_DB_PATH = "./data/platebunken.sqlite";
  */
 export function openStore(path = process.env.DATABASE_PATH ?? DEFAULT_DB_PATH): DatabaseSync {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
+  // The `pb` CLI is a second process on the same file. Without a busy timeout it fails at
+  // once with "database is locked" whenever it meets one of the server's writes.
+  const db = new DatabaseSync(path, { timeout: 5000 });
   db.exec("PRAGMA foreign_keys = ON");
   if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL");
   migrate(db);
@@ -52,7 +54,48 @@ export function backupTo(db: DatabaseSync, path: string): void {
     throw new Error(`${path} already exists; back up to a new file rather than over an old one.`);
   }
   mkdirSync(dirname(path), { recursive: true });
-  db.prepare("VACUUM INTO ?").run(path);
+  // Written under a temporary name and renamed only once it checks out. A run killed halfway
+  // or out of disk would otherwise leave a file that opens as a valid EMPTY database under
+  // the final name: counted as that day's backup, never retried, and kept by retention.
+  const partial = `${path}${PARTIAL}${process.pid}`;
+  rmSync(partial, { force: true });
+  try {
+    const before = rowCount(db, "approved");
+    db.prepare("VACUUM INTO ?").run(partial);
+    verifyCopy(partial, before);
+    renameSync(partial, path);
+  } catch (e) {
+    rmSync(partial, { force: true });
+    throw e;
+  }
+}
+
+/** Marks a backup still being written. Never a name a backup is counted under. */
+export const PARTIAL = ".partial-";
+
+/**
+ * Whether the copy is a whole store: SQLite finds it sound, the crate table is there, and
+ * it is not empty when the store was not. Opened read-only so checking cannot change it.
+ */
+function verifyCopy(path: string, approvedRows: number | null): void {
+  const copy = new DatabaseSync(path, { readOnly: true });
+  try {
+    const check = (copy.prepare("PRAGMA quick_check").get() as { quick_check: string }).quick_check;
+    if (check !== "ok") throw new Error(`backup copy failed its check: ${check}`);
+    const rows = rowCount(copy, "approved");
+    if (rows === null) throw new Error("backup copy has no crate table");
+    if (approvedRows && rows === 0) throw new Error("backup copy has an empty crate");
+  } finally {
+    copy.close();
+  }
+}
+
+/** Rows in a table, or null when the table does not exist. */
+function rowCount(db: DatabaseSync, table: string): number | null {
+  const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+  if (!exists) return null;
+  // The name is a constant from this file, not input.
+  return Number((db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
 }
 
 /** Apply any migrations the file has not seen, in order, each in its own transaction. */

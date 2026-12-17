@@ -259,7 +259,7 @@ export function papegoye(w: World): Scene {
   const ears = el.querySelector<HTMLElement>(".ears")!;
   let voice = 0;
   let phrase: AudioBuffer | null = null;
-  let stopMic: (() => void) | null = null;
+  let stopMic: (() => void) | null = null, stopped = false;
   const replayAn = ctx.createAnalyser(); replayAn.fftSize = 512; replayAn.connect(master);
   const lvBuf = new Float32Array(512);
   let raf = 0, busy = false;
@@ -333,7 +333,9 @@ export function papegoye(w: World): Scene {
           rec = [];
         }
       };
-      stopMic = () => { proc.disconnect(); src.disconnect(); for (const t of stream.getTracks()) t.stop(); };
+      stopMic = () => { proc.disconnect(); src.disconnect(); sink.disconnect(); for (const t of stream.getTracks()) t.stop(); };
+      // Left before the mic said yes: nothing may stay listening.
+      if (stopped) return stopMic();
       w.log("Mikrofonen er på: snakk eller syng, så svarer papegøyen.");
     } catch {
       w.log("Ingen mikrofon: papegøyen skriker på de fire knappene, men kan ikke herme.");
@@ -353,7 +355,8 @@ export function papegoye(w: World): Scene {
       parrot.dataset.voice = VOICES[voice].id;
       void say();
     },
-    stop() { cancelAnimationFrame(raf); offBeat(); stopMic?.(); duck(1, 0.3); },
+    // `master` lives for days: whatever this scene hung on it must come off again.
+    stop() { stopped = true; cancelAnimationFrame(raf); offBeat(); stopMic?.(); replayAn.disconnect(); duck(1, 0.3); },
     nudge() {
       // The parrot whistles at him, cocks its head, and one voice key glows.
       const t = nextBeat(w.clock);
@@ -498,7 +501,7 @@ export function konsert(w: World): Scene {
   const beat = w.clock.beat;
 
   // ── his mic, through the stage speakers with an echo a dotted eighth long ──
-  let micAn: AnalyserNode | null = null, gate: GainNode | null = null, stopMic: (() => void) | null = null;
+  let micAn: AnalyserNode | null = null, gate: GainNode | null = null, stopMic: (() => void) | null = null, stopped = false;
   const micBuf = new Float32Array(512);
   void (async () => {
     try {
@@ -516,7 +519,15 @@ export function konsert(w: World): Scene {
       gate.connect(dry).connect(master);
       gate.connect(delay); delay.connect(tone).connect(fb).connect(delay); tone.connect(wet).connect(master);
       hall.dataset.mic = "";
-      stopMic = () => { gate!.gain.setTargetAtTime(0, ctx.currentTime, 0.05); setTimeout(() => { src.disconnect(); for (const t of stream.getTracks()) t.stop(); }, 1500); };
+      // Every node of the chain, so stopping takes all of it off `master`, which lives for days;
+      // the echo loop above would otherwise keep itself alive.
+      const chain: AudioNode[] = [src, hp, micAn, gate, dry, delay, fb, tone, wet];
+      stopMic = () => {
+        gate!.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
+        setTimeout(() => { for (const n of chain) n.disconnect(); for (const t of stream.getTracks()) t.stop(); }, 1500);
+      };
+      // Left before the mic said yes: nothing may stay listening.
+      if (stopped) return stopMic();
       w.log("Mikrofonen går gjennom høyttalerne, med ekko. Hyler det: hodetelefoner eller lavere volum.");
     } catch {
       w.log("Ingen mikrofon: stjerna synger ikke, men publikum svarer på tastene.");
@@ -661,6 +672,6 @@ export function konsert(w: World): Scene {
       w.burst(s.width / 2, s.height * 0.35, 20);
       setTimeout(() => delete crowd.dataset.cheer, 1500);
     },
-    stop() { cancelAnimationFrame(raf); off(); stopMic?.(); recordBus.gain.value = 1; },
+    stop() { stopped = true; cancelAnimationFrame(raf); off(); stopMic?.(); recordBus.gain.value = 1; },
   };
 }

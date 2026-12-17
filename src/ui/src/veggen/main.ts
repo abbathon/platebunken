@@ -56,7 +56,7 @@ import { closeSynge, initSynge, openSynge, refreshSynge, syngeKey, syngeLastSung
 import { VERDEN_ICON, closeVerden, focusVerden, initVerden, openVerden, pauseVerden, refreshWorld, takeHomeFromVerden, verdenKey, verdenOpen, verdenReady } from "./verden.ts";
 import { startChat, type ChatApi } from "./chat.ts";
 import "./forste.css";
-import { firstKey, initFirst, openPack, packTile, refreshFirst, shopOpened } from "./forste.ts";
+import { firstKey, initFirst, openPack, packOpen, packTile, refreshFirst, shopOpened } from "./forste.ts";
 import { closeSpill, openSpill, spillClick, spillKey, spillOpen, spillStarsChanged, spillSubmit } from "./spill/ui.ts";
 
 // ── icons: drawn, one weight ─────────────────────────────────────────
@@ -3564,8 +3564,10 @@ startSilk({
     return bottom > top ? (top + bottom) / 2 : innerHeight * 0.4;
   },
   palette: vg(),
-  // The shop, or the drift's weather window: both cover the whole wall.
-  covered: () => inRoom() || rest === "drift",
+  // Each of these covers the whole wall with an opaque layer, so ribbons drawn behind it are
+  // 60 frames a second nobody sees: the shop, Verden, Synge, Spill, the starter pack, the
+  // morning scene, and the drift's weather window.
+  covered: () => inRoom() || syngeOpen() || spillOpen() || packOpen() || sceneOn() || rest === "drift",
 });
 
 void (async () => {

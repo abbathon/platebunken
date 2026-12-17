@@ -59,6 +59,12 @@ function fromMetadata(track: Track): Lyrics | null {
 
 /** How long an answer is kept. An empty one is asked again after this; a song rarely changes. */
 const KEEP_MS = 30 * 60_000;
+/**
+ * How long a failed ask is kept: a minute, not half an hour. A Music Assistant restart or an
+ * LRCLIB hiccup is not "this song has no words", and she replays a song to sing it. Still long
+ * enough that LRCLIB's one request in thirty seconds is never hammered by the poll.
+ */
+const FAILED_MS = 60_000;
 const MAX_KEPT = 200;
 
 export interface LyricsOptions { now?: () => number; log?: (m: string) => void }
@@ -66,18 +72,19 @@ export interface LyricsOptions { now?: () => number; log?: (m: string) => void }
 export function createLyrics(opts: LyricsOptions = {}) {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((m: string) => console.error(`[lyrics] ${m}`));
-  const kept = new Map<string, { at: number; l: Lyrics | null }>();
+  const kept = new Map<string, { at: number; keep: number; l: Lyrics | null }>();
   const asking = new Map<string, Promise<Lyrics | null>>();
 
   async function ask(ma: Pick<MassClient, "command">, track: Track): Promise<Lyrics | null> {
-    let l: Lyrics | null = null;
+    let l: Lyrics | null = null, keep = KEEP_MS;
     try {
       const out = await ma.command<[string | null, string | null] | null>("metadata/get_track_lyrics", { track });
       l = Array.isArray(out) ? (parseLyrics(out[1]) ?? parseLyrics(out[0])) : null;
     } catch (e) {
       log((e as Error).message);
+      keep = FAILED_MS;
     }
-    kept.set(track.uri, { at: now(), l });
+    kept.set(track.uri, { at: now(), keep, l });
     if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value!);
     return l;
   }
@@ -87,7 +94,7 @@ export function createLyrics(opts: LyricsOptions = {}) {
       let l = fromMetadata(track);
       if (!l) {
         const k = kept.get(track.uri);
-        if (k && now() - k.at < KEEP_MS) l = k.l;
+        if (k && now() - k.at < k.keep) l = k.l;
         else {
           let p = asking.get(track.uri);
           if (!p) {

@@ -80,16 +80,31 @@ case "$MODE" in
 esac
 
 FILES=$(echo "$FILES" | grep -vE "$EXCLUDE" || true)
+# Only files that are there to read. A tracked file deleted in the working tree would make grep
+# exit 2, and that now stops the scan rather than being taken for "no match".
+FILES=$(echo "$FILES" | while IFS= read -r f; do [[ -f "$f" ]] && echo "$f"; done)
 [[ -z "$FILES" ]] && exit 0
 
 # ── scan ──────────────────────────────────────────────────────────────────
+# Every pattern goes in with -e: one that starts with "-", like the private-key header, is
+# otherwise read by grep as an option. grep exits 1 for "no match", which is fine, and 2 when
+# it could not search at all, which must stop the scan: a scan that errors quietly passes
+# everything, including the key it was written to catch.
+fail() { echo "scan-secrets: grep failed ($1), so nothing was checked. Refusing." >&2; exit 2; }
+
 hits=0
+n=0
 for pat in "${PATTERNS[@]}"; do
+  n=$((n + 1))
+  # xargs turns any non-zero grep into 123, so the wrapper keeps "no match" apart from failure.
+  # -H names the file even when a batch holds only one.
+  found=$(echo "$FILES" | tr '\n' '\0' | xargs -0 sh -c 'grep -HinE -e "$0" -- "$@"; [ $? -le 1 ]' "$pat") \
+    || fail "pattern $n"
   while IFS= read -r line; do
     [[ -z "$line" ]] && continue
     # Drop the documented placeholders, then see if anything is left on that line.
     stripped=$(echo "$line" | sed -E "s/($ALLOW)//g")
-    if echo "$stripped" | grep -qiE "$pat"; then
+    if echo "$stripped" | grep -qiE -e "$pat"; then
       if [[ $hits -eq 0 ]]; then
         echo "REFUSING: possible secret or personal data" >&2
         echo >&2
@@ -97,16 +112,18 @@ for pat in "${PATTERNS[@]}"; do
       echo "  $line" >&2
       hits=$((hits + 1))
     fi
-  done < <(echo "$FILES" | tr '\n' '\0' | xargs -0 grep -inE "$pat" 2>/dev/null || true)
+  done <<< "$found"
 done
 
 # Commit messages travel with the repository exactly like files do, and have leaked before.
 if [[ "$MODE" == "--staged" && -f .git/COMMIT_EDITMSG ]]; then
   for pat in "${PATTERNS[@]}"; do
-    if grep -qiE "$pat" .git/COMMIT_EDITMSG 2>/dev/null; then
-      echo "  (commit message matches: $pat)" >&2
-      hits=$((hits + 1))
-    fi
+    grep -qiE -e "$pat" .git/COMMIT_EDITMSG
+    case $? in
+      0) echo "  (commit message matches: $pat)" >&2; hits=$((hits + 1)) ;;
+      1) ;;
+      *) fail "commit message" ;;
+    esac
   done
 fi
 

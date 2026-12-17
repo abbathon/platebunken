@@ -413,6 +413,19 @@ test("a record taken out can be put back, as exactly the record it was", async (
   assert.equal(crateEntries(db, KID).find((e) => e.uri === a.uri)!.withdrawnAt, null);
 });
 
+test("restore cannot bring back an album that was un-approved and then rejected", async () => {
+  const { restore, unapprove } = await import("./crate.ts");
+  const db = store();
+  const a = admit(db, 1);
+  assert.equal(unapprove(db, KID, a.uri), true);
+  reject(db, a.uri);
+
+  // A stale /admin tab or a hand-made request must not slip it past the gate.
+  assert.equal(restore(db, KID, a.uri), false);
+  assert.equal(counts(db, KID).withdrawn, 1);
+  assert.equal(release(db, KID, 1).length, 0);
+});
+
 test("an approved record not yet released cannot be 'taken out' of a grid it was never on", () => {
   const db = store();
   const a = album(9);
