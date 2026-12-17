@@ -6,6 +6,27 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.57
+
+Tagged 2026-12-17. The owner asked for it (2026-12-17). Fixes from a review of the whole project
+(server crashes, her wall hanging, sleep timer, alarm, backup), and kinder studio and karaoke.
+The studio and Synge stay **switched off**.
+
+- **Routine: yes.** No schema migration (the store stays at v13), no compose change, no new or
+  changed `.env` keys, no new outbound traffic.
+- **Behaviour change:** `PUT /api/settings` answers 401 without the parent's login when it carries
+  `videosEnabled`, `videoHours`, `studioGames`, `studioLight`, `studioMic`, `studioKnobs`,
+  `ttsVoice` or `ttsSpeaker`. /admin sends its login already. A script that sets these needs
+  `x-platebunken-pin`.
+- **Backup:** written as `<name>.partial-<pid>` and renamed once checked; a leftover partial file
+  is removed by the next run. The store opens with a 5 s busy timeout.
+- **Storage:** his four newest chops are kept (about 0.7 MB each), not one.
+- **After deploy:** the boot log's crate line is unchanged. /admin → Oppsett saves as before.
+  `studioEnabled` stays off and Synge stays unticked.
+- **Not part of the deploy:** nothing on the kiosks. The studio and karaoke changes have not been
+  tried with the pad or a microphone yet.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.56`, `docker compose up -d`.
+
 ## v0.9.56
 
 Tagged 2026-12-15. The owner asked for it (2026-12-15). Synge: karaoke on the older child's wall,
