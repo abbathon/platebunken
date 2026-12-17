@@ -286,6 +286,17 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
   };
 }
 
+/**
+ * The switches only a logged-in parent may write. /api/settings is a child route (his kiosk
+ * saves the theme and the mix without a login), so without this list anything on the network
+ * could turn his videos on, open games kept back for later, or point the studio at any light
+ * in the house. Every key here is written from /admin alone; what the kiosk's own settings
+ * screen writes (the theme, the studio switch and its record mode, the sources) is not here.
+ */
+export const PARENT_SETTINGS: readonly (keyof StoredSettings)[] = [
+  "videosEnabled", "videoHours", "studioGames", "studioLight", "studioMic", "studioKnobs", "ttsVoice", "ttsSpeaker",
+];
+
 /** Only known keys are written. An unknown key in a PUT is dropped, not stored. */
 export function save(db: DatabaseSync, patch: Record<string, unknown>, profileId?: string): StoredSettings {
   const allowed = new Set(Object.keys(DEFAULTS));

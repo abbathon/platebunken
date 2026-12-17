@@ -38,6 +38,7 @@ import { bindSound, paletteFrom } from "../studio/games/sound.ts";
 import { ICONS } from "../studio/games/syngart.ts";
 import { MAKEUP_BACK, Voice } from "../studio/games/voice.ts";
 import { EFFECTS, mostUsed, pitchHeight, type EffectId } from "../studio/games/voicefx.ts";
+import { oneAtATime } from "./logic.ts";
 import { HOWL_MS, SongClock, TAKE_MAX_S, TAKE_RATE, howlBin, lineView, mixTake, pickMics, takeClock } from "./syngeLogic.ts";
 
 export interface SyngeHost {
@@ -299,7 +300,9 @@ export function openSynge(): void {
     songs = list.map((s) => have.get(s.id) ?? { id: s.id, meta: s.meta, buffer: null });
     paintTakes();
   });
-  timers = [window.setInterval(() => void hear(), 1000), window.setInterval(guard, 33), window.setInterval(() => { levels(); watchRec(); }, 250)];
+  // A slow answer is not asked again over itself: one question at a time (logic.ts oneAtATime).
+  const hearTick = oneAtATime(hear);
+  timers = [window.setInterval(() => void hearTick(), 1000), window.setInterval(guard, 33), window.setInterval(() => { levels(); watchRec(); }, 250)];
   raf = requestAnimationFrame(frame);
 }
 

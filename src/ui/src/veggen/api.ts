@@ -5,7 +5,22 @@
  * Nothing here throws. A failed call is an empty answer or a quiet `false`: the device never
  * shows her an error (PRODUCT.md principle 4 holds on her wall too), and the parent reads the
  * server's log.
+ *
+ * No request waits for ever either (as speaker.ts and store.ts on his page). A server that takes
+ * the request and says nothing would otherwise hold one of Chromium's six connections to it per
+ * request, until every tap of hers waits behind them. A timeout is a failed call like any other.
  */
+
+/** A read, or a write the server does at once. */
+const ASK_MS = 8_000;
+/** A read that asks Music Assistant, which gives a command up to 15 s (ma/client.ts). */
+const LOOKUP_MS = 20_000;
+/**
+ * A speaker command, which the server may hold behind a hung Music Assistant for up to 60 s (as
+ * speaker.ts's COMMAND_MS); Les opp, which makes Piper's voice first; and a recorded song's sound.
+ */
+const COMMAND_MS = 75_000;
+const giveUp = (ms = ASK_MS) => AbortSignal.timeout(ms);
 
 export interface Cover { sm: string; lg: string }
 
@@ -34,7 +49,7 @@ export type RecordKind = "single" | "ep" | "lp" | "samling";
  * not one she was shown, or MA could not say: the page shows no list, and no error.
  */
 export async function albumTracks(uri: string): Promise<{ tracks: WallTrack[] | null; kind: RecordKind | null } | null> {
-  return get<{ tracks: WallTrack[] | null; kind: RecordKind | null } | null>(`/api/album-tracks?uri=${encodeURIComponent(uri)}`, null);
+  return get<{ tracks: WallTrack[] | null; kind: RecordKind | null } | null>(`/api/album-tracks?uri=${encodeURIComponent(uri)}`, null, LOOKUP_MS);
 }
 
 export interface SearchAlbum extends WallAlbum { pinned: boolean }
@@ -96,7 +111,7 @@ export const ukeplan = () => get<Ukeplan | null>("/api/ukeplan", null);
 export const spill = async () => (await get<{ stars?: Record<string, number> } | null>("/api/spill", null))?.stars ?? null;
 export async function spillRound(r: { game: string; subject: string; level: number; right: number; asked: number; seconds: number }): Promise<Record<string, number> | null> {
   try {
-    const res = await fetch("/api/spill/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r) });
+    const res = await fetch("/api/spill/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r), signal: giveUp() });
     return res.ok ? ((await res.json()).stars ?? null) : null;
   } catch { return null; }
 }
@@ -132,25 +147,25 @@ export const lyrics = () => get<Lyrics | null>("/api/lyrics", null);
 /** Whether a parent has it on: false is the server's own no, null is no answer (keep what she has). */
 export async function synge(): Promise<boolean | null> {
   try {
-    const r = await fetch("/api/synge");
+    const r = await fetch("/api/synge", { signal: giveUp() });
     return r.ok ? true : r.status === 404 || r.status === 403 ? false : null;
   } catch { return null; }
 }
 export const syngeNow = async () => (await get<{ now: { playing: boolean; elapsed: number } | null } | null>("/api/synge/now", null))?.now ?? null;
 export async function syngeRestart(): Promise<boolean> {
-  try { const r = await fetch("/api/synge/restart", { method: "POST" }); return r.ok && ((await r.json()) as { ok: boolean }).ok; } catch { return false; }
+  try { const r = await fetch("/api/synge/restart", { method: "POST", signal: giveUp(COMMAND_MS) }); return r.ok && ((await r.json()) as { ok: boolean }).ok; } catch { return false; }
 }
 export interface SyngeSong { id: string; meta: Record<string, unknown> }
 export const syngeSongs = async () => (await get<{ songs: SyngeSong[] } | null>("/api/synge/songs", null))?.songs ?? null;
 export async function syngeKeep(pcm: Uint8Array<ArrayBuffer>, rate: number, meta: Record<string, unknown>): Promise<SyngeSong | null> {
   try {
-    const r = await fetch(`/api/synge/songs?${new URLSearchParams({ rate: String(rate), meta: JSON.stringify(meta) })}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: pcm });
+    const r = await fetch(`/api/synge/songs?${new URLSearchParams({ rate: String(rate), meta: JSON.stringify(meta) })}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: pcm, signal: giveUp(COMMAND_MS) });
     return r.ok ? ((await r.json()) as { song: SyngeSong }).song : null;
   } catch { return null; }
 }
 export async function syngeSong(id: string): Promise<{ pcm: ArrayBuffer; rate: number } | null> {
   try {
-    const r = await fetch(`/api/synge/songs/${encodeURIComponent(id)}.pcm`);
+    const r = await fetch(`/api/synge/songs/${encodeURIComponent(id)}.pcm`, { signal: giveUp(COMMAND_MS) });
     return r.ok ? { pcm: await r.arrayBuffer(), rate: Number(r.headers.get("x-rate")) || 24_000 } : null;
   } catch { return null; }
 }
@@ -171,7 +186,7 @@ export const chatStar = (text: string, on: boolean) => post("/api/chat/star", { 
 /** Her message, or null when it did not go (the page keeps her words in the field). */
 export async function chatSend(b: { contactId: string; presetId?: number; text?: string; playing?: { artist: string; title: string } | null }): Promise<{ message: ChatMessage; request: boolean } | null> {
   try {
-    const r = await fetch("/api/chat/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+    const r = await fetch("/api/chat/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b), signal: giveUp() });
     if (!r.ok) return null;
     const out = await r.json() as { ok?: boolean; message?: ChatMessage; request?: boolean };
     return out.ok && out.message ? { message: out.message, request: !!out.request } : null;
@@ -180,7 +195,7 @@ export async function chatSend(b: { contactId: string; presetId?: number; text?:
 /** Les opp: the server has HA's Piper say it on her player. true when it was sent to the speaker. */
 export async function chatSpeak(id: number, step: number): Promise<boolean> {
   try {
-    const r = await fetch("/api/chat/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, step, steps: VOLUME_STEPS }) });
+    const r = await fetch("/api/chat/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, step, steps: VOLUME_STEPS }), signal: giveUp(COMMAND_MS) });
     return r.ok && !!(await r.json()).ok;
   } catch { return false; }
 }
@@ -196,7 +211,7 @@ export interface Alarm {
 export const alarm = () => get<Alarm | null>("/api/alarm", null);
 export async function alarmChoice(patch: { wake?: AlarmWake; source?: string | null }): Promise<boolean> {
   try {
-    const r = await fetch("/api/alarm/choice", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+    const r = await fetch("/api/alarm/choice", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch), signal: giveUp() });
     return r.ok;
   } catch { return false; }
 }
@@ -204,19 +219,19 @@ export const alarmPress = (button: "snooze" | "stop") => post(`/api/alarm/${butt
 
 export interface Profile { id: string; gate: string; text: boolean; search: boolean; label?: string }
 
-async function get<T>(path: string, fallback: T): Promise<T> {
+async function get<T>(path: string, fallback: T, ms = ASK_MS): Promise<T> {
   try {
-    const r = await fetch(path, { cache: "no-store" });
+    const r = await fetch(path, { cache: "no-store", signal: giveUp(ms) });
     return r.ok ? ((await r.json()) as T) : fallback;
   } catch {
     return fallback;
   }
 }
 
-async function post(path: string, body: Record<string, unknown> = {}): Promise<boolean> {
+async function post(path: string, body: Record<string, unknown> = {}, ms = ASK_MS): Promise<boolean> {
   try {
     const r = await fetch(path, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: giveUp(ms),
     });
     if (!r.ok) console.warn(`[veggen] ${path}: ${r.status}`);
     return r.ok;
@@ -249,7 +264,7 @@ export interface SearchAnswer { albums: SearchAlbum[]; tracks: SearchTrack[]; ar
 /** Her search: albums, songs and artists, already through the gate (server/openSearch.ts). */
 export async function search(q: string, signal?: AbortSignal): Promise<SearchAnswer> {
   try {
-    const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { cache: "no-store", signal });
+    const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { cache: "no-store", signal: signal ? AbortSignal.any([signal, giveUp(LOOKUP_MS)]) : giveUp(LOOKUP_MS) });
     const j = r.ok ? await r.json() : null;
     return { albums: j?.results ?? [], tracks: j?.tracks ?? [], artists: j?.artists ?? [] };
   } catch {
@@ -260,7 +275,7 @@ export async function search(q: string, signal?: AbortSignal): Promise<SearchAns
 /** The albums of an artist her search showed. Empty for anything else. */
 export async function artistAlbums(uri: string): Promise<SearchAlbum[]> {
   try {
-    const r = await fetch(`/api/search/artist?uri=${encodeURIComponent(uri)}`, { cache: "no-store" });
+    const r = await fetch(`/api/search/artist?uri=${encodeURIComponent(uri)}`, { cache: "no-store", signal: giveUp(LOOKUP_MS) });
     return r.ok ? ((await r.json()).results ?? []) : [];
   } catch {
     return [];
@@ -277,7 +292,7 @@ export interface ChartItem {
   track: { uri: string; title: string; artist: string; n: number | null } | null;
 }
 /** null = unreachable, which is not "no list": the caller keeps what it had. */
-export const chart = async () => (await get<{ items?: ChartItem[] } | null>("/api/chart", null))?.items ?? null;
+export const chart = async () => (await get<{ items?: ChartItem[] } | null>("/api/chart", null, LOOKUP_MS))?.items ?? null;
 
 /**
  * "Spillelister" (server/playlists.ts): a row per playlist a parent chose, named by Music
@@ -285,7 +300,7 @@ export const chart = async () => (await get<{ items?: ChartItem[] } | null>("/ap
  */
 export interface PlaylistRow { uri: string; name: string; items: SearchAlbum[]; group?: string | null }
 /** null = unreachable, which is not "no playlists": the caller keeps what it had. */
-export const playlists = async () => (await get<{ rows?: PlaylistRow[] } | null>("/api/playlists", null))?.rows ?? null;
+export const playlists = async () => (await get<{ rows?: PlaylistRow[] } | null>("/api/playlists", null, LOOKUP_MS))?.rows ?? null;
 
 /**
  * Verden rundt (server/world.ts): per country, its records this week through her gate, the
@@ -294,7 +309,7 @@ export const playlists = async () => (await get<{ rows?: PlaylistRow[] } | null>
  */
 export async function world(): Promise<{ cc: string; records: number; albums: SearchAlbum[] }[] | null> {
   try {
-    const r = await fetch("/api/world", { cache: "no-store" });
+    const r = await fetch("/api/world", { cache: "no-store", signal: giveUp(LOOKUP_MS) });
     if (r.status === 404) return [];
     if (!r.ok) return null;
     const j = (await r.json()) as { countries?: unknown };
@@ -310,7 +325,7 @@ export async function world(): Promise<{ cc: string; records: number; albums: Se
  */
 export async function albumArtist(albumUri: string): Promise<{ artist: { uri: string; name: string } | null; albums: SearchAlbum[] }> {
   try {
-    const r = await fetch(`/api/search/artist?album=${encodeURIComponent(albumUri)}`, { cache: "no-store" });
+    const r = await fetch(`/api/search/artist?album=${encodeURIComponent(albumUri)}`, { cache: "no-store", signal: giveUp(LOOKUP_MS) });
     const j = r.ok ? await r.json() : null;
     return { artist: j?.artist?.uri && j.artist.name ? j.artist : null, albums: Array.isArray(j?.results) ? j.results : [] };
   } catch {
@@ -331,7 +346,7 @@ export interface Sleep { on: boolean; mode: "record" | "time" | null; progress: 
 export const sleep = () => get<Sleep | null>("/api/speaker/sleep", null);
 export async function sleepSet(on: boolean): Promise<Sleep | null> {
   try {
-    const r = await fetch("/api/speaker/sleep", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on }) });
+    const r = await fetch("/api/speaker/sleep", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ on }), signal: giveUp(COMMAND_MS) });
     return r.ok ? ((await r.json()) as Sleep) : null;
   } catch { return null; }
 }
@@ -340,13 +355,13 @@ export const VOLUME_STEPS = 7;
 export const play = (uri: string, step: number, from?: WallTrack) => post("/api/speaker/play", {
   uri, step, steps: VOLUME_STEPS,
   ...(from ? (from.uri ? { startUri: from.uri } : { startIndex: from.n - 1 }) : {}),
-});
-export const previous = () => post("/api/speaker/previous");
-export const playPause = () => post("/api/speaker/playpause");
-export const next = () => post("/api/speaker/next");
+}, COMMAND_MS);
+export const previous = () => post("/api/speaker/previous", {}, COMMAND_MS);
+export const playPause = () => post("/api/speaker/playpause", {}, COMMAND_MS);
+export const next = () => post("/api/speaker/next", {}, COMMAND_MS);
 /** Ten seconds back (-10) or forward (10) in a story. The server refuses anything else. */
-export const seek = (by: -10 | 10) => post("/api/speaker/seek", { by });
-export const volume = (step: number) => post("/api/speaker/volume", { step, steps: VOLUME_STEPS });
+export const seek = (by: -10 | 10) => post("/api/speaker/seek", { by }, COMMAND_MS);
+export const volume = (step: number) => post("/api/speaker/volume", { step, steps: VOLUME_STEPS }, COMMAND_MS);
 /**
  * Hang a record on her wall. `from` is where she found it (a crate's name, or FROM_SEARCH), at
  * most 40 characters; the server keeps it as the record's story (server store/found.ts).
@@ -363,13 +378,13 @@ export const found = async () => (await get<{ items?: Record<string, Found> } | 
 export interface CardAlbum extends SearchAlbum { owned: boolean }
 export interface Card { nr: number; artist: string; at: string; owned: string[]; set: CardAlbum[]; extras?: CardAlbum[]; total: number | null; have: number; full: boolean }
 /** null = unreachable. `pending`: sets the server is still finding; ask again in a while. */
-export const cards = () => get<{ cards: Card[]; pending: number } | null>("/api/cards", null);
+export const cards = () => get<{ cards: Card[]; pending: number } | null>("/api/cards", null, LOOKUP_MS);
 
 /** "Min topp 10": her own chart, place 1 first. null = unreachable. */
 export const top10 = async () => (await get<{ uris?: string[] } | null>("/api/top10", null))?.uris ?? null;
 export async function setTop10(uris: string[]): Promise<string[] | null> {
   try {
-    const r = await fetch("/api/top10", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uris }) });
+    const r = await fetch("/api/top10", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uris }), signal: giveUp() });
     const j = (await r.json().catch(() => null)) as { uris?: string[] } | null;
     return Array.isArray(j?.uris) ? j!.uris! : null;
   } catch { return null; }
@@ -382,7 +397,7 @@ export const unpin = (uri: string) => post("/api/unpin", { uri });
  */
 export async function sendToBrother(uri: string): Promise<"ok" | "cap" | "has" | "no"> {
   try {
-    const r = await fetch("/api/send-to-brother", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri }) });
+    const r = await fetch("/api/send-to-brother", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri }), signal: giveUp() });
     const j = (await r.json().catch(() => null)) as { ok?: boolean; reason?: string } | null;
     return j?.ok ? "ok" : j?.reason === "cap" ? "cap" : j?.reason === "has" ? "has" : "no";
   } catch { return "no"; }
@@ -394,7 +409,7 @@ export const ownShelves = () => get<OwnShelves | null>("/api/wall-shelves", null
 /** null = unreachable. A refusal still carries the shelves, with ok false and maybe a reason ("name", "full"). */
 async function shelfPost(path: string, body: Record<string, unknown>): Promise<OwnShelves | null> {
   try {
-    const r = await fetch(`/api/wall-shelves${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const r = await fetch(`/api/wall-shelves${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: giveUp() });
     const j = (await r.json().catch(() => null)) as OwnShelves | null;
     return j && Array.isArray(j.shelves) ? j : null;
   } catch { return null; }
@@ -411,7 +426,7 @@ export const canSay = async () => (await get<{ ok?: boolean } | null>("/api/spea
  * again from its seed. No words are sent from here.
  */
 export const say = (what: { uri: string; track?: number } | { game: string; level: number; seed: number; i: number }, step: number) =>
-  post("/api/speaker/say", { ...what, step, steps: VOLUME_STEPS });
+  post("/api/speaker/say", { ...what, step, steps: VOLUME_STEPS }, COMMAND_MS);
 
 /** Her heart on a song from her wall. The server refuses a record that is not on it. */
 export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
@@ -430,11 +445,11 @@ export const starterLater = () => post("/api/onboarding", { starter: "later" });
 
 /** The starter pack: what it shows her and how many she picks. null = unreachable. */
 export interface Starter { offer: boolean; pick: number; items: SearchAlbum[] }
-export const starter = () => get<Starter | null>("/api/starter", null);
+export const starter = () => get<Starter | null>("/api/starter", null, LOOKUP_MS);
 /** Take the chosen records home: the uris the server pinned (each through /api/pin's gate), or null. */
 export async function starterTake(uris: string[]): Promise<string[] | null> {
   try {
-    const r = await fetch("/api/starter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uris }) });
+    const r = await fetch("/api/starter", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ uris }), signal: giveUp(LOOKUP_MS) });
     if (!r.ok) { console.warn(`[veggen] /api/starter: ${r.status}`); return null; }
     const b = (await r.json()) as { pinned?: unknown };
     return Array.isArray(b.pinned) ? b.pinned.filter((u): u is string => typeof u === "string") : null;
@@ -475,7 +490,7 @@ export type LightPress =
 /** Her lights as they are now, or null when the server will not say. */
 export async function light(): Promise<LightView | null> {
   try {
-    const r = await fetch("/api/light");
+    const r = await fetch("/api/light", { signal: giveUp() });
     return r.ok ? ((await r.json()) as LightView) : null;
   } catch { return null; }
 }
@@ -483,7 +498,7 @@ export async function light(): Promise<LightView | null> {
 /** One press. The answer is the lights afterwards (a refusal too: they are just shown as they are). */
 export async function lightPress(p: LightPress): Promise<LightView | null> {
   try {
-    const r = await fetch("/api/light", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p) });
+    const r = await fetch("/api/light", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(p), signal: giveUp() });
     return r.ok ? ((await r.json()) as LightView) : null;
   } catch { return null; }
 }

@@ -15,7 +15,7 @@
  * send. Nothing lives here: the page asks every 5 s, hidden or not, so a reload loses nothing.
  */
 import * as api from "./api.ts";
-import { shouldAutoRead } from "./logic.ts";
+import { oneAtATime, shouldAutoRead } from "./logic.ts";
 import "./chat.css";
 
 export interface ChatHost {
@@ -176,8 +176,8 @@ export function startChat(host: ChatHost) {
     if (!m || speaking) return;
     speaking = true;
     host.toast(`Melding fra ${(byId(m.contactId)?.label ?? "").toLocaleLowerCase("nb")}`);
-    const ok = await api.chatSpeak(id, host.step());
-    speaking = false;
+    let ok: boolean;
+    try { ok = await api.chatSpeak(id, host.step()); } finally { speaking = false; }
     if (ok) markHeard(m);
   }
 
@@ -326,8 +326,10 @@ export function startChat(host: ChatHost) {
     const words = text.trim();
     if (!preset && !words) return;
     sending = true;
-    const out = await api.chatSend(preset ? { contactId: who, presetId: preset.id, playing: preset.music ? host.playing() : null } : { contactId: who, text: words });
-    sending = false;
+    let out: Awaited<ReturnType<typeof api.chatSend>>;
+    try {
+      out = await api.chatSend(preset ? { contactId: who, presetId: preset.id, playing: preset.music ? host.playing() : null } : { contactId: who, text: words });
+    } finally { sending = false; }
     const c = byId(who);
     if (!out) { host.toast("Det gikk ikke akkurat nå. Prøv igjen litt senere."); return; }
     const t = threads.get(who);
@@ -440,7 +442,9 @@ export function startChat(host: ChatHost) {
 
   void refresh();
   // Like the alarm's poll, it keeps going while the page is hidden: nothing is lost behind a blank screen.
-  setInterval(() => void poll(), POLL_MS);
+  // A slow answer is not asked again over itself (logic.ts oneAtATime).
+  const pollTick = oneAtATime(poll);
+  setInterval(() => void pollTick(), POLL_MS);
   setInterval(() => void refresh(), FULL_MS);
   addEventListener("resize", () => { if (!bubble.hidden) { bubbleFor = 0; paintWall(); } });
 

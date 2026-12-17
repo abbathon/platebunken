@@ -150,7 +150,10 @@ export async function ma(): Promise<MassClient> {
     // The client reconnects itself, so one connection is cached for the life of the process.
     // A failed first connect clears the latch so the next request tries again rather than
     // sticking — an MA that was restarting when this container started must not poison it.
-    connecting = c.connect().then(() => (client = c), (e) => { connecting = null; throw e; });
+    // The failed client is closed first: it would otherwise keep retrying by itself, and with
+    // a page asking every few seconds an MA that came back met dozens of them, each sending
+    // every queue event to the router.
+    connecting = c.connect().then(() => (client = c), (e) => { c.close(); connecting = null; throw e; });
   }
   return connecting;
 }

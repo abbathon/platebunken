@@ -231,13 +231,14 @@ export function createAlarmRunner(
     const before = stateOf(pid);
     // Asking the speaker costs a lookup; only worth it when a ring could start on this tick.
     const due = before.ringAt !== null && now >= before.ringAt
-      || (before.phase === "venter" || before.phase === "av") && (nextRing(cfg, now - GRACE_MS) ?? Infinity) <= now;
+      // Not only from rest: a parent who moves the time during a light-up or snooze re-arms it.
+      || before.phase !== "ringer" && (nextRing(cfg, now - GRACE_MS) ?? Infinity) <= now;
     const r = step(before, { type: "tick", now, cfg, maxRingMs: cfg.maxRingMs, playing: due ? await playing(pid) : false });
     states.set(pid, r.state);
     // The wall stays lit through the ring and a snooze, and for "light only" or a chime as long
     // as a ring would last; it goes back to the clock's own colours once it is over.
     const lit = light.get(pid);
-    if (lit !== undefined && r.state.phase === "venter" && now > lit + cfg.maxRingMs) light.delete(pid);
+    if (lit !== undefined && (r.state.phase === "venter" || r.state.phase === "av") && now > lit + cfg.maxRingMs) light.delete(pid);
     await carryOut(pid, r.effects, now, cfg.source);
     // The fade up, one step per tick while it rings, until it is up or the child took the
     // volume (volumePressed). After that the level is theirs: it used to be set again on

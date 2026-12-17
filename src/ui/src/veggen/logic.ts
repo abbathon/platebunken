@@ -1219,3 +1219,16 @@ export function starterGridMove(at: number, n: number, cols: number, dir: "left"
   // A short last row: down from above it lands on its last sleeve.
   return Math.floor(at / c) < Math.floor((n - 1) / c) ? n - 1 : null;
 }
+
+/**
+ * A poller's tick that is skipped while the last one is still waiting. Without it a server that
+ * takes the request and says nothing gets a new one every tick, and her taps queue behind them.
+ */
+export function oneAtATime(run: () => Promise<unknown>): () => Promise<void> {
+  let waiting = false;
+  return async () => {
+    if (waiting) return;
+    waiting = true;
+    try { await run(); } finally { waiting = false; }
+  };
+}

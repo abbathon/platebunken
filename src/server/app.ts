@@ -21,7 +21,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
-import { Readable } from "node:stream";
+import { Readable, pipeline } from "node:stream";
 import { hostname, networkInterfaces } from "node:os";
 import { config, maConfigured } from "./config.ts";
 import { body, json, rawBody, routeOf } from "./http.ts";
@@ -44,7 +44,7 @@ import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setM
 import { SKIPPED } from "./latestWins.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
 import { block, blockList, blocks, unblock } from "../store/blocks.ts";
-import { STUDIO_MIC_GAMES, load, load as loadSettings, save, wireSettings } from "./settings.ts";
+import { PARENT_SETTINGS, STUDIO_MIC_GAMES, load, load as loadSettings, save, wireSettings } from "./settings.ts";
 import { createGameHold, createRecordGuard, studioActivity, type Pending } from "./studio.ts";
 import { createStudioMonitor } from "./studioMonitor.ts";
 import { policyFor } from "./gate.ts";
@@ -1199,6 +1199,15 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       if (route === "/api/settings" && method === "PUT") {
         const patch = await body(req);
+        // The parent's switches take the parent's login, like every route under /api/review
+        // (settings.ts, PARENT_SETTINGS). A PIN is checked only when one is sent, so a kiosk
+        // that never sends one cannot run into the lockout.
+        if (PARENT_SETTINGS.some((k) => k in patch) && !adminSessions.valid(cookieOf(req, ADMIN_COOKIE))) {
+          const sent = req.headers["x-platebunken-pin"];
+          const pin = sent === undefined ? "none" : notePin.check(sent);
+          if (pin === "locked") return json(res, 429, { ok: false, error: "too many wrong PINs; try again in 15 minutes" });
+          if (pin !== "ok") return json(res, 401, { ok: false, error: "not logged in", login: true });
+        }
         // The speaker is a setting like any other, but it also has to take effect NOW rather
         // than at the next boot, so the write and the live switch happen together. Another
         // profile's speaker is validated and stored, never switched to: the process-wide target
@@ -1769,5 +1778,8 @@ async function proxyCover(req: IncomingMessage, res: ServerResponse): Promise<vo
    * grid of black squares after a reboot.
    */
   res.setHeader("cache-control", "public, max-age=2592000, immutable");
-  Readable.fromWeb(r.body as Parameters<typeof Readable.fromWeb>[0]).pipe(res);
+  // `pipeline`, never a bare `.pipe`: the body can fail after the headers are sent (MA restarts,
+  // the 10 s signal above fires mid-transfer, the page scrolls past and drops the request), and
+  // an 'error' on a stream nobody listens to ends the whole process, for both kiosks.
+  pipeline(Readable.fromWeb(r.body as Parameters<typeof Readable.fromWeb>[0]), res, () => {});
 }

@@ -70,7 +70,9 @@ async function serve(t: { after: (fn: () => void) => void }, deps: Record<string
     const headers: Record<string, string> = {};
     // The parent's routes take the login (adminSession.ts); the header PIN stands in for it
     // unless a test says otherwise (pin: null sends none).
-    const parent = path.startsWith("/api/review") || path === "/api/profiles" || path.startsWith("/api/blocks") || path.startsWith("/api/studio/admin");
+    const parent = path.startsWith("/api/review") || path === "/api/profiles" || path.startsWith("/api/blocks") || path.startsWith("/api/studio/admin")
+      // A PUT of settings may carry the parent's switches (settings.ts, PARENT_SETTINGS).
+      || (path === "/api/settings" && opts.method === "PUT");
     const pin = opts.pin !== undefined ? opts.pin : parent ? PIN : null;
     if (pin !== null) headers["x-platebunken-pin"] = pin;
     if (opts.body !== undefined) headers["content-type"] = "application/json";
@@ -581,6 +583,21 @@ test("the games are the parent's: only known games are stored, a light must be a
   assert.equal(r.json.studioLight, null);
   assert.equal((await call("/api/settings", { method: "PUT", body: { studioLight: "light.room_1" } })).json.studioLight, "light.room_1");
   assert.deepEqual((await call("/api/settings")).json.studioHa, { light: false, voice: false }, "no HA in this test");
+});
+
+test("the parent's switches take the login; the kiosk's own settings do not", async (t) => {
+  const { call } = await serve(t);
+  for (const body of [{ videosEnabled: true }, { videoHours: null }, { studioGames: ["premiere"] }, { studioLight: "light.room_1" }, { ttsVoice: "x" }, { theme: "hav", studioMic: "MIC" }]) {
+    assert.equal((await call("/api/settings", { method: "PUT", pin: null, body })).status, 401, JSON.stringify(body));
+  }
+  const now = (await call("/api/settings")).json;
+  assert.equal(now.videosEnabled, false);
+  assert.deepEqual(now.studioGames, []);
+  assert.equal(now.studioLight, null);
+  assert.notEqual(now.theme, "hav", "a refused PUT stores none of it");
+  const kiosk = await call("/api/settings", { method: "PUT", pin: null, body: { theme: "hav", studioMix: 1, studioEnabled: true } });
+  assert.equal(kiosk.status, 200);
+  assert.equal(kiosk.json.theme, "hav");
 });
 
 test("Syng med is the parent's too: off until switched on, stored in its place, and it listens", async (t) => {

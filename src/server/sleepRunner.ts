@@ -73,6 +73,10 @@ interface Timer {
 
 /** The room, as the timer uses it. The server passes Music Assistant; the tests pass a fake. */
 export interface SleepRoom {
+  /**
+   * null: Music Assistant answered and this player has no queue. Throws when Music Assistant
+   * cannot be asked at all, which is not the same: then nothing is known about the record.
+   */
   queue(player: string): Promise<PlayerQueue | null>;
   volume(player: string): Promise<number | null>;
   setVolume(player: string, level: number): Promise<void>;
@@ -86,7 +90,7 @@ export function maSleepRoom(ma: () => Promise<Ma> | null): SleepRoom {
   const client = async () => { try { return (await ma()) ?? null; } catch { return null; } };
   const need = async () => { const c = await client(); if (!c) throw new Error("Music Assistant is not reachable"); return c; };
   return {
-    queue: async (p) => (await client())?.queue(p) ?? null,
+    queue: async (p) => (await need()).queue(p) ?? null,
     volume: async (p) => (await client())?.player?.(p)?.volume_level ?? null,
     setVolume: async (p, level) => { await (await need()).command("players/cmd/volume_set", { player_id: p, volume_level: Math.round(level) }); },
     pause: async (p) => { await (await need()).command("players/cmd/pause", { player_id: p }); },
@@ -169,7 +173,16 @@ export function createSleepRunner(
   async function tickOne(pid: string, now: number): Promise<void> {
     const t = read(pid);
     if (!t) return;
-    const q = await room.queue(t.player).catch(() => null);
+    let q: PlayerQueue | null;
+    try {
+      q = await room.queue(t.player);
+    } catch {
+      // Music Assistant cannot be asked (a restart while it is away, say). Unknown is not "the
+      // record ended": deciding now would leave the wall asleep and her music on all night, so
+      // a running timer waits for the next tick. A sleeping one still lets the night run out.
+      if (t.asleepAt === null) return;
+      q = null;
+    }
     const sounding = q?.state === "playing";
     if (t.asleepAt !== null) {
       // Something plays again (she chose it, or the alarm rang), or the night is long over.

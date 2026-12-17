@@ -196,3 +196,24 @@ test("a press on the volume when nothing rings is nothing to the alarm", () => {
   assert.equal(runner.volumePressed(SIS), false);
   assert.equal(runner.ringing(SIS), false);
 });
+
+/* ── the parent turns it off during the light-up (2026-12-17 review) ──────────────────────── */
+
+test("turned off during the light-up: the wall's sunrise ends, HA hears it stopped, and nothing plays", async () => {
+  const { db, did, runner, ringAt } = fixture();
+  stored(db, CLEAN);
+  setAlarmChoice(db, SIS, { wake: "begge" });
+  const heard: string[] = [];
+  runner.onEvent((pid, name) => { if (pid === SIS) heard.push(name); });
+  await runner.tick(ringAt - 30_000);
+  assert.equal(runner.view(SIS).phase, "lyser");
+  assert.equal(runner.view(SIS).lightFullAt, ringAt);
+  setAlarmParent(db, SIS, { enabled: false });
+  await runner.tick(ringAt - 25_000);
+  assert.equal(runner.view(SIS).phase, "av");
+  assert.equal(runner.view(SIS).lightFullAt, null, "no sunrise left on her wall");
+  assert.deepEqual(heard, ["stopped"], "HA's room light goes back too");
+  await runner.tick(ringAt);
+  await runner.tick(ringAt + 5_000);
+  assert.deepEqual(did, [], "an alarm the parent turned off never rings");
+});
