@@ -7,14 +7,15 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
+import { PassThrough } from "node:stream";
 import { openStore } from "../store/db.ts";
 import type { Jellyfin, JfItem } from "./jellyfin.ts";
-import { classify, convertArgs, convertedName, createVideoLibrary, findInDir, keepOf } from "./videoLibrary.ts";
+import { classify, convertArgs, convertedName, createVideoLibrary, findInDir, keepOf, serveFile } from "./videoLibrary.ts";
 import type { ProcResult, RunProc } from "./proc.ts";
 
 const ok720 = { codec: "h264", profile: "High", width: 1280, height: 720, bitDepth: 8 };
@@ -212,4 +213,25 @@ test("a conversion copies what is already right: H.264 video, AAC sound", () => 
   assert.equal(tenBit.video, false, "10-bit H.264 does not play on the kiosk: encoded");
   const all = convertArgs("in.webm", "out.mp4", null);
   assert.equal(all[all.indexOf("-c:v") + 1], "libx264");
+});
+
+test("a seek or a closed tab lets go of the file; it does not hold it open for good", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "pb-serve-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "clip.mp4");
+  writeFileSync(path, Buffer.alloc(4 * 1024 * 1024));
+  // Open file descriptors of this process, as the kernel lists them.
+  const fds = () => readdirSync("/dev/fd").length;
+  // One whole read first, so whatever the first async file read sets up is not counted.
+  await new Promise<void>((r) => createReadStream(path, { end: 0 }).on("close", () => r()).resume());
+  const before = fds();
+
+  // A response that never drains, then goes away: what a <video> seeking elsewhere looks like.
+  const res = Object.assign(new PassThrough({ highWaterMark: 1 }), { statusCode: 0, setHeader() {} });
+  serveFile({ headers: {}, method: "GET" } as IncomingMessage, res as unknown as ServerResponse, path, "video/mp4");
+  await new Promise((r) => setTimeout(r, 50));
+  res.destroy();
+  await new Promise((r) => setTimeout(r, 50));
+
+  assert.equal(fds(), before, "the read stream must close with the response");
 });

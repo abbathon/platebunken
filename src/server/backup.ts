@@ -30,7 +30,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { backupTo } from "../store/db.ts";
+import { PARTIAL, backupTo } from "../store/db.ts";
 import { localDate } from "./trickle.ts";
 
 /**
@@ -101,6 +101,17 @@ export function prune(dir: string, keep: number): string[] {
   return doomed;
 }
 
+/**
+ * Delete half-written copies an earlier run left behind when it was killed. They are never
+ * counted as backups, but each one is a whole store's worth of the volume.
+ */
+export function removePartials(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const stale = readdirSync(dir).filter((f) => f.startsWith("platebunken-") && f.includes(PARTIAL));
+  for (const f of stale) rmSync(join(dir, f), { force: true });
+  return stale;
+}
+
 export interface BackupOptions {
   databasePath: string;
   /** How many daily backups to keep. */
@@ -133,6 +144,7 @@ export function runBackup(db: DatabaseSync, opts: BackupOptions): BackupResult |
 
   try {
     mkdirSync(dir, { recursive: true });
+    removePartials(dir);
     const path = join(dir, backupName(localDate(now)));
     backupTo(db, path);
 

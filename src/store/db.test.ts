@@ -10,7 +10,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -115,4 +115,27 @@ test("a backup into a directory that does not exist yet creates it", () => {
   assert.equal((copy.prepare("PRAGMA integrity_check").get() as { integrity_check: string }).integrity_check, "ok");
   copy.close();
   db.close();
+});
+
+test("a copy that does not hold the crate never gets the backup's name", () => {
+  const dir = scratch();
+  // A database with no crate table: what an emptied or broken copy looks like after VACUUM.
+  const empty = new DatabaseSync(":memory:");
+  const out = join(dir, "backup.sqlite");
+
+  assert.throws(() => backupTo(empty, out), /no crate table/);
+  // Neither under the final name, where it would count as the day's backup, nor as a leftover.
+  assert.deepEqual(readdirSync(dir), []);
+  empty.close();
+});
+
+test("the store waits for another process's write rather than failing at once", () => {
+  const dir = scratch();
+  const path = join(dir, "platebunken.sqlite");
+  const db = openStore(path);
+  // The pragma reports the busy timeout the connection was opened with.
+  assert.equal(Number((db.prepare("PRAGMA busy_timeout").get() as { timeout: number }).timeout), 5000);
+  db.close();
+  // In-memory stores, which every test uses, still open.
+  openStore(":memory:").close();
 });

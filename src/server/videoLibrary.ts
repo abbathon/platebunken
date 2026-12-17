@@ -25,7 +25,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import { createReadStream, existsSync, type Dirent, mkdirSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { Readable } from "node:stream";
+import { Readable, pipeline } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { setSettings, settings } from "../store/crate.ts";
 import type { Jellyfin, JfItem } from "./jellyfin.ts";
@@ -334,7 +334,9 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
     // The tag is in the file name; the URL stays the same, so a day, not a year.
     res.setHeader("cache-control", "private, max-age=86400");
     res.setHeader("content-length", statSync(file).size);
-    createReadStream(file).pipe(res);
+    // `pipeline`, not `.pipe`: a cover pruned since the check above would otherwise throw an
+    // unhandled stream error and end the server, and an aborted request would keep the file open.
+    pipeline(createReadStream(file), res, () => {});
   }
 
   /** A frame or the preview clip, by asset key: only from the assets folder, only known names. */
@@ -420,5 +422,6 @@ export function serveFile(req: IncomingMessage, res: ServerResponse, path: strin
   if (partial) res.setHeader("content-range", `bytes ${start}-${end}/${size}`);
   res.setHeader("content-length", size === 0 ? 0 : end - start + 1);
   if (req.method === "HEAD" || size === 0) { res.end(); return; }
-  createReadStream(path, { start, end }).on("error", () => res.destroy()).pipe(res);
+  // `pipeline`, not `.pipe`: every seek aborts a request, and `.pipe` leaves the file open.
+  pipeline(createReadStream(path, { start, end }), res, () => {});
 }

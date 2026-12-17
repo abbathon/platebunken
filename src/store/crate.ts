@@ -520,8 +520,11 @@ export function withdraw(db: DatabaseSync, profileId: string, uri: string): bool
  * /admin safe to offer with an undo rather than behind a warning.
  */
 export function restore(db: DatabaseSync, profileId: string, uri: string): boolean {
+  // Only a record that was on his grid. An un-approved row is withdrawn too, but un-withdrawing
+  // it would approve again an album the parent may since have rejected, past the gate.
   return Number(db.prepare(
-    `UPDATE approved SET withdrawn_at = NULL WHERE profile_id = ? AND uri = ? AND withdrawn_at IS NOT NULL`,
+    `UPDATE approved SET withdrawn_at = NULL
+      WHERE profile_id = ? AND uri = ? AND position IS NOT NULL AND withdrawn_at IS NOT NULL`,
   ).run(profileId, uri).changes) > 0;
 }
 

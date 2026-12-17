@@ -83,14 +83,39 @@ test("no lyrics on the track: MA is asked once, and the answer is kept, empty or
   assert.equal(none.calls.length, 2, "a song with none is asked about again after half an hour");
 });
 
-test("MA failing is no lyrics, quietly, and is asked again later", async () => {
+test("MA failing is no lyrics, quietly, and is asked again after a minute, not half an hour", async () => {
   let t = 0;
   const ma = fakeMa(new Error("no such command"));
   const l = createLyrics({ now: () => t, log: () => {} });
   assert.equal(await l.forTrack(ma, track()), null);
-  t = 31 * 60_000;
+  t = 30_000;
+  await l.forTrack(ma, track());
+  assert.equal(ma.calls.length, 1, "not on every poll: LRCLIB allows one request in thirty seconds");
+  // A restart or a hiccup is not "this song has no words": she replays it to sing.
+  t = 61_000;
   await l.forTrack(ma, track());
   assert.equal(ma.calls.length, 2);
+});
+
+test("an answer after a failure is kept for the full half hour", async () => {
+  let t = 0;
+  let fail = true;
+  const ma = {
+    calls: 0,
+    async command<T>(): Promise<T> {
+      ma.calls++;
+      if (fail) throw new Error("MA restarting");
+      return [null, null] as T;
+    },
+  };
+  const l = createLyrics({ now: () => t, log: () => {} });
+  await l.forTrack(ma, track());
+  fail = false;
+  t = 61_000;
+  await l.forTrack(ma, track());
+  t = 20 * 60_000;
+  await l.forTrack(ma, track());
+  assert.equal(ma.calls, 2, "a real 'none found' keeps the long time");
 });
 
 test("two walls asking at once share one question", async () => {

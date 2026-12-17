@@ -193,3 +193,24 @@ test("a failure is reported, not thrown into the caller's interval", () => {
   assert.ok(logs.some((l) => /\[backup] ! failed/.test(l)), logs.join("\n"));
   db.close();
 });
+
+test("a half-written copy from a killed run is not a backup, and the next run clears it", () => {
+  const dir = scratch();
+  const { db, databasePath } = live(dir);
+  const d = backupDir(databasePath);
+  mkdirSync(d, { recursive: true });
+  // What a run killed mid-copy leaves: a database file that opens fine and holds nothing.
+  const partial = join(d, "platebunken-2026-09-20.sqlite.partial-999999");
+  new DatabaseSync(partial).close();
+
+  assert.deepEqual(existingBackups(d), []);
+  const out = runBackup(db, {
+    databasePath, keep: 7, now: () => at("2026-09-20T09:00:00"), onLog: () => {},
+  });
+
+  assert.ok(out, "today must still be backed up");
+  assert.deepEqual(existingBackups(d), ["2026-09-20"]);
+  assert.ok(!existsSync(partial), "the leftover copy must not sit in the volume forever");
+  assert.deepEqual(readdirSync(d), ["platebunken-2026-09-20.sqlite"]);
+  db.close();
+});
