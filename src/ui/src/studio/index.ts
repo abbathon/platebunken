@@ -29,7 +29,26 @@ import { loadState, stateSaver } from "./keep.ts";
 let engine: StudioEngine | null = null;
 /** The JP-1's ‹: "again!" (maker.ts). The album playing names the clip's cover on his shelf. */
 export function studioAgain(albumUri: string | null): Promise<boolean> {
+  // From the crate it can be the first thing the studio plays: the context must be running.
+  engine?.wake();
   return maker ? maker.again(albumUri) : Promise.resolve(false);
+}
+
+/**
+ * The scissors: his record onto bank 2, answered with a taste of it, as a kit out of the box is.
+ * False when there was nothing to cut (the key shakes, screen.ts).
+ */
+export async function studioChop(): Promise<boolean> {
+  const e = engine, m = maker;
+  if (!e || !m) return false;
+  const ok = await m.chopRecord();
+  if (ok && engine === e && e.chopKit) taste(e, 1, e.chopKit);
+  return ok;
+}
+
+/** The pitch knob back to the middle (engine.ts `centrePitch`): the studio coming up again. */
+export function centreStudioPitch(): void {
+  engine?.centrePitch();
 }
 
 /** Each bank's loaded kits by slot (samples.ts KITS), for › to step through. */
@@ -47,8 +66,8 @@ const kitSaver = stateSaver("kits", 1000);
 /** The saved kit per bank still to put back; null: nothing (more) to restore on that bank. */
 let wantKits: [string | null, string | null, string | null] = [null, null, null];
 
-/** The page going takes a waiting save with it. */
-const flushKits = () => kitSaver.flush();
+/** The page going takes a waiting save with it, and a take being recorded (maker.ts `leave`). */
+const flushKits = () => { kitSaver.flush(); maker?.leave(); };
 
 /** Put back what can be put back now. */
 function restoreKits(e: StudioEngine): void {
@@ -104,7 +123,9 @@ export interface StudioKit { name: string; home: Bank }
 export function studioKits(): { loaded: StudioKit[]; on: [string, string, string] } | null {
   const e = engine;
   if (!e) return null;
-  const loaded = ([0, 1, 2] as Bank[]).flatMap((home) => kitSlots[home].filter(Boolean).map((k) => ({ name: k.name, home })));
+  // His chop is in the box too, first in bank 2's row: a tap is the only way back to it once
+  // another kit is on bank 2 for a child who uses the screen and not the JP-1's ›.
+  const loaded = ([0, 1, 2] as Bank[]).flatMap((home) => kitOptions(e, home).map((k) => ({ name: k.name, home })));
   return { loaded, on: [e.kit(0).name, e.kit(1).name, e.kit(2).name] };
 }
 
@@ -121,17 +142,10 @@ export function onStudioKits(fn: () => void): () => void {
 const TASTE_GAP_S = 0.11;
 
 /**
- * A kit out of the box onto a bank, any kit onto any bank. It answers with a taste: its bottom
- * row of pads, quickly, lit on the screen as they sound (through the echo, so a taste never counts
- * as him playing and never brings the studio up). Returns the bank's dots for the screen, as ›
- * does, or null when that kit has not loaded.
+ * A taste of a kit: its bottom row of pads, quickly, lit on the screen as they sound (through
+ * the echo, so a taste never counts as him playing and never brings the studio up).
  */
-export function putStudioKit(bank: Bank, name: string): { at: number; of: number } | null {
-  const e = engine;
-  const kit = kitSlots.flat().find((k) => k?.name === name);
-  if (!e || !kit) return null;
-  e.selectKit(bank, kit);
-  kitPicked(e, bank);
+function taste(e: StudioEngine, bank: Bank, kit: PadKit): void {
   const t = e.ctx.currentTime + 0.03;
   for (let k = 0; k < 4; k++) {
     e.padWith(kit, k, 0.7, t + k * TASTE_GAP_S);
@@ -140,6 +154,20 @@ export function putStudioKit(bank: Bank, name: string): { at: number; of: number
       for (const fn of echoListeners) fn({ kind: "pad", bank, index: k, velocity: 0.7 });
     }, (0.03 + k * TASTE_GAP_S) * 1000);
   }
+}
+
+/**
+ * A kit out of the box onto a bank, any kit onto any bank. It answers with a taste. Returns the
+ * bank's dots for the screen, as › does, or null when that kit has not loaded.
+ */
+export function putStudioKit(bank: Bank, name: string): { at: number; of: number } | null {
+  const e = engine;
+  // "chop" is his own, never a kit of that name from anywhere else (restoreKits).
+  const kit = name === "chop" ? e?.chopKit : kitSlots.flat().find((k) => k?.name === name);
+  if (!e || !kit) return null;
+  e.selectKit(bank, kit);
+  kitPicked(e, bank);
+  taste(e, bank, kit);
   kitsChanged();
   const options = kitOptions(e, bank);
   return { at: options.indexOf(kit), of: options.length };
@@ -254,6 +282,10 @@ function handle(ev: StudioEvent): void {
   }
   // A game takes his hits for its own scene: the studio's kits stay quiet under it.
   const taken = game?.run?.input(ev) ?? false;
+  // A knob a game does not use is not heard in it (its sound comes in past the knobs), so it
+  // must not turn the studio's echo, filter or pitch where he cannot hear it: he would come
+  // back to a muffled or detuned studio. Bandet takes its own knobs above.
+  if (game && ev.kind === "knob" && !taken) return;
   if (!taken) {
     engine.play(ev);
     maker?.played(ev);

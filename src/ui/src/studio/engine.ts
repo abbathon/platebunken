@@ -26,7 +26,7 @@
 import type { Bank, StudioEvent } from "./midi.ts";
 import { DRUMS, FUN, NOTES, POLYSYNTH, type HeldVoice, type KeyInstrument, type PadKit, type VoiceKit } from "./synth.ts";
 import {
-  BankSlots, CEILING, KNOBS, MAX_KEY_VOICES, MAX_ONE_SHOTS, VoicePool, ceilingCurve, knobStep, toBands, velocityGain,
+  BankSlots, CEILING, KNOBS, MAX_KEY_VOICES, MAX_ONE_SHOTS, VoicePool, ceilingCurve, knobStep, pitchCents, toBands, velocityGain,
 } from "./voices.ts";
 
 export interface EngineOptions {
@@ -295,6 +295,16 @@ export class StudioEngine {
   }
 
   /**
+   * The pitch knob back to the middle: in tune. For the studio coming up again after he left it,
+   * so he does not come back to a machine still turned down an octave. Never while he plays.
+   */
+  centrePitch(): void {
+    const i = KNOBS.findIndex((k) => k.name === "pitch");
+    this.#knobs[i] = KNOBS[i].initial;
+    this.#applyKnob(i);
+  }
+
+  /**
    * Fill `bands` (0..1, log-spaced) and `wave` (−1..1) from what the studio is playing, in the
    * shape visualiser.ts draws. Returns false when there is nothing audible.
    */
@@ -332,8 +342,8 @@ export class StudioEngine {
         this.#filter.frequency.setTargetAtTime(Math.max(120, 350 * (18_000 / 350) ** v / 8 ** this.#pressure), t, 0.03);
         break;
       case "pitch":
-        // ±1 octave, applied to voices that start from now on.
-        this.#detune = Math.round((v - 0.5) * 2400);
+        // ±1 octave in semitones, in tune across the middle (pitchCents), for voices that start from now on.
+        this.#detune = pitchCents(v);
         break;
     }
   }

@@ -107,6 +107,14 @@ export type TakeEvent =
 
 /** A take is at most this long; then it stops by itself and is kept. */
 export const TAKE_MAX_S = 180;
+/**
+ * Less than this is a slip, not a track: ● pressed while mashing. Kept, it would push one of
+ * his real tracks off the shelf (TRACKS_KEPT), so it ends quietly and is not kept.
+ */
+export const TAKE_MIN_S = 3;
+export const TAKE_MIN_SOUNDS = 4;
+/** No hit of his for this long and a take finishes by itself: he pressed ● and walked away. */
+export const TAKE_IDLE_S = 10;
 
 /** His own track being recorded: what he plays, timed from when he pressed record. */
 export class Take {
@@ -121,6 +129,13 @@ export class Take {
   get events(): readonly TakeEvent[] { return this.#events; }
   /** Past its length: the caller stops it. */
   full(now: number): boolean { return now - this.startedAt >= TAKE_MAX_S; }
+  /**
+   * Time to finish by itself: full, or nothing of his for TAKE_IDLE_S since his last hit
+   * (`lastHit`) or since ● if he has not played yet.
+   */
+  due(now: number, lastHit: number): boolean {
+    return this.full(now) || now - Math.max(lastHit, this.startedAt) >= TAKE_IDLE_S;
+  }
 
   pad(now: number, bank: Bank, index: number, velocity: number): void {
     this.#push({ t: this.#t(now), k: "pad", b: bank, i: index, v: round(velocity) });
@@ -134,12 +149,16 @@ export class Take {
   }
 
   /**
-   * The finished take, or null if he played nothing. Keys still held are let go at the end, so
-   * no note in a saved track can hang. The length runs to the last sound plus a breath.
+   * The finished take, or null if it is too small to keep (TAKE_MIN_S, TAKE_MIN_SOUNDS). Keys
+   * still held are let go at the end, so no note in a saved track can hang. The length runs to
+   * the last sound plus a breath.
    */
   finish(now: number): { lengthS: number; events: TakeEvent[] } | null {
-    if (this.#events.length === 0) return null;
+    const sounds = this.#events.filter((e) => e.k === "pad" || e.on).length;
+    if (sounds < TAKE_MIN_SOUNDS) return null;
     const end = this.#t(now);
+    // How long he recorded, not how long the track runs: four hits and a wait is a track.
+    if (end < TAKE_MIN_S) return null;
     for (const n of this.#held) this.#events.push({ t: end, k: "key", n, v: 0, on: false });
     this.#held.clear();
     const last = this.#events[this.#events.length - 1].t;

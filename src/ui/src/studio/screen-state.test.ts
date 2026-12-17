@@ -183,18 +183,23 @@ test("safe flashing: the disc pulses at most three times a second", () => {
   assert.ok(MAX_BURSTS > 0 && MAX_BURSTS <= 32);
 });
 
-test("the transport keys: ▶ starts the loop, ■ ends a recording and then the loop, ● records", async () => {
+test("the transport keys: ▶ plays the loop, ■ ends a recording, then stops, then clears; ● records", async () => {
   const { studioKey } = await import("./screen-state.ts");
   const calls: string[] = [];
   const m = (looping: boolean, recording: boolean) => ({
     view: () => ({ looping, recording }),
-    toggleLoop: () => calls.push("loop"), toggleRecord: () => calls.push("record"),
+    toggleLoop: () => calls.push("loop"), haltLoop: () => calls.push("halt"), clearLoop: () => calls.push("clear"),
+    toggleRecord: () => calls.push("record"),
   });
-  studioKey(2, m(false, false)); studioKey(2, m(true, false));          // ▶: on, and on stays on
-  studioKey(3, m(true, true)); studioKey(3, m(true, false)); studioKey(3, m(false, false));   // ■
+  studioKey(2, m(false, false)); studioKey(2, m(true, false));          // ▶: on (or on again), and on stays on
+  assert.deepEqual(calls.splice(0), ["loop"]);
+  studioKey(3, m(true, true));                                           // ■ while recording: the take ends, the loop plays on
+  studioKey(3, m(true, false));                                          // ■: the loop stops, his beat is kept
+  studioKey(3, m(false, false));                                         // ■ again, already stopped: now it is cleared
+  assert.deepEqual(calls.splice(0), ["record", "halt", "clear"]);
   studioKey(4, m(false, false));                                         // ●
-  studioKey(0, m(true, true)); studioKey(1, m(true, true));             // ‹ › have nothing yet
-  assert.deepEqual(calls, ["loop", "record", "loop", "record"]);
+  studioKey(0, m(true, true)); studioKey(1, m(true, true));             // ‹ › are main.ts's
+  assert.deepEqual(calls, ["record"]);
 });
 
 test("KNOB BANK 2's first knob is the mix: five steps across its turn", async () => {

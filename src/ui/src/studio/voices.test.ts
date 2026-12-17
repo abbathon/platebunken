@@ -168,3 +168,18 @@ test("BankSlots: a kit chosen with › plays even over his chop, and the chop is
   assert.equal(s.get(1), "robots");
   assert.equal(s.chop, "chop");
 });
+
+test("the pitch knob: a wide in-tune middle, whole semitones, one octave each way", async () => {
+  const { pitchCents, PITCH_DEAD } = await import("./voices.ts");
+  assert.equal(pitchCents(63 / 127), 0, "the JP-1's 63 is in tune");
+  assert.equal(pitchCents(64 / 127), 0, "and so is 64");
+  assert.equal(pitchCents(0.5 + PITCH_DEAD), 0);
+  assert.equal(pitchCents(0.5 - PITCH_DEAD), 0);
+  assert.equal(pitchCents(1), 1200);
+  assert.equal(pitchCents(0), -1200);
+  for (let i = 0; i <= 127; i++) {
+    const c = pitchCents(i / 127);
+    assert.ok(Math.abs(c % 100) === 0, `${i}: whole semitones only`);
+    if (i) assert.ok(c >= pitchCents((i - 1) / 127), "never runs backwards");
+  }
+});

@@ -126,6 +126,21 @@ export const KNOBS = [
   { name: "spare7", initial: 0 },
 ] as const;
 
+/** Either side of the pitch knob's middle that is still "in tune" (±6 % of its turn). */
+export const PITCH_DEAD = 0.06;
+
+/**
+ * The pitch knob (0..1) as cents: whole semitones, ±1 octave, and a wide middle that is exactly
+ * in tune. A knob's middle is 63 or 64 of 127, never one half, so without the dead zone the
+ * studio stayed a few cents out after he turned it back; between semitones it sounded wrong.
+ */
+export function pitchCents(v: number): number {
+  const d = v - 0.5;
+  if (Math.abs(d) <= PITCH_DEAD) return 0;
+  const semis = Math.round(((Math.abs(d) - PITCH_DEAD) / (0.5 - PITCH_DEAD)) * 12);
+  return Math.sign(d) * Math.min(12, semis) * 100 || 0;
+}
+
 /** Detents of an endless knob per full sweep. */
 const DETENTS = 64;
 

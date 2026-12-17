@@ -124,6 +124,38 @@ function hitIn(x: Float32Array, h: number): number {
   return best;
 }
 
+/**
+ * Below this mean square (about −60 dBFS RMS) the stretch is a gap between two songs, not music.
+ * Chopping it would give sixteen silent pads and take his last chop away.
+ */
+const SILENT_MS = 1e-6;
+
+/** True when `x` is (near) silence: nothing worth chopping. */
+export function tooQuiet(x: Float32Array): boolean {
+  if (x.length === 0) return true;
+  let e = 0;
+  for (let i = 0; i < x.length; i += 4) e += x[i] * x[i];
+  return e / Math.ceil(x.length / 4) < SILENT_MS;
+}
+
+/** A chop's loudest sample lands here (−3 dBFS): as loud as the kits, with room for a hard hit. */
+export const CHOP_PEAK = 10 ** (-3 / 20);
+/** At most this much louder (+24 dB), so a quiet passage is not blown up into hiss. */
+export const CHOP_MAX_GAIN = 10 ** (24 / 20);
+
+/**
+ * Bring `x` to CHOP_PEAK with one gain for all of it, in place, so the sixteen pads keep their
+ * levels against each other. Returns the gain used.
+ */
+export function normalise(x: Float32Array): number {
+  let peak = 0;
+  for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > peak) peak = a; }
+  if (peak === 0) return 1;
+  const g = Math.min(CHOP_MAX_GAIN, CHOP_PEAK / peak);
+  for (let i = 0; i < x.length; i++) x[i] *= g;
+  return g;
+}
+
 /** One slice as samples, with its fades, ready for an AudioBuffer. */
 export function render(mono: Float32Array, s: Slice, rate: number): Float32Array<ArrayBuffer> {
   const out = new Float32Array(mono.subarray(s.start, s.end));

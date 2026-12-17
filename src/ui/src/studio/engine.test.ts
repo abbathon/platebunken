@@ -83,3 +83,19 @@ test("the studio's volume follows the speaker's, moves with the mix, and never p
   assert.equal(volumeGain(0.5, 2, 0.5), volumeGain(0.5, 0, 0.5));
   assert.ok(volumeGain(0.45, 2, 0.5) <= volumeGain(0.5, 0, 0.5));
 });
+
+test("the pitch knob plays in semitones, in tune at its middle, and centres again", () => {
+  const detunes: number[] = [];
+  const keys: KeyInstrument = { name: "fake", start: (k) => { detunes.push(k.detune); return { stop: () => {} }; } };
+  const engine = new StudioEngine({ keys, context: anything() as AudioContext });
+  const pitch = (value: number) => { engine.knob({ kind: "knob", index: 2, value }); engine.keyOn(60, 1); engine.keyOff(60); };
+  pitch(63 / 127);
+  pitch(1);
+  pitch(0.8);
+  engine.centrePitch();
+  engine.keyOn(62, 1);
+  assert.equal(detunes[0], 0, "the knob's 63 is in tune");
+  assert.equal(detunes[1], 1200);
+  assert.equal(detunes[2] % 100, 0, "a whole semitone");
+  assert.equal(detunes[3], 0, "centred");
+});

@@ -20,7 +20,7 @@ import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setGameSwitches, setPremiere,
   nextStudioKit, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
-  onStudioKits, putStudioKit, studioKits,
+  onStudioKits, putStudioKit, studioKits, studioChop, centreStudioPitch,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from "./studio/screen-state.ts";
@@ -1658,7 +1658,7 @@ function studioView(): StudioScreen {
     },
     // Making music (plan §9). Each goes to the maker if it has loaded; before that, nothing.
     onMake: {
-      chop: () => studioMaker()?.chopRecord() ?? Promise.resolve(false),
+      chop: () => studioChop(),
       loop: () => studioMaker()?.toggleLoop(),
       grid: () => studioMaker()?.toggleGrid(),
       record: () => studioMaker()?.toggleRecord(),
@@ -1707,10 +1707,33 @@ function syncStudioScreen(): void {
   });
 }
 
+/**
+ * The studio comes up from the crate or a record's page. Left long enough to have gone home by
+ * itself (STILL_MS), with nothing of his still playing, the pitch knob is back in the middle: he
+ * comes back to an instrument in tune, never one still turned down an octave from last time.
+ */
+function openStudio(quietMs: number): void {
+  const v = studioMaker()?.view();
+  if (quietMs >= STILL_MS && !v?.looping && !v?.recording && !v?.clipping && !v?.playing) {
+    centreStudioPitch();
+    studioState.resetKnob("pitch");
+  }
+  state.view = { name: "studio" };
+  render();
+}
+
 onStudioEvent((ev) => {
   if (ev.kind === "button") {
     const m = studioMaker();
-    if (state.view.name === "studio" && studioScreen && !activeGame()) {
+    if (ev.index === 0 && (state.view.name === "crate" || state.view.name === "album") && !activeGame()) {
+      // "That bit again!" is said while listening, on the crate or a record's page: the studio
+      // comes up with the bit looping, where its key and his clips are. Again stops it, as there.
+      const quiet = Date.now() - lastStudioAt;
+      lastStudioAt = Date.now();
+      openStudio(quiet);
+      const screen = studioScreen;
+      void studioAgain(state.now?.album.uri ?? null).then((ok) => { if (!ok) screen?.nothing("again"); });
+    } else if (state.view.name === "studio" && studioScreen && !activeGame()) {
       lastStudioAt = Date.now();
       if (ev.index === 1) {
         const at = nextStudioKit(studioState.bank);
@@ -1730,13 +1753,13 @@ onStudioEvent((ev) => {
     if (step !== (state.settings.studioMix ?? 0)) setStudioMix(step);
     return;
   }
+  // A knob in a game is the game's, or nothing (studio/index.ts): the studio's knobs stay put.
+  if (ev.kind === "knob" && activeGame()) return;
+  const quiet = Date.now() - lastStudioAt;
   lastStudioAt = Date.now();
   wakeVisualiser();   // a pad's sound has bars of its own, and the bars rest while nothing sounds
   const hit = studioState.apply(ev);
-  if (entersStudio(ev, state.view.name)) {
-    state.view = { name: "studio" };
-    render();
-  }
+  if (entersStudio(ev, state.view.name)) openStudio(quiet);
   if (state.view.name !== "studio" || !studioScreen) return;
   if (hit) studioScreen.hit(hit);
   else studioScreen.wake();
