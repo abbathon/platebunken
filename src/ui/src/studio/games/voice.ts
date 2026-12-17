@@ -58,14 +58,19 @@ class PitchShift extends AudioWorkletProcessor {
 }
 registerProcessor("pb-pitch-shift", PitchShift);`;
 
-/** Once per audio context: the studio may be turned off and on, and its context with it. */
+/**
+ * Once per audio context: the studio may be turned off and on, and its context with it. A load
+ * that failed is forgotten, so the next microphone tries again instead of failing for good.
+ */
 const shifters = new WeakMap<BaseAudioContext, Promise<void>>();
 function loadShifter(): Promise<void> {
-  let p = shifters.get(ctx);
+  const c = ctx;
+  let p = shifters.get(c);
   if (!p) {
     const url = URL.createObjectURL(new Blob([SHIFTER], { type: "text/javascript" }));
-    p = ctx.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-    shifters.set(ctx, p);
+    const loading: Promise<void> = c.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+    loading.catch(() => { if (shifters.get(c) === loading) shifters.delete(c); });
+    shifters.set(c, (p = loading));
   }
   return p;
 }

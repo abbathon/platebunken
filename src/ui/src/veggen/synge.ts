@@ -16,7 +16,7 @@
 //                                └─► "Stemmen" (her slider) ─► limiter ─► ceiling ─► the speaker's volume
 //
 // Howl: the gate shuts between phrases, and a pure tone that stays (howlBin) turns that microphone
-// down at once and lets it up again, a little lower each time.
+// down at once and lets it up again, a little lower each time; with no howl it creeps back to full.
 //
 // "Ta opp" keeps her voice and the record together: the voice from here, the record from the
 // kiosk's own tape (platebunken-vis.py, when the kiosk has `kiosk_karaoke`), so the recording has
@@ -39,7 +39,7 @@ import { ICONS } from "../studio/games/syngart.ts";
 import { MAKEUP_BACK, Voice } from "../studio/games/voice.ts";
 import { EFFECTS, mostUsed, pitchHeight, type EffectId } from "../studio/games/voicefx.ts";
 import { oneAtATime } from "./logic.ts";
-import { HOWL_MS, SongClock, TAKE_MAX_S, TAKE_RATE, howlBin, lineView, mixTake, pickMics, takeClock } from "./syngeLogic.ts";
+import { HOWL_MS, SongClock, TAKE_MAX_S, TAKE_RATE, howlBin, howlDown, howlForgive, lineView, mixTake, pickMics, songEnding, takeClock } from "./syngeLogic.ts";
 
 export interface SyngeHost {
   now(): NowPlaying;
@@ -68,6 +68,8 @@ const LATE_S = 0.12;
 /** A line lights this long before it is sung: the eye is ahead of the voice (research note 23 §2). */
 const LEAD_S = 0.3;
 const VOICE_KEY = "veggen.synge.stemme", NUDGE_KEY = "veggen.synge.tekst";
+/** A microphone that would not open is tried again this often while the room is up. */
+const MIC_RETRY_MS = 5000;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const rm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -98,7 +100,7 @@ const TAP = `registerProcessor("pb-synge-tap", class extends AudioWorkletProcess
 });`;
 
 // ── state ─────────────────────────────────────────────────────────────
-interface Mic { id: string; voice: Voice; duck: GainNode; an: AnalyserNode; db: Float32Array<ArrayBuffer>; howl: number; since: number; level: number; line: { lv: number; y: number | null }[] }
+interface Mic { id: string; voice: Voice; duck: GainNode; an: AnalyserNode; db: Float32Array<ArrayBuffer>; howl: number; since: number; level: number; tripped: number; line: { lv: number; y: number | null }[] }
 interface Song { id: string | null; meta: Record<string, unknown>; buffer: AudioBuffer | null }
 
 let host: SyngeHost;
@@ -111,7 +113,12 @@ let visit = 0;
 
 let ctx: AudioContext | null = null;
 let voices: GainNode, mine: GainNode, out: GainNode, tap: AudioWorkletNode | null = null;
+/** The sound being made: two callers at once (a microphone and a recording) share one context. */
+let making: Promise<AudioContext> | null = null;
 let mics: Mic[] = [];
+/** A microphone is plugged in and would not open: she is told, and it is tried again (MIC_RETRY_MS). */
+let micFailed = false;
+let plugging = false, plugAgain = false;
 let fx: EffectId = "plain";
 let stemme = 0.6, nudge = 0;
 
@@ -119,8 +126,11 @@ const clock = new SongClock();
 let heardKey = "", shape = "", wordsFor = "", raf = 0, timers: number[] = [];
 let lastSung = 0;
 
-let rec: { chunks: Float32Array[]; from: number; key: string; use: Map<EffectId, number> } | null = null;
+/** A recording, with the song it was started on: the title and cover are that song's, whatever is on when it stops. */
+let rec: { chunks: Float32Array[]; from: number; key: string; title: string; cover: string | null; use: Map<EffectId, number> } | null = null;
 let saving = false;
+/** Pause was pressed during a recording: the record stops once the tape is in hand. */
+let pausing = false;
 let songs: Song[] = [];
 let playing: { src: AudioBufferSourceNode; song: Song; resume: boolean } | null = null;
 
@@ -192,9 +202,31 @@ async function look(): Promise<void> {
 }
 
 // ── sound ─────────────────────────────────────────────────────────────
-async function sound(): Promise<AudioContext> {
-  if (ctx) { if (ctx.state === "suspended") await ctx.resume(); return ctx; }
+function sound(): Promise<AudioContext> {
+  making ??= build().finally(() => { making = null; });
+  return making;
+}
+/**
+ * The context is kept even when the tap fails to load: the next try loads the tap again on the
+ * same one, and never makes a second context.
+ */
+async function build(): Promise<AudioContext> {
+  const c = ctx ?? graph();
+  if (!tap) {
+    const url = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" }));
+    try {
+      await c.audioWorklet.addModule(url);
+      tap = new AudioWorkletNode(c, "pb-synge-tap", { numberOfOutputs: 0 });
+      tap.port.onmessage = (e: MessageEvent<Float32Array>) => { if (rec) rec.chunks.push(e.data); };
+      voices.connect(tap);
+    } finally { URL.revokeObjectURL(url); }
+  }
+  if (c.state === "suspended") await c.resume();
+  return c;
+}
+function graph(): AudioContext {
   const c = new AudioContext({ latencyHint: "interactive" });
+  ctx = c;
   voices = c.createGain(); mine = c.createGain(); out = c.createGain();
   out.gain.value = 0;
   const limiter = c.createDynamicsCompressor();
@@ -205,15 +237,6 @@ async function sound(): Promise<AudioContext> {
   const back = c.createGain(); back.gain.value = 0.52;
   voices.connect(mine).connect(limiter).connect(back).connect(ceiling).connect(out).connect(c.destination);
   bindSound(c, limiter);
-  const url = URL.createObjectURL(new Blob([TAP], { type: "text/javascript" }));
-  try {
-    await c.audioWorklet.addModule(url);
-    tap = new AudioWorkletNode(c, "pb-synge-tap", { numberOfOutputs: 0 });
-    tap.port.onmessage = (e: MessageEvent<Float32Array>) => { if (rec) rec.chunks.push(e.data); };
-    voices.connect(tap);
-  } finally { URL.revokeObjectURL(url); }
-  ctx = c;
-  if (c.state === "suspended") await c.resume();
   return c;
 }
 
@@ -226,26 +249,45 @@ function levels(): void {
   mine.gain.setTargetAtTime(playing ? 0 : stemme * stemme * 4 * (mics.length > 1 ? 0.71 : 1), ctx.currentTime, 0.03);
 }
 
-/** Open the microphones that are plugged in now, and let go of those that went. */
+/**
+ * Open the microphones that are plugged in now, and let go of those that went. One at a time: a
+ * call while one runs makes it look once more when it is done, so a microphone is never opened twice.
+ */
 async function plug(v: number): Promise<void> {
+  if (plugging) { plugAgain = true; return; }
+  plugging = true;
+  try {
+    do { plugAgain = false; await plugNow(v); v = visit; } while (plugAgain && open);
+  } finally { plugging = false; }
+}
+async function plugNow(v: number): Promise<void> {
   for (const m of mics.filter((x) => !found.some((d) => d.deviceId === x.id))) drop(m);
+  let failed = false;
   for (const d of found) {
     if (mics.some((m) => m.id === d.deviceId)) continue;
+    let stream: MediaStream | null = null, duck: GainNode | null = null, an: AnalyserNode | null = null;
     try {
       const c = await sound();
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
       if (v !== visit || mics.some((m) => m.id === d.deviceId)) { stream.getTracks().forEach((t) => t.stop()); continue; }
-      const duck = c.createGain(), an = c.createAnalyser();
+      duck = c.createGain(); an = c.createAnalyser();
       an.fftSize = 2048; an.smoothingTimeConstant = 0.3;
       duck.connect(an); duck.connect(voices);
       const voice = await Voice.open(stream, { dest: duck, beat: () => 0.5, after: MAKEUP_BACK });
       if (v !== visit) { voice.close(); duck.disconnect(); continue; }
       voice.setEffect(fx);
-      const m: Mic = { id: d.deviceId, voice, duck, an, db: new Float32Array(an.frequencyBinCount), howl: -1, since: 0, level: 1, line: [] };
+      const m: Mic = { id: d.deviceId, voice, duck, an, db: new Float32Array(an.frequencyBinCount), howl: -1, since: 0, level: 1, tripped: 0, line: [] };
       mics.push(m);
       stream.getAudioTracks()[0]?.addEventListener("ended", () => { drop(m); status(); });
-    } catch (e) { console.info(`[synge] microphone: ${(e as Error).message}`); }
+    } catch (e) {
+      // Nothing of a microphone that would not open stays on: not its light, not its nodes.
+      stream?.getTracks().forEach((t) => t.stop());
+      duck?.disconnect(); an?.disconnect();
+      failed = true;
+      console.info(`[synge] microphone: ${(e as Error).message}`);
+    }
   }
+  if (v === visit) micFailed = failed;
   status();
 }
 function drop(m: Mic): void {
@@ -255,20 +297,32 @@ function drop(m: Mic): void {
   setTimeout(() => m.duck.disconnect(), 3000);
 }
 
-/** Thirty times a second: a howl is turned down at once, and let up again a little lower. */
+/**
+ * Thirty times a second: a howl is turned down at once, and let up again a little lower; with no
+ * howl for a while the microphone creeps back up to full (syngeLogic.ts howlForgive).
+ */
+let guardAt = 0;
 function guard(): void {
   if (!ctx) return;
-  const now = performance.now();
+  const now = performance.now(), dt = guardAt ? Math.min(1, (now - guardAt) / 1000) : 0;
+  guardAt = now;
   for (const m of mics) {
     m.an.getFloatFrequencyData(m.db);
     const bin = howlBin(m.db);
-    if (bin < 0 || Math.abs(bin - m.howl) > 1) { m.howl = bin; m.since = now; continue; }
-    if (now - m.since < HOWL_MS) continue;
-    m.howl = -1;
-    m.level = Math.max(0.3, m.level * 0.75);
-    m.duck.gain.cancelScheduledValues(ctx.currentTime);
-    m.duck.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
-    m.duck.gain.setTargetAtTime(m.level, ctx.currentTime + 0.7, 0.4);
+    if (bin >= 0 && Math.abs(bin - m.howl) <= 1 && now - m.since >= HOWL_MS) {
+      m.howl = -1;
+      m.level = howlDown(m.level); m.tripped = now;
+      m.duck.gain.cancelScheduledValues(ctx.currentTime);
+      m.duck.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
+      m.duck.gain.setTargetAtTime(m.level, ctx.currentTime + 0.7, 0.4);
+      continue;
+    }
+    if (bin < 0 || Math.abs(bin - m.howl) > 1) { m.howl = bin; m.since = now; }
+    if (m.level >= 1) continue;
+    // Up in small steps, each a smooth glide: about one a second.
+    const was = m.level;
+    m.level = howlForgive(m.level, (now - m.tripped) / 1000, dt);
+    if (Math.floor(m.level * 50) !== Math.floor(was * 50) || m.level === 1) m.duck.gain.setTargetAtTime(m.level, ctx.currentTime, 0.3);
   }
 }
 
@@ -285,7 +339,7 @@ export function openSynge(): void {
   open = true;
   const v = ++visit;
   stemme = load(VOICE_KEY, 0.5, 0.1, 1); nudge = load(NUDGE_KEY, 0, -2, 2);
-  fx = "plain"; shape = ""; wordsFor = ""; heardKey = ""; clock.reset(); lastSung = Date.now();
+  fx = "plain"; shape = ""; wordsFor = ""; heardKey = ""; clock.reset(); lastSung = Date.now(); micFailed = false; pausing = false;
   const room = $<HTMLElement>(".sy");
   room.hidden = false;
   host.setInert(true);
@@ -302,7 +356,9 @@ export function openSynge(): void {
   });
   // A slow answer is not asked again over itself: one question at a time (logic.ts oneAtATime).
   const hearTick = oneAtATime(hear);
-  timers = [window.setInterval(() => void hearTick(), 1000), window.setInterval(guard, 33), window.setInterval(() => { levels(); watchRec(); }, 250)];
+  // A microphone that would not open (a busy device, a worklet that failed) is asked for again.
+  const retry = () => { if (found.some((d) => !mics.some((m) => m.id === d.deviceId))) void plug(visit); };
+  timers = [window.setInterval(() => void hearTick(), 1000), window.setInterval(guard, 33), window.setInterval(() => { levels(); watchRec(); }, 250), window.setInterval(retry, MIC_RETRY_MS)];
   raf = requestAnimationFrame(frame);
 }
 
@@ -377,7 +433,8 @@ const count = (n: number) => $("[data-sy-count]").querySelectorAll("i").forEach(
 
 function status(): void {
   const el = $("[data-sy-status]");
-  el.textContent = saving ? "Lagrer opptaket …" : mics.length > 1 ? "To mikrofoner er klare" : mics.length ? "Mikrofonen er klar" : found.length ? "Kobler til mikrofonen …" : "Sett i mikrofonen";
+  el.textContent = saving ? "Lagrer opptaket …" : mics.length > 1 ? "To mikrofoner er klare" : mics.length ? "Mikrofonen er klar"
+    : !found.length ? "Sett i mikrofonen" : micFailed ? "Mikrofonen virker ikke. Hent en voksen." : "Kobler til mikrofonen …";
 }
 
 function frame(): void {
@@ -446,14 +503,19 @@ function toggleRec(): void {
   if (rec) { void stopRec(); return; }
   if (saving || !mics.length || !ctx || !tap) return;
   stopTake();
-  rec = { chunks: [], from: performance.now(), key: heardKey, use: new Map() };
+  const np = host.now(), cover = np.cover?.sm && np.cover.sm.length <= 500 && np.cover.sm.startsWith("/") ? np.cover.sm : null;
+  rec = { chunks: [], from: performance.now(), key: heardKey, title: heardKey ? np.title.slice(0, 120) : "Opptak", cover: heardKey ? cover : null, use: new Map() };
   paintRec();
 }
-/** It ends by itself at 90 s, when the song changes, and when the music stops under her. */
+/**
+ * It ends by itself at 90 s, when the song changes, when the music stops under her, and half a
+ * second before the song ends, while the tape still holds this song (syngeLogic.ts songEnding).
+ */
 function watchRec(): void {
   if (!rec) return;
-  const s = (performance.now() - rec.from) / 1000;
-  if (s >= TAKE_MAX_S || rec.key !== heardKey || (s > 1 && heardKey && host.now().state !== "playing")) void stopRec();
+  const s = (performance.now() - rec.from) / 1000, np = host.now();
+  const ending = !!rec.key && clock.playing && songEnding(clock.at(Date.now()), np.duration);
+  if (s >= TAKE_MAX_S || ending || rec.key !== heardKey || (s > 1 && heardKey && np.state !== "playing")) void stopRec();
   else paintRec();
 }
 function paintRec(): void {
@@ -461,27 +523,30 @@ function paintRec(): void {
   b.setAttribute("aria-pressed", String(!!rec));
   $("[data-sy-rec]").textContent = rec ? `Stopp ${takeClock((performance.now() - rec.from) / 1000)}` : "Ta opp";
 }
-async function stopRec(): Promise<void> {
-  const r = rec, c = ctx, np = host.now();
-  if (!r || !c) return;
+/** `tape` runs once the record's tape is in hand (or there is none), before the take is put together and kept. */
+async function stopRec(tape?: () => void): Promise<void> {
+  const r = rec, c = ctx;
+  if (!r || !c) { tape?.(); return; }
   rec = null; saving = true; paintRec(); status();
+  let then = tape;
+  const taped = () => { const f = then; then = undefined; f?.(); };
   try {
     const withSong = !!r.key && r.key === heardKey;
     const raw = withSong ? await fetchTape() : null;
+    taped();
     const voice = new Float32Array(r.chunks.length * 2048);
     r.chunks.forEach((x, i) => voice.set(x, i * 2048));
     const mix = mixTake(voice, c.sampleRate, raw ? decodeTape(raw) : null, LATE_S);
     if (!mix) return;
     const buffer = c.createBuffer(1, mix.length, TAKE_RATE);
     buffer.copyToChannel(mix, 0);
-    const cover = np.cover?.sm && np.cover.sm.length <= 500 && np.cover.sm.startsWith("/") ? np.cover.sm : null;
-    const meta = { title: withSong ? np.title.slice(0, 120) : "Opptak", cover: withSong ? cover : null, effect: mostUsed(r.use, "plain" as EffectId), seconds: Math.round(mix.length / TAKE_RATE) };
+    const meta = { title: r.title, cover: r.cover, effect: mostUsed(r.use, "plain" as EffectId), seconds: Math.round(mix.length / TAKE_RATE) };
     const song: Song = { id: null, meta, buffer };
     songs = [song, ...songs].slice(0, 6);
     paintTakes();
     const kept = await api.syngeKeep(toS16(mix), TAKE_RATE, meta);
     if (kept) song.id = kept.id;
-  } finally { saving = false; status(); }
+  } finally { taped(); saving = false; status(); }
 }
 
 function paintTakes(): void {
@@ -522,6 +587,17 @@ function stopTake(): void {
   levels(); paintTakes();
 }
 
+/**
+ * Pause during a recording ends it first, and the record stops once its tape is in hand: the tape
+ * stops with the record, the voice with the tap, and the two are put together by their ends.
+ */
+function pause(): void {
+  stopTake();
+  if (!rec) { if (!pausing) host.togglePause(); return; }
+  pausing = true;
+  void stopRec(() => { pausing = false; host.togglePause(); });
+}
+
 async function fromTop(): Promise<void> {
   if (rec) await stopRec();
   stopTake();
@@ -541,7 +617,7 @@ function onClick(e: MouseEvent): void {
 function act(what: string): void {
   if (what === "home") closeSynge();
   else if (what === "rec") toggleRec();
-  else if (what === "pause") { stopTake(); host.togglePause(); }
+  else if (what === "pause") pause();
   else if (what === "top") void fromTop();
   else if (what === "up" || what === "down") setMine(what === "up" ? 0.1 : -0.1);
   else if (what === "earlier" || what === "later") setNudge(what === "earlier" ? -0.2 : 0.2);

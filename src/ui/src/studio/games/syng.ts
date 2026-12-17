@@ -41,7 +41,7 @@ import { bindSound, ctx, duck, master, paletteFrom, startRecord, stopRecord, swa
 import { DISC, ICONS, SINGER } from "./syngart.ts";
 import { Voice } from "./voice.ts";
 import { keepSong, listSongs, songBuffer, type SongMeta } from "../keep.ts";
-import { EFFECTS, SHELF_MAX, TAKE_MAX_S, fxForPad, mostUsed, pitchHeight, takeDue, type EffectId } from "./voicefx.ts";
+import { EFFECTS, SHELF_MAX, TAKE_MAX_S, fxForPad, mostUsed, pitchHeight, sungSoFar, takeDue, type EffectId } from "./voicefx.ts";
 
 const html = (s: string): HTMLElement => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -164,8 +164,9 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
   let voice: Voice | null = null, done = false, fx: EffectId = "plain";
   let lastTouch = performance.now(), lastNudge = lastTouch, raf = 0;
   void (async () => {
+    let stream: MediaStream | null = null;
     try {
-      const stream = await d.mic();
+      stream = await d.mic();
       // The microphone is slow to come: he may have left already.
       if (done) { for (const t of stream.getTracks()) t.stop(); return; }
       voice = await Voice.open(stream, { dest: master, beat });
@@ -174,6 +175,8 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
       // The pictures show only when there is a voice for them to change (hidden means hidden).
       strip.hidden = false;
     } catch (err) {
+      // A microphone that opened for a voice that did not is let go: its light goes out.
+      if (!voice) stream?.getTracks().forEach((t) => t.stop());
       // No voice: no pictures, and the pads still dress the singer up, so they are never dead.
       console.info(`[studio] syng: no microphone (${(err as Error).message}); the singer still dresses up on the pads`);
     }
@@ -327,7 +330,9 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
     singer.toggleAttribute("data-sing", !!v?.open);
     // The echo's ghosts sing a moment late: the echo you can see. The choir sings with him.
     ghosts.forEach((gh, k) => gh.style.setProperty("--open", (fx === "ekko" ? (hist[hist.length - 12 * (k + 1)]?.lv ?? 0) : lv).toFixed(3)));
-    if (v?.open) {
+    // Bits of talk and coughs far apart are forgotten; his own song playing back is not him singing.
+    sungFrames = sungSoFar(sungFrames, lastVoice, now);
+    if (v?.open && !playing) {
       sungFrames++; lastVoice = now; if (sungFrames === 1) firstVoice = now;
       fxUse.set(fx, (fxUse.get(fx) ?? 0) + 1);
       lastTouch = performance.now();

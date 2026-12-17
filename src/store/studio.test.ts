@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { openStore } from "./db.ts";
 import { ensureProfile } from "./crate.ts";
 import {
-  CLIPS_KEPT, clipAudio, clips, saveClip, TRACKS_KEPT, chopAudio, chopById, clearStudio, currentChop, deleteTrack, saveChop, saveTrack, studioCounts, track, tracks,
+  CHOPS_KEPT, CLIPS_KEPT, clipAudio, clips, saveClip, TRACKS_KEPT, chopAudio, chopById, clearStudio, currentChop, deleteTrack, saveChop, saveTrack, studioCounts, track, tracks,
   validEvents, validSlices,
   LETTER_MAX_BYTES, STUDIO_LETTERS, deleteLetter, letterAudio, letterSounds, lettersOfName, nameLetters, saveLetter, setNameLetters,
   SONGS_KEPT, saveSong, songs, songAudio, setStudioState, studioState, validSongMeta, validState, STATE_MAX_BYTES,
@@ -34,8 +34,19 @@ test("a chop is saved, and the newest is the one on bank 2", async () => {
   assert.equal(currentChop(db, HIM)!.id, b.id);
   assert.equal(currentChop(db, HIM)!.rate, 48000);
   assert.deepEqual(currentChop(db, HIM)!.slices, SLICES);
-  assert.equal(chopById(db, HIM, a.id), null, "the old chop, played by no track, is gone");
+  assert.ok(chopById(db, HIM, a.id), "the one before is kept: a chop by accident loses nothing");
   assert.deepEqual([...chopAudio(db, HIM, b.id)!.slice(0, 2)], [7, 7]);
+});
+
+test("his newest few chops are kept; older ones, played by no track, go", async () => {
+  const db = store();
+  const made: string[] = [];
+  for (let i = 0; i < CHOPS_KEPT + 2; i++) { made.push(saveChop(db, HIM, 44100, SLICES, pcm()).id); await later(); }
+  assert.deepEqual(made.map((id) => chopById(db, HIM, id) !== null),
+    made.map((_, i) => i >= 2), `the newest ${CHOPS_KEPT} are kept`);
+  assert.ok(CHOPS_KEPT >= 2 && CHOPS_KEPT <= 6, "a handful: each is most of a megabyte in every backup");
+  saveChop(db, OTHER, 44100, SLICES, pcm());
+  assert.equal(made.filter((id) => chopById(db, HIM, id)).length, CHOPS_KEPT, "another child's chop takes none of his");
 });
 
 test("chops belong to one child", () => {
@@ -49,9 +60,8 @@ test("an old chop stays while a track plays it, and goes with the track", async 
   const db = store();
   const a = saveChop(db, HIM, 44100, SLICES, pcm());
   const t = saveTrack(db, HIM, { chopId: a.id, bpm: 100, lengthS: 5, events: [] });
-  await later();
-  saveChop(db, HIM, 44100, SLICES, pcm());
-  assert.ok(chopById(db, HIM, a.id), "kept for the track");
+  for (let i = 0; i < CHOPS_KEPT; i++) { await later(); saveChop(db, HIM, 44100, SLICES, pcm()); }
+  assert.ok(chopById(db, HIM, a.id), "kept for the track, past the newest few");
   assert.ok(deleteTrack(db, HIM, t.id));
   assert.equal(chopById(db, HIM, a.id), null);
 });

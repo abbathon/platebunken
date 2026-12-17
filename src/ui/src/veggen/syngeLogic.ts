@@ -99,10 +99,32 @@ export function howlBin(db: Float32Array, over = 24, loud = -38): number {
   return db[top] - second > over ? top : -1;
 }
 export const HOWL_MS = 350;
+/** After a howl the microphone comes back this much lower than it was, and never under the floor. */
+export const HOWL_STEP = 0.75, HOWL_FLOOR = 0.3;
+/**
+ * A howl is forgiven: from HOWL_REST_S after the last one, the microphone creeps back up, from the
+ * floor to full in HOWL_FORGIVE_S. A held "uuu" or a whistle that tripped the guard costs her half
+ * a minute, not the rest of her visit. Real feedback trips it again on the way up, so it settles
+ * just under where the room howls.
+ */
+export const HOWL_REST_S = 3, HOWL_FORGIVE_S = 30;
+export const howlDown = (level: number): number => Math.max(HOWL_FLOOR, level * HOWL_STEP);
+/** The microphone's level `dt` seconds on, `since` seconds after its last howl. */
+export function howlForgive(level: number, since: number, dt: number): number {
+  if (level >= 1 || since < HOWL_REST_S) return level;
+  return Math.min(1, level + dt * (1 - HOWL_FLOOR) / HOWL_FORGIVE_S);
+}
 
 // ── a recording ───────────────────────────────────────────────────────
 export const TAKE_MAX_S = 90;
 export const TAKE_RATE = 24_000;
+/**
+ * A recording sung to the end of the song stops this long before it: once the next song is on,
+ * the take would be her voice alone, with no record, no title and no cover.
+ */
+export const TAKE_END_S = 0.5;
+/** The song is at its end, `e` seconds into `duration` (unknown: never). */
+export const songEnding = (e: number, duration: number | null): boolean => !!duration && duration > TAKE_END_S && e >= duration - TAKE_END_S;
 
 /** `x` at another rate: the average over each new sample's span, so nothing folds back as a whine. */
 export function resample(x: Float32Array, from: number, to: number): Float32Array<ArrayBuffer> {

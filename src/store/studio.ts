@@ -2,8 +2,10 @@
  * What the studio keeps for a child (plan §9): his chop and his own tracks.
  *
  * A **chop** is the last seconds of a record cut into sixteen pad sounds. Only the newest is on
- * his bank 2; a new one replaces it. An older chop survives only while a track of his still
- * plays it, because a track is a list of hits, and a hit on bank 2 means "this chop's slice".
+ * his bank 2; a new one replaces it there. His newest CHOPS_KEPT are kept, so a chop made by
+ * accident has not thrown the one before it away, and an older chop survives while a track of
+ * his still plays it, because a track is a list of hits, and a hit on bank 2 means "this chop's
+ * slice".
  *
  * A **track** is what he played, as timed events. It holds no audio, so the record he played
  * along to is never in it, and it is a few kilobytes.
@@ -34,6 +36,11 @@ export interface Track extends TrackMeta { events: TrackEvent[] }
 
 /** 30 s of mono s16 at 48 kHz is ~2.9 MB; the page sends ~8 s. Anything bigger is refused. */
 export const CHOP_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * His newest chops kept, the one on bank 2 among them. ~0.7 MB each as the page sends them
+ * (8 s mono s16 at 44.1–48 kHz), so ~3 MB in the database and in each night's backup.
+ */
+export const CHOPS_KEPT = 4;
 /** A track is at most this long. Long enough for a song; short enough that he finishes one. */
 export const TRACK_MAX_S = 180;
 export const TRACK_MAX_EVENTS = 6000;
@@ -74,13 +81,13 @@ export function validEvents(x: unknown, lengthS: number): TrackEvent[] | null {
   return out;
 }
 
-/** Chops no longer on bank 2 and played by no track. */
+/** Chops older than his newest CHOPS_KEPT and played by no track. */
 function prune(db: DatabaseSync, profileId: string): void {
   db.prepare(`
     DELETE FROM studio_chop WHERE profile_id = ?
-      AND id <> COALESCE((SELECT id FROM studio_chop WHERE profile_id = ? ORDER BY made_at DESC, rowid DESC LIMIT 1), '')
+      AND id NOT IN (SELECT id FROM studio_chop WHERE profile_id = ? ORDER BY made_at DESC, rowid DESC LIMIT ?)
       AND id NOT IN (SELECT chop_id FROM studio_track WHERE chop_id IS NOT NULL)
-  `).run(profileId, profileId);
+  `).run(profileId, profileId, CHOPS_KEPT);
 }
 
 export function saveChop(db: DatabaseSync, profileId: string, rate: number, slices: Slice[], pcm: Uint8Array): ChopMeta {

@@ -5,7 +5,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHOP_SECONDS, MAX_SLICE_S, SLICES, chop, decodeTape, render } from "./chop.ts";
+import { CHOP_MAX_GAIN, CHOP_PEAK, CHOP_SECONDS, MAX_SLICE_S, SLICES, chop, decodeTape, normalise, render, tooQuiet } from "./chop.ts";
 
 const RATE = 22050;
 
@@ -104,4 +104,30 @@ test("again: the last two bars at the tempo, ending at the tape's end, starting 
   assert.equal(x.length, s.end - s.start);
   assert.equal(Math.abs(x[0]), 0);
   assert.equal(Math.abs(x[x.length - 1]), 0);
+});
+
+test("a gap between two songs is too quiet to chop; a quiet record is not", () => {
+  assert.equal(tooQuiet(new Float32Array(RATE * 8)), true, "digital silence");
+  const hiss = Float32Array.from({ length: RATE * 8 }, () => (Math.random() * 2 - 1) * 0.0005);
+  assert.equal(tooQuiet(hiss), true, "a hiss under −60 dBFS");
+  assert.equal(tooQuiet(beats(8, 0.5).x), false);
+  const soft = beats(8, 0.5).x.map((v) => v * 0.05);
+  assert.equal(tooQuiet(soft), false, "a soft passage is still music");
+});
+
+test("a chop is brought to one peak with one gain, and never by more than the cap", () => {
+  const { x } = beats(8, 0.5);
+  const quiet = x.map((v) => v * 0.1);
+  const ratio = quiet[RATE] / quiet[RATE * 2 + 7];
+  const g = normalise(quiet);
+  let peak = 0;
+  for (const v of quiet) peak = Math.max(peak, Math.abs(v));
+  assert.ok(Math.abs(peak - CHOP_PEAK) < 1e-6, "the loudest sample is at the peak");
+  assert.ok(g > 1);
+  assert.ok(Math.abs(quiet[RATE] / quiet[RATE * 2 + 7] - ratio) < 1e-6, "one gain: the pads keep their levels");
+  const faint = new Float32Array(1000).fill(1e-4);
+  assert.equal(normalise(faint), CHOP_MAX_GAIN, "near-silence is not blown up past the cap");
+  const loud = new Float32Array(10).fill(0.99);
+  assert.ok(normalise(loud) < 1, "a record mastered hot comes down to the peak");
+  assert.equal(normalise(new Float32Array(10)), 1, "silence stays silence");
 });

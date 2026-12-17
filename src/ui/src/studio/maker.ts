@@ -5,10 +5,12 @@
  *
  *   chop   the last seconds of the record → sixteen pads on bank 2, kept on the server.
  *   loop   one bar of sixteen steps at the record's tempo. While it runs, every pad he hits
- *          lands on its nearest step and plays again each time round. Off clears it.
+ *          lands on its nearest step and plays again each time round. The loop key off clears
+ *          it; the JP-1's ■ only stops it, and ▶ plays the same beat on (screen-state.ts).
  *   grid   the same bar, drawn on the on-screen pads for one sound at a time: a tap sets or
  *          clears a step. Turning it on starts the loop.
- *   take   record: everything he plays (and the loop plays) from now, kept as his track.
+ *   take   record: everything he plays (and the loop plays) from now, kept as his track. It
+ *          finishes by itself when he stops playing, at its length, or when the page goes.
  *
  * The clock is Tone.js's Transport (research/13), on the engine's own AudioContext, loaded only
  * when the studio is on, so the record player without the studio never downloads it.
@@ -17,7 +19,7 @@ import { fetchTape } from "./tape.ts";
 import type { StudioEngine } from "./engine.ts";
 import type { Bank, StudioEvent } from "./midi.ts";
 import { samplePads, type PadKit } from "./synth.ts";
-import { chop, decodeTape, loopSamples, loopSpan, render, CHOP_SECONDS, type Slice } from "./chop.ts";
+import { chop, decodeTape, loopSamples, loopSpan, normalise, render, tooQuiet, CHOP_SECONDS, type Slice } from "./chop.ts";
 import { DEFAULT_BPM, Pattern, STEPS, Take, estimateBpm, quantize, stepSeconds, type TakeEvent } from "./pattern.ts";
 import { createTrackPlayer, type LoadedTrack } from "./playback.ts";
 import { toneAdopter } from "./tone-context.ts";
@@ -66,7 +68,12 @@ export interface Maker {
   /** Every hit he played, after the engine sounded it. */
   played(e: StudioEvent): void;
   chopRecord(): Promise<boolean>;
+  /** The loop key on screen: start the loop, or stop it and clear his beat. */
   toggleLoop(): void;
+  /** The JP-1's ■: stop the loop and keep his beat, for ▶ to play on. */
+  haltLoop(): void;
+  /** The JP-1's ■ again while it is stopped: his beat cleared. */
+  clearLoop(): void;
   toggleGrid(): void;
   /** A tap on an on-screen pad in grid mode: that step, for the grid's sound. */
   gridTap(step: number): void;
@@ -85,6 +92,8 @@ export interface Maker {
   again(albumUri: string | null): Promise<boolean>;
   /** One of his clips: loop it, or stop it if it is the one looping. */
   playClip(id: string): void;
+  /** The page is going (a reload, the kiosk shutting down): a take being recorded is kept. */
+  leave(): void;
   stop(): void;
 }
 
@@ -107,6 +116,14 @@ const toS16 = (x: Float32Array): Uint8Array => {
   return new Uint8Array(out.buffer);
 };
 const fromS16 = (b: ArrayBuffer): Float32Array => Float32Array.from(new Int16Array(b), (v) => v / 32768);
+
+/** A clip stopped sooner than this was a slip (‹ pressed twice): it loops, but is not kept. */
+const CLIP_KEEP_MS = 2000;
+/**
+ * A browser sends at most 64 KiB of keepalive bodies at once. A take is ~45 bytes an event, so
+ * up to ~1300 events go out with the page; a longer one is sent plainly, and may not arrive.
+ */
+const KEEPALIVE_MAX = 60_000;
 
 
 export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): Promise<Maker> {
@@ -153,6 +170,10 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
   };
   let chopId: string | null = null;
   let take: Take | null = null;
+  /** Looks once a second whether the take is done by itself (Take.due). */
+  let takeWatch: ReturnType<typeof setInterval> | undefined;
+  /** Keeps the "again" looping now once it has looped CLIP_KEEP_MS. */
+  let clipKeep: ReturnType<typeof setTimeout> | undefined;
   /** When he last hit something himself: a loop left alone this long stops by itself. */
   let lastLive = ctx.currentTime;
   const FORGOTTEN_S = 180;
@@ -168,7 +189,8 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
   transport.scheduleRepeat((time) => {
     const step = stepN++ % STEPS;
     if (step === 0 && !take && ctx.currentTime - lastLive > FORGOTTEN_S) {
-      draw.schedule(() => { if (v.looping) api.toggleLoop(); }, time);
+      // Stopped, not cleared: his beat is still there for ▶.
+      draw.schedule(() => { if (v.looping) api.haltLoop(); }, time);
       return;
     }
     lastStep = step;
@@ -203,7 +225,10 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
     try {
       const r = await fetch(`/api/studio/chop/${encodeURIComponent(meta.id)}.pcm`);
       if (!r.ok) return null;
-      return chopKit(ctx, fromS16(await r.arrayBuffer()), meta.rate, meta.slices);
+      // Chops kept before they were brought to one level come back at it too (a no-op since).
+      const mono = fromS16(await r.arrayBuffer());
+      normalise(mono);
+      return chopKit(ctx, mono, meta.rate, meta.slices);
     } catch { return null; }
   }
   const kitsById = new Map<string, PadKit>();
@@ -283,20 +308,31 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
   const stopPlayback = () => player.stop();
 
   // ── recording a take ───────────────────────────────────────────
-  async function finishTake(): Promise<void> {
+  /**
+   * The take ends and is kept. Too small to be a track (pattern.ts TAKE_MIN_S) it just ends: the
+   * record dot goes out as it always does, and nothing says no. A post that fails is tried once
+   * more; `leaving`, the page is going, so it goes out with keepalive and nothing waits for it.
+   */
+  async function finishTake(leaving = false): Promise<void> {
     if (!take) return;
+    clearInterval(takeWatch);
     const done = take.finish(ctx.currentTime);
     take = null;
     v.recording = false;
     changed();
     if (!done) return;
-    try {
-      await fetch("/api/studio/tracks", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chopId, bpm: v.bpm, lengthS: done.lengthS, events: done.events }),
-      });
-    } catch { /* the server is away: the take is lost, and nothing on screen blames him */ }
+    const body = JSON.stringify({ chopId, bpm: v.bpm, lengthS: done.lengthS, events: done.events });
+    const send = () => fetch("/api/studio/tracks", {
+      method: "POST", headers: { "content-type": "application/json" }, body, keepalive: leaving && body.length <= KEEPALIVE_MAX,
+    });
+    if (leaving) { void send().catch(() => {}); return; }
+    for (let tries = 0; tries < 2; tries++) {
+      try {
+        // Only the server being away is worth a second go; a refusal would be refused again.
+        if ((await send()).status < 500) break;
+      } catch { /* away: once more, then the take is lost, and nothing on screen blames him */ }
+      if (tries === 0) await new Promise((r) => setTimeout(r, 2000));
+    }
     await loadTracks();
   }
 
@@ -342,6 +378,10 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
         if (!tape) return false;
         const from = Math.max(0, tape.mono.length - CHOP_SECONDS * tape.rate);
         const mono = tape.mono.slice(from);
+        // A gap between two songs: no chop, and the one he has stays (the scissors shake).
+        if (tooQuiet(mono)) return false;
+        // One level for all sixteen, as loud as the kits beside them (chop.ts CHOP_PEAK).
+        normalise(mono);
         const slices = chop(mono, tape.rate);
         if (slices.length !== 16) return false;
         const kit = chopKit(ctx, mono, tape.rate, slices);
@@ -378,6 +418,22 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
       changed();
     },
 
+    haltLoop() {
+      if (!v.looping) return;
+      v.looping = false;
+      // The grid is the running loop drawn; it comes back with ▶ or the grid key.
+      v.grid = false;
+      stopClock();
+      changed();
+    },
+
+    clearLoop() {
+      if (v.looping) { api.toggleLoop(); return; }
+      pattern.clear();
+      refreshRow();
+      changed();
+    },
+
     toggleGrid() {
       v.grid = !v.grid;
       if (v.grid && !v.looping) { v.looping = true; startClock(); }
@@ -397,6 +453,8 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
       if (take) { void finishTake(); return; }
       stopPlayback();
       take = new Take(ctx.currentTime);
+      // He pressed ● and walked away: it finishes by itself (Take.due), and is kept.
+      takeWatch = setInterval(() => { if (take?.due(ctx.currentTime, lastLive)) void finishTake(); }, 1000);
       v.recording = true;
       changed();
     },
@@ -434,8 +492,12 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
         if (!span) return false;
         const samples = loopSamples(tape.mono, span, tape.rate);
         startClip("again", samples, tape.rate);
-        // Kept for him: fire and forget, it plays now either way.
-        void (async () => {
+        // Kept for him once it has looped a moment (CLIP_KEEP_MS): fire and forget, it plays now
+        // either way. Stopped sooner, it was a slip, and keeping it would push a real one out.
+        const mine = clipStop;
+        clearTimeout(clipKeep);
+        clipKeep = setTimeout(() => void (async () => {
+          if (clipStop !== mine) return;
           try {
             const q = new URLSearchParams({ rate: String(tape.rate) });
             if (bpm) q.set("bpm", String(Math.round(bpm * 10) / 10));
@@ -450,7 +512,7 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
               await loadClips();
             }
           } catch { /* it loops now; it just is not kept */ }
-        })();
+        })(), CLIP_KEEP_MS);
         return true;
       } finally {
         v.againBusy = false;
@@ -479,8 +541,13 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
       return ctx.currentTime - lastLive;
     },
 
+    leave() {
+      if (take) void finishTake(true);
+    },
+
     stop() {
       clearInterval(clipWatch);
+      clearTimeout(clipKeep);
       stopClip();
       stopPlayback();
       if (take) void finishTake();

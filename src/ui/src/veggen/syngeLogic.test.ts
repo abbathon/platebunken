@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SongClock, TAKE_RATE, howlBin, lineView, mixTake, pickMics, resample, takeClock } from "./syngeLogic.ts";
+import { HOWL_FLOOR, HOWL_FORGIVE_S, HOWL_REST_S, SongClock, TAKE_RATE, howlBin, howlDown, howlForgive, lineView, mixTake, pickMics, resample, songEnding, takeClock } from "./syngeLogic.ts";
 
 const L = [{ t: 10, text: "One two three" }, { t: 14, text: "Four five six" }, { t: 18, text: "" }, { t: 30, text: "Seven" }, { t: 60, text: "Eight" }];
 
@@ -43,6 +43,27 @@ test("a howl is a pure tone; a sung note with overtones is not, and neither is q
   assert.equal(howlBin(sung), -1);
   const quiet = flat(); quiet[100] = -50;
   assert.equal(howlBin(quiet), -1);
+});
+
+test("a howl turns the microphone down, lower each time to a floor, and it is forgiven in about half a minute", () => {
+  let l = 1;
+  for (let i = 0; i < 10; i++) l = howlDown(l);
+  assert.equal(l, HOWL_FLOOR, "never under the floor");
+  assert.equal(howlForgive(l, HOWL_REST_S - 0.1, 1), l, "not while the howl may still be ringing");
+  let t = HOWL_REST_S;
+  for (; l < 1 && t < 120; t += 1 / 30) l = howlForgive(l, t, 1 / 30);
+  assert.equal(l, 1, "back to full");
+  assert.ok(Math.abs(t - HOWL_REST_S - HOWL_FORGIVE_S) < 0.5, `from the floor in ${t - HOWL_REST_S} s`);
+  assert.equal(howlForgive(1, 100, 1), 1, "never over full");
+});
+
+test("a recording sung to the end stops just before the song does", () => {
+  assert.equal(songEnding(100, 200), false);
+  assert.equal(songEnding(199.4, 200), false);
+  assert.equal(songEnding(199.5, 200), true);
+  assert.equal(songEnding(250, 200), true);
+  assert.equal(songEnding(9999, null), false, "a stream with no end");
+  assert.equal(songEnding(9999, 0), false);
 });
 
 test("a recording: as long as she sang, voice moved earlier onto the record, never over full, silence is nothing", () => {

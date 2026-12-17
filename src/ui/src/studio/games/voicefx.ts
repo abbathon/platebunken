@@ -69,6 +69,16 @@ export const TAKE_MAX_S = 30;
 export const SHELF_MAX = 6;
 
 /**
+ * A few words now and then (talk, a cough, a laugh) never add up to a song: under TAKE_MIN_FRAMES,
+ * this long quiet forgets them, so the shelf keeps only songs and never loses one to noise.
+ */
+export const TAKE_FORGET_S = 10;
+/** The frames he has sung so far, `now` (s), his voice last heard at `lastVoice` (s). */
+export function sungSoFar(sungFrames: number, lastVoice: number, now: number): number {
+  return sungFrames < TAKE_MIN_FRAMES && now - lastVoice >= TAKE_FORGET_S ? 0 : sungFrames;
+}
+
+/**
  * Is his song done? He sang long enough, and has been quiet long enough since (or he is leaving:
  * `leaving` keeps a song he sang even without the quiet after it). Returns the seconds to keep
  * from the tape's end: from just before he started to now, at most TAKE_MAX_S; or 0 for "not yet".

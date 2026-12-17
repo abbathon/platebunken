@@ -169,6 +169,12 @@ export class ScreenState {
     return null;
   }
 
+  /** A knob back where it starts (the engine's pitch, centred: engine.ts `centrePitch`). */
+  resetKnob(name: (typeof KNOBS)[number]["name"]): void {
+    const i = KNOBS.findIndex((k) => k.name === name);
+    this.knobs[i] = KNOBS[i].initial;
+  }
+
   /** The bank chosen on screen, for the pads tapped on screen. */
   setBank(b: Bank): void { this.bank = b; }
 
@@ -232,14 +238,18 @@ export const MAX_BURSTS = 30;
 
 /**
  * The JP-1's transport keys (studio/midi.ts: 0 ‹, 1 ›, 2 ▶, 3 ■, 4 ●) work the studio's own
- * machine, only while it is on screen and no game runs: ▶ starts the loop, ■ ends a recording
- * and then the loop, ● records (again: stops). › (the next kit) is main.ts's, through
- * studio/index.ts `nextStudioKit`; ‹ has nothing yet.
+ * machine, only while it is on screen and no game runs: ▶ starts the loop (or plays his beat on
+ * from where ■ left it), ■ ends a recording, then stops the loop and keeps his beat, and only a
+ * second ■ while it is stopped clears it; ● records (again: stops). A key pressed by mistake
+ * never takes his beat. › (the next kit) and ‹ (again) are main.ts's.
  */
-export function studioKey(index: number, m: { view(): { looping: boolean; recording: boolean }; toggleLoop(): void; toggleRecord(): void }): void {
+export function studioKey(index: number, m: {
+  view(): { looping: boolean; recording: boolean };
+  toggleLoop(): void; haltLoop(): void; clearLoop(): void; toggleRecord(): void;
+}): void {
   const v = m.view();
   if (index === 2 && !v.looping) m.toggleLoop();
-  else if (index === 3) { if (v.recording) m.toggleRecord(); else if (v.looping) m.toggleLoop(); }
+  else if (index === 3) { if (v.recording) m.toggleRecord(); else if (v.looping) m.haltLoop(); else m.clearLoop(); }
   else if (index === 4) m.toggleRecord();
 }
 
