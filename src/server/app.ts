@@ -38,6 +38,8 @@ import { announce, createSpeech, isVoiceName, noteLevel, speakerNumber, type Lis
 import { createPinGuard } from "./pinGuard.ts";
 import { handleChat, isChatRoute, wakeFor } from "./chatRoutes.ts";
 import { handleVideos, isVideoChildRoute, type VideoFeature } from "./videoRoutes.ts";
+import { handleGames, isGamesChildRoute } from "./gamesRoutes.ts";
+import type { Romm } from "./romm.ts";
 import { deviceCookie } from "./device.ts";
 import { wireStats } from "./stats.ts";
 import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings, tracks as storedTracks } from "../store/crate.ts";
@@ -132,7 +134,7 @@ function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
     || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill")
-    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isVideoChildRoute(route)) return "child";
+    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isVideoChildRoute(route) || isGamesChildRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
 }
@@ -213,6 +215,8 @@ export interface AppDeps {
   telegram?: { configured: boolean; link(code: string): string | null };
   /** His music videos (videoRoutes.ts). index.ts makes them when Jellyfin is configured; the default is off. */
   videos?: VideoFeature | null;
+  /** The games room's RomM (romm.ts, PROTOTYPE). index.ts makes one when ROMM_URL and ROMM_TOKEN are set; the default is off. */
+  romm?: Romm | null;
 }
 
 export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
@@ -458,6 +462,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /* His music videos, and /admin → Videoer (videoRoutes.ts). VIDEO_PROFILE_ID only. */
       if (await handleVideos({ db, req, res, route, method, profile, videos: deps.videos ?? null })) return;
+
+      /* The games room (gamesRoutes.ts, PROTOTYPE): RomM's games, off per profile until /admin. */
+      if (await handleGames({ db, req, res, route, method, profile, romm: deps.romm ?? null, serveStatic })) return;
 
       /* ── health ──────────────────────────────────────────────────────
        * Asks the app, not the port. A container whose socket is open but whose store will not

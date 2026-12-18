@@ -1488,6 +1488,37 @@ body[data-vis] .np__art .cover {
 }
 .vtile__new svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 
+/* ── the games room (games/room.ts, PROTOTYPE) ────────────────────
+   His wall again. Each box stands whole (never cropped: an N64 box is wide, a PlayStation case
+   square) on a lit shelf in its console's colour, over a dimmed, enlarged copy of its own art, so
+   the nine tiles read as nine worlds, not nine letterboxes. The console, drawn, sits on the shelf
+   edge: the only label, and one he needs no letters for. No blur; the only filter is a box shadow. */
+.cover--game { background: #09090d; }
+.gtile { position: absolute; inset: 0; display: block; overflow: hidden;
+  background: radial-gradient(90% 60% at 50% 100%, color-mix(in oklab, var(--console) 55%, transparent), transparent 70%), #0b0b10; }
+.cover .gtile__bg { position: absolute; inset: -12%; width: 124%; height: 124%; object-fit: cover; opacity: .28; transform: scale(1.1); }
+.cover .gtile__box { position: absolute; left: 9%; right: 9%; top: 7%; bottom: 20%; width: 82%; height: 73%; object-fit: contain;
+  filter: drop-shadow(0 14px 16px rgb(0 0 0 / .75)); transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1); }
+.gtile::before { /* the shelf the box stands on */
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 19%;
+  background: linear-gradient(color-mix(in oklab, var(--console) 70%, white 10%), color-mix(in oklab, var(--console) 45%, black)); 
+  box-shadow: 0 -2px 0 rgb(255 255 255 / .25) inset; }
+.gtile__console { position: absolute; left: 50%; bottom: 2.5%; translate: -50% 0; width: 25%; }
+.gtile__console svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .5)); }
+.gtile__go { position: absolute; right: 5%; bottom: 23%; width: 19%; aspect-ratio: 1; padding: 4.5%; border-radius: 50%;
+  background: var(--glow); color: var(--on-glow); box-shadow: 0 8px 18px -4px rgb(0 0 0 / .85);
+  opacity: 0; transform: scale(.6); transition: opacity 200ms, transform 260ms cubic-bezier(0.16, 1, 0.3, 1); }
+.gtile__go svg { display: block; width: 100%; height: 100%; fill: currentColor; }
+.slot[data-focus="1"] .gtile__go { opacity: 1; transform: scale(1); }
+.slot[data-focus="1"] .gtile__box { transform: translateY(-3%) scale(1.06); }
+.gtile__none { position: absolute; inset: 22% 25% 32%; color: color-mix(in oklab, var(--console) 70%, white); }
+.gtile__none svg { width: 100%; height: 100%; fill: currentColor; }
+.gtile--nopic .gtile__bg, .gtile--nopic .gtile__box { display: none; }
+/* Pressed: the box comes forward and the room fades, as the game takes the screen. */
+.slot.is-launching { z-index: 5; transform: scale(1.25); transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1); }
+body.is-leaving-for-game #app > :not(.arcadewall) { opacity: 0; transition: opacity 300ms; }
+body.is-leaving-for-game .arcadewall .slot:not(.is-launching) { opacity: 0; transition: opacity 260ms; }
+
 /* The TV on a record in his crate that has a video. A press target of its own, at the floor. */
 .tvmark {
   position: absolute; right: -10px; bottom: -10px; z-index: 3;

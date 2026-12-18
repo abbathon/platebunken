@@ -41,6 +41,8 @@ export default defineConfig({
       input: {
         index: new URL("./index.html", import.meta.url).pathname,
         her: new URL("./her.html", import.meta.url).pathname,
+        // The games room's play page (PROTOTYPE): served only at /games/play, cross-origin isolated.
+        games: new URL("./games.html", import.meta.url).pathname,
       },
     },
   },

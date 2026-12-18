@@ -145,6 +145,12 @@ export interface StoredSettings {
    * these hours the shelf is there but asleep; a video already playing plays to its end.
    */
   videoHours: VideoHours | null;
+  /**
+   * The games room (romm.ts, gamesRoutes.ts; PROTOTYPE): RomM's games on this profile's kiosk.
+   * Off by default and strictly true to be on; the parent's alone (PARENT_SETTINGS). Off, every
+   * game route answers 404 and neither kiosk draws anything of it.
+   */
+  gamesEnabled: boolean;
   sources: { listenbrainz: boolean; lastfm: boolean; deezer: boolean; charts: boolean };
   /** The MA player the crate plays to. Null means "whatever .env says". */
   playerId: string | null;
@@ -200,6 +206,7 @@ export const DEFAULTS: StoredSettings = {
   studioKnobs: Array<StudioKnobMode>(STUDIO_KNOBS).fill("absolute"),
   videosEnabled: false,
   videoHours: null,
+  gamesEnabled: false,
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   playerId: null,
   playerName: null,
@@ -273,6 +280,7 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
     }),
     videosEnabled: s.videosEnabled === true,
     videoHours: videoHours(s.videoHours),
+    gamesEnabled: s.gamesEnabled === true,
     sources: {
       listenbrainz: bool(src.listenbrainz, true),
       lastfm: bool(src.lastfm, true),
@@ -294,7 +302,7 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
  * screen writes (the theme, the studio switch and its record mode, the sources) is not here.
  */
 export const PARENT_SETTINGS: readonly (keyof StoredSettings)[] = [
-  "videosEnabled", "videoHours", "studioGames", "studioLight", "studioMic", "studioKnobs", "ttsVoice", "ttsSpeaker",
+  "videosEnabled", "videoHours", "gamesEnabled", "studioGames", "studioLight", "studioMic", "studioKnobs", "ttsVoice", "ttsSpeaker",
 ];
 
 /** Only known keys are written. An unknown key in a PUT is dropped, not stored. */

@@ -742,11 +742,11 @@ test("/admin: add a contact with a join link, presets with 'be om', and a two-st
   assert.equal(added.ok, true);
   assert.equal(added.link, null, "no bot configured: no link, the code alone");
   assert.equal(added.contact.live, false);
-  redeem(db, added.code, "555");
+  redeem(db, added.code, "-1009988776655443");
   const all = (await call(`/api/review/chat?profile=${SIS}`)).json;
   assert.deepEqual(all.contacts.map((x: { label: string; live: boolean }) => [x.label, x.live]), [["Pappa", true], ["Bestemor", true]]);
   assert.equal(all.events.added, 1);
-  assert.ok(!JSON.stringify(all).includes("555"), "the Telegram chat id is never on the wire");
+  assert.ok(!JSON.stringify(all).includes("9988776655443"), "the Telegram chat id is never on the wire");
   const ps = all.presets;
   const saved = (await call(`/api/review/chat/presets?profile=${SIS}`, { method: "PUT", body: { presets: [{ ...ps[2], request: true }, ps[0]] } })).json;
   assert.deepEqual(saved.presets.map((p: { text: string; request: boolean }) => [p.text, p.request]), [["Når kommer du hjem?", true], ["Be Pappa om å oppdatere timeplan", true]]);

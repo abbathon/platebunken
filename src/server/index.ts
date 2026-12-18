@@ -19,6 +19,7 @@ import { createVideoLibrary } from "./videoLibrary.ts";
 import { createVideoImporter } from "./videoImport.ts";
 import { createVideoSuggester } from "./videoSuggest.ts";
 import { videoConfigSummary } from "./videoConfig.ts";
+import { createRomm, rommConfigSummary } from "./romm.ts";
 import type { VideoFeature } from "./videoRoutes.ts";
 import { wakeFor } from "./chatRoutes.ts";
 import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
@@ -138,8 +139,10 @@ const videos: VideoFeature | null = (() => {
   const suggester = createVideoSuggester({ db, profileId: c.profileId, ytdlpBin: c.ytdlpBin });
   return { profileId: c.profileId, library, importer, cacheDir: c.cacheDir, suggester };
 })();
+/** The games room (romm.ts, PROTOTYPE): one RomM collection. Off without ROMM_URL and ROMM_TOKEN. */
+const romm = config.romm ? createRomm(config.romm) : null;
 const server = createServer(createApp(db, {
-  alarm, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract, telegram, videos,
+  alarm, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract, telegram, videos, romm,
 }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 /**
@@ -200,6 +203,7 @@ function announce(): void {
   console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_WEATHER_ENTITY)"}`);
   console.log(`  light    ${config.haLights ? "her room light through Home Assistant (lights chosen per wall in /admin)" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN)"}`);
   console.log(`  videos   ${videoConfigSummary(config.videos)}`);
+  console.log(`  games    ${rommConfigSummary(config.romm)}`);
   console.log(`  ha       ${config.mqtt.host ? `the alarm, rooms and kiosks over MQTT${config.mqtt.username ? "" : " (no MQTT_USER: the broker will likely refuse)"}` : "off (MQTT_HOST)"}`);
   console.log(`  crate    ${c.inCrate} albums, ${c.waitingToRelease} waiting to release, ${c.pending} in the review queue`);
   if (c.inCrate === 0) {

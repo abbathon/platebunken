@@ -6,6 +6,31 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.58
+
+Tagged 2026-12-18. The owner asked for it (2026-12-18). A games room on both kiosks (prototype):
+games listed from RomM, played in RomM's player framed by a Platebunken page. **Switched off**
+for every profile until a parent turns it on in /admin.
+
+- **Routine: no.** Two new `.env` keys. No schema migration (the store stays at v13; the switch is
+  a setting), no compose change (`env_file` carries the keys).
+- **New `.env` keys:** `ROMM_URL` (how the server reaches RomM) and `ROMM_TOKEN` (a RomM client
+  token of the kids' viewer account, scopes `roms.read` and `collections.read`). In Bitwarden the
+  token is `ROMM_PLATEBUNKEN_TOKEN`; it goes into `.env` as `ROMM_TOKEN`. Optional and not set:
+  `ROMM_PUBLIC_URL`, `ROMM_COLLECTION_ID` (default 1). Without the two keys the feature is absent.
+- **New traffic, LAN only:** the server asks RomM for the collection's games (cached) and fetches
+  covers on request. With the switch on, the kiosk's browser loads RomM's player in a frame.
+- **Needs on RomM's side (done 2026-12-18):** `Cross-Origin-Resource-Policy: same-site` on
+  `/rom/*/ejs` at its reverse proxy. RomM must be the same site as Platebunken.
+- **Headers:** only `/games/play` sends `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp`. No other page changes.
+- **After deploy:** the boot log's crate line is unchanged. `/api/games` answers 404 for every
+  profile until `gamesEnabled` is switched on in /admin → Oppsett → Spillrommet.
+- **Not part of the deploy:** nothing on the kiosks. To play, each kiosk's browser must be logged
+  in to RomM once as the kids' account, and a gamepad paired; both need the owner's OK.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.57`, `docker compose up -d`. The two keys can stay; 0.9.57
+  ignores them.
+
 ## v0.9.57
 
 Tagged 2026-12-17. The owner asked for it (2026-12-17). Fixes from a review of the whole project

@@ -5,6 +5,25 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.58] — 2026-12-18
+
+A games room on both kiosks, as a first try: the family's retro games, played with a gamepad.
+**Switched off** for both children until a parent turns it on in /admin.
+
+### Added
+- **Spillrommet.** His crate gets a gamepad button on the rail, with a wall of game boxes and each
+  console drawn under its games, so he needs no reading. Her wall gets a "Spillrommet" door and a
+  room with a shelf per console. The games and their covers come from the family's RomM library;
+  playing happens in RomM's own player, shown inside a Platebunken page.
+- **A way back that a child cannot hit by accident:** hold the house in the corner, or hold
+  Select and Start on the gamepad for two seconds. Coming back lands on the game just played.
+- **/admin → Oppsett → Spillrommet:** one switch per child, off from the start. Off, or with no
+  RomM set on the server, nothing about games is shown or answered.
+
+### Not tried yet
+- The real player in the frame, a real gamepad, and whether gamepad play keeps the screen awake.
+  That is what this release is for.
+
 ## [0.9.57] — 2026-12-17
 
 A review of the whole project: the faults most likely to spoil Christmas, fixed, and the studio

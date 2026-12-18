@@ -102,7 +102,7 @@ fs.writeFileSync(a[a.length - 1], "converted " + fs.readFileSync(a[a.indexOf("-i
 
 function setup(t: import("node:test").TestContext, o: { findAfter?: number } = {}) {
   const root = mkdtempSync(join(tmpdir(), "pb-import-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const bin = join(root, "bin"), videoDir = join(root, "videos"), cacheDir = join(root, "cache");
   mkdirSync(bin); mkdirSync(videoDir);
   const ytdlp = join(bin, "yt-dlp"), ffmpeg = join(bin, "ffmpeg"), logFile = join(root, "calls.log");

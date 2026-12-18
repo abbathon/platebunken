@@ -1013,6 +1013,11 @@ const ADMIN_HTML = `<!doctype html>
       <div id="shelf-results"></div>
       <p class="plan-status" id="shelf-status" role="status"></p>
     </form>
+    <div class="note" id="gm-box" hidden>
+      <label class="check"><input type="checkbox" id="gm-on"> <span id="gm-label">Spillrommet på denne kiosken</span></label>
+      <p class="hint">Prototype. Tv-spillene i RomM-samlingen vises som omslag i Platebunken; et trykk åpner RomM sin spiller i fullskjerm. Ut igjen: hold Select+Start på håndkontrollen, eller hold huset øverst i hjørnet. Av: ingenting av det vises på kiosken.</p>
+      <p class="plan-status" id="gm-status" role="status"></p>
+    </div>
     <div class="note" id="sy-box" hidden>
       <label class="check"><input type="checkbox" id="sy-on"> Synge: karaoke på veggen hennes</label>
       <p class="hint">Når en USB-mikrofon er koblet til kiosken hennes, åpner «Syng» nederst på veggen et eget rom med sangteksten, stemmeeffekter og opptak. Uten mikrofon er alt som før. Opptakene er stemmen hennes: de lagres bare her på serveren (de seks nyeste, høyst 90 sekunder hver) og blir med i sikkerhetskopien.</p>
@@ -1270,7 +1275,7 @@ const ADMIN_HTML = `<!doctype html>
     // Each tab keeps its own place: going to Søk and back must not lose row 90 of the queue.
     window.scrollTo(0, scrollAt[(scope || "") + tab] || 0);
     if (tab === "stats") loadStats();
-    if (tab === "setup") loadKset();
+    if (tab === "setup") { loadKset(); loadArcade(); }
     if (tab === "videos") loadVideos(); else vidPoll(false);
     if (tab === "chat" && herScope()) { weekProfile = scope; loadChat(); }
     // Her voice and her shelves belong to her wall; his Oppsett is the kiosk card alone.
@@ -4749,6 +4754,30 @@ const ADMIN_HTML = `<!doctype html>
       }
     }).catch(function () { $("ch-h").hidden = true; });
   }
+  /* Spillrommet (gamesRoutes.ts, PROTOTYPE): RomM's games on this kiosk. Only while RomM is set. */
+  function gmProfile() { return herScope() ? scope : defaultId; }
+  function paintArcade(o) {
+    var me = (o.profiles || []).filter(function (p) { return p.id === gmProfile(); })[0];
+    $("gm-box").hidden = !o.configured || !me;
+    if (!me) return;
+    $("gm-on").checked = !!me.enabled;
+    $("gm-label").textContent = me.home === "veggen" ? "Spillrommet på veggen hennes" : "Spillrommet i bunken hans";
+    var r = o.romm || {};
+    $("gm-status").textContent = r.error ? "RomM svarer ikke: " + r.error + (r.count !== null ? " (viser de " + r.count + " sist leste)" : "")
+      : r.count === null ? "Ikke lest fra RomM ennå." : r.count + " spill i samlingen.";
+  }
+  function loadArcade() {
+    return getJSON("/api/review/games").then(paintArcade).catch(function () { $("gm-box").hidden = true; });
+  }
+  $("gm-on").addEventListener("change", function () {
+    var box = $("gm-on");
+    box.disabled = true;
+    fetch("/api/review/games", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: gmProfile(), enabled: box.checked }) })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); paintArcade(o); toast(box.checked ? "Spillrommet er på" : "Spillrommet er skjult", { ms: 3000 }); })
+      .catch(function (e) { box.checked = !box.checked; $("gm-status").textContent = sayError("Ikke lagret. ", e.message); })
+      .then(function () { box.disabled = false; });
+  });
   /* Synge (synge.ts): the switch, and her recordings. Only on a profile with a wall. */
   var syArmed = null;
   function paintSynge(o) {
