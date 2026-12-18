@@ -52,6 +52,9 @@ import { TOP_MAX, isNy, ownedOn, rankBack, rankMove, rankOnWall, rankOut, rankUp
 import "./butikk.css";
 import "./verden.css";
 import "./synge.css";
+import "./arcade.css";
+import { arcadeChanged, arcadeKey, arcadeOpen, arcadeReady, closeArcade, initArcade, openArcade } from "./arcade.ts";
+import { PAD_ICON, cameBack, padKeys, watchArcade } from "../games/room.ts";
 import { closeSynge, initSynge, openSynge, refreshSynge, syngeKey, syngeLastSung, syngeNow, syngeOpen, syngeReady } from "./synge.ts";
 import { VERDEN_ICON, closeVerden, focusVerden, initVerden, openVerden, pauseVerden, refreshWorld, takeHomeFromVerden, verdenKey, verdenOpen, verdenReady } from "./verden.ts";
 import { startChat, type ChatApi } from "./chat.ts";
@@ -270,6 +273,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <div id="vg-shop-host"></div>
   <div id="vg-verden-host"></div>
   <div id="vg-synge-host"></div>
+  <div id="vg-arcade-host"></div>
   <div class="vg-dusk" id="vg-dusk" aria-hidden="true"><i class="vg-dusk__veil"></i><i class="vg-dusk__moon" id="vg-moon" hidden></i></div>
   <div class="vg-dawn" id="vg-dawn" aria-hidden="true" hidden><i class="vg-dawn__veil"></i><i class="vg-dawn__glow"></i></div>
   <div id="vg-wake-host"></div>
@@ -431,6 +435,12 @@ function doorTile(): string {
         ? `<small>Spillene sover nå</small><small class="vg-door__home">${esc(GAMES_WAKE_LINE)}</small>`
         : `<small>Matte, norsk og engelsk · du velger trinn</small><small class="vg-door__home"><kbd>L</kbd></small>`}</span>
     </button>
+    ${arcadeReady() ? `<button class="vg-door${asleep ? " is-asleep" : ""}" type="button" data-nav data-key="door:arcade" data-door="arcade">
+      <span class="vg-door__mark vg-door__mark--arcade" aria-hidden="true">${asleep ? MOON : PAD_ICON}</span>
+      <span class="vg-door__txt"><b>Spillrommet</b>${asleep
+        ? `<small>Spillene sover nå</small><small class="vg-door__home">${esc(GAMES_WAKE_LINE)}</small>`
+        : `<small>Tv-spill med håndkontroll</small>`}</span>
+    </button>` : ""}
     ${korArti ? `<button class="vg-door" type="button" data-nav data-key="door:korarti" data-door="korarti">
       <span class="vg-door__mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 18.5a2.5 2.5 0 1 1-2-2.45V6.2l11-2.2v11.5a2.5 2.5 0 1 1-2-2.45V8.1l-7 1.4z"/></svg></span>
       <span class="vg-door__txt"><b>Kor Arti'</b><small>Sanger fra skolen · logg inn med Feide</small><small class="vg-door__home">Hjem igjen: <kbd>Shift</kbd> + <kbd>Esc</kbd></small></span>
@@ -1576,6 +1586,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.lightWhite) { void pressLight({ do: "white", kelvin: Number(t.dataset.lightWhite) }); return; }
   if (t.dataset.lightPlate !== undefined) { plateCover = ""; void pressLight({ do: "plate", rgb: coverRgb() }); return; }
   if (t.dataset.door === "spill") { openGames(); return; }
+  if (t.dataset.door === "arcade") { if (!gamesAsleepNow()) openArcade(); return; }
   if (t.dataset.door) { void openDoor(); return; }
   if (t.dataset.openDay !== undefined) return openSheet({ kind: "day", view: "dag" });
   if (t.dataset.dayView) { sheet = { kind: "day", view: t.dataset.dayView as "dag" | "uke" }; renderSheet(); return; }
@@ -1659,6 +1670,7 @@ document.addEventListener("keydown", (e) => {
   // Meldinger's drawer has the keys while it is open (chat.ts).
   if (chat.isOpen()) return chat.key(e);
   if (spillOpen()) return spillKey(e);
+  if (arcadeOpen()) return arcadeKey(e);
   // A record's page over the shop (0.9.24): its keys are the page's, and Esc goes back to the shop.
   if (sheet && inRoom()) return sheetKey(e);
   if (shopOpen()) return shopKey(e);
@@ -1878,6 +1890,7 @@ function setRest(r: Rest): void {
   // Verden rundt too: its globe stops, and the saver or the listening scene shows over her wall.
   if (r !== "awake" && verdenOpen()) closeVerden(true);
   if (r !== "awake" && syngeOpen()) closeSynge(true);
+  if (r !== "awake" && arcadeOpen()) closeArcade(true);
   if (r === "drift") startSaver();
   else if (from === "drift") endSaver();
   if (r === "lytt") { renderLytt(); tintFromDock(); }
@@ -3167,6 +3180,24 @@ initSynge({
   changed() { renderDock(); void refreshSing(); },
 }, document.getElementById("vg-synge-host")!);
 
+// ── Spillrommet (arcade.ts, PROTOTYPE) ───────────────────────────────
+initArcade({
+  setInert(on) { home.inert = on; dock.inert = on; },
+  backToWall() { (document.querySelector<HTMLElement>('[data-door="arcade"]') ?? firstOnWall())?.focus(); },
+  async beforePlay() { if (shown().state === "playing") await api.playPause(); },
+}, document.getElementById("vg-arcade-host")!);
+{
+  // Back from a game (`#spill`): the room opens again, on the game she played. Asleep, the wall.
+  let back = cameBack();
+  watchArcade(() => {
+    renderLower();
+    arcadeChanged();
+    if (back && arcadeReady() && !gamesAsleepNow()) openArcade();
+    back = false;
+  });
+  padKeys(() => arcadeOpen());
+}
+
 /** A line that says something and goes again, over the wall. */
 function toastLine(text: string, ms = toastMs(text)): void {
   document.querySelector(".vg-toast")?.remove();
@@ -3567,7 +3598,7 @@ startSilk({
   // Each of these covers the whole wall with an opaque layer, so ribbons drawn behind it are
   // 60 frames a second nobody sees: the shop, Verden, Synge, Spill, the starter pack, the
   // morning scene, and the drift's weather window.
-  covered: () => inRoom() || syngeOpen() || spillOpen() || packOpen() || sceneOn() || rest === "drift",
+  covered: () => inRoom() || syngeOpen() || arcadeOpen() || spillOpen() || packOpen() || sceneOn() || rest === "drift",
 });
 
 void (async () => {

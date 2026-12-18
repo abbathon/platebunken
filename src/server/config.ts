@@ -16,6 +16,7 @@ import { haLightsConfig } from "./haLights.ts";
 import { haSpeechConfig } from "./speech.ts";
 import { haLightConfig } from "./studioLight.ts";
 import { videoConfig } from "./videoConfig.ts";
+import { rommConfig } from "./romm.ts";
 
 const str = (k: string, fallback = ""): string => (process.env[k] ?? "").trim() || fallback;
 
@@ -314,6 +315,10 @@ export const config = {
    * JELLYFIN_URL, JELLYFIN_USER, JELLYFIN_PASSWORD, JELLYFIN_PLAYLIST_ID and VIDEO_PROFILE_ID are
    * all set. The password is a secret, never sent to a browser, never logged.
    */
+  /** The games room's RomM (romm.ts, PROTOTYPE): null (off) unless ROMM_URL and ROMM_TOKEN are set. */
+  romm: rommConfig({
+    ROMM_URL: str("ROMM_URL"), ROMM_TOKEN: str("ROMM_TOKEN"), ROMM_PUBLIC_URL: str("ROMM_PUBLIC_URL"), ROMM_COLLECTION_ID: str("ROMM_COLLECTION_ID"),
+  }),
   videos: videoConfig({
     JELLYFIN_URL: str("JELLYFIN_URL"), JELLYFIN_USER: str("JELLYFIN_USER"), JELLYFIN_PASSWORD: str("JELLYFIN_PASSWORD"),
     JELLYFIN_PLAYLIST_ID: str("JELLYFIN_PLAYLIST_ID"), VIDEO_PROFILE_ID: str("VIDEO_PROFILE_ID"),

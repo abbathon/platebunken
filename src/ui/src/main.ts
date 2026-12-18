@@ -25,6 +25,7 @@ import {
 import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
+import { PAD_ICON, arcade, cameBack, consoleArt, padKeys, playHref, watchArcade, type ArcadeGame } from "./games/room.ts";
 import { JUMP_SEC, createPlayer, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
@@ -80,7 +81,7 @@ const ICON = {
  * crate while something plays without interrupting it.
  */
 type View = { name: "crate" } | { name: "album"; album: Album } | { name: "admin" } | { name: "studio" } | { name: "video" };
-type Shelf = "crate" | "new" | "recent" | "played" | "videos";
+type Shelf = "crate" | "new" | "recent" | "played" | "videos" | "spill";
 
 const state = {
   view: { name: "crate" } as View,
@@ -96,7 +97,7 @@ const state = {
    * A cursor per shelf. Leaving the crate to look at the new shelf and coming back must not
    * cost him his place — position is the only index he has.
    */
-  cursors: { crate: 0, new: 0, recent: 0, played: 0, videos: 0 } as Record<Shelf, number>,
+  cursors: { crate: 0, new: 0, recent: 0, played: 0, videos: 0, spill: 0 } as Record<Shelf, number>,
 
   // The recent and most-played shelves used to live here, in page memory, and reset on every
   // reload. They are the store's now: `CRATE.recent` and `CRATE.played`, built from the play
@@ -486,6 +487,7 @@ function shelfAlbums(shelf: Shelf): (Album | null)[] {
       return CRATE?.played ?? [];
     // Videos are not records: the video shelf draws its own wall (videoWall) and counts its own.
     case "videos":
+    case "spill":
       return [];
   }
 }
@@ -495,7 +497,7 @@ const vids = (): Video[] => (videos.on && videos.open ? videos.list : []);
 
 /** How many things the shelf he is on holds, whatever they are. */
 const shelfLength = (): number =>
-  state.shelf === "videos" ? vids().length : state.shelf === "played" ? billboardItems().length : shown().length;
+  state.shelf === "videos" ? vids().length : state.shelf === "spill" ? arcade.list.length : state.shelf === "played" ? billboardItems().length : shown().length;
 
 /**
  * The shelf rail: which surface he is looking at.
@@ -519,11 +521,13 @@ const SHELVES: { id: Shelf; icon: string; label: string }[] = [
  * like an empty shelf: it never moves the four above it.
  */
 const VIDEO_SHELF = { id: "videos" as Shelf, icon: ICON.tv, label: "Videoer" };
+/** The games room (games/room.ts, PROTOTYPE): the last slot, only once the parent has switched it on. */
+const ARCADE_SHELF = { id: "spill" as Shelf, icon: PAD_ICON, label: "Spill" };
 
 function shelfRail(): HTMLElement {
   const rail = el(`<nav class="rail rail--right" aria-label="Hyller"></nav>`);
-  for (const sh of videos.on ? [...SHELVES, VIDEO_SHELF] : SHELVES) {
-    const empty = sh.id === "videos" ? vids().length === 0 : shelfAlbums(sh.id).every((a) => !a);
+  for (const sh of [...SHELVES, ...(videos.on ? [VIDEO_SHELF] : []), ...(arcade.on ? [ARCADE_SHELF] : [])]) {
+    const empty = sh.id === "videos" ? vids().length === 0 : sh.id === "spill" ? arcade.list.length === 0 : shelfAlbums(sh.id).every((a) => !a);
     const b = el(`<button class="btn shelf-btn" aria-label="${sh.label}" aria-pressed="${sh.id === state.shelf}">${sh.icon}</button>`);
     if (sh.id === state.shelf) b.dataset.on = "1";
     if (empty) { b.dataset.empty = "1"; b.toggleAttribute("disabled", true); }
@@ -545,7 +549,7 @@ function setShelf(next: Shelf): void {
   if (next === state.shelf) return;
   state.cursors[state.shelf] = state.cursor;
   state.shelf = next;
-  const len = next === "played" ? billboardItems().length : next === "videos" ? vids().length : shelfAlbums(next).length;
+  const len = next === "played" ? billboardItems().length : next === "videos" ? vids().length : next === "spill" ? arcade.list.length : shelfAlbums(next).length;
   state.cursor = Math.min(state.cursors[next], Math.max(0, len - 1));
   state.lastPage = Math.floor(state.cursor / PER_PAGE);
   state.from = { x: 0, y: 0 };
@@ -1026,6 +1030,79 @@ function videoWall(): HTMLElement {
   // After it is in the page: the preview needs its tile connected.
   if (focused) { const f = focused as { slot: HTMLElement; v: Video }; queueMicrotask(() => startPreview(f.slot, f.v)); }
   return root;
+}
+
+// ── the games room (games/room.ts, PROTOTYPE) ───────────────────
+//
+// His wall again, nine to a page, so the hand he knows works here too; the boxes stand on a lit
+// shelf in their console's colour, each with its console drawn under it. A press leaves for the
+// play page (the record pauses first: one sound at a time).
+
+const ARCADE_CURSOR = "platebunken.arcade.cursor";
+function restoreArcadeCursor(): void {
+  const id = Number(sessionStorage.getItem(ARCADE_CURSOR));
+  const i = arcade.list.findIndex((g) => g.id === id);
+  if (i >= 0) { state.cursors.spill = i; if (state.shelf === "spill") state.cursor = i; }
+}
+
+function arcadeWall(): HTMLElement {
+  const list = arcade.list;
+  const per = PER_PAGE, pages = Math.max(1, Math.ceil(list.length / per));
+  state.cursor = clampTo(state.cursor, list.length);
+  state.page = Math.floor(state.cursor / per);
+  const flipped = state.page !== state.lastPage;
+  const dir = state.page > state.lastPage ? 1 : -1;
+  state.lastPage = state.page;
+  const root = el(`<section class="stage stage--crate wall arcadewall">
+    <div class="wall__row"><div class="wall__grid"></div></div>
+  </section>`);
+  const grid = root.querySelector(".wall__grid") as HTMLElement;
+  if (flipped) grid.dataset.flip = dir > 0 ? "right" : "left";
+  list.slice(state.page * per, state.page * per + per).forEach((g, i) => {
+    const art = consoleArt(g.platform);
+    const pic = g.cover ? `<img class="gtile__bg" src="${esc(g.cover)}" alt="" decoding="async" draggable="false"><img class="gtile__box" src="${esc(g.cover)}" alt="" decoding="async" draggable="false">`
+      : `<span class="gtile__none">${PAD_ICON}</span>`;
+    const b = el(`<button class="cover cover--game" aria-label="${esc(g.name)}"><span class="gtile" style="--console:${art.color}">${pic}<span class="gtile__console" aria-hidden="true">${art.svg}</span><span class="gtile__go" aria-hidden="true">${ICON.play}</span></span></button>`);
+    b.querySelectorAll("img").forEach((img) => img.addEventListener("error", () => { b.querySelector(".gtile")!.classList.add("gtile--nopic"); }, { once: true }));
+    onPress(b, () => { state.cursor = state.page * per + i; launchGame(g); });
+    const slot = el(`<div class="slot slot--game"></div>`);
+    slot.append(b, frameEl(THEME));
+    const col = i % COLS;
+    slot.style.setProperty("--d", String(dir > 0 ? COLS - 1 - col : col));
+    if (state.page * per + i === state.cursor) focusSlot(slot);
+    grid.append(slot);
+  });
+  const row = root.querySelector(".wall__row")!;
+  const prev = el(`<button class="btn btn--lg flip" aria-label="Forrige side">${ICON.left}</button>`);
+  const next = el(`<button class="btn btn--lg flip" aria-label="Neste side">${ICON.right}</button>`);
+  prev.toggleAttribute("disabled", state.page === 0);
+  next.toggleAttribute("disabled", state.page >= pages - 1);
+  onPress(prev, () => { moveCursor(-per); });
+  onPress(next, () => { moveCursor(per); });
+  row.prepend(prev);
+  row.append(next);
+  return root;
+}
+
+/** The parent's line under the wall: the game's name. He never needs to read it. */
+function arcadeCaption(g: ArcadeGame | undefined): HTMLElement {
+  const bar = el(`<p class="caption" aria-hidden="true"></p>`);
+  if (!g) return bar;
+  bar.append(el(`<span class="caption__artist">${esc(g.platformName.toUpperCase())}</span>`));
+  bar.append(el(`<span class="caption__title">${esc(g.name)}</span>`));
+  return bar;
+}
+
+let launching = false;
+/** Off to the play page. The record pauses first, and the box he pressed comes forward as he goes. */
+function launchGame(g: ArcadeGame): void {
+  if (launching) return;
+  launching = true;
+  sessionStorage.setItem(ARCADE_CURSOR, String(g.id));
+  if (state.playing && state.now) pause();
+  app.querySelector('.slot--game[data-focus="1"]')?.classList.add("is-launching");
+  document.body.classList.add("is-leaving-for-game");
+  setTimeout(() => location.assign(playHref(g.id)), 320);
 }
 
 /** The parent's line under the wall: who and what. He cannot read it and never needs to. */
@@ -1967,6 +2044,7 @@ function onKey(e: KeyboardEvent): void {
       if (e.repeat) return;
       if (where === "crate" && state.shelf === "played") activateBillboard();
       else if (where === "crate" && state.shelf === "videos") { const v = vids()[state.cursor]; if (v) playVideo(v); }
+      else if (where === "crate" && state.shelf === "spill") { const g = arcade.list[state.cursor]; if (g) launchGame(g); }
       else if (where === "crate") openAlbum(shown()[state.cursor]);
       else if (where === "album") play(state.view.name === "album" ? state.view.album : null, state.focusTrack);
       return;
@@ -1976,6 +2054,7 @@ function onKey(e: KeyboardEvent): void {
       if (e.repeat) return;   // once per press, as Enter above
       if (where === "crate" && state.shelf === "played") activateBillboard();
       else if (where === "crate" && state.shelf === "videos") { const v = vids()[state.cursor]; if (v) playVideo(v); }
+      else if (where === "crate" && state.shelf === "spill") { const g = arcade.list[state.cursor]; if (g) launchGame(g); }
       else if (where === "crate") openAlbum(shown()[state.cursor]);
       else if (state.playing && now) pause();
       // Play, as the button on this screen would: the sleeve he is looking at, or else the
@@ -2200,6 +2279,7 @@ function draw() {
   stopPreview();
   // The parent switched videos off, or the hours closed, while he was on the shelf: back to the crate.
   if (state.shelf === "videos" && !videos.on) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
+  if (state.shelf === "spill" && !arcade.on) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
   if (state.view.name === "video" && !player) state.view = { name: "crate" };
   const oldList = app.querySelector<HTMLElement>(".tracks");
   const keep = oldList && app.querySelector(".np") ? { album: String(oldList.dataset.album), top: oldList.scrollTop } : null;
@@ -2250,6 +2330,9 @@ function draw() {
   } else if (state.shelf === "videos") {
     app.append(videoWall());
     app.append(videoCaption(vids()[state.cursor]));
+  } else if (state.shelf === "spill") {
+    app.append(arcadeWall());
+    app.append(arcadeCaption(arcade.list[state.cursor]));
   } else if (!CRATE || albums().length === 0) {
     /**
      * No crate, no wall. Not an empty grid: an empty grid reads as "your music is gone",
@@ -2318,6 +2401,18 @@ render();
 booted = true;
 // His music videos: asked now and every minute, so the parent's switch needs no reload.
 watchVideos(() => { if (state.view.name !== "admin") render(); });
+// The games room (games/room.ts, PROTOTYPE): asked now and every minute. Back from a game
+// (`#spill`), the room opens again on the game he played.
+{
+  const back = cameBack();
+  let first = true;
+  watchArcade(() => {
+    if (first && back && arcade.on) { first = false; restoreArcadeCursor(); setShelf("spill"); return; }
+    first = false;
+    if (state.view.name !== "admin") render();
+  });
+  padKeys(() => state.view.name === "crate" && state.shelf === "spill");
+}
 // What is on right now, before the first two seconds are up: a page that was just reloaded
 // while a record plays shows it at once.
 void pollPosition();

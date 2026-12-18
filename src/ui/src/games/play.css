@@ -1,0 +1,44 @@
+/* The play page (play.ts, PROTOTYPE). Black around the game; the way back is the only thing of ours on top. */
+html, body { margin: 0; height: 100%; background: #07070c; overflow: hidden; }
+#play { position: fixed; inset: 0; }
+#play svg { display: block; }
+
+.game { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #07070c; opacity: 0; transition: opacity .35s ease; }
+.is-playing .game { opacity: 1; }
+
+/* While RomM's player loads: the box he chose, breathing. */
+.splash { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity .35s ease; }
+.is-playing .splash { opacity: 0; pointer-events: none; }
+.splash__cover { max-width: 46vw; max-height: 64vh; border-radius: 8px; box-shadow: 0 30px 80px rgb(0 0 0 / .7), 0 0 0 1px rgb(255 255 255 / .08);
+  animation: breathe 1.8s ease-in-out infinite alternate; }
+.splash__dots { position: absolute; bottom: 12vh; display: flex; gap: 14px; }
+.splash__dots b { width: 14px; height: 14px; border-radius: 50%; background: #fff; opacity: .25; animation: dot 1.2s infinite; }
+.splash__dots b:nth-child(2) { animation-delay: .2s; } .splash__dots b:nth-child(3) { animation-delay: .4s; }
+@keyframes breathe { from { transform: scale(.97); } to { transform: scale(1.02); } }
+@keyframes dot { 0%, 100% { opacity: .25; } 40% { opacity: 1; } }
+
+/* The ring both ways back fill: --p from 0 to 1. */
+.ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 8; }
+.ring__bg { stroke: rgb(255 255 255 / .18); }
+.ring__fg { stroke: #ffd23f; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--p, 0)); }
+
+/* The house: small and quiet in the corner, so a game's own buttons are never under a thumb by
+   mistake; it must be held, so a brush past it does nothing. */
+.home { position: absolute; top: 14px; left: 14px; z-index: 2; width: 76px; height: 76px; padding: 0; border: 0; border-radius: 50%;
+  background: rgb(10 10 18 / .55); color: #fff; opacity: .55; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent;
+  transition: opacity .2s, transform .2s; }
+.home > svg:last-child { position: absolute; inset: 21px; width: 34px; height: 34px; fill: currentColor; }
+.home.is-held { opacity: 1; transform: scale(1.18); background: rgb(10 10 18 / .8); }
+.home:focus-visible { outline: 4px solid #ffd23f; outline-offset: 4px; opacity: 1; }
+
+/* Select+Start held: the same ring, big, in the middle, with the house and the two keys in it. */
+.padhold { position: absolute; left: 50%; top: 50%; z-index: 3; width: 240px; height: 240px; margin: -120px 0 0 -120px; border-radius: 50%;
+  background: rgb(7 7 12 / .82); color: #fff; pointer-events: none; opacity: 0; transform: scale(.85); transition: opacity .15s, transform .15s; }
+.padhold.is-on { opacity: 1; transform: scale(1); }
+.padhold .ring circle { stroke-width: 6; }
+.padhold__house svg { position: absolute; left: 80px; top: 52px; width: 80px; height: 80px; fill: currentColor; }
+.padhold__keys svg { position: absolute; left: 75px; top: 148px; width: 90px; height: 45px; fill: rgb(255 255 255 / .7); }
+
+.is-leaving { opacity: 0; transition: opacity .18s; }
+@media (prefers-reduced-motion: reduce) { .splash__cover, .splash__dots b { animation: none; } }
