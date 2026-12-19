@@ -6,6 +6,18 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.60
+
+Tagged 2026-12-19. The owner asked for it (2026-12-19). Page only: the present (0.9.59) grows
+with the screen.
+
+- **Routine: yes.** No schema migration (the store stays at v13), no compose change, no new or
+  changed `.env` keys. No server code changed.
+- **New traffic:** none.
+- **After deploy:** the boot log's crate line is unchanged. Her gift state is not touched:
+  `pb profile <her id> --gift status` still says wrapped.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.59`, `docker compose up -d`.
+
 ## v0.9.59
 
 Tagged 2026-12-19. The owner asked for it (2026-12-19). Her kiosk as a present: a wrapped box on

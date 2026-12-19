@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.60] — 2026-12-19
+
+### Changed
+- **The present fills her screen.** The box, its records, the words and the button grow with the
+  screen, so on her large panel the present is about one and a half times larger. The records
+  that fly out sit clear of the text.
+
 ## [0.9.59] — 2026-12-19
 
 Her kiosk becomes a present. The first time it is switched on after a parent has wrapped it, her
