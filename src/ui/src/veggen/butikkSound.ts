@@ -103,6 +103,17 @@ export function sparkle(n = 9): void {
   const c = ready(); if (!c) return; const t = c.currentTime;
   for (let i = 0; i < n; i++) tone("sine", 2000 + Math.random() * 2600, t + i * 0.045 + Math.random() * 0.02, 0.05, 0.002, 0.14);
 }
+/** A present unwrapped (gave.ts): paper torn, then bells climbing as the lid flies. */
+export function unwrap(): void {
+  const c = ready(); if (!c) return; const t = c.currentTime;
+  noise(t, 0.42, 0.22, "bandpass", 1800, 5200, 0.8);
+  noise(t + 0.46, 0.5, 0.2, "highpass", 900, 6000, 0.7);
+  [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568].forEach((f, i) => {
+    tone("triangle", f, t + 0.5 + i * 0.09, 0.16, 0.004, 0.5);
+    tone("sine", f * 2, t + 0.5 + i * 0.09, 0.05, 0.004, 0.7);
+  });
+  for (let i = 0; i < 16; i++) tone("sine", 2000 + Math.random() * 2600, t + 1.05 + i * 0.06 + Math.random() * 0.03, 0.045, 0.002, 0.16);
+}
 /** A card turned over / a page turned. */
 export function turn(): void {
   const c = ready(); if (!c) return; const t = c.currentTime;

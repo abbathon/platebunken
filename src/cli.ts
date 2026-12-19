@@ -43,7 +43,7 @@ import {
   createProfile, EXPLICIT_FILTERS, GATES, getProfile, listProfiles, setExplicitFilter, type ExplicitFilter, type Gate,
 } from "./store/profiles.ts";
 import { shelfCommand } from "./store/shelves.ts";
-import { starterCommand } from "./store/onboarding.ts";
+import { giftCommand, starterCommand } from "./store/onboarding.ts";
 import { chartCommand } from "./store/chart.ts";
 import { playlistCommand } from "./store/playlists.ts";
 import { blockCommand } from "./store/blocks.ts";
@@ -90,6 +90,11 @@ const USAGE = `platebunken maintenance
                              the records offered on her wall as "Velg 3 plater å starte
                              med" (at most 16, Music Assistant album uris, qobuz://album/<id>);
                              with none, Topplista's and her playlist rows' first LPs
+  pb profile <id> --gift [status | arm [<when>] | off | fresh-start yes]
+                             her kiosk as a present: arm wraps one on her wall from <when>
+                             (ISO time; now without it) until she opens it, once; off takes
+                             it away; fresh-start yes takes her records down and forgets
+                             what was played, so the shop's round and starter pack are new
   pb block [list | album <uri> | album "<artist>" "<title>"]
                              hide one record from both children everywhere (search,
                              Topplista, Spillelister, Mer fra, the wall), every copy of it;
@@ -309,6 +314,7 @@ function cmdProfile(): void {
   if (argv.includes("--chart")) return cmdShelf(id, argv.slice(argv.indexOf("--chart") + 1), chartCommand);
   if (argv.includes("--playlist")) return cmdShelf(id, argv.slice(argv.indexOf("--playlist") + 1), playlistCommand);
   if (argv.includes("--starter")) return cmdShelf(id, argv.slice(argv.indexOf("--starter") + 1), starterCommand);
+  if (argv.includes("--gift")) return cmdShelf(id, argv.slice(argv.indexOf("--gift") + 1), giftCommand);
   const label = opt("--label");
   const gate = opt("--gate") as Gate | undefined;
   const explicit = opt("--explicit") as ExplicitFilter | undefined;

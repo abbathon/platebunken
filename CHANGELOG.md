@@ -5,6 +5,31 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.59] — 2026-12-19
+
+Her kiosk becomes a present. The first time it is switched on after a parent has wrapped it, her
+wall opens with a wrapped box with her name on it. Nothing changes until a parent wraps it.
+
+### Added
+- **The present.** A wrapped box in the snow, "God jul" and her name. Any key or a tap opens it:
+  the lid flies, records and confetti come out, and it says the wall is hers. Shown once: opened
+  is opened, on any screen, also after a restart.
+- **A round of her wall** after the present: her records, the sound, her light, messages and the
+  shop's door, one at a time, with the key for each. It ends at the shop, where the shop's own
+  round and "Velg 3 plater å starte med" take over. Esc skips it.
+- **`pb profile <id> --gift`** for the parent: `arm [<when>]` wraps the present from a moment
+  (so it cannot show before the day), `off` takes it away, `status` says where it stands.
+- **`pb profile <id> --gift fresh-start yes`**: a wall as on the day it was made, for a kiosk a
+  parent has tried first. Her records come down, what was played and hearted is forgotten, and
+  the shop's round and the starter pack are new. Playlists, light, alarm, school plan, radio,
+  chat contacts and every switch stay. A record taken down returns to its place if she takes it
+  home again.
+- `?vis=gave` shows the present for a parent, and opens nothing.
+
+### Changed
+- While the present or its round is up, the wall does not fall asleep, and the shop's invitation
+  and the season's line wait.
+
 ## [0.9.58] — 2026-12-18
 
 A games room on both kiosks, as a first try: the family's retro games, played with a gamepad.

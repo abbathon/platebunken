@@ -1,0 +1,174 @@
+/* The kiosk as a present (0.9.59, gave.ts): a wrapped box on a winter night, opened once.
+   The shop's colours (forste.css): dark and warm, neon pink, gold. */
+
+.gv {
+  position: fixed; inset: 0; z-index: 500; overflow: hidden;
+  display: grid; grid-template-rows: auto 1fr auto; justify-items: center;
+  background:
+    radial-gradient(60% 50% at 50% 108%, rgb(255 140 60 / .22), transparent 70%),
+    radial-gradient(50% 40% at 50% 0%, rgb(255 79 154 / .16), transparent 70%),
+    linear-gradient(180deg, #171a33 0%, #1c1322 55%, #120b17 100%);
+  color: #fff5ea; --kbd: rgb(255 255 255 / .16);
+  animation: gv-in .9s ease-out both;
+}
+@keyframes gv-in { from { opacity: 0; } }
+
+/* ── snow ────────────────────────────────────────────────────────── */
+.gv-snow { position: absolute; inset: 0; pointer-events: none; }
+.gv-snow i {
+  position: absolute; top: -20px; width: var(--s); height: var(--s); border-radius: 50%;
+  background: radial-gradient(circle, #fff 30%, rgb(255 255 255 / .2) 70%, transparent);
+  animation: gv-fall var(--t) linear var(--d) infinite;
+}
+@keyframes gv-fall { to { transform: translate(var(--x), calc(100vh + 40px)); } }
+
+/* ── the words ───────────────────────────────────────────────────── */
+.gv-top { position: relative; z-index: 3; display: grid; justify-items: center; gap: 10px; padding: 6vh 32px 0; text-align: center; }
+.gv-h {
+  margin: 0; font: 800 clamp(54px, 6.4vw, 104px)/1 Lexend, sans-serif; letter-spacing: -.035em; text-wrap: balance;
+  color: #ffe9f3; text-shadow: 0 0 3px #fff, 0 0 14px #ff4f9a, 0 0 34px rgb(255 79 154 / .7), 0 0 70px rgb(255 79 154 / .4);
+}
+.gv-sub { margin: 0; max-width: 28em; font: 400 clamp(20px, 1.6vw, 27px)/1.35 Lexend, sans-serif; color: #dccbd6; text-wrap: balance; }
+.gv.is-open .gv-h, .gv.is-open .gv-sub { animation: gv-word .6s cubic-bezier(.2, 1.3, .4, 1) both; }
+@keyframes gv-word { from { opacity: 0; translate: 0 16px; scale: .96; } }
+
+/* ── the box ─────────────────────────────────────────────────────── */
+.gv-stage { position: relative; align-self: end; width: 340px; height: 320px; margin-bottom: 3vh; }
+.gv-glow {
+  position: absolute; left: 50%; bottom: -70px; width: 900px; height: 300px; translate: -50% 0; pointer-events: none;
+  background: radial-gradient(closest-side, rgb(255 182 72 / .38), rgb(255 79 154 / .14) 55%, transparent);
+}
+.gv-rays {
+  position: absolute; left: 50%; top: 96px; width: 1700px; height: 1700px; translate: -50% -50%; pointer-events: none; opacity: 0; scale: .2;
+  background: repeating-conic-gradient(from 0deg, rgb(255 226 150 / .2) 0deg 7deg, transparent 7deg 20deg);
+  -webkit-mask-image: radial-gradient(closest-side, #000 8%, transparent 62%); mask-image: radial-gradient(closest-side, #000 8%, transparent 62%);
+}
+.gv.is-opening .gv-rays { animation: gv-rays 1.5s cubic-bezier(.2, .8, .2, 1) .5s forwards, gv-spin 50s linear infinite; }
+@keyframes gv-rays { to { opacity: 1; scale: 1; } }
+@keyframes gv-spin { to { rotate: 360deg; } }
+
+.gv-box { position: absolute; inset: 0; display: block; color: inherit; animation: gv-wobble 3.4s ease-in-out 1.4s infinite; transform-origin: 50% 100%; }
+.gv-box:focus { outline: none; }
+@keyframes gv-wobble {
+  0%, 62%, 100% { transform: none; }
+  66% { transform: rotate(-2.4deg) translateY(-6px); }
+  72% { transform: rotate(2.4deg) translateY(-2px); }
+  78% { transform: rotate(-1.6deg); }
+  84% { transform: rotate(1deg); }
+}
+.gv-box__back { position: absolute; left: 6px; right: 6px; bottom: 0; height: 254px; border-radius: 10px; background: linear-gradient(180deg, #2a0615, #4a0d26); box-shadow: inset 0 10px 14px rgb(0 0 0 / .6); }
+.gv-box__body {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 236px; border-radius: 10px; overflow: hidden; z-index: 3;
+  background:
+    repeating-linear-gradient(135deg, rgb(255 255 255 / .07) 0 14px, transparent 14px 28px),
+    linear-gradient(180deg, #ec2c6c, #b0124a 70%, #8a0c39);
+  box-shadow: inset 0 22px 26px -16px rgb(0 0 0 / .5), inset 0 -2px 0 rgb(0 0 0 / .25), 0 40px 50px -26px rgb(0 0 0 / .9);
+}
+.gv-box__lid {
+  position: absolute; left: -18px; right: -18px; top: 20px; height: 78px; border-radius: 10px; z-index: 4;
+  background:
+    repeating-linear-gradient(135deg, rgb(255 255 255 / .09) 0 14px, transparent 14px 28px),
+    linear-gradient(180deg, #ff4f8d, #d81e5b);
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / .25), inset 0 -3px 0 rgb(0 0 0 / .2), 0 14px 18px -10px rgb(0 0 0 / .7);
+}
+.gv-rib { position: absolute; background: linear-gradient(90deg, #f2b632, #ffe38a 45%, #ffd23a 60%, #d99a1c); box-shadow: 0 0 0 1px rgb(120 70 0 / .25); }
+.gv-rib--v { left: 50%; top: 0; bottom: 0; width: 58px; translate: -50% 0; }
+.gv-rib--h { left: 0; right: 0; top: 46%; height: 50px; background: linear-gradient(180deg, #ffe38a, #ffd23a 50%, #d99a1c); }
+.gv-bow { position: absolute; left: 50%; top: -58px; width: 0; height: 0; }
+.gv-bow i {
+  position: absolute; top: 0; width: 104px; height: 70px; border-radius: 60% 60% 50% 50% / 70% 70% 30% 30%;
+  background: radial-gradient(60% 60% at 50% 60%, #b97c0d 0 34%, transparent 36%), linear-gradient(180deg, #ffe38a, #f2b632 70%, #d99a1c);
+  box-shadow: inset 0 -5px 8px rgb(120 70 0 / .4), 0 6px 10px -4px rgb(0 0 0 / .5);
+}
+.gv-bow i:nth-child(1) { right: 6px; rotate: -24deg; transform-origin: 100% 100%; }
+.gv-bow i:nth-child(2) { left: 6px; rotate: 24deg; transform-origin: 0 100%; }
+.gv-bow b { position: absolute; left: -22px; top: 40px; width: 44px; height: 36px; border-radius: 12px; background: linear-gradient(180deg, #ffe38a, #e0a422); box-shadow: 0 4px 8px -2px rgb(0 0 0 / .5); }
+.gv-tag {
+  position: absolute; z-index: 5; right: -74px; top: 104px; display: grid; justify-items: center; gap: 2px; min-width: 132px; padding: 14px 20px 14px 30px; rotate: 9deg;
+  background: #fff5e2; color: #3a1530; border-radius: 6px 12px 12px 6px; box-shadow: 0 10px 18px -8px rgb(0 0 0 / .7);
+  clip-path: polygon(18px 0, 100% 0, 100% 100%, 18px 100%, 0 50%);
+  animation: gv-tag 3.4s ease-in-out 1.4s infinite; transform-origin: 0 50%;
+}
+@keyframes gv-tag { 0%, 60%, 100% { transform: none; } 70% { transform: rotate(7deg); } 82% { transform: rotate(-5deg); } }
+.gv-tag small { font: 600 15px/1 Lexend, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #b0124a; }
+.gv-tag b { font: 800 30px/1.05 Lexend, sans-serif; letter-spacing: -.02em; white-space: nowrap; }
+
+/* Opening: a shake, the lid away, the records up and out. */
+.gv.is-opening .gv-box { animation: gv-shake .5s ease-in-out both; }
+@keyframes gv-shake { 0%, 100% { transform: none; } 20% { transform: rotate(-4deg) scale(1.03); } 40% { transform: rotate(4deg) scale(1.05); } 60% { transform: rotate(-3deg) scale(1.05); } 80% { transform: rotate(2deg) scale(1.02); } }
+.gv.is-opening .gv-box__lid { animation: gv-lid 1.25s cubic-bezier(.3, .1, .3, 1) .46s forwards; }
+@keyframes gv-lid {
+  30% { transform: translate(-40px, -260px) rotate(-22deg); opacity: 1; }
+  100% { transform: translate(-560px, 380px) rotate(-200deg); opacity: 0; }
+}
+.gv.is-opening .gv-tag { animation: gv-tagoff .9s ease-in .5s forwards; }
+@keyframes gv-tagoff { to { transform: translate(260px, 520px) rotate(80deg); opacity: 0; } }
+.gv.is-opening .gv-rib--h { transition: opacity .4s .5s; opacity: 0; }
+.gv.is-opening .gv-box__body .gv-rib--v { transition: opacity .4s .5s; opacity: 0; }
+
+/* ── the records in it ───────────────────────────────────────────── */
+.gv-fan { position: absolute; left: 50%; bottom: 40px; width: 0; height: 0; z-index: 2; }
+.gv-sleeve {
+  position: absolute; left: -92px; bottom: 0; width: 184px; height: 184px; border-radius: 6px; opacity: 0;
+  background: linear-gradient(135deg, hsl(var(--h) 80% 62%), hsl(calc(var(--h) + 50) 75% 38%)); background-size: cover; background-position: center;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .14), 0 26px 40px -18px rgb(0 0 0 / .95);
+}
+/* A sleeve with no picture yet shows its record. */
+.gv-sleeve b {
+  position: absolute; inset: 16%; border-radius: 50%;
+  background: radial-gradient(circle, hsl(var(--h) 90% 70%) 0 13%, #15111a 14% 17%, #2c2433 18% 60%, #15111a 61% 100%);
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .12);
+}
+.gv-sleeve.has-art b { display: none; }
+.gv.is-opening .gv-sleeve { animation: gv-out 1.15s cubic-bezier(.2, 1.25, .35, 1) calc(.62s + var(--n) * .11s) forwards; }
+.gv-sleeve[data-i="0"] { --n: 0; --tx: -470px; --ty: -150px; --r: -16deg; }
+.gv-sleeve[data-i="1"] { --n: 1; --tx: -238px; --ty: -232px; --r: -8deg; }
+.gv-sleeve[data-i="2"] { --n: 2; --tx: 0px; --ty: -262px; --r: 0deg; z-index: 2; }
+.gv-sleeve[data-i="3"] { --n: 3; --tx: 238px; --ty: -232px; --r: 8deg; }
+.gv-sleeve[data-i="4"] { --n: 4; --tx: 470px; --ty: -150px; --r: 16deg; }
+@keyframes gv-out {
+  0% { opacity: 1; transform: translate(0, 0) scale(.5); }
+  100% { opacity: 1; transform: translate(var(--tx), var(--ty)) rotate(var(--r)) scale(1); }
+}
+.gv.is-open .gv-sleeve { animation: gv-out 1.15s cubic-bezier(.2, 1.25, .35, 1) calc(.62s + var(--n) * .11s) forwards, gv-bob 4.6s ease-in-out calc(var(--n) * .5s) infinite; }
+@keyframes gv-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -9px; } }
+
+.gv-bits { position: absolute; left: 50%; top: 110px; width: 0; height: 0; z-index: 6; pointer-events: none; }
+.gv-bits i { position: absolute; width: var(--w); height: calc(var(--w) * .55); background: var(--c); border-radius: 2px; opacity: 0; }
+
+/* ── what to press ───────────────────────────────────────────────── */
+.gv-foot { position: relative; z-index: 3; display: grid; justify-items: center; min-height: 15vh; padding: 0 32px 5vh; }
+.gv-prompt {
+  margin: 0; display: inline-flex; align-items: center; gap: 12px; padding: 16px 30px; border-radius: 999px;
+  font: 700 26px/1 Lexend, sans-serif; background: rgb(255 255 255 / .08); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14);
+  animation: gv-pulse 2s ease-in-out infinite;
+}
+.gv-prompt kbd, .gv-next kbd { font-size: 22px; }
+@keyframes gv-pulse { 0%, 100% { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14), 0 0 0 0 rgb(255 182 72 / .5); } 50% { box-shadow: inset 0 0 0 1px #ffb648, 0 0 0 16px rgb(255 182 72 / 0); } }
+.gv.is-opening .gv-prompt { opacity: 0; transition: opacity .3s; animation: none; }
+.gv-go { animation: gv-word .6s cubic-bezier(.2, 1.3, .4, 1) .25s both; }
+.gv-next {
+  display: inline-flex; align-items: center; gap: 14px; height: 72px; padding: 0 26px 0 36px; border-radius: 999px;
+  font: 800 28px/1 Lexend, sans-serif; color: #fff5ea; background: linear-gradient(180deg, #ff5ea4, #e81f74);
+  box-shadow: 0 16px 34px -12px rgb(255 50 130 / .95); --kbd: rgb(255 255 255 / .24);
+}
+.gv-next:hover { filter: brightness(1.07); }
+.gv-next:focus { outline: none; box-shadow: 0 0 0 4px #1c1322, 0 0 0 8px #ffb648, 0 16px 34px -12px rgb(255 50 130 / .95); }
+
+/* While the present or its round is up, the wall's own callouts wait. */
+:root.gv-on .fs-invite, :root.gv-on .vg-season { visibility: hidden; }
+
+/* ── the round of her wall: the shop's coach card (forste.css), over her wall ── */
+.gv-guide { position: fixed; z-index: 500; }
+
+@media (max-height: 820px) {
+  .gv-stage { scale: .8; transform-origin: 50% 100%; margin-bottom: 1vh; }
+  .gv-top { padding-top: 4vh; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gv, .gv-snow i, .gv-box, .gv-tag, .gv-prompt, .gv-go { animation: none; }
+  .gv.is-opening .gv-box__lid, .gv.is-opening .gv-tag { animation: none; opacity: 0; }
+  .gv.is-opening .gv-rays { animation: none; opacity: 1; scale: 1; }
+  .gv.is-opening .gv-sleeve, .gv.is-open .gv-sleeve { animation: none; opacity: 1; transform: translate(var(--tx), var(--ty)) rotate(var(--r)); }
+}

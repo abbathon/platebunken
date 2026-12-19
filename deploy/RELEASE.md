@@ -6,6 +6,30 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.59
+
+Tagged 2026-12-19. The owner asked for it (2026-12-19). Her kiosk as a present: a wrapped box on
+her wall the first time it is switched on, then a round of her wall. **Nothing shows** until a
+parent wraps it with `pb profile <id> --gift arm`.
+
+- **Routine: yes.** No schema migration (the store stays at v13; the gift is two fields in the
+  existing `wall.onboarding` setting), no compose change, no new or changed `.env` keys.
+- **New traffic:** none. `/api/onboarding` answers one more field (`gift`) and takes
+  `{ gift: "opened" }`.
+- **After deploy:** the boot log's crate line is unchanged. `/api/onboarding?profile=<her id>`
+  answers `gift: false`.
+- **Not part of the deploy, and only with the owner's go** (they change her data; take the
+  store backup first, as for any deploy):
+  - `docker compose exec platebunken pb profile <her id> --gift fresh-start yes` takes her
+    records down (withdrawn, not deleted) and deletes her `play`, `listen`, `manual_favourite`
+    and shelf rows and the settings `wall.found`, `wall.top10`, `ha.week`, `practice.rounds`.
+    His profile is not touched.
+  - `docker compose exec platebunken pb profile <her id> --gift arm <ISO time>` wraps the
+    present. Her wall asks only when the page loads, so a running kiosk shows nothing until it
+    is restarted after that time.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.58`, `docker compose up -d`. 0.9.58 ignores the two new
+  fields; a wrapped present simply does not show.
+
 ## v0.9.58
 
 Tagged 2026-12-18. The owner asked for it (2026-12-18). A games room on both kiosks (prototype):

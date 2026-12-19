@@ -438,10 +438,11 @@ export const played = (uri: string) => post("/api/played", { uri, track: 1 });
  * round is still to be shown, and whether the starter pack is on offer. null = unreachable:
  * then nothing is offered (a round shown twice is worse than one not shown today).
  */
-export interface Onboarding { shopSeen: boolean; starter: boolean }
+export interface Onboarding { shopSeen: boolean; starter: boolean; /** The wrapped present waits (gave.ts). */ gift?: boolean }
 export const onboarding = () => get<Onboarding | null>("/api/onboarding", null);
 export const shopSeen = () => post("/api/onboarding", { shop: "seen" });
 export const starterLater = () => post("/api/onboarding", { starter: "later" });
+export const giftOpened = () => post("/api/onboarding", { gift: "opened" });
 
 /** The starter pack: what it shows her and how many she picks. null = unreachable. */
 export interface Starter { offer: boolean; pick: number; items: SearchAlbum[] }
