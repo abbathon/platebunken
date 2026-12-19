@@ -94,6 +94,8 @@ function show(): void {
     </footer>
   </section>`);
   document.body.append(root);
+  size();
+  addEventListener("resize", size);
   root.addEventListener("click", (e) => {
     const t = e.target as HTMLElement;
     S.wake();
@@ -103,6 +105,11 @@ function show(): void {
   root.querySelector<HTMLElement>("[data-gv-open]")?.focus({ preventScroll: true });
   // Her own first records, if the starter pack has them, are what flies out of the box.
   void api.starter().then((p) => { if (p?.items.length) setCovers(p.items.map((a) => a.cover)); });
+}
+
+/** The box and its records are drawn for a 1707 × 960 screen and grow with a larger one. */
+function size(): void {
+  root?.style.setProperty("--gz", Math.max(0.7, Math.min(innerHeight / 960, innerWidth / 1707, 1.7)).toFixed(3));
 }
 
 function setCovers(list: (Cover | null)[]): void {
@@ -251,6 +258,7 @@ function next(): void {
 
 function finish(toShop: boolean): void {
   removeEventListener("resize", place);
+  removeEventListener("resize", size);
   const g = guide; guide = null;
   if (g) {
     if (rm()) g.remove();

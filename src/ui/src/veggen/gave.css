@@ -25,15 +25,15 @@
 /* ── the words ───────────────────────────────────────────────────── */
 .gv-top { position: relative; z-index: 3; display: grid; justify-items: center; gap: 10px; padding: 6vh 32px 0; text-align: center; }
 .gv-h {
-  margin: 0; font: 800 clamp(54px, 6.4vw, 104px)/1 Lexend, sans-serif; letter-spacing: -.035em; text-wrap: balance;
+  margin: 0; font: 800 clamp(54px, 6.4vw, 164px)/1 Lexend, sans-serif; letter-spacing: -.035em; text-wrap: balance;
   color: #ffe9f3; text-shadow: 0 0 3px #fff, 0 0 14px #ff4f9a, 0 0 34px rgb(255 79 154 / .7), 0 0 70px rgb(255 79 154 / .4);
 }
-.gv-sub { margin: 0; max-width: 28em; font: 400 clamp(20px, 1.6vw, 27px)/1.35 Lexend, sans-serif; color: #dccbd6; text-wrap: balance; }
+.gv-sub { margin: 0; max-width: 28em; font: 400 clamp(20px, 1.6vw, 40px)/1.35 Lexend, sans-serif; color: #dccbd6; text-wrap: balance; }
 .gv.is-open .gv-h, .gv.is-open .gv-sub { animation: gv-word .6s cubic-bezier(.2, 1.3, .4, 1) both; }
 @keyframes gv-word { from { opacity: 0; translate: 0 16px; scale: .96; } }
 
 /* ── the box ─────────────────────────────────────────────────────── */
-.gv-stage { position: relative; align-self: end; width: 340px; height: 320px; margin-bottom: 3vh; }
+.gv-stage { position: relative; align-self: end; width: 340px; height: 320px; margin-bottom: 3vh; zoom: var(--gz, 1); }
 .gv-glow {
   position: absolute; left: 50%; bottom: -70px; width: 900px; height: 300px; translate: -50% 0; pointer-events: none;
   background: radial-gradient(closest-side, rgb(255 182 72 / .38), rgb(255 79 154 / .14) 55%, transparent);
@@ -121,11 +121,11 @@
 }
 .gv-sleeve.has-art b { display: none; }
 .gv.is-opening .gv-sleeve { animation: gv-out 1.15s cubic-bezier(.2, 1.25, .35, 1) calc(.62s + var(--n) * .11s) forwards; }
-.gv-sleeve[data-i="0"] { --n: 0; --tx: -470px; --ty: -150px; --r: -16deg; }
-.gv-sleeve[data-i="1"] { --n: 1; --tx: -238px; --ty: -232px; --r: -8deg; }
-.gv-sleeve[data-i="2"] { --n: 2; --tx: 0px; --ty: -262px; --r: 0deg; z-index: 2; }
-.gv-sleeve[data-i="3"] { --n: 3; --tx: 238px; --ty: -232px; --r: 8deg; }
-.gv-sleeve[data-i="4"] { --n: 4; --tx: 470px; --ty: -150px; --r: 16deg; }
+.gv-sleeve[data-i="0"] { --n: 0; --tx: -470px; --ty: -130px; --r: -16deg; }
+.gv-sleeve[data-i="1"] { --n: 1; --tx: -238px; --ty: -206px; --r: -8deg; }
+.gv-sleeve[data-i="2"] { --n: 2; --tx: 0px; --ty: -232px; --r: 0deg; z-index: 2; }
+.gv-sleeve[data-i="3"] { --n: 3; --tx: 238px; --ty: -206px; --r: 8deg; }
+.gv-sleeve[data-i="4"] { --n: 4; --tx: 470px; --ty: -130px; --r: 16deg; }
 @keyframes gv-out {
   0% { opacity: 1; transform: translate(0, 0) scale(.5); }
   100% { opacity: 1; transform: translate(var(--tx), var(--ty)) rotate(var(--r)) scale(1); }
@@ -138,6 +138,7 @@
 
 /* ── what to press ───────────────────────────────────────────────── */
 .gv-foot { position: relative; z-index: 3; display: grid; justify-items: center; min-height: 15vh; padding: 0 32px 5vh; }
+.gv-prompt, .gv-go { zoom: var(--gz, 1); }
 .gv-prompt {
   margin: 0; display: inline-flex; align-items: center; gap: 12px; padding: 16px 30px; border-radius: 999px;
   font: 700 26px/1 Lexend, sans-serif; background: rgb(255 255 255 / .08); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14);
@@ -161,10 +162,7 @@
 /* ── the round of her wall: the shop's coach card (forste.css), over her wall ── */
 .gv-guide { position: fixed; z-index: 500; }
 
-@media (max-height: 820px) {
-  .gv-stage { scale: .8; transform-origin: 50% 100%; margin-bottom: 1vh; }
-  .gv-top { padding-top: 4vh; }
-}
+@media (max-height: 820px) { .gv-top { padding-top: 4vh; } }
 
 @media (prefers-reduced-motion: reduce) {
   .gv, .gv-snow i, .gv-box, .gv-tag, .gv-prompt, .gv-go { animation: none; }
