@@ -43,7 +43,7 @@ import { announce, noteLevel, type SpeechVoice } from "./speech.ts";
 import { homeFor } from "./home.ts";
 import { body, json } from "./http.ts";
 import {
-  FROM_STARTER, STARTER_PICK, dismissStarter, markShopSeen, markStarterDone, onboarding, starterOffered,
+  FROM_STARTER, STARTER_PICK, dismissStarter, giftWaiting, markGiftOpened, markShopSeen, markStarterDone, onboarding, starterOffered,
 } from "../store/onboarding.ts";
 import { starterItems } from "./starter.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
@@ -211,17 +211,19 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
    * Her first visit to Platebutikken (store/onboarding.ts): whether the shop's round is still
    * to be shown and whether the starter pack is on offer. From the store alone, never MA, so
    * the wall can ask on every load. `{ shop: "seen" }` marks the round shown (or skipped),
-   * `{ starter: "later" }` is "Ikke nå" on the pack.
+   * `{ starter: "later" }` is "Ikke nå" on the pack, `{ gift: "opened" }` is the present the
+   * parent wrapped (`pb profile <id> --gift arm`) opened by her, once.
    */
   if (route === "/api/onboarding") {
     if (method === "POST") {
       const p = await body(req);
       if (p.shop === "seen") markShopSeen(db, profile.id);
       else if (p.starter === "later") dismissStarter(db, profile.id);
-      else { json(res, 400, { ok: false, error: "shop: seen or starter: later" }); return true; }
+      else if (p.gift === "opened") markGiftOpened(db, profile.id);
+      else { json(res, 400, { ok: false, error: "shop: seen, starter: later or gift: opened" }); return true; }
     }
     const o = onboarding(db, profile.id);
-    json(res, 200, { ok: true, shopSeen: !!o.shopSeen, starter: starterOffered(o, crateAlphabetical(db, profile.id).length) });
+    json(res, 200, { ok: true, shopSeen: !!o.shopSeen, starter: starterOffered(o, crateAlphabetical(db, profile.id).length), gift: giftWaiting(o) });
     return true;
   }
 

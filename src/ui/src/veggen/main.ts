@@ -35,6 +35,7 @@ import { dayRange, degrees, favouriteSongs, historyDays, isHearted, shouldAutoRe
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, ghostAsTile, gridColumns, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, saverDay, wallArtists } from "./logic.ts";
+import { childName } from "./logic.ts";
 import { UNDO_MS, SAVER_MS, hangBack, stepIn, takeDown } from "./logic.ts";
 import { oneAtATime, ownRows, shelfOf } from "./logic.ts";
 import { chartShape, chartTiles, type ChartTile } from "./logic.ts";
@@ -59,6 +60,8 @@ import { closeSynge, initSynge, openSynge, refreshSynge, syngeKey, syngeLastSung
 import { VERDEN_ICON, closeVerden, focusVerden, initVerden, openVerden, pauseVerden, refreshWorld, takeHomeFromVerden, verdenKey, verdenOpen, verdenReady } from "./verden.ts";
 import { startChat, type ChatApi } from "./chat.ts";
 import "./forste.css";
+import "./gave.css";
+import { giftKey, giftUp, initGift } from "./gave.ts";
 import { firstKey, initFirst, openPack, packOpen, packTile, refreshFirst, shopOpened } from "./forste.ts";
 import { closeSpill, openSpill, spillClick, spillKey, spillOpen, spillStarsChanged, spillSubmit } from "./spill/ui.ts";
 
@@ -1660,6 +1663,8 @@ document.addEventListener("keydown", (e) => {
   // Y in the listening scene shows or hides the words there, and the scene stays.
   if (rest === "lytt" && (e.key === "y" || e.key === "Y") && !e.ctrlKey && !e.metaKey && !e.altKey
     && !sceneOn() && !spillOpen() && !state.open && !temaOpen && !sheet) { e.preventDefault(); toggleSceneLyrics(); return; }
+  // The kiosk as a present (gave.ts): the wrapped box, and the round of her wall after it.
+  if (giftUp()) { herInput(); giftKey(e); return; }
   const was = rest;
   // A sleeping wall: the first key only wakes it, unless the alarm is what woke it.
   if (!sceneOn() && wakeFromSleep()) { e.preventDefault(); herInput(); return; }
@@ -1921,7 +1926,7 @@ function checkRest(): void {
     // Synge holds the wall awake while she sings, as long after as a touch does.
     const inSynge = syngeOpen() && Date.now() - Math.max(lastInputAt, syngeLastSung()) < SAVER_MS;
     const inVerden = verdenOpen() && Date.now() - lastInputAt < SAVER_MS;
-    const busy = restBusy({ palette: state.open || shopOpen() || inVerden || inSynge || chat.isOpen(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
+    const busy = restBusy({ palette: state.open || shopOpen() || inVerden || inSynge || chat.isOpen() || giftUp(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
     setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
   }
   if (rest !== "awake") placeSaverClock(false);
@@ -3645,6 +3650,13 @@ void (async () => {
   // Her first visit to the shop, and the starter pack while her wall is nearly empty (forste.ts).
   void initFirst({ wall: wallAlbums, setInert(on) { home.inert = on; dock.inert = on; }, changed: () => renderWall() });
   setInterval(() => { if (!document.hidden && !shopOpen()) void refreshFirst(); }, 5 * 60_000);
+  // The kiosk as a present: a wrapped box over her wall, the first time it is switched on (gave.ts).
+  void initGift({
+    name: () => childName(p?.label),
+    setInert(on) { home.inert = on; dock.inert = on; },
+    done: () => { herInput(); focus(firstOnWall()); },
+    enterShop: () => goShop(() => backToShop()),
+  });
   void refreshHistory();
   setInterval(() => { if (!document.hidden) void refreshHistory(); }, 60_000);
   void refreshOwn();

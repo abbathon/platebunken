@@ -37,7 +37,7 @@ const { createAlbumLookup } = await import("./albumLookup.ts");
 const { createChartSource } = await import("./chart.ts");
 const { createPlaylistSource } = await import("./playlists.ts");
 const { foundOnWall } = await import("../store/found.ts");
-const { ONBOARDING_KEY, STARTER_KEY, STARTER_MAX, starterCommand, starterOffered } = await import("../store/onboarding.ts");
+const { ONBOARDING_KEY, STARTER_KEY, STARTER_MAX, giftCommand, giftWaiting, onboarding, starterCommand, starterOffered } = await import("../store/onboarding.ts");
 const { pickDefault } = await import("./starter.ts");
 const { config } = await import("./config.ts");
 
@@ -117,11 +117,11 @@ test("her brother's kiosk has no round and no starter pack: 403, and Music Assis
 
 test("the round: offered until seen, once per profile, kept in the store; nonsense is a 400", async (t) => {
   const { db, call, calls } = await serve(t);
-  assert.deepEqual((await call("/api/onboarding", { profile: SIS })).json, { ok: true, shopSeen: false, starter: true });
+  assert.deepEqual((await call("/api/onboarding", { profile: SIS })).json, { ok: true, shopSeen: false, starter: true, gift: false });
   assert.equal(calls.length, 0, "the store alone answers");
   assert.equal((await call("/api/onboarding", { profile: SIS, body: { shop: "maybe" } })).status, 400);
   const seen = await call("/api/onboarding", { profile: SIS, body: { shop: "seen" } });
-  assert.deepEqual(seen.json, { ok: true, shopSeen: true, starter: true });
+  assert.deepEqual(seen.json, { ok: true, shopSeen: true, starter: true, gift: false });
   const kept = profileSettings(db, SIS)[ONBOARDING_KEY] as { shopSeen: string };
   assert.ok(Date.parse(kept.shopSeen) > 0);
   // Seen twice keeps the first time.
@@ -130,7 +130,7 @@ test("the round: offered until seen, once per profile, kept in the store; nonsen
 });
 
 test("when the pack is offered: first visit, or fewer than five records; never after it is taken or put away twice", () => {
-  const fresh = { shopSeen: null, starter: null, dismissed: 0 } as const;
+  const fresh = { shopSeen: null, starter: null, dismissed: 0, gift: null, giftOpened: null } as const;
   const seen = { ...fresh, shopSeen: "2026-12-01T10:00:00Z" };
   assert.equal(starterOffered(fresh, 0), true);
   assert.equal(starterOffered(fresh, 12), true, "the first visit offers it whatever she owns");
@@ -226,4 +226,76 @@ test("pb profile --starter: list, add, remove, clear; album uris only, at most 1
   assert.deepEqual(profileSettings(db, SIS)[STARTER_KEY], []);
   assert.equal(starterCommand(db, getProfile(db, KID), KID, ["add", "qobuz://album/1"]).ok, false, "his crate has one door");
   assert.equal(starterCommand(db, null, KID, ["list"]).ok, false);
+});
+
+test("the gift: wrapped by the parent from a moment, on her wall until she opens it, once; never for his profile", async (t) => {
+  const { db, call } = await serve(t);
+  const { getProfile } = await import("../store/profiles.ts");
+  const sis = getProfile(db, SIS);
+  const now = new Date("2026-12-01T10:00:00Z");
+  const run = (...a: string[]) => giftCommand(db, sis, KID, a, now);
+  assert.match(run().message, /gift: none/);
+  assert.equal((await call("/api/onboarding", { profile: SIS })).json.gift, false);
+  // Opening a present that is not there changes nothing.
+  assert.equal((await call("/api/onboarding", { profile: SIS, body: { gift: "opened" } })).json.gift, false);
+  assert.equal(onboarding(db, SIS).giftOpened, null);
+
+  assert.equal(run("arm", "soon").ok, false);
+  assert.match(run("arm", "2099-12-24T00:00:00+01:00").message, /wrapped, shows from 2099-12-23T23:00/);
+  assert.equal((await call("/api/onboarding", { profile: SIS })).json.gift, false, "not before its moment");
+  assert.equal(giftWaiting(onboarding(db, SIS), new Date("2099-12-24T08:00:00Z")), true);
+  await call("/api/onboarding", { profile: SIS, body: { gift: "opened" } });
+  assert.ok(onboarding(db, SIS).gift, "a present still wrapped cannot be opened early");
+
+  assert.match(run("arm").message, /waiting on her wall/);
+  assert.equal((await call("/api/onboarding", { profile: SIS })).json.gift, true);
+  // The shop's round and the pack do not open it.
+  await call("/api/onboarding", { profile: SIS, body: { shop: "seen" } });
+  assert.equal((await call("/api/onboarding", { profile: SIS })).json.gift, true);
+  assert.equal((await call("/api/onboarding", { profile: SIS, body: { gift: "opened" } })).json.gift, false);
+  assert.ok(onboarding(db, SIS).giftOpened);
+  assert.match(run().message, /gift: opened/);
+
+  run("arm");
+  assert.match(run("off").message, /gift: (none|opened)/);
+  assert.equal((await call("/api/onboarding", { profile: SIS })).json.gift, false);
+  assert.equal(giftCommand(db, getProfile(db, KID), KID, ["arm"]).ok, false, "his crate is not a present");
+  assert.equal(giftCommand(db, null, KID, ["status"]).ok, false);
+  assert.equal(run("wrap").ok, false);
+});
+
+test("a fresh start: her records come down and can be taken home again, plays and hearts are forgotten, the round and the pack are new, the parent's setup stays", async (t) => {
+  const { db, call, hang } = await serve(t);
+  const { getProfile, setProfileSettings } = await import("../store/profiles.ts");
+  const sis = getProfile(db, SIS);
+  for (const a of [CHART[0], CHART[5]]) hang(a);
+  const uri = CHART[0].uri;
+  db.prepare(`INSERT INTO play (profile_id, uri, played_at) VALUES (?, ?, ?)`).run(SIS, uri, "2026-12-01T10:00:00Z");
+  db.prepare(`INSERT INTO manual_favourite (profile_id, album_uri, track_n, set_at) VALUES (?, ?, 1, ?)`).run(SIS, uri, "2026-12-01T10:00:00Z");
+  setProfileSettings(db, SIS, { "wall.top10": [uri], "wall.found": { [uri]: { at: "2026-12-01T10:00:00Z", from: "Topplista" } }, "wall.playlists": ["qobuz://playlist/9"], [STARTER_KEY]: [uri] });
+  await call("/api/onboarding", { profile: SIS, body: { shop: "seen" } });
+  await call("/api/onboarding", { profile: SIS, body: { starter: "later" } });
+  await call("/api/onboarding", { profile: SIS, body: { starter: "later" } });
+  giftCommand(db, sis, KID, ["arm", "2099-12-24T00:00:00Z"]);
+  const hisBefore = crateStore.crateAlphabetical(db, KID).length;
+
+  assert.equal(giftCommand(db, sis, KID, ["fresh-start"]).ok, false, "it wants the word");
+  assert.equal(crateStore.crateAlphabetical(db, SIS).length, 2);
+  const out = giftCommand(db, sis, KID, ["fresh-start", "yes"]);
+  assert.match(out.message, /2 records taken down, 1 plays/);
+
+  assert.equal(crateStore.crateAlphabetical(db, SIS).length, 0);
+  assert.equal((db.prepare(`SELECT count(*) AS n FROM play WHERE profile_id = ?`).get(SIS) as { n: number }).n, 0);
+  assert.equal((db.prepare(`SELECT count(*) AS n FROM manual_favourite WHERE profile_id = ?`).get(SIS) as { n: number }).n, 0);
+  const kept = profileSettings(db, SIS);
+  assert.equal(kept["wall.top10"], undefined);
+  assert.equal(kept["wall.found"], undefined);
+  assert.deepEqual(kept["wall.playlists"], ["qobuz://playlist/9"]);
+  assert.deepEqual(kept[STARTER_KEY], [uri]);
+  assert.deepEqual((await call("/api/onboarding", { profile: SIS })).json, { ok: true, shopSeen: false, starter: true, gift: false });
+  assert.ok(onboarding(db, SIS).gift, "the present stays wrapped");
+  assert.equal(crateStore.crateAlphabetical(db, KID).length, hisBefore);
+  // A record taken down returns to its own slot when she takes it home again.
+  assert.equal(pin(db, SIS, uri).ok, true);
+  assert.equal(crateStore.crateAlphabetical(db, SIS).length, 1);
 });

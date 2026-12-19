@@ -191,9 +191,15 @@ export function sectionJump(sections: readonly string[], current: string | null,
  * is plainly a placeholder ("child B", "profile_2") is not a name, and the wall stays "Veggen min".
  * Norwegian genitive: an s, or an apostrophe after a name that already ends in s, x or z.
  */
-export function wallTitle(label: string | null | undefined): string {
+/** Her name from the profile's label, or null when the label is a placeholder, not a name. */
+export function childName(label: string | null | undefined): string | null {
   const n = (label ?? "").trim();
-  if (!n || /[_\d]/.test(n) || /^(child|profile|barn|profil)\b/i.test(n)) return "Veggen min";
+  return !n || /[_\d]/.test(n) || /^(child|profile|barn|profil)\b/i.test(n) ? null : n;
+}
+
+export function wallTitle(label: string | null | undefined): string {
+  const n = childName(label);
+  if (!n) return "Veggen min";
   return /[sxz]$/i.test(n) ? `${n}' vegg` : `${n}s vegg`;
 }
 
