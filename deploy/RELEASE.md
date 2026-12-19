@@ -6,6 +6,23 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.61
+
+Tagged 2026-12-19. The owner asked for it (2026-12-19). His kiosk as a present: wrapped in
+/admin, shown when the JP-1 is plugged in, and opening it switches on the studio and his videos.
+**Nothing shows** until a parent wraps it.
+
+- **Routine: yes.** No schema migration (the store stays at v13; the present is one row,
+  `kiosk.gift`, in the default profile's existing `setting` table), no compose change, no new or
+  changed `.env` keys.
+- **New traffic:** none. New routes `/api/gift` (his kiosk; 404 for any other profile) and
+  `/api/gift/admin` (parent login). `{ shown: true }` queues the existing `wake` kiosk command.
+- **After deploy:** the boot log's crate line is unchanged. `/api/gift` answers
+  `{"ok":true,"gift":false,"items":[]}`. Kiosk-1 needs one page reload (/admin "Last siden på
+  nytt") to load the new page; her gift state is not touched.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.60`, `docker compose up -d`. 0.9.60 ignores `kiosk.gift`; a
+  wrapped present simply does not show, and what it switched off stays off until turned on in /admin.
+
 ## v0.9.60
 
 Tagged 2026-12-19. The owner asked for it (2026-12-19). Page only: the present (0.9.59) grows

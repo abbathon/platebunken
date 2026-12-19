@@ -1,0 +1,39 @@
+/* His present (gave.ts): her box (veggen/gave.css) on his screen, with his face, toys in place of
+   records, and four pads under it that pulse until he hits the real ones. */
+
+/* His page styles every button (style.css); the box is one, and must be only a box. */
+.gv--his .gv-box { background: none; border: 0; padding: 0; margin: 0; box-shadow: none; border-radius: 0; min-width: 0; min-height: 0; }
+.gv--his .gv-h { font-family: Archivo, system-ui, sans-serif; }
+.gv--his .gv-top { padding-top: 8vh; }
+
+/* The toys: drawn, not sleeves. */
+.gv--his .gv-toy { background: none; box-shadow: none; border-radius: 0; filter: drop-shadow(0 26px 30px rgb(0 0 0 / .7)); }
+.gv--his .gv-toy svg { display: block; width: 100%; height: 100%; }
+.gv--his .gv-toy[data-i="2"] { width: 220px; height: 220px; left: -110px; }
+
+/* ── under the box: hit the pads ───────────────────────────────────── */
+.gv-hit { zoom: var(--gz, 1); display: grid; justify-items: center; gap: 18px; }
+.gv-hit__pads { display: grid; grid-template-columns: repeat(4, 64px); gap: 12px; }
+.gv-hit__pads i {
+  height: 64px; border-radius: 12px; background: #ff5ea4;
+  box-shadow: inset 0 -5px 0 rgb(0 0 0 / .25), 0 0 0 0 rgb(255 94 164 / .6);
+  animation: gv-padbeat 1.6s ease-in-out calc(var(--k) * .2s) infinite;
+}
+.gv-hit__pads i:nth-child(2) { background: #ffd23a; }
+.gv-hit__pads i:nth-child(3) { background: #7be0ff; }
+.gv-hit__pads i:nth-child(4) { background: #9dff8a; }
+@keyframes gv-padbeat {
+  0%, 60%, 100% { transform: none; filter: none; }
+  20% { transform: translateY(5px) scale(.94); filter: brightness(1.35); box-shadow: inset 0 -2px 0 rgb(0 0 0 / .25), 0 0 26px 6px rgb(255 255 255 / .35); }
+}
+.gv-hit__dots { display: flex; gap: 14px; }
+.gv-hit__dots b { width: 22px; height: 22px; border-radius: 50%; background: rgb(255 255 255 / .16); transition: background .15s, transform .15s; }
+.gv-hit__dots b.on { background: #ffd23a; transform: scale(1.25); box-shadow: 0 0 14px #ffb648; }
+
+.gv--his.is-opening .gv-hit__dots { opacity: 0; transition: opacity .3s; }
+/* Open: the pads stay, beating, and say what comes next. */
+.gv--his.is-open .gv-hit__pads i { animation-duration: 1s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .gv-hit__pads i { animation: none; }
+}

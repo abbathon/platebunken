@@ -46,6 +46,7 @@ import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setM
 import { SKIPPED } from "./latestWins.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
 import { block, blockList, blocks, unblock } from "../store/blocks.ts";
+import { kioskGift, openGift, unwrapGift, wrapGift } from "./kioskGift.ts";
 import { PARENT_SETTINGS, STUDIO_MIC_GAMES, load, load as loadSettings, save, wireSettings } from "./settings.ts";
 import { createGameHold, createRecordGuard, studioActivity, type Pending } from "./studio.ts";
 import { createStudioMonitor } from "./studioMonitor.ts";
@@ -129,10 +130,10 @@ function maFailed(res: ServerResponse, route: string, e: unknown): void {
  * profile at all.
  */
 function surfaceOf(route: string): Surface | null {
-  if (route === "/api/studio/admin" || route.startsWith("/api/studio/admin/")) return "parent";
+  if (route === "/api/studio/admin" || route.startsWith("/api/studio/admin/") || route === "/api/gift/admin") return "parent";
   if (route.startsWith("/api/studio/")) return "child";
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
-    || route === "/api/settings" || route === "/api/profile" || route === "/api/pin"
+    || route === "/api/settings" || route === "/api/gift" || route === "/api/profile" || route === "/api/pin"
     || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill")
     || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isVideoChildRoute(route) || isGamesChildRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
@@ -1238,6 +1239,46 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         // Return the whole settled state, not an echo of the patch: the store validates on the
         // way out, so this is what the page will actually get next time it asks.
         return json(res, 200, wireSettings(db, profileId));
+      }
+
+      /* ── his present (kioskGift.ts) ───────────────────────────────────────
+       * His kiosk's alone, like the studio: 404 for any other profile (her kiosk has its own,
+       * /api/onboarding). GET asks whether a present is waiting; POST { opened: true } is him
+       * opening it, which switches on what was inside and answers with the settings it left.
+       * /api/gift/admin is the parent's (surfaceOf, needsLogin): GET what is wrapped, POST
+       * { wrap: ["studio", "videos"] } to wrap, { wrap: false } to take it away unopened.
+       */
+      if (route === "/api/gift" || route === "/api/gift/admin") {
+        if (!isDefault) return json(res, 404, { ok: false, error: "no present for this profile" });
+        if (route === "/api/gift/admin") {
+          if (method === "POST") {
+            const p = await body(req);
+            if (p.wrap === false) unwrapGift(db);
+            else {
+              const out = wrapGift(db, p.wrap);
+              if (!out.ok) return json(res, 400, out);
+              recordGuard.reset();
+            }
+          } else if (method !== "GET") return json(res, 405, { ok: false });
+          return json(res, 200, { ok: true, ...kioskGift(db) });
+        }
+        if (method === "POST") {
+          const p = await body(req);
+          // The pad was plugged in and the present is up: light his screen if it had gone dark
+          // (the kiosk's `wake`, taken within a minute), never over a command the parent queued.
+          if (p.shown === true) {
+            const k = kioskGift(db).wrapped ? machinesNow().find((m) => m.kiosk && (m.profile ?? config.profile.id) === profileId)?.kiosk : undefined;
+            if (k && commandState(k)?.state !== "waiting") queueCommand(k, "wake");
+            return json(res, 200, { ok: true, woke: !!k });
+          }
+          if (p.opened !== true) return json(res, 400, { ok: false, error: "opened: true or shown: true" });
+          const out = openGift(db);
+          if (out.opened) recordGuard.reset();
+          return json(res, 200, { ok: true, opened: out.opened, settings: wireSettings(db, profileId) });
+        }
+        if (method !== "GET") return json(res, 405, { ok: false });
+        const g = kioskGift(db);
+        return json(res, 200, { ok: true, gift: !!g.wrapped, items: g.items });
       }
 
       /* ── the studio ──────────────────────────────────────────────────────

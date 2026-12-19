@@ -26,7 +26,8 @@ import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
 import { PAD_ICON, arcade, cameBack, consoleArt, padKeys, playHref, watchArcade, type ArcadeGame } from "./games/room.ts";
-import { JUMP_SEC, createPlayer, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
+import { JUMP_SEC, createPlayer, refreshVideos, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
+import { giftKey, initGift } from "./gave.ts";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
 const ICON = {
@@ -2211,6 +2212,8 @@ addEventListener("keydown", (e) => {
   }
 }, { capture: true });
 addEventListener("contextmenu", (e) => e.preventDefault());
+// His present (gave.ts), while it is on his screen: every key is its, before the alarm's or the crate's.
+addEventListener("keydown", (e) => { giftKey(e); }, { capture: true });
 
 /**
  * His alarm, on his own screen: while it rings, any press stops it.
@@ -2399,6 +2402,18 @@ function draw() {
 }
 render();
 booted = true;
+// His present (gave.ts, server kioskGift.ts): wrapped in /admin, shown when the JP-1 is plugged
+// in, and opening it is what switches on the studio and his videos.
+initGift({
+  setInert: (on) => { app.inert = on; },
+  studioOn: () => state.settings.studioEnabled === true,
+  opened: (settings) => {
+    if (settings) adoptSettings(settings);
+    if (state.view.name !== "admin") render();
+    void refreshVideos().then(() => { if (state.view.name !== "admin") render(); });
+  },
+  done: () => {},
+});
 // His music videos: asked now and every minute, so the parent's switch needs no reload.
 watchVideos(() => { if (state.view.name !== "admin") render(); });
 // The games room (games/room.ts, PROTOTYPE): asked now and every minute. Back from a game
