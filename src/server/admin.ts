@@ -879,6 +879,19 @@ const ADMIN_HTML = `<!doctype html>
       <label for="kset-theme">Tema</label>
       <select id="kset-theme"></select>
       <p class="hint" id="kset-theme-hint"></p>
+      <div id="kset-gift" hidden>
+        <div class="field-label" style="margin-top: 12px">Julegave på kiosken</div>
+        <p class="hint" id="kset-gift-fact"></p>
+        <div id="kset-gift-pick">
+          <label class="check"><input type="checkbox" id="kset-gift-studio" checked> Studio, med spillene som er krysset av under</label>
+          <label class="check"><input type="checkbox" id="kset-gift-videos" checked> Videoer</label>
+        </div>
+        <div class="note-row">
+          <button class="btn yes" type="button" id="kset-gift-wrap">Pakk inn</button>
+          <button class="btn" type="button" id="kset-gift-off" hidden>Ta bort gaven</button>
+        </div>
+        <p class="plan-status" id="kset-gift-status" role="status"></p>
+      </div>
       <div id="kset-studio" hidden>
         <label class="check"><input type="checkbox" id="kset-studio-on"> Studio på kiosken (tangenter og pads)</label>
         <div class="field-label" id="kset-mode-h" style="margin-top: 8px">Platen mens han spiller</div>
@@ -2658,6 +2671,7 @@ const ADMIN_HTML = `<!doctype html>
       if (seq !== ksetSeq) return;
       ksetNow = s;
       paintKset();
+      loadGift(s);
       kset.box.hidden = false;
       // After the settings, so a list MA cannot give still names the speaker that is chosen.
       return getJSON(ksetPath("/api/speaker/players")).then(function (out) {
@@ -2731,6 +2745,58 @@ const ADMIN_HTML = `<!doctype html>
     v.appendChild(el("b", null, s.volumeCeiling));
     v.appendChild(document.createTextNode(" av 100. Det er en sikkerhetsgrense satt på serveren, og den endres ikke herfra."));
   }
+  /* His present (kioskGift.ts): what is ticked is switched off when it is wrapped, and on when
+   * he opens it. His kiosk asks every half minute and shows the present the moment the pad is
+   * plugged in, so wrapping needs no reload. His kiosk only (the studio's profile). */
+  var giftSeq = 0;
+  function giftDate(iso) {
+    var d = new Date(iso);
+    return d.toLocaleDateString("nb-NO", { day: "numeric", month: "long" }) + " kl. " + d.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" });
+  }
+  function paintGift(g) {
+    var fact = $("kset-gift-fact"), what = [];
+    if (g.items.indexOf("studio") >= 0) what.push("studioet med spillene");
+    if (g.items.indexOf("videos") >= 0) what.push("videoene");
+    $("kset-gift-off").hidden = !g.wrapped;
+    $("kset-gift-pick").hidden = !!g.wrapped;
+    $("kset-gift-wrap").hidden = !!g.wrapped;
+    if (g.wrapped) {
+      fact.textContent = "Pakket inn " + giftDate(g.wrapped) + ": " + what.join(" og ") + " er av til han åpner gaven. "
+        + "Når pad-kontrolleren kobles til kiosken, kommer gaven på skjermen. Han åpner den ved å slå på padene (eller trykke på skjermen), og da slås alt i den på.";
+    } else {
+      fact.textContent = (g.opened ? "Forrige gave ble åpnet " + giftDate(g.opened) + ". " : "")
+        + "Pakk inn det nye på kiosken: det som er krysset av, slås av nå og blir borte for ham. Gaven kommer på skjermen når pad-kontrolleren kobles til, og han åpner den selv. Kiosken brukes som vanlig så lenge.";
+    }
+  }
+  function loadGift(s) {
+    var box = $("kset-gift"), seq = ++giftSeq;
+    box.hidden = !s.studioAvailable;
+    if (box.hidden) return;
+    getJSON("/api/gift/admin").then(function (g) {
+      if (seq !== giftSeq) return;
+      if (!g || g.ok === false) { box.hidden = true; return; }
+      paintGift(g);
+    }).catch(function () { if (seq === giftSeq) box.hidden = true; });
+  }
+  $("kset-gift-wrap").addEventListener("click", function () {
+    var wrap = [];
+    if ($("kset-gift-studio").checked) wrap.push("studio");
+    if ($("kset-gift-videos").checked) wrap.push("videos");
+    var st = $("kset-gift-status");
+    if (!wrap.length) { st.textContent = "Kryss av minst én ting som skal i gaven."; return; }
+    st.textContent = "Pakker inn …";
+    post("/api/gift/admin", { wrap: wrap }).then(function () {
+      st.textContent = "Pakket inn. Hold pad-kontrolleren frakoblet til han skal få den.";
+      loadKset();
+    }, function (e) { st.textContent = sayError("Ikke pakket inn. ", e.message); });
+  });
+  $("kset-gift-off").addEventListener("click", function () {
+    var st = $("kset-gift-status");
+    post("/api/gift/admin", { wrap: false }).then(function () {
+      st.textContent = "Gaven er tatt bort. Ingenting ble slått på; slå på studio og videoer selv om du vil.";
+      loadKset();
+    }, function (e) { st.textContent = sayError("", e.message); });
+  });
   // The studio games (studio/games/games.ts): the parent's switches, one per game, all off by default.
   var GAMES = [
     ["remiks", "Remiks", "Plata hans blir hakket i 16 biter, én figur over hver pad. Figurene roper en rytme, han svarer, og for hver gang blir låta større. (Pads eller keyboard)"],

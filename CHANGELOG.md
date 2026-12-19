@@ -5,6 +5,21 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.61] — 2026-12-19
+
+His kiosk gets a present too, and the pad unwraps it. Nothing changes on his kiosk until a
+parent wraps it in /admin.
+
+### Added
+- **The present on his kiosk.** /admin → Oppsett → "Julegave på kiosken": tick the studio (with
+  the games ticked under it) and his videos, and press "Pakk inn". They switch off at once and stay
+  hidden; his kiosk works as before. The moment the JP-1 pad is plugged into his kiosk, a wrapped
+  box is on his screen, over whatever he was doing (a record keeps playing). No words to read:
+  every pad hit makes the box jump and lights one of five dots, and the fifth bursts it open
+  (a tap or any key opens it too). The pads, a TV and a star fly out, everything that was inside
+  is switched on, and "Slå på padene!": his next hit closes the present and he is in the studio,
+  already playing. A dark screen is woken within a minute. "Ta bort gaven" takes it away unopened.
+
 ## [0.9.60] — 2026-12-19
 
 ### Changed
