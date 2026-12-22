@@ -379,7 +379,7 @@ test("a school plan is taken only for a profile with a wall, and something that 
 test("her wall reads her plan; his crate gets none", async (t) => {
   const { db, call } = await serve(t);
   assert.equal((await call("/api/ukeplan", { profile: SIS })).json, null);
-  saveUkeplan(db, SIS, { weeks: [49], days: [{ date: "2026-11-30", week: 49, ends: "13:00", lessons: [] }], homework: [], reading: [], topics: [], goals: [], messages: [] });
+  saveUkeplan(db, SIS, { weeks: [49], days: [{ date: "2026-11-30", week: 49, ends: "13:00", lessons: [] }], homework: [], reading: [], topics: [], goals: [], messages: [] }, new Date("2026-11-30T12:00:00"));
   assert.deepEqual((await call("/api/ukeplan", { profile: SIS })).json.weeks, [49]);
   assert.equal((await call("/api/ukeplan")).json, null);
 });

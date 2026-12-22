@@ -19,6 +19,8 @@
  * Plus a TV mark on a record in his crate that has a video: pressing the mark plays it.
  */
 
+import { drop } from "./drop.ts";
+
 export type VideoRecord = { uri: string; artist: string; title: string; cover: { sm: string; lg: string } | null };
 export type Video = {
   id: string;
@@ -45,6 +47,7 @@ export async function refreshVideos(): Promise<boolean> {
   let on = false, open = false, list: Video[] = [];
   try {
     const r = await fetch("/api/videos", { cache: "no-store" });
+    if (!r.ok) drop(r);
     if (r.status === 404) on = false;
     else if (!r.ok) return false;                     // a hiccup: keep what we had
     else {
@@ -77,7 +80,7 @@ export function markWatched(id: string): void {
   if (v) { v.plays++; v.isNew = false; }
   void fetch("/api/videos/watched", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }),
-  }).catch(() => {});
+  }).then(drop, () => {});
 }
 
 /* ── the tile ────────────────────────────────────────────────────────── */

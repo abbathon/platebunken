@@ -8,6 +8,8 @@
  * cross-origin isolated page (gamesRoutes.ts). Its way back returns to this page's own URL with
  * `#spill`, and the page opens the room again (`cameBack`).
  */
+import { drop } from "../drop.ts";
+
 export type ArcadeGame = { id: number; name: string; platform: string; platformName: string; cover: string | null };
 
 export const arcade = { on: false, list: [] as ArcadeGame[] };
@@ -18,6 +20,7 @@ export async function refreshArcade(): Promise<boolean> {
   let on = false, list: ArcadeGame[] = [];
   try {
     const r = await fetch("/api/games", { cache: "no-store" });
+    if (!r.ok) drop(r);
     if (r.status === 404) on = false;
     else if (!r.ok) return false;                       // RomM hiccup: keep what we had
     else { on = true; list = ((await r.json()) as { games: ArcadeGame[] }).games ?? []; }

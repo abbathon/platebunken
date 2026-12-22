@@ -17,6 +17,7 @@ import { ActivityReporter } from "./activity.ts";
 import { PAD_MAP, roleOf, withKnobModes, type Bank, type MidiDevice, type StudioEvent } from "./midi.ts";
 import { gameClaim, inputLister, micConstraints, pickMic, type InputDevice } from "./mic.ts";
 import { createMonitorClient, type MonitorClient, type MonitorFacts } from "./monitor.ts";
+import { drop } from "../drop.ts";
 import { setExtraSource } from "../visualiser.ts";
 import { loadSamples } from "./samples.ts";
 import { cycleKit } from "./voices.ts";
@@ -233,7 +234,7 @@ const sendActivity = (body: { playing?: boolean; game?: string; run?: string }):
     body: JSON.stringify(body),
     // So the last "idle" still goes out when the page is being torn down.
     keepalive: true,
-  }).catch(() => {});
+  }).then(drop, () => {});
 };
 
 /**
@@ -324,7 +325,7 @@ export function setGameSwitches(enabled: readonly string[]): void {
 
 const post = (url: string, payload: unknown) => void fetch(url, {
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
-}).catch(() => {});
+}).then(drop, () => {});
 
 /** The studio's microphone while it is plugged in (mic.ts `pickMic`), and every input's name. */
 let micDevice: InputDevice | null = null;
@@ -535,7 +536,8 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     monitor = createMonitorClient({
       post: async (body) => {
         const r = await fetch("/api/studio/monitor", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-        return r.ok ? (await r.json()) as { monitor?: boolean } : null;
+        if (!r.ok) { drop(r); return null; }
+        return (await r.json()) as { monitor?: boolean };
       },
       facts: monitorFacts,
     });

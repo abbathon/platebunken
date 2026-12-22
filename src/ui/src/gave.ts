@@ -18,6 +18,7 @@
 // `?vis=gave` shows it without the server and without a pad; opening it changes nothing.
 import "./veggen/gave.css";
 import "./gave.css";
+import { drop } from "./drop.ts";
 import * as S from "./veggen/butikkSound.ts";
 import { studioConnection, type StudioConnection } from "./studio/connection.ts";
 import { onStudioEvent } from "./studio/index.ts";
@@ -84,7 +85,7 @@ async function ask(): Promise<void> {
   if (preview) return;
   try {
     const r = await fetch("/api/gift", { cache: "no-store" });
-    if (!r.ok) { waiting = false; return; }
+    if (!r.ok) { drop(r); waiting = false; return; }
     const d = await r.json() as { gift?: boolean; items?: Item[] };
     waiting = d.gift === true;
     items = Array.isArray(d.items) ? d.items : [];
@@ -162,7 +163,7 @@ function show(): void {
   });
   root.querySelector<HTMLElement>("[data-gv-open]")?.focus({ preventScroll: true });
   // The screen may have gone dark while nobody used it: the server wakes it (a minute at most).
-  if (!preview) void fetch("/api/gift", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ shown: true }) }).catch(() => {});
+  if (!preview) void fetch("/api/gift", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ shown: true }) }).then(drop, () => {});
 }
 
 /** Drawn for a 1707 × 960 screen, as hers, and grows or shrinks with his. */
@@ -198,6 +199,7 @@ async function tellOpened(): Promise<Record<string, unknown> | null> {
     try {
       const r = await fetch("/api/gift", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ opened: true }) });
       if (r.ok) return ((await r.json()) as { settings?: Record<string, unknown> }).settings ?? null;
+      drop(r);
     } catch { /* try again */ }
     await new Promise((r) => setTimeout(r, 3000));
   }

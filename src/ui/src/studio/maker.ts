@@ -15,6 +15,7 @@
  * The clock is Tone.js's Transport (research/13), on the engine's own AudioContext, loaded only
  * when the studio is on, so the record player without the studio never downloads it.
  */
+import { drop } from "../drop.ts";
 import { fetchTape } from "./tape.ts";
 import type { StudioEngine } from "./engine.ts";
 import type { Bank, StudioEvent } from "./midi.ts";
@@ -329,7 +330,9 @@ export async function createMaker(engine: StudioEngine, deps: MakerDeps = {}): P
     for (let tries = 0; tries < 2; tries++) {
       try {
         // Only the server being away is worth a second go; a refusal would be refused again.
-        if ((await send()).status < 500) break;
+        const r = await send();
+        drop(r);
+        if (r.status < 500) break;
       } catch { /* away: once more, then the take is lost, and nothing on screen blames him */ }
       if (tries === 0) await new Promise((r) => setTimeout(r, 2000));
     }

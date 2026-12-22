@@ -5,6 +5,16 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.62] — 2026-12-22
+
+### Fixed
+- **The page no longer dies after some hours.** Once a minute it asks for the things that are
+  switched off (his videos, the games room), and each unread answer kept a file open in the
+  browser until it hit its limit: about every 8 hours on his kiosk, and an expected 16 on hers.
+- **Playing in the studio had the same fault, faster.** The page reports that he is playing up to
+  twice a second and never read the answers, so roughly ten minutes of steady playing could have
+  been enough. Both now let go of every answer they do not read.
+
 ## [0.9.61] — 2026-12-19
 
 His kiosk gets a present too, and the pad unwraps it. Nothing changes on his kiosk until a

@@ -11,6 +11,8 @@
  * voice take at most ~576 KB (40 bpm), under the server's SONG_MAX_BYTES (1.6 MB).
  */
 
+import { drop } from "../drop.ts";
+
 export const KEEP_RATE = 24_000;
 
 /**
@@ -102,7 +104,7 @@ export function stateSaver(key: StateKey, delayMs: number): { save(value: object
     if (!pending) return;
     const body = JSON.stringify(pending);
     pending = null;
-    void fetch(`/api/studio/state?key=${key}`, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {});
+    void fetch(`/api/studio/state?key=${key}`, { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).then(drop, () => {});
   };
   return {
     save(value) {

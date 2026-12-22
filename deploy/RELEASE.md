@@ -6,6 +6,19 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.62
+
+Tagged 2026-12-22. The owner asked for it (2026-12-22). Page only: answers the page does not read
+are cancelled, so Chromium no longer runs out of open files (the 8-hour page freezes).
+
+- **Routine: yes.** No schema migration (the store stays at v13), no compose change, no new or
+  changed `.env` keys. No server code changed.
+- **New traffic:** none.
+- **After deploy:** the boot log's crate line is unchanged. Kiosk-1 needs one page reload (/admin
+  "Last siden på nytt"); after it the renderer's count of open files stays flat. A kiosk that is
+  switched off gets the new page when it starts. Neither present's state is touched.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.61`, `docker compose up -d`.
+
 ## v0.9.61
 
 Tagged 2026-12-19. The owner asked for it (2026-12-19). His kiosk as a present: wrapped in
