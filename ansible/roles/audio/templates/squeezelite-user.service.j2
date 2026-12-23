@@ -19,9 +19,14 @@ StartLimitIntervalSec=0
 # -V only if squeezelite_pipewire_mixer is set. Without it squeezelite applies Music
 #    Assistant's volume to its own stream in software, so the instruments are not turned down
 #    with the record (defaults/main.yml).
+# -m, if squeezelite_mac is set: a fixed player id, so a boot that beats the Wi-Fi does not
+#    register as 00:00:00:00:00:00 (defaults/main.yml).
 ExecStart=/usr/bin/squeezelite \
   -n {{ squeezelite_player_name }} \
   -s {{ ma_host }} \
+{% if squeezelite_mac %}
+  -m {{ squeezelite_mac }} \
+{% endif %}
   -o {{ squeezelite_pipewire_device }} \
 {% if squeezelite_pipewire_mixer %}
   -V {{ squeezelite_pipewire_mixer }} \

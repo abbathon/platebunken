@@ -36,3 +36,11 @@ squeezelite_pipewire_mixer: ""
 # helper is the one reader of the pads and the keyboard (tasks/pipewire.yml). It follows
 # kiosk_studio, which must therefore be set in group_vars or host_vars, like audio_stack.
 audio_studio_midi: "{{ kiosk_studio | default(false) | bool }}"
+
+# squeezelite's player id in Music Assistant (-m). Left out, squeezelite reads it from the first
+# network card that is up, and at boot it can start before the Wi-Fi: it then registers as
+# 00:00:00:00:00:00, Music Assistant sees a different player, and nothing plays until it is
+# restarted (seen 2026-12-22). Set it in host_vars to the id the profile's speaker has in /admin,
+# which is normally the Wi-Fi card's MAC address. Two kiosks must never share one.
+# Empty changes nothing.
+squeezelite_mac: ""

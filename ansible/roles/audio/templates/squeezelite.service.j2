@@ -18,9 +18,14 @@ StartLimitIntervalSec=0
 # -V  the mixer control, so Music Assistant's volume moves real hardware — which is what
 #     makes PRODUCT.md's volume ceiling a safety measure rather than a number in a web page.
 # -s  point at the server explicitly; discovery is one more thing to fail in a bedroom.
+# -m, if squeezelite_mac is set: a fixed player id, so a boot that beats the Wi-Fi does not
+#    register as 00:00:00:00:00:00 (defaults/main.yml).
 ExecStart=/usr/bin/squeezelite \
   -n {{ squeezelite_player_name }} \
   -s {{ ma_host }} \
+{% if squeezelite_mac %}
+  -m {{ squeezelite_mac }} \
+{% endif %}
   -o {{ squeezelite_output_device }} \
   -V {{ squeezelite_mixer }} \
 {% if kiosk_visualiser | default(true) %}
