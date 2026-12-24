@@ -204,7 +204,7 @@ grid without reading, and Enter is unambiguous.
 
 ```
 ← ↑ → ↓   move, over everything on the screen   Enter   press what is lit
-Space     play / pause (in the studio: a hit)    Esc     one step back
+Space     play / pause, in the studio too        Esc     one step back
 1-7       a shelf, a track, a game or a bank     Tab     the next part of the screen
 + / −     volume      V   the record's video     *       next theme
 ```
@@ -215,9 +215,10 @@ imitating. The flip keeps the same row and lands on the opposite column, so the 
 sense of position survives it. ↑↓ move within the page and stop at its edges. Movement
 stops silently at the ends of the crate: no error, nothing happens.
 
-On the now-playing view ←→ are volume, and ↑↓ open the **number line** (§4.2) and then walk
-it; Enter plays the focused track. **Space is play/pause everywhere but in the studio**, where it is
-a drum. On the JP-1, ‹ is Esc on every screen and › is the games.
+On the now-playing view ↑↓ open the **number line** (§4.2) and then walk it; Enter plays the focused
+track. ←→ are no longer the volume there (2026-12-24: he turned his music down to nothing); + and −
+are. **Space is play/pause on every screen**, in the studio and its games as well. On the JP-1, ‹ is
+Esc on every screen and › is the games.
 
 **Volume lives in one place, on every screen** — vertical, on the left rail under the theme
 discs, louder up. It was first in the now-playing transport, so the crate took the keys and

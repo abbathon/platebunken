@@ -6,6 +6,18 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 ## [Unreleased]
 
 ### Added
+- **Lesedetektiven, a reading game on her wall.** 28 short texts for 2nd to 5th grade: stories, facts,
+  recipes, timetables, notes on a door. She reads on the left and answers on the right; after a wrong
+  answer the sentences that hold the right one turn yellow. Four texts a round at 2. and 3. trinn, three
+  at 4. and 5., and the next round has others. Written for this game; a parent should read them once.
+- **The learning games: stars that mean something.** One star for a finished round, two for eight of ten
+  right at the first try, three for nine of ten on two different days. The stars she has are kept, and none ever goes down.
+  Her own answer stands beside the right one, with the whole fact under it. What she missed comes once
+  more at the end, uncounted, and up to three come back another day. "Passer nå" marks the level that
+  fits her; she still chooses.
+- **"Ukas øving"**: the week's times table and practice words from the school plan. /admin → Uke proposes
+  them; nothing is on her wall before you press "Bekreft og vis henne". Below it, the week says per game
+  what she missed most and whether a level is too easy or too hard.
 - **The lights under his real pads follow the screen.** Dim where there is something, bright when he
   hits, slow breathing where he can try, dark where there is nothing: in the studio, the chooser, every
   game, and on all sixteen when a game is paused. The colours are those of the pads on screen, much
@@ -44,6 +56,87 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - The videos already on his list are measured by themselves after the update, one at a time, at low
   priority and never beside an import. Until then, and when one cannot be measured, a video plays
   as if it were loud (5 dB down).
+
+### His kiosk: added
+- **The arrows reach everything.** An arrow with nowhere left to go among the covers goes on to the
+  shelves, the volume, the buttons and the games, and Enter presses what is lit. The numbers open a
+  shelf, a track or a game, V the record's video, Tab the next part of the screen, Esc one step back.
+- **The microphone over anything he does.** ● on the pad, or M: his voice comes out as a mouse, a
+  giant, a robot or an alien over a record, a film or a game (N, or the last knob, for the next). It
+  records nothing, turns itself down when it howls and off after three minutes without his voice.
+- **The studio has a place on the shelf rail**, the last one, so there is a way in without the pad.
+
+### His kiosk: changed
+- **Space pauses what plays, and plays on**, on every screen and in the games. Left and right are no
+  longer the volume on a record's page: they turned his music down to nothing. + and − still are.
+- **The games are chosen on his pads.** The chooser shows his sixteen pads, each game on its own; a hit
+  starts it. On the pad, ‹ is one step back everywhere and › is the games.
+- **His pads are drawn in the corner of every game but Bandet**, and light where it wants a hit. The
+  games show their own first move, are brighter, and end at once with one press.
+- **"Syng med" is now "Stemmer".** He says something, hits a creature, and it says it: ten creatures,
+  and backwards, slow, fast, in a stutter, as himself or everyone in turn. No music until he presses ▶.
+- **Easier games.** Kjempe og mus: the left pads are the giant, the right the mouse, however hard he
+  hits. Papegøye: a column for each voice. Remiks: the right creatures count, not only the rhythm.
+- **A calmer studio screen.** Large pads, two large keys (games, his tracks) and the red one; the rest
+  comes when there is a record to use it on, a knob when it is turned, a piano when one is plugged in.
+
+### His kiosk: removed
+- **Nothing he sings is recorded by itself**, as Syng med did. His songs from before are still there.
+- The goodbye shows: a hit during one started the game again.
+
+### His kiosk: fixed
+- **A record that ends no longer throws him out of the studio or a game**, his loop no longer plays on
+  under a game, and a game waits ten minutes, not two, before it is taken for left.
+- **His record carries on after a game.** One that had waited more than 30 seconds stayed stopped.
+- The screen no longer goes dark while he plays the pads or sings.
+- The parent's keypad has a house to leave by, closes after 30 seconds, and keeps the digits typed.
+- **After a restart the kiosk could be silent**, known to Music Assistant as another player. It can now
+  be given a fixed player id (`squeezelite_mac`, Ansible).
+
+### Her kiosk: added
+- **One way back, always top left**: a button that says where it leads ("Veggen", "Butikken") and does
+  what Esc does. "Spill og øv" has a door in the top bar too, with a moon while the games sleep.
+- **"Fest på veggen" on what is playing**, when the record is one she may hang up. A heart on one of
+  its songs hangs it too; before, the heart only told her to hang the record first.
+- **Synge without a song.** She says something, presses a voice, and it says it, also backwards (B) or
+  slowly (S); M is her own voice. With a song: how long until she sings, and words without timing
+  drift along with it. A song paused for long is kept, and Space starts it again from the top.
+
+### Her kiosk: changed
+- **The alarm never speaks.** With no station or record chosen it plays a soft music box that grows
+  over 22 seconds, instead of "God morgen!". If that cannot be played, a station from her shelf rings.
+- **A message is a bubble above her records**, covering none, and new until she has seen it ("Lest").
+- **Space only pauses and plays on**, in every room and from a resting wall. Buttons take Enter, and in
+  the shop F, Enter or the button takes a record home.
+- **Everything is larger on her big screen**: the small words, the pages over the wall, the games.
+- **Spill og øv: many more words, sentences and questions**, no question twice in a round, and wrong
+  answers that are the usual mistakes. More right answers count ("9:10", "0910", "90 min", "mom").
+
+### Her kiosk: removed
+- **Nothing is read aloud any more**: no "Les opp" (O), and messages do not read themselves.
+
+### Her kiosk: fixed
+- **The fans.** The lit wall drew a new 4K picture 60 times a second. Light and weather now move in
+  slow steps and stand still 45 seconds after her last touch; the ribbons rest when it is silent.
+- **The volume bar shows the speaker's real level**, also after a phone or the alarm has changed it.
+- **A record paused for over 30 seconds stays on the wall** (up to 12 hours); it used to vanish.
+- What she writes goes to Telegram at once; it could wait most of a minute.
+
+### /admin and the server: added
+- **"Spillene på veggen hennes sover fra 19 til 7"** can be switched off (Oppsett).
+- **"Padene mot platen"**: how loud his pads are against the record, moved here from his studio.
+- **A ring that went wrong is told**: under the alarm in /admin, and in Home Assistant's Musikk-sjekk.
+
+### /admin and the server: changed
+- A message says when she has seen it ("Sett kl. …"). The choice of reading voice is gone.
+- An old /admin tab can no longer put an old list of playlists back over a newer one.
+
+### /admin and the server: fixed
+- **What you are writing stays**: ready-made messages, light moods, playlist names and the alarm time
+  are not drawn over before they are saved. Two quick presses on "Send" send one message.
+- "Legg til igjen" on a record you once turned down puts it in the queue; it did nothing.
+- A video that waits for you no longer drops out of the import list when many came after it.
+- A bad hour at Qobuz no longer empties a chart list, makes a second one, or hides records for hours.
 
 ## [0.9.62] — 2026-12-22
 

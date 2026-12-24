@@ -443,7 +443,7 @@ const upper = (w: string) => w[0].toLocaleUpperCase("nb") + w.slice(1), lower = 
 
 /** Skilletegn og store bokstaver. KV1107 (store og små bokstaver, punktum, spørsmålstegn, utropstegn), KV1108 (komma). */
 const tegn: Game = {
-  id: "tegn", subject: "norsk", name: "Skilletegn", about: "Punktum, spørsmålstegn, utropstegn, komma og store bokstaver",
+  id: "tegn", subject: "norsk", name: "Skilletegn", about: "Punktum, komma, spørsmålstegn og stor bokstav",
   levels: [2, 3, 4],
   make(level, r) {
     if (level === 2) {

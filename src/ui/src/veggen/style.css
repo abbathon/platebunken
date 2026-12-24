@@ -1249,6 +1249,8 @@ kbd {
 
 /* Ukas øving: the week a parent has confirmed, over the games and as wide as them. */
 .sp-ukas { width: min(1500px, 100%); display: grid; gap: 14px; --c: #e8a817; }
+/* With the week on top there are seven rows: a little less air around them, and nothing scrolls. */
+.sp:has(.sp-ukas) { padding-top: 36px; padding-bottom: 36px; gap: 22px; }
 .sp-ukas__cards { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 28px; }
 
 .sp-levels { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
@@ -1403,7 +1405,9 @@ kbd {
 .sp-q:has(.sp-read) .sp-picked span:not(.sp-picked__empty)::before { content: counter(steg) ". "; }
 .sp-q:has(.sp-read) .sp-fb { place-content: start stretch; justify-items: start; }
 .sp-q:has(.sp-read) .sp-said { justify-items: start; gap: 12px; font-size: 21px; }
-.sp-why { font-size: 19px; line-height: 1.4; color: var(--ink-2); }
+.sp-q .sp-why { font-size: 19px; font-weight: 500; line-height: 1.4; color: var(--ink-2); }
+/* The line over the second time round takes its height from the page, so nothing scrolls. */
+.sp-head:has(.sp-ask--second) + .sp-q:has(.sp-read) { min-height: 800px; }
 /* Norsk has six cards now: the stars stand beside the name, so a column with stars in every one still fits. */
 .sp-card { position: relative; }
 .sp-card > .sp-card__stars { position: absolute; right: 22px; top: 22px; margin: 0; }
@@ -1770,6 +1774,9 @@ kbd {
 .vg-way[hidden] { display: none; }
 .vg-way svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .vg-way span { flex: 1; text-align: left; }
+/* The longest room names ("Trinnene") push it: the key keeps its room, and the gaps give way. */
+.vg-way:has(kbd) { gap: 8px; }
+.vg-way kbd { flex: none; }
 .vg-way:hover { background: #33243f; }
 .vg-way:focus-visible { outline: none; box-shadow: 0 0 0 4px #1d1426, 0 0 0 8px var(--ring); }
 /* Over a resting wall it is there, but quietly: the scene is what she looks at. */
