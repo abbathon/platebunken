@@ -5117,6 +5117,7 @@ const ADMIN_HTML = `<!doctype html>
 
   var GAME_NAME = { regn: "Regnestjerner", klokke: "Klokka", tall: "Tallmønster", kalender: "Kalender", stav: "Stav ordet", rim: "Rim og stavelser",
     ordklasse: "Ordklasser", tegn: "Skilletegn", ordbok: "Ordbok", ord: "Words", spell: "Spell it", setning: "Sentence builder" };
+  GAME_NAME.les = "Lesedetektiven";
   var SUBJECT = { matte: "Matte", norsk: "Norsk", engelsk: "Engelsk", naturfag: "Naturfag", samfunnsfag: "Samfunnsfag" };
 
   /** Øv og lek (plan §8): minutes per subject, and per game how often, how well, at which grades. */

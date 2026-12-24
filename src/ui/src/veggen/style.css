@@ -1323,6 +1323,54 @@ kbd {
 .sp-done__btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 12px; }
 :root[data-lys="kveld"] .sp-said--right { color: #7fd3a8; }
 
+/* Lesedetektiven (spill/les.ts): the page she reads on the left, the question on the right. The
+   room is about 1800 x 1020 here (roomScale), so 19px is 27 on her panel, and a line holds about 60 letters.
+   The text stands still from question to question; what holds the answer turns yellow after a wrong one. */
+.sp-q:has(.sp-read) {
+  width: min(1500px, 100%); min-height: 836px; grid-template-columns: 644px minmax(0, 1fr); grid-template-rows: auto auto 1fr; align-content: stretch; column-gap: 52px; row-gap: 22px;
+  padding: 24px 52px 24px 24px; text-align: left; justify-items: stretch;
+}
+.sp-q:has(.sp-read) > * { grid-column: 2; }
+.sp-q > .sp-visual:has(.sp-read) { grid-column: 1; grid-row: 1 / 4; display: block; border-radius: 16px; background: color-mix(in oklab, var(--wall) 26%, var(--pal)); }
+.sp-read { padding: 22px 34px 20px; font: 400 19px/1.55 Lexend, sans-serif; color: var(--ink); }
+.sp-read--kort { padding-top: 28px; font-size: 19.8px; line-height: 1.7; }
+.sp-read__sort { margin: 0 0 8px; font: 500 15px/1.2 Lexend, sans-serif; color: var(--ink-2); }
+.sp-read h3 { margin: 0 0 14px; font: 700 28px/1.15 Lexend, sans-serif; letter-spacing: -.015em; }
+.sp-read p, .sp-read ol, .sp-read ul, .sp-read table { margin: 0 0 12px; }
+.sp-read > :last-child { margin-bottom: 0; }
+.sp-read ol { padding-left: 30px; }
+.sp-read li + li { margin-top: 5px; }
+.sp-read ol li::marker { font-weight: 700; color: var(--ink-2); }
+.sp-read ul { padding: 0; list-style: none; }
+.sp-read ul li { padding: 5px 14px; border-radius: 6px; background: var(--pal); box-shadow: 0 1px 2px var(--hang); }
+.sp-read table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.sp-read th { font-weight: 600; color: var(--ink-2); }
+.sp-read th, .sp-read td { padding: 3px 12px 3px 8px; text-align: left; border-bottom: 1px solid color-mix(in oklab, var(--ink) 16%, transparent); }
+.sp-read td:first-child { font-weight: 600; }
+.is-wrong .sp-mark { background: #ffdf6b; color: #14223b; border-radius: 4px; box-shadow: 0 0 0 3px #ffdf6b; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.is-wrong tr.sp-mark { box-shadow: none; }
+.sp-q:has(.sp-read) .sp-prompt { padding-top: 30px; font-size: 30px; line-height: 1.25; letter-spacing: -.015em; }
+.sp-q:has(.sp-read) .sp-choices { grid-template-columns: 1fr; gap: 12px; }
+.sp-q:has(.sp-read) :is(.sp-choice, .sp-item) { min-height: 68px; justify-content: flex-start; text-align: left; font-size: 21px; font-weight: 600; line-height: 1.25; }
+.sp-q:has(.sp-pic) .sp-choices { grid-template-columns: 1fr 1fr; }
+.sp-q:has(.sp-pic) .sp-choice { position: relative; justify-content: center; padding: 10px 10px 14px; }
+.sp-q:has(.sp-pic) .sp-choice kbd { position: absolute; left: 18px; top: 18px; background: #14223b; color: #fff; opacity: 1; }
+.sp-pic { display: block; width: 100%; padding: 6px; overflow: hidden; border-radius: 12px; background: #f3f0e8; }
+.sp-pic svg { display: block; width: 100%; height: 164px; overflow: visible; /* the ground of a map runs on past its frame */ }
+.sp-choice.is-answer .sp-pic { box-shadow: 0 0 0 4px #3f9a5b; }
+.sp-q:has(.sp-read) .sp-order { gap: 16px; }
+.sp-q:has(.sp-read) .sp-items { display: grid; justify-content: stretch; gap: 10px; }
+.sp-q:has(.sp-read) .sp-item { min-height: 58px; }
+.sp-q:has(.sp-read) .sp-picked { justify-content: flex-start; counter-reset: steg; }
+.sp-q:has(.sp-read) .sp-picked span:not(.sp-picked__empty) { padding: 10px 14px; font-size: 19px; font-weight: 600; counter-increment: steg; }
+.sp-q:has(.sp-read) .sp-picked span:not(.sp-picked__empty)::before { content: counter(steg) ". "; }
+.sp-q:has(.sp-read) .sp-fb { place-content: start stretch; justify-items: start; }
+.sp-q:has(.sp-read) .sp-said { justify-items: start; gap: 12px; font-size: 21px; }
+.sp-why { font-size: 19px; line-height: 1.4; color: var(--ink-2); }
+/* Norsk has six cards now: the stars stand beside the name, so a column with stars in every one still fits. */
+.sp-card { position: relative; }
+.sp-card > .sp-stars { position: absolute; right: 22px; top: 22px; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .vg-cover:focus { transform: none; }

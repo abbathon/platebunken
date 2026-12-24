@@ -573,3 +573,8 @@ const setning: Game = {
 };
 
 export const GAMES: Game[] = [regn, klokke, tall, kalender, stav, rim, ordklasse, tegn, ordbok, ord, spell, setning];
+
+// ── Lesing ──────────────────────────────────────────────────────────
+// Lesedetektiven has files of its own: les.ts, lesetekster.ts (the texts), lesebilder.ts.
+import { les } from "./les.ts";
+GAMES.push(les);

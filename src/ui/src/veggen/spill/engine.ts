@@ -7,10 +7,12 @@
  * Type the answer (digits or a word); choose one of a few; or put items in order. `about` is what
  * it asks about, when that says it better than the words on the screen do: the same clock drawn or
  * in digits, the same riddle with its letters mixed anew (see gist).
+ * For Lesedetektiven (les.ts): `why` is a line under the right answer when hers was wrong, and
+ * `pics` has a drawing for each choice, shown in its place; the words then say what it shows.
  */
-export type Question = { about?: string } & (
+export type Question = { about?: string; why?: string } & (
   | { kind: "type"; prompt: string; answer: string; accept?: string[]; visual?: string; hint?: string; unit?: string }
-  | { kind: "choose"; prompt: string; choices: string[]; answer: number; visual?: string; hint?: string }
+  | { kind: "choose"; prompt: string; choices: string[]; answer: number; visual?: string; hint?: string; pics?: Record<string, string> }
   | { kind: "order"; prompt: string; items: string[]; answer: string[]; visual?: string; hint?: string }
 );
 
@@ -71,6 +73,10 @@ export interface Game {
   about: string;
   levels: readonly number[];
   make(level: number, r: Rng): Question;
+  /** Lesedetektiven: a round made whole, where the questions belong together (several about one text). */
+  round?(level: number, r: Rng): Question[];
+  /** Lesedetektiven: the seed to play, from the one drawn: a round of texts she did not just read. */
+  seed?(level: number, first: number): number;
 }
 
 export const ROUND = 10;
@@ -88,6 +94,7 @@ const SAME = 4;
  */
 export function roundQuestions(game: Game, level: number, seed: number): Question[] {
   const r = rng(seed);
+  if (game.round) return game.round(level, r); // Lesedetektiven
   const qs: Question[] = [], had = new Set<string>(), right = new Map<string | number, number>();
   for (let k = 0; qs.length < ROUND && k < ROUND * 50; k++) {
     const q = game.make(level, r);
