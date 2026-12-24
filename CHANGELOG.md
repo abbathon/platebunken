@@ -6,6 +6,18 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 ## [Unreleased]
 
 ### Added
+- **Lysløypa: he learns a tune by following the lights.** A new game on pad 10, off until a parent
+  ticks it in /admin. A ski trail through a winter forest has one lamp for each note. The song's own
+  creature plays it first; then the song waits for him: the next pad glows, he hits it, its lamp
+  lights, and a small band follows at his speed. Piece by piece, then all of it, then free playing
+  over two chords, and a fire at the end. Five songs, chosen by picture: Bjørnen sover, Lisa gikk til
+  skolen, Bjelleklang, Mikkel rev and Fader Jakob (tunes only, all free to use).
+- Each pad has one tone for good, the same in every song (C major, plain rows). Each time he manages
+  a piece without the light, the light waits a little longer, a soft hum before it, and the evening
+  in the forest gets later. No points, nothing is ever wrong, no pad is silent, and nothing he plays
+  is kept: the kiosk's page remembers only how long each piece waits. His record waits meanwhile.
+- The whole game works with Enter alone: it plays the note the song waits for. The arrows choose
+  another pad, 1-5 a song, Space pauses, and ‹ or Esc goes from the song to the songs to the games.
 - **Dunk, a groove game (pad 11).** A band plays, the drummer sits down, and he has the place: the
   foot first, then a hand, then both. A soft helper carries the beat when he stops and goes quiet when
   he has it. Eight grooves, from "Kjempen går" to "Toget". Pad 8 is for two: the left half of the pads is

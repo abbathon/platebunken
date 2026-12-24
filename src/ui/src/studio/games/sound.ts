@@ -62,7 +62,7 @@ export function play(buf: AudioBuffer, o: PlayOpts = {}): AudioBufferSourceNode 
 }
 
 /** A pitched note from the piano or marimba recordings (nearest root, by rate). */
-const ROOTS: Record<string, [string, number][]> = {
+export const ROOTS: Record<string, [string, number][]> = {
   piano: [["C2", 36], ["G2", 43], ["C3", 48], ["G3", 55], ["C4", 60], ["G4", 67], ["C5", 72], ["G5", 79], ["C6", 84]],
   marimba: [["G2", 43], ["B2", 47], ["F3", 53], ["C4", 60], ["G4", 67], ["B4", 71], ["F5", 77], ["C6", 84]],
 };

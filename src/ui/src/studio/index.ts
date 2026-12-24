@@ -292,7 +292,7 @@ function handle(ev: StudioEvent): void {
   if (ev.kind === "button" && game) {
     // In a game ‹ is one step back, to the chooser, as it is everywhere; the other keys are the
     // game's (the band's second undoes), and nothing in a scene game.
-    if (ev.index === 0) stopGame();
+    if (ev.index === 0) backInGame();
     else game.run?.input(ev);
     return;
   }
@@ -372,6 +372,7 @@ function hush(e: StudioEngine): void {
 const STINGS: Record<GameId, readonly [number, number]> = {
   kjempe: [110, 82.4], bokstav: [523.3, 659.3], telle: [392, 523.3], konsert: [329.6, 493.9],
   papegoye: [880, 698.5], syng: [440, 587.3], remiks: [293.7, 440], band: [261.6, 392],
+  loype: [329.6, 523.3],
   dunk: [130.8, 196],
 };
 function sting(e: StudioEngine, id: GameId): void {
@@ -462,6 +463,12 @@ export function stopGame(): void {
   giveMicBack();
   gamesChanged();
 }
+
+/** ‹ and Esc in a game: one step back in it if it has one (a song, to the songs), else out of it. */
+export function backInGame(): void { if (!game?.run?.back?.()) stopGame(); }
+/** Enter and the arrows, for a game that knows which pad they are for (games.ts Running). */
+export const gameEnter = (): boolean => game?.run?.enter?.() || false;
+export const gameLight = (): HTMLElement | null => game?.run?.light?.() ?? null;
 
 // ── Space in a game ──────────────────────────────────────────────────
 

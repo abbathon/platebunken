@@ -61,7 +61,7 @@ function flashes(run: (p: PadLights, t: number) => void, look: Look): number {
 }
 
 test("never more than three rises in a second on a pad, however fast he drums or a scene blinks", () => {
-  for (const look of ["dark", "here", "on", "try"] as Look[]) {
+  for (const look of ["dark", "here", "on", "try", "now"] as Look[]) {
     for (const every of [50, 90, 130, 200, 260, 330, 340, 400, 430, 500, 620]) {
       assert.ok(flashes((p, t) => { if (t % every < 10) p.hit(0, t); }, look) <= 3, `a hit every ${every} ms on ${look}`);
       assert.ok(flashes((p, t) => { if (t % every < 10) p.light(0, (t / every | 0) % 2 === 0, t); }, look) <= 3, `lit and not every ${every} ms on ${look}`);
@@ -89,6 +89,20 @@ test("breathing is slow, never dark, starts by rising, and all pads breathe toge
   assert.ok(Math.min(...seen) > 20 && Math.max(...seen) > 170 && Math.max(...seen) < 255);
   const turns = seen.filter((v, k) => k > 0 && k < seen.length - 1 && v > seen[k - 1] && v >= seen[k + 1]).length;
   assert.ok(turns <= 3, `${turns} breaths in ${2 * BREATH_MS} ms`);
+});
+
+test("the pad a song waits for is at its brightest at once, breathes down and never far, and the next one starts anew", () => {
+  const p = new PadLights(), due = (k: number) => signs("here").map((s, i): PadSign => (i === k ? { ...s, look: "now" } : s));
+  p.show(signs("here"), 0);
+  const calm = bright(p.picture(0, 1)[4]);
+  for (const [k, at] of [[4, 1000], [9, 1900]]) {
+    p.show(due(k), at);
+    const first = bright(p.picture(at, 1)[k]), seen: number[] = [];
+    for (let t = at; t < at + 800; t += 20) seen.push(bright(p.picture(t, 1)[k]));
+    assert.equal(Math.max(...seen), first, "nothing after the first moment is brighter");
+    assert.ok(Math.min(...seen) > 2 * calm, "and it stands out from the others all the time");
+    assert.ok(p.moving(at));
+  }
 });
 
 test("no colour that leaves is a saturated red, at any brightness", () => {

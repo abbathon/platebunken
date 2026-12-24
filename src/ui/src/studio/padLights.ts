@@ -7,7 +7,7 @@
  *   dark             nothing here
  *   dim              there is something here ("here")
  *   half             this one is chosen, or playing ("on")
- *   slow breathing   try here ("try")
+ *   slow breathing   try here ("try"); from bright and down, the one a song waits for ("now")
  *   bright           he hit it
  * The colour is the one of the pad drawn on screen, and it is never the only sign.
  *
@@ -19,11 +19,13 @@
 
 /** A colour as the screen has it, 0..255 each. */
 export type Rgb = readonly [number, number, number];
-export type Look = "dark" | "here" | "on" | "try";
+export type Look = "dark" | "here" | "on" | "try" | "now";
 export interface PadSign { colour: Rgb; look: Look }
 
 /** How bright each look is to the eye, 0..1. */
 export const HERE = 0.42, ON = 0.72, BREATH_TOP = 0.88, HIT = 1;
+/** The one a song waits for: at its brightest from the first moment, and breathing down from there. */
+export const NOW_TOP = 0.95, NOW_LOW = 0.7;
 /** With the microphone on and no game, the dim pads rise with his voice, and no further than this. */
 const VOICE_TOP = 0.6;
 /** One breath, in and out. */
@@ -91,6 +93,8 @@ export class PadLights {
   readonly #level = new Array<number>(16).fill(0);
   readonly #rose = new Array<number>(16).fill(-Infinity);
   #breath = 0;
+  /** When a pad last became the one a song waits for. */
+  #due = 0;
   #voice = 0;
 
   /** What the sixteen pads mean from now on, pad 1 (bottom left) first. */
@@ -98,6 +102,7 @@ export class PadLights {
     const breathing = (s: readonly PadSign[]) => s.some((p) => p.look === "try");
     // They breathe together, and begin by rising.
     if (breathing(signs) && !breathing(this.#signs)) this.#breath = now;
+    if (signs.some((p, i) => p.look === "now" && this.#signs[i].look !== "now")) this.#due = now;
     this.#signs = signs;
   }
 
@@ -118,7 +123,7 @@ export class PadLights {
 
   /** Whether time alone will change the picture. */
   moving(now: number): boolean {
-    return this.#signs.some((s, i) => s.look === "try" || this.#wants(i, now) !== this.#level[i]
+    return this.#signs.some((s, i) => s.look === "try" || s.look === "now" || this.#wants(i, now) !== this.#level[i]
       || (this.#until[i] !== Infinity && now < this.#until[i] + FALL_MS));
   }
 
@@ -144,6 +149,7 @@ export class PadLights {
       case "dark": return 0;
       case "here": return HERE + (VOICE_TOP - HERE) * this.#voice;
       case "on": return ON;
+      case "now": return NOW_LOW + (NOW_TOP - NOW_LOW) * (0.5 + 0.5 * Math.cos(((now - this.#due) / BREATH_MS) * 2 * Math.PI));
       case "try": return HERE + (BREATH_TOP - HERE) * (0.5 - 0.5 * Math.cos(((now - this.#breath) / BREATH_MS) * 2 * Math.PI));
     }
   }

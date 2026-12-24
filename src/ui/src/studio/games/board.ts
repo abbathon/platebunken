@@ -10,7 +10,7 @@
  */
 import { padAt } from "../screen-state.ts";
 import { onTap } from "./layer.ts";
-import { padLights } from "../lights.ts";
+import { padLights, type Face } from "../lights.ts";
 
 export interface PadFace {
   /** Which of the scene's colours (--c1 … --c4). */
@@ -29,6 +29,14 @@ export interface BoardPlan {
   split?: boolean;
 }
 
+/** What a pad says in a game whose pads change while it runs (learn/loype.ts), and what it wears. */
+export interface PadShow {
+  /** Nothing here; one of the song's; this one, now; and being played by somebody else. */
+  look: "dark" | "here" | "now" | "play";
+  /** An SVG, or nothing. */
+  face: string;
+}
+
 export interface Board {
   readonly el: HTMLElement;
   /** Light pad i, 0..1. */
@@ -45,6 +53,8 @@ export interface Board {
   mark(here: readonly number[], on: readonly number[]): void;
   /** Other pictures and colours on the same pads (Dunk: another groove, one player or two). */
   faces(plan: BoardPlan): void;
+  /** Pad i means something else from now on, and so does the light under his real one (tell). */
+  show(i: number, s: PadShow): void;
 }
 
 const html = (s: string): HTMLElement => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
@@ -64,10 +74,15 @@ export function padBoard(plan: BoardPlan, hit: (i: number, v: number) => void): 
     pads[i] = p;
     el.append(p);
   }
+  const faces: string[] = [];
   /** What each pad says now, read off the pads themselves, so that the two can never disagree. */
-  const tell = () => padLights.game(el, pads.map((p) => ({
-    colour: `var(--c${p.dataset.c})`, look: p.hasAttribute("data-call") ? "try" : p.hasAttribute("data-on") || p.hasAttribute("data-here") ? "on" : "here",
-  })));
+  const says = (p: HTMLElement): Face => {
+    const look = p.dataset.look as PadShow["look"] | undefined, call = p.hasAttribute("data-call");
+    // A game whose pads change (`show`) has two colours of its own: this one, now, and the rest (loype.css).
+    if (look) return { colour: `var(--${look === "now" || look === "play" ? "warm" : "cool"})`, look: look === "now" ? "now" : call ? "try" : look === "play" ? "on" : look };
+    return { colour: `var(--c${p.dataset.c})`, look: call ? "try" : p.hasAttribute("data-on") || p.hasAttribute("data-here") ? "on" : "here" };
+  };
+  const tell = () => padLights.game(el, pads.map(says));
   tell();
   const group = (k: number) => (plan.columns ? pads.filter((_, i) => i % 4 === k) : pads[k] ? [pads[k]] : []);
   return {
@@ -83,5 +98,10 @@ export function padBoard(plan: BoardPlan, hit: (i: number, v: number) => void): 
       tell();
     },
     labels(glyphs) { pads.forEach((p, i) => { const g = p.querySelector(".g"); if (g) g.textContent = glyphs[i % 4] ?? ""; }); },
+    show(i, s) {
+      const p = pads[i];
+      if (p.dataset.look !== s.look) { p.dataset.look = s.look; tell(); }
+      if (faces[i] !== s.face) p.innerHTML = faces[i] = s.face;
+    },
   };
 }

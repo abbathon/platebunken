@@ -720,8 +720,8 @@ test("Syng med is the parent's too: off until switched on, stored in its place, 
 
 test("the learning games and Bokstavbandet's call are switches of their own, in the shelf's order", async (t) => {
   const { call } = await serve(t);
-  const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["premiere", "bokstavrop", "telle", "bokstav", "kjempe"] } });
-  assert.deepEqual(r.json.studioGames, ["kjempe", "telle", "bokstav", "bokstavrop", "premiere"]);
+  const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["premiere", "loype", "bokstavrop", "telle", "bokstav", "kjempe"] } });
+  assert.deepEqual(r.json.studioGames, ["kjempe", "telle", "bokstav", "bokstavrop", "loype", "premiere"]);
 });
 
 test("Dunk is the parent's to switch on, and listens to nobody", async (t) => {
