@@ -1,5 +1,5 @@
 # Managed by Ansible — platebunken/ansible/roles/kiosk.
-# The studio's MIDI feed: /dev/snd/midiC*D* → ws://127.0.0.1:{{ kiosk_studio_port }}.
+# The studio's MIDI feed: /dev/snd/midiC*D* → ws://127.0.0.1:{{ kiosk_studio_port }}, and the pads' lights back.
 [Unit]
 Description=Platebunken studio MIDI feed
 After=sound.target
@@ -9,6 +9,11 @@ ExecStart=/usr/bin/python3 /usr/local/bin/platebunken-studio.py
 User={{ kiosk_user }}
 # The raw MIDI devices are group audio, which the audio role already puts this user in.
 SupplementaryGroups=audio
+# While the pad's lights are ours, its own colours are kept here (/var/lib/platebunken-studio), so
+# they can be put back even after a crash or a power cut.
+StateDirectory=platebunken-studio
+# Asked to stop, it puts those colours back first: a second or two.
+TimeoutStopSec=15
 Restart=always
 RestartSec=3
 

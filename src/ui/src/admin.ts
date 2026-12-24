@@ -68,6 +68,9 @@ export interface Settings {
   studioMic?: string;
   /** Each knob's encoding (studio/midi.ts `KnobMode`), knob 1 first. From /admin. */
   studioKnobs?: string[];
+  /** The lights under his real pads (studio/lights.ts), and how bright, 1-3. From /admin. */
+  studioPadLights?: boolean;
+  studioPadLightLevel?: number;
 }
 
 export const DEFAULT_SETTINGS: Settings = {

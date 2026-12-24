@@ -194,6 +194,8 @@ export interface Running {
   input(e: StudioEvent): boolean;
   /** A key on the keyboard that is this game's own (a digit, Space, N); true when it took it. */
   key?(k: string): boolean;
+  /** PAD BANK on the pad itself (known only while its lights are on), for a game whose banks differ. */
+  bank?(b: number): void;
   /** ‹, Esc, or the studio leaving: the game is over now. */
   leave(): void;
 }

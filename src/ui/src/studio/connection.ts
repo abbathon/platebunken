@@ -13,7 +13,7 @@
  * The socket and the timers are injectable so connection.test.ts can drive it under node.
  */
 import {
-  MidiRouter, decodeDeviceList, decodeFrames, roleOf, type MidiDevice, type PadMap, type RawMidi, type StudioEvent,
+  MidiRouter, decodeDeviceList, decodeFrames, roleOf, type Bank, type MidiDevice, type PadMap, type RawMidi, type StudioEvent,
 } from "./midi.ts";
 
 export const HELPER_URL = "ws://127.0.0.1:8787";
@@ -25,6 +25,8 @@ export interface SocketLike {
   onmessage: ((e: { data: unknown }) => void) | null;
   onclose: (() => void) | null;
   onerror: (() => void) | null;
+  /** Only the lights are ever sent (`pads`). */
+  send?(text: string): void;
   close(): void;
 }
 
@@ -36,6 +38,8 @@ export interface ConnectionOptions {
   onDeviceList?: (list: MidiDevice[]) => void;
   /** Every message as it arrived, before it means anything, with the cable it came from. */
   onRaw?: (m: RawMidi, from: MidiDevice | undefined) => void;
+  /** Which of its banks the pad itself shows. Told only by a helper that lights it (`pads`). */
+  onBank?: (bank: Bank) => void;
   url?: string;
   map?: PadMap;
   socket?: (url: string) => SocketLike;
@@ -46,7 +50,20 @@ export interface ConnectionOptions {
 export interface StudioConnection {
   start(): void;
   stop(): void;
+  /**
+   * The sixteen colours his real pads are to have now, `rrggbb`, pad 1 first; null gives them their
+   * own back (lights.ts). A helper that is not there, or is from before there were lights, or has no
+   * pad, only means that nothing lights: never an error, and the hits go on.
+   */
+  pads(colours: readonly string[] | null): void;
   readonly open: boolean;
+}
+
+/** The pad's own bank, out of a text frame, or null when the frame is something else (the device list). */
+export function decodeBank(text: string): Bank | null {
+  let bank: unknown;
+  try { bank = (JSON.parse(text) as { bank?: unknown } | null)?.bank; } catch { return null; }
+  return bank === 0 || bank === 1 || bank === 2 ? bank : null;
 }
 
 /**
@@ -67,6 +84,12 @@ export function studioConnection(opts: ConnectionOptions): StudioConnection {
   let ws: SocketLike | null = null;
   let retry = 0, timer = 0;
   let byIndex = new Map<number, MidiDevice>();
+  /** The lights as last asked for: a helper that comes back is told them again. "" is never asked. */
+  let lights = "";
+  const light = () => {
+    if (!isOpen || !lights) return;
+    try { ws?.send?.(lights); } catch { /* closing under us: onclose follows */ }
+  };
 
   const emit = (events: StudioEvent[]) => { for (const e of events) opts.onEvent(e); };
 
@@ -79,9 +102,11 @@ export function studioConnection(opts: ConnectionOptions): StudioConnection {
       return schedule();
     }
     ws.binaryType = "arraybuffer";
-    ws.onopen = () => { retry = 0; isOpen = true; };
+    ws.onopen = () => { retry = 0; isOpen = true; light(); };
     ws.onmessage = (e) => {
-      if (typeof e.data === "string") {
+      const bank = typeof e.data === "string" ? decodeBank(e.data) : null;
+      if (bank !== null) opts.onBank?.(bank);
+      else if (typeof e.data === "string") {
         const list = decodeDeviceList(e.data);
         byIndex = new Map(list.map((d) => [d.index, d]));
         opts.onDeviceList?.(list);
@@ -132,6 +157,12 @@ export function studioConnection(opts: ConnectionOptions): StudioConnection {
       }
       isOpen = false;
       emit(router.releaseAll());
+    },
+    pads(colours) {
+      if (!colours && !lights) return;
+      lights = JSON.stringify({ pads: colours });
+      light();
+      if (!colours) lights = "";
     },
     get open() { return isOpen; },
   };

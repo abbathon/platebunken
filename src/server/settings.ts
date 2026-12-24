@@ -86,6 +86,9 @@ export const STUDIO_KNOBS = 8;
 /** studioMix runs -STUDIO_MIX_STEPS … +STUDIO_MIX_STEPS. */
 export const STUDIO_MIX_STEPS = 2;
 
+/** studioPadLightLevel runs 1 … PAD_LIGHT_LEVELS (src/ui/src/studio/padLights.ts, LEVELS). */
+export const PAD_LIGHT_LEVELS = 3;
+
 /** A Home Assistant light entity id. Stored, never committed: it names a room. */
 export const isLightEntity = (x: unknown): x is string => typeof x === "string" && /^light\.[a-z0-9_]{1,64}$/.test(x);
 
@@ -134,6 +137,14 @@ export interface StoredSettings {
   studioMic: string;
   /** Each knob's encoding, knob 1 first. Always STUDIO_KNOBS long. */
   studioKnobs: StudioKnobMode[];
+  /**
+   * The lights under his real pads follow the screen (src/ui/src/studio/lights.ts). Off by default,
+   * and strictly true to be on: scripts/pad-light-test.py must have passed on the real pad first.
+   * Off, the page never says a word to the pad.
+   */
+  studioPadLights: boolean;
+  /** How bright, 1 … PAD_LIGHT_LEVELS. In the evening and at night the page takes much less. */
+  studioPadLightLevel: number;
   /**
    * His music videos (docs/plans/2026-12-13-music-videos.md): the video shelf on his rail and
    * every child video route. Off by default, and strictly true to be on (the owner turns it on
@@ -204,6 +215,8 @@ export const DEFAULTS: StoredSettings = {
   studioLight: null,
   studioMic: "",
   studioKnobs: Array<StudioKnobMode>(STUDIO_KNOBS).fill("absolute"),
+  studioPadLights: false,
+  studioPadLightLevel: 2,
   videosEnabled: false,
   videoHours: null,
   gamesEnabled: false,
@@ -278,6 +291,9 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
       const m = Array.isArray(s.studioKnobs) ? (s.studioKnobs as unknown[])[i] : undefined;
       return (STUDIO_KNOB_MODES as readonly unknown[]).includes(m) ? m as StudioKnobMode : "absolute";
     }),
+    studioPadLights: s.studioPadLights === true,
+    studioPadLightLevel: Number.isInteger(s.studioPadLightLevel) && (s.studioPadLightLevel as number) >= 1 && (s.studioPadLightLevel as number) <= PAD_LIGHT_LEVELS
+      ? s.studioPadLightLevel as number : DEFAULTS.studioPadLightLevel,
     videosEnabled: s.videosEnabled === true,
     videoHours: videoHours(s.videoHours),
     gamesEnabled: s.gamesEnabled === true,
@@ -302,7 +318,8 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
  * screen writes (the theme, the studio switch and its record mode, the sources) is not here.
  */
 export const PARENT_SETTINGS: readonly (keyof StoredSettings)[] = [
-  "videosEnabled", "videoHours", "gamesEnabled", "studioGames", "studioLight", "studioMic", "studioKnobs", "ttsVoice", "ttsSpeaker",
+  "videosEnabled", "videoHours", "gamesEnabled", "studioGames", "studioLight", "studioMic", "studioKnobs",
+  "studioPadLights", "studioPadLightLevel", "ttsVoice", "ttsSpeaker",
 ];
 
 /** Only known keys are written. An unknown key in a PUT is dropped, not stored. */

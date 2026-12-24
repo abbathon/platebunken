@@ -45,7 +45,8 @@ import { ICON, STYLE_ICON, character } from "./art.ts";
 import { STYLES, type Key } from "./clips.ts";
 import { Band, loadInstruments, type Slot } from "./engine.ts";
 import { History, ROWS, kindsFor, restore, snap, toggleSolo, type TrackKind } from "./grid.ts";
-import { cutoffOf, keyNote, knobOfTempo, knobTarget, padTarget, tempoOf, tracksOfBank } from "./pads.ts";
+import { cutoffOf, keyNote, knobOfTempo, knobTarget, padLook, padTarget, tempoOf, tracksOfBank } from "./pads.ts";
+import { padLights } from "../../lights.ts";
 import { peaks, recordLoops, stitch, takeWindow } from "./take.ts";
 import { keepSong, loadState, songBuffer, stateSaver } from "../../keep.ts";
 import { bandToSave, readBand, type SavedBand, type SavedVoice } from "./save.ts";
@@ -308,6 +309,12 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
     rowGos.forEach((g) => g.toggleAttribute("data-hw", hwBank === 2));
     chars.forEach((ch) => ch.toggleAttribute("data-hw", hwBank === 2));
     stylesEl.toggleAttribute("data-hw", hwBank === 2);
+    // And the pads themselves: the same clips, lit under his hand.
+    const now = { tracks: band.tracks, audible: (i: number) => band.audible(i), style: STYLES.indexOf(band.shownStyle) };
+    padLights.game(layer, Array.from({ length: 16 }, (_, i) => {
+      const { track, look } = padLook(now, hwBank ?? 0, i);
+      return { colour: track === null ? "var(--c4)" : trackColour(track), look };
+    }));
   }
 
   // ── what he does ─────────────────────────────────────────────────
@@ -627,6 +634,7 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
       // A firm press held on a pad: nothing of the band's, and nothing of the kits' under it.
       return true;
     },
+    bank(b) { if (!done && hwBank !== b) { hwBank = b; markHw(); } },
     leave: () => leave(),
   };
 }

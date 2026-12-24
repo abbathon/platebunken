@@ -16,6 +16,7 @@
  * voice), 7 the tempo, 8 a filter over the whole band. A volume knob whose track is not there
  * turns the whole band up and down instead: no knob does nothing.
  */
+import type { Look } from "../../padLights.ts";
 import type { TrackKind } from "./grid.ts";
 
 /** Bank 1's columns, then bank 2's, as track kinds (null: no track there). */
@@ -38,6 +39,30 @@ export type PadTarget =
 
 /** Pad i (bottom-left first) → its column within the bank and the grid's row (0 = top). */
 export const cellOfPad = (i: number) => ({ col: i % 4, row: 3 - Math.floor(i / 4) });
+
+/** How the band stands, as far as a pad's light can say it. */
+export interface BandNow {
+  tracks: readonly { kind: TrackKind; slots: readonly unknown[]; playing: number; queued: number | undefined }[];
+  audible(track: number): boolean;
+  /** Which of the styles is on. */
+  style: number;
+}
+
+/**
+ * What pad `index` of `bank` shows (../../lights.ts): the track whose colour it wears (null: none),
+ * and how it stands. A clip that plays is lit, one that waits for the bar breathes, an empty place is
+ * dark; his voice's empty place is not, for a hit there records.
+ */
+export function padLook(band: BandNow, bank: number, index: number): { track: number | null; look: Look } {
+  const p = padTarget(band.tracks.map((t) => t.kind), bank, index);
+  if (p.type === "style") return { track: null, look: p.index === band.style ? "on" : "here" };
+  if (p.type !== "cell" && p.type !== "mute") return { track: null, look: "here" };
+  const t = band.tracks[p.track];
+  if (p.type === "mute") return { track: p.track, look: t.playing >= 0 && band.audible(p.track) ? "on" : "here" };
+  if (t.queued === p.row) return { track: p.track, look: "try" };
+  if (t.playing === p.row && t.queued !== -1) return { track: p.track, look: "on" };
+  return { track: p.track, look: t.slots[p.row] || t.kind === "voice" ? "here" : "dark" };
+}
 
 /** The track index of the kind at slot `k` of BANK_KINDS, or -1 if it is not in the band. */
 function trackAt(kinds: readonly TrackKind[], k: number): number {

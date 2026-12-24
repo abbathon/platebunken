@@ -43,6 +43,7 @@ import type { MakerView } from "./maker.ts";
 import { KNOBS } from "./voices.ts";
 import { sleeveOf } from "./sleeves.ts";
 import { BACK, TO_GAMES } from "./games/layer.ts";
+import { padLights } from "./lights.ts";
 import {
   BANK_SHAPES, KEY_COUNT, KEY_LO, MAX_BURSTS, PulseGate, ScreenState, isBlack, knobTone, padAt, padOfGame,
   type Hit, type Panel, type RecordDisplay, type RecordMode,
@@ -410,6 +411,20 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
 
   let mv: MakerView | null = null;
 
+  /**
+   * The same on his real pads (lights.ts): the games on their pads and the rest dark, or all of them
+   * in the bank's colour, for they play under his tracks and the kits as well. In the grid too they
+   * play, and the sound whose steps are up is the lit one.
+   */
+  function sayPads(): void {
+    const b = padLights.padBank ?? S.bank;
+    padLights.studio(pads.map((_, i) => {
+      const game = tiles[i]?.dataset.c;
+      if (panel === "games") return { colour: `var(--k${game ?? 1})`, look: game ? "here" : "dark" };
+      return { colour: `var(--k${b + 1})`, look: grid && mv?.sound.bank === b && mv.sound.index === i ? "on" : "here" };
+    }));
+  }
+
   /** The one thing that lies over the pads, its key lit, and ‹ showing where it leads. */
   function paintPanel(): void {
     root.dataset.panel = panel;
@@ -424,6 +439,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     back.setAttribute("aria-label", panel === "pads" ? "Tilbake til bunken" : "Tilbake til padene");
     if (panel === "tracks") paintShelf();
     if (panel === "box") paintBox();
+    sayPads();
   }
 
   function paintShelf(): void {
@@ -535,12 +551,14 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     gamesBtn.hidden = gameList.length === 0;
     if (gameList.length === 0 && panel === "games") show("pads");
     for (const t of tiles) t?.toggleAttribute("data-run", activeGame !== null && t.dataset.id === activeGame);
+    sayPads();
   }
 
   function paintMaker(): void {
     const v = mv;
     grid = Boolean(v?.grid);
     root.toggleAttribute("data-grid", grid);
+    sayPads();
     paintMaking();
     if (panel === "tracks") paintShelf();
     if (!v) return;
@@ -575,6 +593,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     root.dataset.bank = String(S.bank);
     bankBtns.forEach((b, i) => b.toggleAttribute("data-on", i === S.bank));
     paintBox();
+    sayPads();
   }
 
   function paintLevels(els: HTMLElement[], levels: Float32Array, prev: Float32Array): void {
@@ -727,7 +746,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
 
   function hit(x: Hit): void {
     kick();
-    if (x.kind === "pad") paintBank();   // a JP-1 hit says which bank it came from
+    if (x.kind === "pad") { paintBank(); padLights.hit(x.index); }   // a JP-1 hit says which bank it came from
     if (reducedMotion() || !g) return;
     // The hit that brings the studio up lands before `sync` has read the theme's colours (it
     // waits a microtask), and a canvas with no colour paints black: read them now.
