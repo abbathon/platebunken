@@ -1,20 +1,26 @@
 /**
- * Syng med's rules (syng.ts), pure, so voicefx.test.ts drives them under node: which voice a pad
- * or a key picks, how high his voice is, and when a song he sang is done and goes on the shelf.
+ * Syng med's rules (syng.ts), pure, so voicefx.test.ts drives them under node: which voices there
+ * are and where they stand, how high his voice is, and what goes on the shelf.
  *
- * THE TEN VOICES. Along the bottom of the screen, in this order, left to right: echo, stadium,
- * choir, mouse, giant, robot, alien, telephone, wah, cave. "plain" is no picture lit: his own
- * voice. The JP-1's pads 1–10 are the ten pictures in the same order (pad 1 is the bottom-left
- * pad, as on the other games' strips), and the keyboard plays the same map (record.ts `keyPad`,
- * C is pad 1). A pad past the pictures is never dead: pads 11–16 go back to his own voice, and so
- * does the lit picture's own pad, as a second tap on the picture does (prototype QC 2026-12-04).
+ * THE TEN VOICES, in one order on both kiosks (karaoke review, 2026-12-24): the funniest and most
+ * different nearest the hand. Keys 1-9 and 0, his pads 1-10, her row of buttons. "plain" is no
+ * creature: his own voice.
  */
 
 export type EffectId =
-  | "plain" | "ekko" | "hall" | "robot" | "mus" | "kjempe" | "romvesen" | "telefon" | "kor" | "wah" | "hule";
+  | "plain" | "mus" | "kjempe" | "robot" | "romvesen" | "spokelse" | "kor" | "vann" | "ekko" | "hule" | "synger"
+  | "hall" | "telefon" | "wah";
+export type Creature = Exclude<EffectId, "plain">;
 
-/** The order the pictures stand in (plain is "none lit", not a picture). */
-export const EFFECTS: readonly Exclude<EffectId, "plain">[] = ["ekko", "hall", "kor", "mus", "kjempe", "robot", "romvesen", "telefon", "wah", "hule"];
+/** Mouse, giant, robot, alien, ghost, choir, under water, echo, cave, the singing robot. */
+export const EFFECTS: readonly Creature[] = ["mus", "kjempe", "robot", "romvesen", "spokelse", "kor", "vann", "ekko", "hule", "synger"];
+/**
+ * Stadium, telephone and wah: no pad and no key since 2026-12-24 (each was closer to his own voice
+ * than any of the ten that are left). What was recorded with them still shows and plays.
+ */
+export const RETIRED: readonly Creature[] = ["hall", "telefon", "wah"];
+/** Is this a voice we know, from a recording's own note of what it was made with? */
+export const isEffect = (x: unknown): x is EffectId => x === "plain" || EFFECTS.includes(x as Creature) || RETIRED.includes(x as Creature);
 
 /** The voice a pad picks, given the voice on now. */
 export function fxForPad<T extends string>(index: number, effects: readonly T[], current: T | "plain"): T | "plain" {

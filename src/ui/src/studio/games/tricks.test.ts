@@ -5,7 +5,7 @@ import { CREATURES, EVERYONE, TRICK_FACE, nextCreature, onPad, padOfDigit, padOf
 import { EFFECTS } from "./voicefx.ts";
 
 test("every voice has a pad, the mouse is first, and all sixteen do something", () => {
-  assert.deepEqual([...CREATURES].sort(), [...EFFECTS].sort());
+  assert.deepEqual([...CREATURES], [...EFFECTS], "one order on both kiosks");
   assert.deepEqual(onPad(0), { voice: "mus" });
   for (let i = 0; i < 16; i++) assert.ok(onPad(i), `pad ${i + 1}`);
   assert.equal(onPad(16), null);

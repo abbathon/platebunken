@@ -1,5 +1,5 @@
 /**
- * Syng med's live voice (syng.ts): the studio's microphone through one of ten voice effects and
+ * Syng med's live voice (syng.ts): the studio's microphone through one of the voices and
  * out of his speaker, held to the studio's limiter and ceiling like everything a game plays.
  *
  *   studio mic ─► high-pass ─┬► gate ─► effect ─► voice limiter ─► games' master (sound.ts) ─► engine.gameIn
@@ -31,16 +31,17 @@
 import { ctx } from "./sound.ts";
 import { PhraseTape, babble, backwards } from "./phrase.ts";
 import { detectPitch, type EffectId } from "./voicefx.ts";
+import { CHORDS, VOICELETS, type Vocoder, type Water } from "./voicelets.ts";
 
 // ── the pitch shifter, as an AudioWorklet (two read heads, crossfaded) ─────────
 
 const SHIFTER = `
 class PitchShift extends AudioWorkletProcessor {
   static get parameterDescriptors() { return [{ name: "pitch", defaultValue: 1, minValue: 0.25, maxValue: 4, automationRate: "k-rate" }]; }
-  constructor() {
+  constructor(o) {
     super();
     this.n = 1 << 14; this.buf = new Float32Array(this.n); this.w = 0;
-    this.grain = Math.floor(sampleRate * 0.05); this.phase = 0; this.on = true;
+    this.grain = Math.floor(sampleRate * ((o && o.processorOptions && o.processorOptions.grain) || 0.05)); this.phase = 0; this.on = true;
     this.port.onmessage = () => { this.on = false; };
   }
   read(d) {
@@ -78,7 +79,8 @@ class PhraseTap extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor("pb-phrase-tap", PhraseTap);`;
+registerProcessor("pb-phrase-tap", PhraseTap);
+${VOICELETS}`;
 
 /**
  * Once per audio context: the studio may be turned off and on, and its context with it. A load
@@ -101,7 +103,11 @@ function loadShifter(): Promise<void> {
  * changes of voice left sixty-six shifters running (2026-12-24), until the sound breaks up.
  */
 const off = (n: AudioNode): void => { n.disconnect(); if (n instanceof AudioWorkletNode) n.port.postMessage("stop"); };
-const shifter = (pitch: number) => new AudioWorkletNode(ctx, "pb-pitch-shift", { outputChannelCount: [1], parameterData: { pitch } });
+/** `grain`: how long a piece it reads at a time, in seconds. It is half of that late, and a short one shakes more. */
+const shifter = (pitch: number, grain = 0.05) => new AudioWorkletNode(ctx, "pb-pitch-shift", { outputChannelCount: [1], parameterData: { pitch }, processorOptions: { grain } });
+/** The ghost, the singing robot and the water (voicelets.ts). */
+const vocoder = (o: Vocoder) => new AudioWorkletNode(ctx, "pb-vocoder", { outputChannelCount: [1], processorOptions: o });
+const water = (o: Water) => new AudioWorkletNode(ctx, "pb-water", { outputChannelCount: [1], processorOptions: o });
 
 // ── small building blocks ─────────────────────────────────────────────
 
@@ -203,15 +209,15 @@ const BUILD: Record<EffectId, Build> = {
     return () => { i.disconnect(); car.stop(); [ring, comb, fb, g, lp, car.out].forEach(off); };
   },
 
-  // Alien: a little higher, wobbling (vibrato from a swinging delay), through a sweeping flanger.
+  // Alien: a little higher, wobbling, through a sweeping flanger. The shifter itself swings, and reads
+  // shorter pieces: a swinging delay after it, and the long pieces, made it 16 ms later than it is now.
   romvesen: (i, o) => {
-    const vib = ctx.createDelay(0.05); vib.delayTime.value = 0.012;
-    const v = lfo(6.5, 0.006); v.out.connect(vib.delayTime);
     const fl = ctx.createDelay(0.05); fl.delayTime.value = 0.004;
     const f = lfo(0.35, 0.003); f.out.connect(fl.delayTime);
-    const fb = gain(0.7), up = shifter(1.18), g = gain(0.9);
-    i.connect(up).connect(vib); vib.connect(g); vib.connect(fl); fl.connect(fb).connect(fl); fl.connect(g); g.connect(o);
-    return () => { i.disconnect(); v.stop(); f.stop(); [vib, fl, fb, up, g, v.out, f.out].forEach(off); };
+    const fb = gain(0.7), up = shifter(1.18, 0.03), g = gain(0.9);
+    const v = lfo(6.5, 0.29); v.out.connect((up.parameters as unknown as Map<string, AudioParam>).get("pitch")!);
+    i.connect(up); up.connect(g); up.connect(fl); fl.connect(fb).connect(fl); fl.connect(g); g.connect(o);
+    return () => { i.disconnect(); v.stop(); f.stop(); [fl, fb, up, g, v.out, f.out].forEach(off); };
   },
 
   // An old telephone or radio: a narrow band, a bit of grit.
@@ -239,9 +245,34 @@ const BUILD: Record<EffectId, Build> = {
     i.connect(lp); lp.connect(dry).connect(o); lp.connect(cv).connect(wet).connect(o); lp.connect(d); d.connect(fb).connect(d); d.connect(cv);
     return () => { i.disconnect(); [cv, lp, wet, dry, d, fb].forEach(off); };
   },
+
+  // Ghost: the words on noise, a whisper, with a wind in it and a breath after every word.
+  spokelse: (i, o) => {
+    const v = vocoder({ breath: 0.008, wind: 0.7 }), g = gain(1.11);
+    i.connect(v).connect(g).connect(o);
+    return () => { i.disconnect(); [v, g].forEach(off); };
+  },
+
+  // Under water: muffled, swaying, and full of bubbles.
+  vann: (i, o) => {
+    const w = water({}), g = gain(0.92);
+    i.connect(w).connect(g).connect(o);
+    return () => { i.disconnect(); [w, g].forEach(off); };
+  },
+
+  // The singing robot: the words on a held chord; after a pause, the next chord.
+  synger: (i, o) => {
+    const v = vocoder({ chords: CHORDS }), g = gain(1.13);
+    i.connect(v).connect(g).connect(o);
+    return () => { i.disconnect(); [v, g].forEach(off); };
+  },
 };
 
-/** The recording itself does the pitch for these two; the rest of the voice as when it is live. */
+/**
+ * Voices that say it otherwise than they do it live. The recording itself does the pitch for mouse
+ * and giant. For the new three nothing is late and nothing can howl here, so they get more of what
+ * they are: the ghost is slower and has a hall, the water sways more, the chord closes softer.
+ */
 const SAID: Partial<Record<EffectId, { rate: number; build: Build }>> = {
   mus: { rate: 1.7, build: (i, o) => {
     const hp = filter("highpass", 300), g = gain(1.1);
@@ -253,6 +284,23 @@ const SAID: Partial<Record<EffectId, { rate: number; build: Build }>> = {
     lo.gain.value = 9; cv.buffer = room(1.8, 2.5);
     i.connect(lo).connect(lp).connect(g).connect(o); g.connect(cv).connect(wet).connect(o);
     return () => { i.disconnect(); [lo, lp, g, cv, wet].forEach(off); };
+  } },
+  spokelse: { rate: 0.92, build: (i, o) => {
+    const v = vocoder({ breath: 0.02, wind: 0.8 }), g = gain(1.48), cv = ctx.createConvolver(), wet = gain(0.4);
+    cv.buffer = room(2.2, 2.4);
+    i.connect(v).connect(g).connect(o); g.connect(cv).connect(wet).connect(o);
+    return () => { i.disconnect(); [v, g, cv, wet].forEach(off); };
+  } },
+  vann: { rate: 0.94, build: (i, o) => {
+    const w = water({ sway: 1.1, bubbles: 7 }), g = gain(0.82);
+    i.connect(w).connect(g).connect(o);
+    return () => { i.disconnect(); [w, g].forEach(off); };
+  } },
+  synger: { rate: 1, build: (i, o) => {
+    const v = vocoder({ chords: CHORDS, breath: 0.02 }), g = gain(1.02), cv = ctx.createConvolver(), wet = gain(0.18);
+    cv.buffer = room(1.4, 3);
+    i.connect(v).connect(g).connect(o); g.connect(cv).connect(wet).connect(o);
+    return () => { i.disconnect(); [v, g, cv, wet].forEach(off); };
   } },
 };
 /** How long a voice rings after its last word: the echo, the room. */

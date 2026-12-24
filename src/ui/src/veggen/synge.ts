@@ -47,6 +47,7 @@ import { fromS16, toS16 } from "../studio/keep.ts";
 import { inputLister, type InputDevice, type MediaLike } from "../studio/mic.ts";
 import { bindSound, paletteFrom } from "../studio/games/sound.ts";
 import { ICONS, SINGER } from "../studio/games/syngart.ts";
+import "../studio/games/costumes.css";
 import { MAKEUP_BACK, Voice, type Say } from "../studio/games/voice.ts";
 import { EFFECTS, mostUsed, pitchHeight, type EffectId } from "../studio/games/voicefx.ts";
 import { oneAtATime } from "./logic.ts";
@@ -72,6 +73,7 @@ export interface SyngeHost {
 const W = 1707, H = 960;
 const NAMES: Record<(typeof EFFECTS)[number], string> = {
   ekko: "Ekko", hall: "Stadion", kor: "Kor", mus: "Mus", kjempe: "Kjempe", robot: "Robot", romvesen: "Romvesen", telefon: "Telefon", wah: "Wah", hule: "Hule",
+  spokelse: "Spøkelse", vann: "Under vann", synger: "Syngerobot",
 };
 /**
  * How much later her voice reaches the tape than the record it was sung to: the speaker's way out

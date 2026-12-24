@@ -21,6 +21,18 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - The sounds are kept on the server, one for each pad and only for his profile, and come back after a
   reload. /admin (Oppsett → Studio) lists them, plays them and deletes them one by one, and "Slett alt
   han har laget" takes them too.
+- **Three new voices, on both kiosks.** The ghost whispers: his words on noise instead of tone, with a
+  breath of wind. Under water is muffled and swaying, with bubbles that rise while he speaks. The
+  singing robot says it on a held chord, and takes the next chord after a pause. Each has a picture,
+  and the singer dresses for it: a sheet that floats, a diver's helmet, a tune on a robot's head.
+  Live they are at most 27 ms late, and about as loud as the other voices, quiet or loud.
+
+### Changed
+- **One order of voices on both kiosks**, the most different first: mouse, giant, robot, alien, ghost,
+  choir, under water, echo, cave, singing robot (keys 1-9 and 0, his pads 1-10).
+- Stadium, telephone and wah have no key or pad any more: they changed a voice the least. Songs
+  made with them still show their picture and play.
+- The alien answers sooner.
 
 ### Fixed
 - **His videos are as loud as his records.** They were far louder at the same volume step, for two
