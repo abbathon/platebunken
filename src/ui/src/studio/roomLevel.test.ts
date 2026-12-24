@@ -1,7 +1,7 @@
 /** The room under his voice (roomLevel.ts): node --test src/ui/src/studio/ */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ROOM_FIRST_S, RoomLevel } from "./roomLevel.ts";
+import { ROOM_FIRST_S, RoomLevel, VOICE_MIN } from "./roomLevel.ts";
 
 const DT = 0.03;
 /** Feed `s` seconds; returns the share of it the gate was open. */
@@ -66,4 +66,19 @@ test("nothing goes out before the room has been heard, nor just after the volume
   feed(r, 3, () => 0.01);
   r.forget();
   assert.equal(feed(r, 5, (t) => 0.1 * beat(t)), 0);
+});
+
+test("the bar a voice has to be over is told: unknown until the room is heard, then 6 dB over it, never under a whisper", () => {
+  const r = new RoomLevel();
+  assert.equal(r.bar, Infinity);
+  feed(r, ROOM_FIRST_S / 2, () => 0.004);
+  assert.equal(r.bar, Infinity);
+  feed(r, 2, () => 0.004);
+  assert.equal(r.bar, VOICE_MIN);
+  const music = new RoomLevel();
+  feed(music, 4, () => 0.1, () => 0.5);
+  assert.ok(Math.abs(music.bar - 0.2) < 1e-9, String(music.bar));
+  music.forget();
+  feed(music, 0.1, () => 0.1, () => 0.5);
+  assert.equal(music.bar, Infinity, "another record: heard afresh");
 });

@@ -44,6 +44,8 @@ export class RoomLevel {
   #heardS = 0;
   #held = 0;
   open = false;
+  /** What his voice has to be over now to open it, for judging a recording afterwards (mine.ts); Infinity until the room is heard. */
+  bar = Infinity;
 
   /**
    * `rms` in the microphone over the last `dt` seconds; `feed`, how loud the record is now (0..1),
@@ -67,11 +69,12 @@ export class RoomLevel {
       if (this.#ratios.length > RATIOS) this.#ratios.shift();
       this.#part = this.#partFeed = this.#partS = 0;
     }
-    if (this.#heardS < ROOM_FIRST_S) return (this.open = false);
-
     const quietest = this.#parts.length ? Math.min(...this.#parts) : 0;
     const ofRecord = this.#ratios.length ? Math.min(...this.#ratios) * record : 0;
-    const bar = Math.max(playing ? VOICE_MIN_PLAYING : VOICE_MIN, Math.max(quietest, ofRecord) * (this.open ? KEEP_OVER : OPEN_OVER));
+    const least = playing ? VOICE_MIN_PLAYING : VOICE_MIN, room = Math.max(quietest, ofRecord);
+    this.bar = this.#heardS < ROOM_FIRST_S ? Infinity : Math.max(least, room * OPEN_OVER);
+    if (this.bar === Infinity) return (this.open = false);
+    const bar = Math.max(least, room * (this.open ? KEEP_OVER : OPEN_OVER));
     this.#held = rms > bar ? HOLD_S : Math.max(0, this.#held - dt);
     return (this.open = this.#held > 0);
   }

@@ -5,6 +5,16 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- **His own sounds on the pads.** A new kit for bank 2, the yellow sleeve with a microphone: sixteen
+  sleeping creatures. With the microphone on (● or M) he holds a pad, makes a noise and lets go; the
+  creature wakes and says it, and that pad says it from then on. At most three seconds each. A pad
+  that has a sound is recorded over only after 0.4 s of holding, and keeps the old one if he said
+  nothing. Nothing is recorded with the microphone off, and nothing but what he holds a pad for.
+- The sounds are kept on the server, one for each pad and only for his profile, and come back after a
+  reload. /admin (Oppsett → Studio) lists them, plays them and deletes them one by one, and "Slett alt
+  han har laget" takes them too.
+
 ### Fixed
 - **His videos are as loud as his records.** They were far louder at the same volume step, for two
   reasons. The volume of a video was a plain fraction where the speaker's is in decibels: it now

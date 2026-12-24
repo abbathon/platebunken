@@ -149,11 +149,12 @@ function pianoKeys(p: Pitched): KeyInstrument {
  * The kits on each bank, in the order › steps through them. Slot 0 is the one a bank starts with.
  * The recorded kits come first; after them the packs made in the browser (packs.ts), each on the
  * bank whose job it shares: drum machines with the drums, effects and voices with the fun
- * sounds, anything with notes on bank 3, where its notes are bank 3's.
+ * sounds, anything with notes on bank 3, where its notes are bank 3's. Last on bank 2, "mine": the
+ * sounds he makes himself (mineKit.ts), which nothing here loads.
  */
 export const KITS = [
   ["drums", "elektro", "tabla", "808", "lofi", "perc"],
-  ["fun", "robots", "fx", "voices", "orchestra"],
+  ["fun", "robots", "fx", "voices", "orchestra", "mine"],
   ["marimba", "kalimba", "glockenspiel", "piano", "bass", "stabs"],
 ] as const;
 

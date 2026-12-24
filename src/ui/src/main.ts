@@ -20,9 +20,10 @@ import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setGameSwitches, setPremiere,
   gameIsUp, gameKey, micRoomChanged, micState, nextMicVoice, onMic, onStudioChoice, setRoomPlays, stopMic, toggleGamePause, toggleMic, studioHasKeys, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
-  onStudioKits, putStudioKit, studioKits, studioChop, centreStudioPitch,
+  onStudioMine, studioMine, onStudioKits, putStudioKit, studioKits, studioChop, centreStudioPitch,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
+import type { Bank } from "./studio/midi.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, stepBackTo, studioKey, type Panel } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
 import { PAD_ICON, arcade, cameBack, consoleArt, padKeys, playHref, watchArcade, type ArcadeGame } from "./games/room.ts";
@@ -1774,6 +1775,7 @@ function studioView(): StudioScreen {
   studioScreen = createStudioScreen({
     state: studioState,
     onPad: (bank, index) => studioInput({ kind: "pad", bank, index, velocity: 0.85 }),
+    onPadUp: (bank, index) => studioInput({ kind: "release", bank, index }),
     onKey: (note, on) => studioInput({ kind: "key", note, velocity: on ? 0.8 : 0, on }),
     onCover: () => { if (state.now) openAlbum(state.now.album); },
     // A clip's cover: its record from his crate, if it is still there.
@@ -1812,6 +1814,7 @@ function studioView(): StudioScreen {
   });
   paintGames();
   paintKits();
+  studioScreen.mine(studioMine());
   studioScreen.keyboard(studioHasKeys());
   studioScreen.mix(state.settings.studioMix ?? 0);
   studioScreen.maker(studioMaker()?.view() ?? null);
@@ -1903,7 +1906,7 @@ onStudioEvent((ev) => {
     } else if (here === "studio" && m) studioKey(ev.index, m);
     return;
   }
-  if (ev.kind === "release") return;   // nothing on the page is held by a pad yet
+  if (ev.kind === "release") return;   // what is held is the studio's (studio/index.ts), not the page's
   if (ev.kind === "knob" && ev.bank === 1 && ev.index === 0) {
     // KNOB BANK 2's first knob is the mix, the same as the steps on screen.
     const step = "value" in ev ? mixFromKnob(ev.value) : Math.max(-2, Math.min(2, (state.settings.studioMix ?? 0) + Math.sign(ev.delta)));
@@ -1977,6 +1980,7 @@ function paintKits(): void {
   studioScreen?.kits(k?.loaded ?? [], k?.on ?? []);
 }
 onStudioKits(paintKits);
+onStudioMine(() => studioScreen?.mine(studioMine()));
 
 let unwatchMaker: (() => void) | null = null;
 onStudioMaker((m) => {
@@ -2160,6 +2164,7 @@ function pressLit(): boolean {
   const leaves = e.matches(".shelf-btn, .home, .studio__back, .nowbar__art");   // to another screen, or to the covers
   if (leaves) light.off();
   // What opens over the pads takes the light with it (`onPanel`), and so does a game (`onStudioGames`).
+  enterOn = litPad(e);
   keyed = true;
   try { e.click(); } finally { keyed = false; }
   if (!leaves) light.paint();
@@ -2248,12 +2253,18 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) stopM
 
 // A finger or the pointer takes over: one light at a time.
 addEventListener("pointerdown", () => light.off(), { capture: true });
-/** Enter held on a lit pad is that pad held: letting go of the key lets go of it. */
+/** Enter held on a lit pad is that pad held: letting go of the key lets go of it, wherever the light is by then. */
+let enterOn: { bank: Bank; index: number } | null = null;
+function litPad(e: HTMLElement): typeof enterOn {
+  const pad = state.view.name === "studio" ? e.closest<HTMLElement>(".board .p, .studio .pad") : null;
+  const index = pad ? Number(pad.dataset.i ?? Number(/\d+/.exec(pad.getAttribute("aria-label") ?? "")?.[0]) - 1) : NaN;
+  return Number.isInteger(index) ? { bank: studioState.bank, index } : null;
+}
 addEventListener("keyup", (e) => {
-  if (e.key !== "Enter" || state.view.name !== "studio") return;
-  const pad = light.element()?.closest<HTMLElement>(".board .p, .studio .pad");
-  const i = pad ? Number(pad.dataset.i ?? Number(/\d+/.exec(pad.getAttribute("aria-label") ?? "")?.[0]) - 1) : NaN;
-  if (Number.isInteger(i)) studioInput({ kind: "release", bank: studioState.bank, index: i });
+  if (e.key !== "Enter" || !enterOn) return;
+  const pad = enterOn;
+  enterOn = null;
+  studioInput({ kind: "release", ...pad });
 });
 
 /**

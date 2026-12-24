@@ -42,6 +42,8 @@ import type { Bank } from "./midi.ts";
 import type { MakerView } from "./maker.ts";
 import { KNOBS } from "./voices.ts";
 import { sleeveOf } from "./sleeves.ts";
+import { mineFaces } from "./mineFaces.ts";
+import type { MineView } from "./mineKit.ts";
 import { BACK, TO_GAMES } from "./games/layer.ts";
 import {
   BANK_SHAPES, KEY_COUNT, KEY_LO, MAX_BURSTS, PulseGate, ScreenState, isBlack, knobTone, padAt, padOfGame,
@@ -52,6 +54,8 @@ export interface StudioScreenOptions {
   state: ScreenState;
   /** A pad tapped on screen, already in the engine's numbering. */
   onPad: (bank: Bank, index: number) => void;
+  /** And let go of again: a pad of his own records as long as it is held. */
+  onPadUp?: (bank: Bank, index: number) => void;
   /** The cover was pressed: open that record's number line. */
   onCover: () => void;
   /** A key on the screen's keyboard pressed or let go. */
@@ -119,6 +123,8 @@ export interface StudioScreen {
   kit(bank: Bank, at: number, of: number): void;
   /** The kits loaded (in the box, by the bank they belong to) and the kit on each bank now, by name. */
   kits(loaded: readonly { name: string; home: Bank }[], on: readonly string[]): void;
+  /** His own sounds changed (mineKit.ts): the creatures on the pads, while that kit is up. */
+  mine(v: MineView | null): void;
 }
 
 // ── drawings ──────────────────────────────────────────────────────
@@ -311,6 +317,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   const pads: HTMLElement[] = new Array(16);
   const padOfStep: HTMLElement[] = new Array(16);
   let grid = false;
+  const faces = mineFaces(root, pads);
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
     const i = padAt(r, c);
     const p = h("button", "pad", `<i class="pad__glyph"></i>`);
@@ -318,6 +325,11 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     p.setAttribute("aria-label", `Pad ${i + 1}`);
     const step = r * 4 + c;   // the grid reads like a page: top-left is the first step
     onPress(p, () => (grid && o.onMake ? o.onMake.step(step) : o.onPad(S.bank, i)));
+    p.addEventListener("pointerdown", () => {
+      // Lifted anywhere: a finger that slides off the pad while he speaks is still holding it.
+      const bank = S.bank, lift = new AbortController();
+      for (const up of ["pointerup", "pointercancel"]) addEventListener(up, () => { lift.abort(); o.onPadUp?.(bank, i); }, { signal: lift.signal });
+    });
     pads[i] = p;
     padOfStep[step] = p;
     gridEl.append(p);
@@ -472,6 +484,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     kitKey.hidden = kitsLoaded.length < 2;
     if (kitKey.hidden && panel === "box") show("pads");
     const on = kitsOn[S.bank];
+    faces.show(on === "mine");
     if (kitKey.dataset.kit !== on) {
       kitKey.dataset.kit = on ?? "";
       kitKey.innerHTML = svg("0 0 100 100", sleeveOf(on ?? "").art);
@@ -479,6 +492,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     const ids = kitsLoaded.map((k) => k.name).join(",");
     if (ids !== boxIds) {
       boxIds = ids;
+      boxRows.forEach((row, b) => row.style.setProperty("--n", String(kitsLoaded.filter((k) => k.home === b).length)));
       boxRows.forEach((row, b) => row.replaceChildren(...kitsLoaded.filter((k) => k.home === b).map((k) => {
         const sl = sleeveOf(k.name);
         const x = h("button", "kit", `${svg("0 0 100 100", sl.art)}<span class="kit__on" aria-hidden="true"></span>`);
@@ -810,5 +824,6 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
       kitsOn = on;
       paintBox();
     },
+    mine: faces.paint,
   };
 }

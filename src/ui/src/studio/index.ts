@@ -19,13 +19,15 @@ import { gameClaim, inputLister, micConstraints, pickMic, type InputDevice } fro
 import { createMonitorClient, type MonitorClient, type MonitorFacts } from "./monitor.ts";
 import { drop } from "../drop.ts";
 import { setExtraSource } from "../visualiser.ts";
-import { loadSamples } from "./samples.ts";
+import { KITS, loadSamples } from "./samples.ts";
+import { createMine, type Mine, type MineView } from "./mineKit.ts";
+import { MINE } from "./mine.ts";
 import type { PadKit } from "./synth.ts";
 import { createMaker, type Maker } from "./maker.ts";
 import { GAMES, warmGames, type Devices, type GameDef, type GameId, type Running } from "./games/games.ts";
 import type { DeckRecord } from "./games/deck.ts";
 import { loadState, stateSaver } from "./keep.ts";
-import { OpenMic, nextVoice, voiceLevel, voiceOnKnob, type MicState } from "./openMic.ts";
+import { OpenMic, askForMic, nextVoice, voiceLevel, voiceOnKnob, type MicState } from "./openMic.ts";
 import { volumeGain } from "./engine.ts";
 
 let engine: StudioEngine | null = null;
@@ -123,6 +125,25 @@ export function onStudioKits(fn: () => void): () => void {
   return () => kitFns.delete(fn);
 }
 
+// ── his own sounds: the kit "Mine" on bank 2 (mineKit.ts) ────────────
+
+let mine: Mine | null = null;
+const mineFns = new Set<() => void>();
+const mineChanged = () => { for (const fn of mineFns) fn(); };
+/** Hear when a pad of his own falls asleep, wakes, listens or sounds. */
+export function onStudioMine(fn: () => void): void { mineFns.add(fn); }
+/** His sixteen pads as they are now; null while the studio is off. */
+export const studioMine = (): MineView | null => mine?.view ?? null;
+
+/** It lies in the box from the moment it can do something: a microphone is here, or he has made a sound. */
+function offerMine(e: StudioEngine): void {
+  const slot = KITS[1].indexOf(MINE);
+  if (!mine || kitSlots[1][slot] || !(micDevice || mine.any)) return;
+  kitSlots[1][slot] = mine.kit;
+  restoreKits(e);
+  kitsChanged();
+}
+
 /** How long apart the four notes of a taste are, in seconds. */
 const TASTE_GAP_S = 0.11;
 
@@ -132,6 +153,8 @@ const TASTE_GAP_S = 0.11;
  */
 function taste(e: StudioEngine, bank: Bank, kit: PadKit): void {
   const t = e.ctx.currentTime + 0.03;
+  // His own sounds are up to three seconds each: their creatures say hello instead.
+  if (kit === mine?.kit) kit = mine.hello;
   for (let k = 0; k < 4; k++) {
     e.padWith(kit, k, 0.7, t + k * TASTE_GAP_S);
     setTimeout(() => {
@@ -252,6 +275,7 @@ function handle(ev: StudioEvent): void {
     for (const fn of eventListeners) fn(ev);
     return;
   }
+  if (ev.kind === "release" || ev.kind === "pressure") mine?.hand(ev);
   // Let go of a pad: for a game that holds something, and for the page. Not a hit, and not playing.
   if (ev.kind === "release") { game?.run?.input(ev); for (const fn of eventListeners) fn(ev); return; }
   // The last knob is the creature in the microphone while it is on (openMic.ts); else a game's own.
@@ -284,8 +308,10 @@ function handle(ev: StudioEvent): void {
   // back to a muffled or detuned studio. Bandet takes its own knobs above.
   if (game && ev.kind === "knob" && !taken) return;
   if (!taken) {
-    engine.play(ev);
-    maker?.played(ev);
+    // On a pad of his own a press may be the start of a recording: then it is no hit, for the loop either.
+    let hit = true;
+    if (ev.kind === "pad" && mine && engine.kit(ev.bank) === mine.kit) hit = mine.hit(ev); else engine.play(ev);
+    if (hit) maker?.played(ev);
   }
   if (ev.kind === "pad" || (ev.kind === "key" && ev.on)) reporter?.played();
   for (const fn of eventListeners) fn(ev);
@@ -326,6 +352,7 @@ export const studioHasKeys = (): boolean => devices.keys;
  * his loop (the beat is kept, for ▶), a clip, a track, a held key. A take being recorded is kept.
  */
 function hush(e: StudioEngine): void {
+  mine?.drop();
   const m = maker, v = m?.view();
   if (m && v) {
     if (v.recording) m.toggleRecord();
@@ -480,6 +507,7 @@ function mike(): OpenMic | null {
     level: () => voiceLevel(volumeGain(volume.level, 0, volume.ceiling), volumeGain(volume.ceiling, 0, volume.ceiling)),
     playing: () => roomPlays() || game !== null,
     changed: micChanged,
+    dry: (x, bar) => mine?.hear(x, bar),
   }));
 }
 /** M, ●, or its picture. */
@@ -540,6 +568,7 @@ const checkMic = () => {
     micDevice = pickMic(list, config.mic);
     if (!micDevice) stopMic();
     micChanged();
+    offerMine(engine);
     setDevices({ mic: micDevice !== null });
     monitor?.soon();
   }).catch(() => {});
@@ -647,8 +676,13 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
       for (const fn of makerFns) fn(m);
       return m.ready;
     }).catch((err) => console.warn(`[studio] no maker: ${(err as Error).message}`));
+    mine = createMine({
+      engine: e, mic: () => live?.on ?? false, shut: (on) => live?.shut(on), ask: askForMic, changed: mineChanged,
+      lit: (bank, index) => { for (const fn of echoListeners) fn({ kind: "pad", bank, index, velocity: 0.85 }); },
+    });
+    const mineKnown = mine.ready.then(() => { if (engine === e) offerMine(e); });
     // Every kit in and his chop on bank 2: the last putting back, then the banks are his alone.
-    void Promise.allSettled([kitsKnown, kitsLoaded, makerReady]).then(() => {
+    void Promise.allSettled([kitsKnown, kitsLoaded, makerReady, mineKnown]).then(() => {
       if (engine !== e) return;
       restoreKits(e);
       wantKits = [null, null, null];
@@ -701,6 +735,9 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     micChanged();
     micLabels = [];
     devices = { pads: false, keys: false, mic: false };
+    mine?.stop();
+    mine = null;
+    mineChanged();
     maker?.stop();
     maker = null;
     for (const fn of makerFns) fn(null);

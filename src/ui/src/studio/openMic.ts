@@ -10,9 +10,10 @@
  * moved in pitch does not howl as readily as a plain one. The gate is the room's (roomLevel.ts):
  * the record is in the room, and the browser's echo cancelling does not hear it.
  *
- * Two guards against a howl (guard.ts). Nothing is ever recorded here. It starts off, turns itself off after three minutes
- * without his voice, and there is one owner of the microphone: a game that listens takes it, and
- * gives it back (index.ts).
+ * Two guards against a howl (guard.ts). Nothing is ever recorded here: only a pad he holds records
+ * (mine.ts), from the microphone as it is (`dry`), and the creature is shut meanwhile (`shut`). It
+ * starts off, turns itself off after three minutes without his voice, and there is one owner of the
+ * microphone: a game that listens takes it, and gives it back (index.ts).
  */
 import { bindSound } from "./games/sound.ts";
 import { ICONS } from "./games/syngart.ts";
@@ -60,6 +61,8 @@ export interface OpenMicDeps {
   /** Something sounds in the room: a record, a film. */
   playing(): boolean;
   changed(): void;
+  /** The microphone before any creature, piece by piece, and what a voice has to be over now; null when it goes off. */
+  dry?(x: Float32Array | null, bar: number): void;
 }
 
 // ── how loud the record is, from the kiosk's own feed (platebunken-vis.py) ──
@@ -98,6 +101,7 @@ export class OpenMic {
   /** Grows on every start and stop: a microphone that comes late to a "no" is let go. */
   #run = 0;
   #on = false;
+  #shut = false;
 
   constructor(d: OpenMicDeps) { this.#d = d; }
   get on(): boolean { return this.#on; }
@@ -120,11 +124,12 @@ export class OpenMic {
     try {
       stream = await this.#d.stream();
       const guard = new HowlGuard(c), mine = c.createGain();
-      mine.gain.value = this.#d.level();
+      mine.gain.value = this.#shut ? 0 : this.#d.level();
       guard.node.connect(mine).connect(this.#d.out);
       const v = await Voice.open(stream, {
         dest: guard.node, beat: () => 0.5, after: MAKEUP_BACK,
         gate: (rms) => this.#room.hear(rms, TICK_S, this.#feed?.level() ?? null, this.#d.playing()),
+        dry: this.#d.dry && ((x) => this.#d.dry!(x, this.#room.bar)),
       });
       if (run !== this.#run) { v.close(); setTimeout(() => { guard.close(); mine.disconnect(); }, 400); return; }
       this.#room = new RoomLevel();
@@ -149,7 +154,15 @@ export class OpenMic {
     const guard = this.#guard, mine = this.#mine;
     this.#guard = null; this.#mine = null;
     setTimeout(() => { guard?.close(); mine?.disconnect(); }, 400);
+    this.#d.dry?.(null, 0);
     this.#d.changed();
+  }
+
+  /** No creature comes out while a pad listens (mineKit.ts): no howl, and no mouse in what he records. */
+  shut(on: boolean): void {
+    if (on === this.#shut) return;
+    this.#shut = on;
+    this.#mine?.gain.setTargetAtTime(on ? 0 : this.#d.level(), this.#d.ctx.currentTime, 0.008);
   }
 
   set(v: MicVoice): void {
@@ -178,6 +191,8 @@ export class OpenMic {
     if (!v || !g) return;
     if (v.open) this.#heardAt = now;
     else if (now - this.#heardAt > QUIET_MS) { this.stop(); return; }
+    // Shut, nothing goes round, and a long note of his must not be taken for a howl.
+    if (this.#shut) return;
     this.#mine?.gain.setTargetAtTime(this.#d.level(), this.#d.ctx.currentTime, 0.05);
     const said = g.tick(v, TICK_S);
     if (said === "off") this.stop(); else if (said) this.#d.changed();
@@ -187,6 +202,10 @@ export class OpenMic {
 // ── its picture ───────────────────────────────────────────────────────
 
 const MIC = `<svg class="mm-mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2.5" width="7" height="11.5" rx="3.5" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+
+let asked: () => void = () => {};
+/** He needs it and it is off: its picture swells once. Nothing is said, and nothing turns it on but him. */
+export const askForMic = (): void => asked();
 
 /**
  * One picture in one place on every screen: a grey microphone while it is off, the creature's face
@@ -200,6 +219,7 @@ export function micMark(press: () => void): { el: HTMLElement; paint(s: MicState
   el.addEventListener("pointerdown", (e) => { e.preventDefault(); press(); });
   el.addEventListener("click", (e) => { if (e.detail === 0) press(); });
   const face = el.querySelector<HTMLElement>(".mm-face")!;
+  asked = () => { el.removeAttribute("data-ask"); void el.offsetWidth; el.setAttribute("data-ask", ""); };
   let shown = "";
   return {
     el,
