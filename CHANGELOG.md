@@ -6,6 +6,10 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 ## [Unreleased]
 
 ### Added
+- **Dunk, a groove game (pad 11).** A band plays, the drummer sits down, and he has the place: the
+  foot first, then a hand, then both. A soft helper carries the beat when he stops and goes quiet when
+  he has it. Eight grooves, from "Kjempen går" to "Toget". Pad 8 is for two: the left half of the pads is
+  one child's foot, the right half the other's hands. Off until ticked in /admin.
 - **Lesedetektiven, a reading game on her wall.** 28 short texts for 2nd to 5th grade: stories, facts,
   recipes, timetables, notes on a door. She reads on the left and answers on the right; after a wrong
   answer the sentences that hold the right one turn yellow. Four texts a round at 2. and 3. trinn, three

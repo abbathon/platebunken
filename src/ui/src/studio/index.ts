@@ -372,6 +372,7 @@ function hush(e: StudioEngine): void {
 const STINGS: Record<GameId, readonly [number, number]> = {
   kjempe: [110, 82.4], bokstav: [523.3, 659.3], telle: [392, 523.3], konsert: [329.6, 493.9],
   papegoye: [880, 698.5], syng: [440, 587.3], remiks: [293.7, 440], band: [261.6, 392],
+  dunk: [130.8, 196],
 };
 function sting(e: StudioEngine, id: GameId): void {
   STINGS[id].forEach((hz, k) => {

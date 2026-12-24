@@ -45,9 +45,9 @@ export const padAt = (row: number, col: number): number => (3 - row) * 4 + col;
 /**
  * Which pad starts which game in the chooser, pad 0 first: the row nearest him, then the one
  * above. A game's pad never changes; one the parent switched off leaves its pad dark, so the
- * others stay where he learned them. The number on the tile is the pad's, and the key's (1-8).
+ * others stay where he learned them. The number on the tile is the pad's, and the key's (1-9).
  */
-export const GAME_PADS = ["kjempe", "bokstav", "telle", "konsert", "papegoye", "syng", "remiks", "band"] as const;
+export const GAME_PADS = ["kjempe", "bokstav", "telle", "konsert", "papegoye", "syng", "remiks", "band", "snurr", "lysloypa", "dunk"] as const;
 export const padOfGame = (id: string): number => (GAME_PADS as readonly string[]).indexOf(id);
 
 /** What lies over the pads in the studio: nothing, the games, his tracks, or the kits. */

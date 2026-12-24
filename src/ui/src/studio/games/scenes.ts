@@ -35,6 +35,9 @@ export interface World {
   duet: boolean;
   /** One glyph a column on the board (Bokstavbandet's letters). */
   labels(glyphs: readonly string[]): void;
+  /** The pads that are his to play now, and those that are on; and new pictures on the pads (board.ts, Dunk). */
+  mark(here: readonly number[], on: readonly number[]): void;
+  faces(plan: BoardPlan): void;
 }
 
 export interface Scene {

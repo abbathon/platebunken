@@ -301,6 +301,18 @@ the pieces. M, after the synth's room and not before.
 
 ## 9. "Dunk": the groove game
 
+**Built the same evening, on the pads (`src/ui/src/studio/games/dunk/`): the groove mode and the two-player mode.** Pad 11, off until the parent ticks it. Call and answer and
+his own pattern are not built, nor the mat. What differs from the plan below, and why:
+
+- **The arrows move the light over his pads, as in every game,** so they cannot change groove or give a part back. The eight grooves are eight pictures on the two upper rows, always there.
+  A place he leaves alone for eight bars is taken back by its own, never his last one.
+- **The band plays two bars before the first one sits down,** not four, and a hit on that drum takes the place at once.
+- When every place has been his for eight bars, the next groove's picture breathes. Otherwise "Kjempen går", with one part, would be the same for ever.
+- **Two players** are a pad (number 8, two children on it), and the two *lower rows* are split left and right; the grooves stay. While the right half is being drummed that pad is a drum too, so
+  a hand that lands wide does not end the mode. In "Kjempen går" each child is one of the giant's feet.
+- The demo beat has drums of its own, and the empty place could not be heard under them. So until his record is there the band has a tune without drums. Under it his record is lower and has less bottom.
+- The ring of sixteen dots for her is not built: kiosk-2 has no studio.
+
 **One line:** a small band plays a groove. One of them stops, and he takes the empty place. The band never falls apart, whatever he does.
 
 It works on his sixteen pads today, and on the mat (or any kit) the day it comes. On screen he always sees **the thing he has in front of him**: four by four pads, or the mat with its seven pads and two pedals.

@@ -68,7 +68,7 @@ export type StudioRecordMode = (typeof STUDIO_RECORD_MODES)[number];
  * only when its hardware is there (the page decides that). An id from the first round of
  * games (2026-11) is not known any more and drops out of the stored setting.
  */
-export const STUDIO_GAMES = ["remiks", "papegoye", "kjempe", "konsert", "syng", "band", "telle", "bokstav", "bokstavrop", "premiere"] as const;
+export const STUDIO_GAMES = ["remiks", "papegoye", "kjempe", "konsert", "syng", "band", "telle", "bokstav", "bokstavrop", "dunk", "premiere"] as const;
 export type StudioGame = (typeof STUDIO_GAMES)[number];
 /** The sound sets the parent listens to first (src/ui/src/studio/samples.ts, ASKED_FOR). */
 export const STUDIO_SETS = ["vehicles", "house", "forest"] as const;
