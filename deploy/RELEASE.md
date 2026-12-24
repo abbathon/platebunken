@@ -6,21 +6,44 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
-## Unreleased: Synthen
+## v0.9.63
 
-Her instrument room, for the FM-1 synth or any USB keyboard. **Switched off** for every profile until a parent turns it
-on in /admin, on her profile ("Synthen: et rom på veggen hennes der hun spiller").
+Tagged 2026-12-25. The owner asked for it (2026-12-24: "release and deploy the new build when ready").
+Christmas Eve's work on both kiosks, and what was built during the evening. **Off until the parent turns
+it on in /admin:** the lights under the pads, Snurr, Lysløypa, Dunk, Synthen, and the three new sound sets.
+On at once: his own sounds on the pads (they record only while he holds a pad with the microphone on),
+the three new voices, Lesedetektiven and the new stars. "Ukas øving" shows only for a week a parent has confirmed.
 
-- **Routine: yes** for the server. No schema migration (one new field, `synthenEnabled`, in the profile's existing
-  settings), no compose change, no new or changed `.env` keys.
-- **New traffic:** none. New routes `/api/synthen` (her wall; 404 while off, 403 for another profile) and
-  `/api/review/synthen` (parent login).
-- **After deploy:** nothing shows. `/api/synthen?profile=<her id>` answers 404.
-- **Not part of the deploy: the kiosks, before the synth is plugged in to either of them.** Ansible, `--tags audio,kiosk`,
-  one kiosk at a time, with `kiosk_studio: true` in the host_vars of her kiosk. The steps, and the check that proves the
-  guard, are in `ansible/README.md`, "The synth". WirePlumber restarts: listen to a record afterwards.
-- **Can be tried without the synth:** with the switch on, E on her wall opens the room, and the letters play.
-- **Rollback:** the previous tag; it ignores the switch. The kiosks' rule can stay: it touches the synth and nothing else.
+- **Routine: no**, because of one new `.env` key. The owner approved it for this version (2026-12-24).
+  No schema migration (the store stays at v13), no compose change.
+- **New `.env` key:** `SERVER_URL`: this server as Music Assistant reaches it, `http://<docker-host>:<published
+  port>`, no path, never localhost. Not a secret, and not in the secret store. Without it her alarm has no
+  chime: a station from her shelf rings instead, or nothing if there is none, and Musikk-sjekk says so.
+  `HA_TTS_VOICE` and `HA_TTS_SPEAKER` stay as they are; they now only speak his learning games and his premiere.
+- **New traffic:** inbound, Music Assistant fetches `/alarm/chime.wav` over plain HTTP when an alarm rings.
+  Outbound, the server fetches the same file from its own `SERVER_URL` to check it (before a ring, a minute
+  after start and every 30 minutes, only while an alarm with sound is on). Home Assistant's websocket for
+  the list of voices is gone.
+- **Routes.** New: `/api/review/spill`, `/api/review/ukas`, `/api/spill/left`, `/api/studio/admin/pads`
+  (and `/<n>`), `/api/synthen` (404 while it is off, 403 for another profile), `/api/review/synthen`, `/alarm/chime.wav`. Gone: `/api/review/voice`, `/api/review/voice/try`, `/api/speaker/say`,
+  `/api/chat/speak`. `PUT /api/review/playlists` wants the list it was made to (`base`), so an /admin tab
+  open since before the update has to be reloaded.
+- **Runs by itself after the update:** the videos on his list are measured for loudness, one at a time, at
+  low priority and never beside an import (no Jellyfin scan). Her stars are converted the first time her
+  page asks: each keeps the better of the old rule and the new, and the old rounds are not touched.
+- **After deploy:** the boot log says `alarm    its chime is fetched by Music Assistant from SERVER_URL`,
+  and the crate line is unchanged. `GET <SERVER_URL>/alarm/chime.wav` answers 200 with `audio/`. Both
+  kiosks need one page reload.
+- **Kiosks (Ansible, each with the owner's go):** tag `kiosk` on both (X ignores the microphone's stuck
+  buttons; the studio helper that can light the pads), tag `audio` on both (the guard for the synth, and
+  `squeezelite_mac` where it is set). `audio` restarts WirePlumber: listen to a record afterwards, on hers
+  that it still comes from the outside speaker. Before the lights are switched on: `scripts/pad-light-test.py`,
+  by hand beside the pad. Before the synth is plugged in to either kiosk: `ansible/README.md`, "The synth"
+  (hers also needs `kiosk_studio: true`). Synthen can be tried without it: E on her wall, and the letters play.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.62`, `docker compose up -d`. The store opens as it is. 0.9.62 reads her
+  newest unopened message aloud at her first touch between 07 and 19, says "God morgen!" when an alarm has
+  nothing chosen, plays his videos too loud again, and does not show or delete his own pad sounds (they
+  stay in the store). Stars she has earned since are kept, and shown again by 0.9.63. `SERVER_URL` is ignored.
 
 ## v0.9.62
 
