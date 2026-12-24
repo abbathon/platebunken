@@ -9,9 +9,9 @@
   --go-w: clamp(84px, 7vw, 100px);
   position: absolute; inset: 0; padding: 10px;
   display: grid; gap: 10px; grid-template-columns: clamp(150px, 13vw, 210px) 1fr;
-  background: var(--ink);
+  background: var(--body);
 }
-.takeover .bandroom > * { background: var(--body); border-radius: 26px; min-height: 0; }
+.takeover .bandroom > * { background: var(--seam); border-radius: 26px; min-height: 0; }
 
 /* ── the rail: the record and its bar ring, undo (the house sits above it) ── */
 .takeover .bn-rail { display: flex; flex-direction: column; align-items: center; gap: 26px; padding: 124px 16px 24px; }
@@ -48,7 +48,7 @@
 .takeover .bn-style[aria-pressed="true"] { opacity: 1; box-shadow: inset 0 0 0 4px var(--paper); transform: translateY(-2px); }
 .takeover .bn-style[data-press] { animation: bn-press 260ms var(--ease); }
 
-.takeover .bn-stage { position: relative; min-height: 0; border-radius: 22px; overflow: hidden; background: linear-gradient(to bottom, var(--ink), var(--well)); }
+.takeover .bn-stage { position: relative; min-height: 0; border-radius: 22px; overflow: hidden; background: linear-gradient(to bottom, var(--well), var(--seam)); }
 /* Knob 8 closes the filter: the stage dims with the sound. */
 .takeover .bn-stage::after { content: ""; position: absolute; inset: 0; background: var(--ink); opacity: calc(var(--dim, 0) * 0.55); pointer-events: none; transition: opacity 200ms; }
 .takeover .bn-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; }

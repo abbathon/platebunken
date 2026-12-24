@@ -8,7 +8,11 @@
  * him (they sound and the giant stomps a little, but they are not counted), so the count never
  * races and the number is never passed. A round he finished himself is "himself"; one the giant
  * helped is "together". Nothing is ever "too many" or "too few".
+ *
+ * A hit counts at the pace a number can be said. Drumming wildly, he had ten counted before "one"
+ * was out: a hit closer than that to the last one counted is drumming along, and only sounds.
  */
+export const SPEAK_S = 0.22;
 export type Beat = "tap" | "remind" | null;
 
 export class Counting {
@@ -23,11 +27,13 @@ export class Counting {
 
   get done(): boolean { return this.k >= this.n; }
 
-  /** His hit. True if it counted (the next number); false if it is drumming along. */
-  hit(): boolean {
+  #lastAt = -Infinity;
+  /** His hit at `at` seconds. True if it counted (the next number); false if it is drumming along. */
+  hit(at = Infinity): boolean {
     if (this.done) return false;
     this.idle = 0;
-    if (this.helping) return false;
+    if (this.helping || at - this.#lastAt < SPEAK_S) return false;
+    if (at !== Infinity) this.#lastAt = at;
     this.k++;
     return true;
   }

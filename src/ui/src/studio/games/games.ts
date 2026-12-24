@@ -5,9 +5,9 @@
  * .impeccable/decision/games-brief.md:
  *
  *   A game is not drawn on the machine; it replaces it. The machine slides away and the game owns
- *   the screen edge to edge: the scene above, his record's cover as its sky, and the sixteen pads
- *   as a lit strip of keys along the bottom. He hits a pad, something big happens on screen and in
- *   the music at once; every success makes the song bigger. He never reads, never waits, never fails.
+ *   the screen edge to edge, his record's cover as its sky, with his sixteen pads drawn as he holds
+ *   them in the corner (board.ts). He hits a pad, something big happens on screen and in the music
+ *   at once; every success makes the song bigger. He never reads, never waits, never fails.
  *
  * The record a game plays is his, from his speaker (deck.ts): the demo beat at once, his record's
  * own sound as soon as the kiosk's tape has enough of it, and then the speaker waits until the
@@ -16,16 +16,18 @@
  * Next to the four scenes the shelf holds Syng med (syng.ts), karaoke with ten live voices, which
  * brings its own screen and the same record.
  *
- * The JP-1's pads (all three banks) and the keyboard's keys play the strip, with how hard he hit;
- * the JP-1's first key, the home target, and Esc leave. Leaving is a goodbye show where the scene
- * has one, and a hit during it is an encore.
+ * The JP-1's pads (all three banks) and the keyboard's keys play the game, with how hard he hit;
+ * the JP-1's ‹, its picture top left, and Esc leave: always at once, back to the chooser. A child
+ * who keeps drumming must get out with one press (2026-12-24: the goodbye show took five seconds
+ * and every hit in it started the game again), so the goodbye is what is heard as the scene closes.
  */
 import "./games.css";
 import "./learn/learn.css";
 import type { StudioEvent } from "../midi.ts";
 import { GameDeck, loadImg, type DeckRecord, type Hold } from "./deck.ts";
 import { barSwitch, keyPad } from "./record.ts";
-import { VOICE_ICONS, creature, kjempe, konsert, papegoye, remiks, type Scene, type World } from "./scenes.ts";
+import { padBoard, type Board } from "./board.ts";
+import { creature, kjempe, konsert, papegoye, remiks, type Scene, type World } from "./scenes.ts";
 import { Clock, STYLES, bindSound, ctx, demoSong, retimeAt, startRecord, stopRecord, swapRecordAt } from "./sound.ts";
 import { homeButton, takeoverLayer } from "./layer.ts";
 import { startSyng } from "./syng.ts";
@@ -114,7 +116,7 @@ const glyph = (x: number, y: number, size: number, ch: string, cls = "") =>
 export const GAMES: readonly GameDef[] = [
   {
     id: "remiks", label: "Remiks", needs: anyHands, start: scene(remiks),
-    icon: crew(0, 4, 14, 0.36, "--k1") + crew(2, 24, 6, 0.42, "--k2") + crew(3, 44, 16, 0.34, "--k3"),
+    icon: crew(0, 0, 27, 0.27, "--k1") + crew(3, 37, 27, 0.27, "--k3") + crew(2, 15, 14, 0.34, "--k2"),
   },
   {
     id: "papegoye", label: "Papegøye", needs: anyHands, start: scene(papegoye),
@@ -128,9 +130,9 @@ export const GAMES: readonly GameDef[] = [
     id: "konsert", label: "Konsert", needs: anyHands, start: scene(konsert),
     icon: `<polygon points="14,4 22,4 34,46 18,46" fill="var(--k3)" opacity=".6"/><polygon points="42,4 50,4 46,46 30,46" fill="var(--k2)" opacity=".6"/><rect x="8" y="46" width="48" height="8" rx="3" fill="var(--k1)"/><circle cx="32" cy="36" r="8" fill="var(--k1)"/>`,
   },
-  // Karaoke for the younger one (syng.ts): a mode with a screen of its own, his voice through ten
-  // voices. Only with the studio's microphone: without it there is nothing to sing into.
-  { id: "syng", label: "Syng med", needs: (d) => d.mic, start: startSyng, icon: SYNG_ICON },
+  // Playing with voices (syng.ts): he says something, and ten creatures say it. A screen of its
+  // own, and only with the studio's microphone: without it there is nothing to say it into.
+  { id: "syng", label: "Stemmer", needs: (d) => d.mic, start: startSyng, icon: SYNG_ICON },
   {
     // The band studio (band/band.ts): a screen of its own, not a scene. Three of the band over
     // a row of lit clips.
@@ -174,7 +176,7 @@ export interface TakeoverDeps {
   hold: Hold;
   /** The studio's microphone; the record stays quiet while it is open. */
   mic(): Promise<MediaStream>;
-  /** Two children: the strip's left eight keys are one, the right eight the other. */
+  /** Two children: the lower eight pads are one, the upper eight the other. */
   duet: boolean;
   /** What is plugged in now: the band has a voice track only with the studio's microphone. */
   devices: Devices;
@@ -190,12 +192,16 @@ export interface TakeoverDeps {
 export interface Running {
   /** A hit from the JP-1 or the keyboard; true when the game took it (the engine stays quiet). */
   input(e: StudioEvent): boolean;
-  /** The house: the goodbye show, or at once with `now` (Esc, a second press, the studio leaving). */
-  leave(now?: boolean): void;
+  /** A key on the keyboard that is this game's own (a digit, Space, N); true when it took it. */
+  key?(k: string): boolean;
+  /** ‹, Esc, or the studio leaving: the game is over now. */
+  leave(): void;
 }
 
 /** How long with nothing played before the scene invites him back. */
 const IDLE_MS = 20_000;
+/** The first time it does not wait: the scene plays its own move, so he sees what a pad does; then again, until he hits one. */
+const FIRST_MS = 1500, AGAIN_MS = 8000;
 const html = (s: string): HTMLElement => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -216,27 +222,33 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
 
   const root = d.root ?? document.body;
   const { layer, scene } = takeoverLayer(from, img);
-  fitKeys(layer);
   root.append(layer);
 
   const t0 = startRecord(deck.song);
   const clock = new Clock(deck.song.bpm, t0);
-  let keys: HTMLElement[] = [];
   let sc: Scene | null = null;
+  let board: Board | null = null;
   let glyphs: readonly string[] = [];
   const mics: MediaStream[] = [];
-  /** The strip key a pad lights: its group on the voices strip, its column on the letters strip. */
-  const keyOf = (i: number) => keys[sc?.strip === "voices" ? Math.floor(i / 4) : sc?.strip === "letters" ? i % 4 : i];
+  const lights: number[] = [];
+  /** The pads an invitation asked for, and whether one is being given right now. */
+  const invited = new Set<number>();
+  let inviting = false;
 
   const world: World = {
     record: deck.song, cover: img ? d.record.cover : null, clock, duet: d.duet,
     lit(i, v) {
-      const k = keyOf(i);
-      if (!k) return;
-      k.style.setProperty("--l", String(v));
-      setTimeout(() => k.style.setProperty("--l", "0"), 160);
+      board?.light(i, v);
+      clearTimeout(lights[i]);
+      lights[i] = window.setTimeout(() => board?.light(i, 0), 320);
     },
-    call(i, on) { keys[i]?.toggleAttribute("data-call", on); },
+    call(k, on) {
+      // Pads an invitation lit go on breathing until his first hit.
+      if (inviting && on) invited.add(k);
+      if (!on && invited.has(k)) return;
+      board?.call(k, on);
+    },
+    choose(k) { board?.choose(k); },
     burst(x, y, n = 10) {
       const svg = scene.querySelector<SVGSVGElement>(".fx");
       if (!svg || still()) return;
@@ -266,7 +278,7 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
     },
     labels(g) {
       glyphs = g.slice();
-      keys.forEach((k, c) => { const s = k.querySelector(".g"); if (s) s.textContent = glyphs[c] ?? ""; });
+      board?.labels(glyphs);
     },
     log: (m) => console.info(`[studio] game: ${m}`),
     async mic() {
@@ -288,70 +300,56 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
     world.record = song;
   };
 
-  let lastTouch = performance.now(), lastNudge = lastTouch, done = false;
-  let leaving: ReturnType<typeof setTimeout> | 0 = 0;
+  let lastTouch = performance.now(), lastNudge = 0, done = false, touched = false;
   const hit = (i: number, v: number) => {
     if (done || !sc) return;
     void ctx.resume();
     lastTouch = performance.now();
-    if (leaving) {
-      // A hit during the goodbye: an encore, the show goes on.
-      clearTimeout(leaving); leaving = 0;
-      home.removeAttribute("data-leaving");
-      sc.encore?.();
-    }
+    touched = true;
+    if (invited.size) { const ks = [...invited]; invited.clear(); for (const k of ks) board?.call(k, false); }
     sc.pad(i, v);
   };
 
-  const strip = buildStrip(sc.strip, d.duet, sc.softRight ?? false, hit);
-  keys = strip.keys;
-  world.labels(glyphs);
+  board = padBoard(sc.board, hit);
+  board.labels(glyphs);
   const home = homeButton(() => leave());
   const fx = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   fx.setAttribute("class", "fx");
-  scene.append(sc.el, fx, strip.el, home);
+  scene.append(sc.el, fx, board.el, home);
   clock.start();
   const idle = setInterval(() => {
-    if (leaving) return;
     const now = performance.now();
-    if (now - lastTouch > IDLE_MS && now - lastNudge > IDLE_MS) { lastNudge = now; sc?.nudge?.(); }
-  }, 500);
-  const onResize = () => fitKeys(layer);
-  addEventListener("resize", onResize);
+    if (ctx.state !== "running") { lastTouch = now; return; }   // paused: nobody is invited
+    const wait = touched ? IDLE_MS : lastNudge ? AGAIN_MS : FIRST_MS;
+    if (now - lastTouch < wait || now - lastNudge < wait) return;
+    lastNudge = now;
+    inviting = true;
+    try { sc?.nudge?.(); } finally { inviting = false; }
+  }, 250);
   // The scene's clip opens from the cover to the screen, a frame after it is in place.
   requestAnimationFrame(() => requestAnimationFrame(() => layer.setAttribute("data-open", "")));
 
-  function finish(): void {
+  function leave(): void {
     if (done) return;
     done = true;
-    clearTimeout(leaving); leaving = 0;
     clearInterval(idle);
-    removeEventListener("resize", onResize);
+    sc?.bye?.();
     sc?.stop();
     clock.stop();
     stopRecord();
     for (const s of mics) for (const t of s.getTracks()) t.stop();
     deck.stop();   // and the record comes back on his speaker
     layer.removeAttribute("data-open");
-    setTimeout(() => layer.remove(), still() ? 0 : 900);
+    setTimeout(() => layer.remove(), still() ? 0 : 450);
     d.ended();
-  }
-
-  function leave(now = false): void {
-    if (done) return;
-    if (leaving || now || !sc?.finale) { finish(); return; }
-    home.setAttribute("data-leaving", "");
-    leaving = setTimeout(finish, sc.finale());
   }
 
   return {
     input(e) {
       if (done) return false;
       if (e.kind === "pad") {
-        // The strip mirrors the hand: the key lights as a touch would.
-        const k = keyOf(e.index);
-        if (k) { k.style.setProperty("--l", "1"); setTimeout(() => k.style.setProperty("--l", "0"), 140); }
-        if (sc?.strip === "voices") keys.forEach((x, n) => x.toggleAttribute("data-on", n === Math.floor(e.index / 4)));
+        // The board mirrors the hand, whatever the scene makes of the hit.
+        world.lit(e.index, 1);
         hit(e.index, e.velocity);
         return true;
       }
@@ -363,55 +361,4 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
     },
     leave,
   };
-}
-
-/** The strip of sixteen keys (or four wide ones: Papegøye's voices, Bokstavbandet's letters) along the bottom. */
-function buildStrip(kind: Scene["strip"], duet: boolean, softRight: boolean, hit: (i: number, v: number) => void): { el: HTMLElement; keys: HTMLElement[] } {
-  const el = html(`<div class="strip${kind === "pads" ? "" : ` ${kind}`}"${duet && kind === "pads" ? " data-duet" : ""}></div>`);
-  const keys: HTMLElement[] = [];
-  for (let g = 0; g < 4; g++) {
-    const grp = html(`<div class="grp"></div>`);
-    if (kind === "voices") {
-      const k = html(`<button class="k" data-c="${(g % 3) + 1}" aria-label="Stemme ${g + 1}"><svg viewBox="0 0 64 64" aria-hidden="true">${VOICE_ICONS[g]}</svg></button>`);
-      k.addEventListener("pointerdown", (e) => { e.preventDefault(); hit(g * 4, 0.85); keys.forEach((x, j) => x.toggleAttribute("data-on", j === g)); });
-      grp.append(k); keys.push(k);
-    } else if (kind === "letters") {
-      // One wide key under each creature: the four pads of its column on the JP-1. Its letter is
-      // the creature's (World.labels); a touch sings it at a full, middle strength.
-      const k = html(`<button class="k" data-c="${g}" aria-label="Bokstav ${g + 1}"><span class="g"></span></button>`);
-      k.addEventListener("pointerdown", (e) => { e.preventDefault(); hit(4 + g, 0.85); });
-      grp.append(k); keys.push(k);
-    } else {
-      for (let j = 0; j < 4; j++) {
-        const i = g * 4 + j;
-        const k = html(`<button class="k" data-c="${((i + g) % 3) + 1}" data-side="${i < 8 ? "a" : "b"}" aria-label="Pad ${i + 1}"></button>`);
-        k.addEventListener("pointerdown", (e) => {
-          e.preventDefault();
-          // A finger has no strength: in Kjempe og mus the right half is the mouse's, soft.
-          hit(i, softRight && !duet && i >= 8 ? 0.3 : 0.92);
-        });
-        grp.append(k); keys.push(k);
-      }
-    }
-    el.append(grp);
-  }
-  return { el, keys };
-}
-
-/**
- * The strip's keys share the width: sixteen keys and their gaps, never past the screen, and never
- * under the 76 px floor. The gaps give way first: on the kiosk's 1366 px screen the roomy gaps
- * leave 71 px keys, so there the gaps close (4 px in a group, 10 px between groups) and the keys
- * keep 79 px; on a 1280 px screen they close further. The crew over the strip (Remiks) uses the same gaps, so it stays over its pads.
- */
-export function fitKeys(layer: HTMLElement, width = innerWidth): void {
-  const fit = (pad: number, kgap: number, ggap: number) => Math.floor((width - 2 * pad - 12 * kgap - 3 * ggap) / 16);
-  // Roomy, tight, tightest (a 1280 px screen): the first that keeps the keys at 76 px.
-  const tiers: [number, number, number][] = [[24, 8, 18], [12, 4, 10], [4, 2, 8]];
-  const [pad, kgap, ggap] = tiers.find(([p, k, g]) => fit(p, k, g) >= 76) ?? tiers[2];
-  const key = fit(pad, kgap, ggap);
-  layer.style.setProperty("--key", `${Math.min(120, Math.max(76, key))}px`);
-  layer.style.setProperty("--kgap", `${kgap}px`);
-  layer.style.setProperty("--ggap", `${ggap}px`);
-  layer.style.setProperty("--strip-pad", `${pad}px`);
 }

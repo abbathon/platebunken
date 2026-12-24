@@ -1,7 +1,7 @@
 /**
  * The four studio games as full-screen scenes (games.ts runs them; .impeccable/decision/games-brief.md).
  *
- * Each scene owns the whole screen above the pad strip. A hit lands as a scene event (a
+ * Each scene owns the whole screen, less the corner where his pads are drawn (board.ts). A hit lands as a scene event (a
  * creature sings, the giant stomps, the parrot answers, the star leaps) in the same frame as
  * its sound. Success makes the music bigger. No text, no score, no "wrong".
  */
@@ -9,14 +9,18 @@ import {
   Clock, analyser, boom, cheer, chopRecord, crowdClap, ctx, duck, master, note, play, recordBus, sample, squeak, whoo, type Song,
 } from "./sound.ts";
 import { ECHO_CALLS, echoes } from "./record.ts";
+import { padAt } from "../screen-state.ts";
+import type { BoardPlan } from "./board.ts";
 
 export interface World {
   record: Song;
   cover: string | null;
   clock: Clock;
-  /** Light strip key i (0..1), or put a call ring on it. */
+  /** Light pad i on the board (0..1), or ask for pad k: column k where the board's columns are the choice. */
   lit(i: number, v: number): void;
-  call(i: number, on: boolean): void;
+  call(k: number, on: boolean): void;
+  /** The column that is chosen now (Papegøye's voice). */
+  choose(k: number): void;
   /** Flat shapes thrown from a point (px in the scene). */
   burst(x: number, y: number, n?: number): void;
   shake(px: number): void;
@@ -27,34 +31,30 @@ export interface World {
    * when it is not plugged in. The record stays quiet while it is open.
    */
   mic(): Promise<MediaStream>;
-  /** Two children: the strip's left eight keys are one, the right eight the other. */
+  /** Two children: the lower eight pads are one, the upper eight the other. */
   duet: boolean;
-  /** The glyphs on the "letters" strip's four keys (Bokstavbandet); nothing on the other strips. */
+  /** One glyph a column on the board (Bokstavbandet's letters). */
   labels(glyphs: readonly string[]): void;
 }
 
 export interface Scene {
   el: HTMLElement;
   /**
-   * "pads": sixteen keys; "voices": four wide keys, one per group of four pads (Papegøye);
-   * "letters": four wide keys, one per column of pads, each with its letter (Bokstavbandet).
+   * What each of his pads is here. Where a game has four choices they are the four COLUMNS,
+   * always (Papegøye's voices were rows once, Bokstavbandet's letters columns: two rules to learn).
    */
-  strip: "pads" | "voices" | "letters";
-  /** A finger has no strength: the strip's right half is soft (Kjempe og mus' mouse). */
-  softRight?: boolean;
+  board: BoardPlan;
   pad(i: number, v: number): void;
   stop(): void;
   /** Nobody has touched anything for a while: invite him back, without words. */
   nudge?(): void;
-  /** The house was pressed: a goodbye show; returns how long it lasts (ms). */
-  finale?(): number;
-  /** A key during the goodbye: the show goes on. */
-  encore?(): void;
+  /** He is leaving, at once: what is heard and seen while the scene closes. */
+  bye?(): void;
 }
 
 /** The context time of the next beat (or eighth) of the record. */
 const nextBeat = (c: Clock, div = 1) => c.t0 + (Math.ceil(c.at(ctx.currentTime + 0.03) * div) / div) * c.beat;
-/** Glow a strip key for a moment, pointing at where to play. */
+/** Glow a pad for a moment, pointing at where to play. */
 const glow = (w: World, keys: number[], ms = 2400) => { keys.forEach((k) => w.call(k, true)); setTimeout(() => keys.forEach((k) => w.call(k, false)), ms); };
 
 const NS = "http://www.w3.org/2000/svg";
@@ -80,7 +80,7 @@ const BODIES = [
 const EYES_Y = [72, 70, 46, 76];
 export function creature(kind: number): string {
   const ey = EYES_Y[kind % 4];
-  return `<svg viewBox="0 0 100 130" aria-hidden="true">${BODIES[kind % 4]}
+  return `<svg viewBox="0 0 100 130" preserveAspectRatio="xMidYMax" aria-hidden="true">${BODIES[kind % 4]}
     <circle class="ey" cx="36" cy="${ey}" r="11"/><circle class="ey" cx="64" cy="${ey}" r="11"/>
     <circle class="pu" cx="38" cy="${ey + 2}" r="5"/><circle class="pu" cx="66" cy="${ey + 2}" r="5"/>
     <rect class="lid" x="22" y="${ey - 12}" width="56" height="24" rx="10"/>
@@ -95,33 +95,30 @@ export function remiks(w: World): Scene {
   const chops = chopRecord(w.record, from);
   remix.chops = chops;
   remix.hits = [];
-  const el = html(`<div class="stage">${sky(w)}
+  // The crew stands four by four, as his pads do: the one that sang is the pad in its place.
+  const el = html(`<div class="stage remiks">${sky(w)}
     <svg class="beams" viewBox="0 0 100 100" preserveAspectRatio="none" data-l="0">
-      <polygon points="50,8 10,100 24,100"/><polygon points="50,8 76,100 90,100"/><polygon points="50,8 36,100 44,100"/><polygon points="50,8 56,100 64,100"/></svg>
+      <polygon points="21,46 80,76 80,98"/><polygon points="21,46 80,52 80,74"/><polygon points="21,46 80,28 80,50"/><polygon points="21,46 80,4 80,26"/></svg>
     <div class="conductor"><i class="ring"></i><svg viewBox="0 0 100 100"><circle class="vinyl" cx="50" cy="50" r="49"/>
       ${[42, 36, 30, 24].map((r) => `<circle class="groove" cx="50" cy="50" r="${r}"/>`).join("")}
       <circle class="label" cx="50" cy="50" r="16"/><circle cx="50" cy="50" r="2.4" fill="var(--ink)"/></svg></div>
     <div class="layers">${"<i></i>".repeat(4)}</div>
     <i class="pulse"></i><svg class="wires" aria-hidden="true"></svg>
-    <div class="floor"></div><div class="crew"></div></div>`);
+    <div class="crew"></div></div>`);
   const crew = el.querySelector(".crew")!;
-  const crs: HTMLElement[] = [];
-  for (let g = 0; g < 4; g++) {
-    const grp = html(`<div class="grp"></div>`);
-    for (let k = 0; k < 4; k++) {
-      const i = g * 4 + k;
-      const c = html(`<div class="cr" style="--cc:${colourOf(i + g)}; --tilt:${i % 2 ? 5 : -5}deg">${creature((i * 7 + g) % 4)}</div>`);
-      grp.append(c);
-      crs.push(c);
-    }
-    crew.append(grp);
+  const crs: HTMLElement[] = new Array(16);
+  const toneOf = (i: number) => ((i + (i >> 2)) % 3) + 1 as 1 | 2 | 3, kindOf = (i: number) => (i * 7 + (i >> 2)) % 4;
+  for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) {
+    const i = padAt(r, k);
+    crs[i] = html(`<div class="cr" style="--cc:var(--c${toneOf(i)}); --tilt:${i % 2 ? 5 : -5}deg">${creature(kindOf(i))}</div>`);
+    crew.append(crs[i]);
   }
   const conductor = el.querySelector<HTMLElement>(".conductor")!;
   const pulse = el.querySelector<HTMLElement>(".pulse")!, wires = el.querySelector<SVGSVGElement>(".wires")!;
   /** A line from the record to each creature it calls, while it calls. */
   const wire = (pads: number[]) => {
     const s = el.getBoundingClientRect(), r = conductor.getBoundingClientRect();
-    const x0 = r.left - s.left + r.width / 2, y0 = r.bottom - s.top - r.height * 0.15;
+    const x0 = r.right - s.left - r.width * 0.08, y0 = r.top - s.top + r.height / 2;
     wires.innerHTML = pads.map((i) => {
       const c = crs[i].getBoundingClientRect();
       return `<line x1="${x0}" y1="${y0}" x2="${c.left - s.left + c.width / 2}" y2="${c.top - s.top + c.height * 0.4}"/>`;
@@ -153,6 +150,8 @@ export function remiks(w: World): Scene {
   let layers = 0;
   let call: { times: number[]; pads: number[] } | null = null;
   let answer: number[] = [];
+  /** The pads he hit in his turn. */
+  const hitPads = new Set<number>();
   let listening = false;
   let side = 0;
 
@@ -171,7 +170,9 @@ export function remiks(w: World): Scene {
       if (call && listening) {
         listening = false;
         const a = answer.map((t) => t - answer[0]);
-        if (answer.length && echoes(call.times.map((x) => x * beat), a)) {
+        // The rhythm, or the creatures: the lines point at who sang, so hitting them is right too.
+        const those = call.pads.every((p) => hitPads.has(p));
+        if (answer.length && (those || echoes(call.times.map((x) => x * beat), a))) {
           // His answer joins the song: the call's rhythm, on its creatures, in the loop.
           const base = (layers % 2) * 8;
           call.times.forEach((x, k) => remix.hits.push({ step: (base + Math.round(x * 2)) % 16, slice: call!.pads[k] }));
@@ -205,17 +206,17 @@ export function remiks(w: World): Scene {
         wires.innerHTML = "";
         crs.forEach((c, i) => { c.removeAttribute("data-call"); w.call(i, false); });
         listening = true;
-        answer = [];
+        answer = []; hitPads.clear();
       }, Math.max(0, (when + 3.5 * beat - ctx.currentTime) * 1000));
     }
   });
 
   return {
-    el, strip: "pads",
+    el, board: { pad: (i) => ({ tone: toneOf(i), face: creature(kindOf(i)) }) },
     pad(i, v) {
       sing(i, ctx.currentTime, Math.max(0.5, v));
       awake.add(i); crs[i].setAttribute("data-awake", "");
-      if (listening) answer.push(ctx.currentTime);
+      if (listening) { answer.push(ctx.currentTime); hitPads.add(i); }
     },
     stop() { off(); duck(1, 0.3); },
     nudge() {
@@ -233,11 +234,16 @@ export function remiks(w: World): Scene {
 
 // ── 2. Papegøye ────────────────────────────────────────────────────
 
+const GIANT_FACE = `<rect x="12" y="8" width="40" height="48" rx="17" fill="currentColor"/><circle class="hole" cx="24" cy="28" r="4.5"/><circle class="hole" cx="40" cy="28" r="4.5"/><rect class="hole" x="22" y="40" width="20" height="5" rx="2.5"/>`;
+const MOUSE_FACE = `<circle cx="17" cy="21" r="10" fill="currentColor"/><circle cx="47" cy="21" r="10" fill="currentColor"/><circle cx="32" cy="38" r="17" fill="currentColor"/><circle class="hole" cx="26" cy="35" r="3"/><circle class="hole" cx="38" cy="35" r="3"/><circle class="hole" cx="32" cy="44" r="2.5"/>`;
+const PARROT_FACE = `<circle cx="27" cy="30" r="21" fill="currentColor"/><path d="M12 44c-5 9-3 16 2 18h20c5-6 7-13 6-20z" fill="currentColor"/><circle cx="31" cy="25" r="8" fill="var(--paper)"/><circle cx="33" cy="25" r="4" fill="var(--ink)"/><path d="M46 20c12 0 18 9 15 21-5-6-10-8-17-7z" fill="var(--paper)"/>`;
+const ROBOT_FACE = `<rect x="29" y="4" width="6" height="12" fill="currentColor"/><circle cx="32" cy="6" r="5" fill="currentColor"/><rect x="8" y="15" width="48" height="42" rx="8" fill="currentColor"/><rect class="hole" x="17" y="25" width="11" height="11" rx="2"/><rect class="hole" x="36" y="25" width="11" height="11" rx="2"/><rect class="hole" x="18" y="44" width="28" height="5" rx="2"/>`;
+
 const VOICES = [
-  { id: "papegoye", rate: 1, icon: `<path d="M20 34c0-12 9-20 21-20 8 0 13 4 15 10l-10 4c-2-3-4-4-6-4-7 0-10 5-10 11v19H20z" fill="currentColor"/><circle cx="38" cy="26" r="3.5" fill="var(--ink)"/>` },
-  { id: "mus", rate: 1.65, icon: `<circle cx="32" cy="38" r="16" fill="currentColor"/><circle cx="19" cy="20" r="9" fill="currentColor"/><circle cx="45" cy="20" r="9" fill="currentColor"/>` },
-  { id: "robot", rate: 1, icon: `<rect x="14" y="20" width="36" height="30" rx="5" fill="currentColor"/><rect x="30" y="8" width="4" height="12" fill="currentColor"/><circle cx="32" cy="8" r="4" fill="currentColor"/>` },
-  { id: "kjempe", rate: 0.66, icon: `<circle cx="32" cy="36" r="24" fill="currentColor"/>` },
+  { id: "papegoye", rate: 1, icon: PARROT_FACE },
+  { id: "mus", rate: 1.65, icon: MOUSE_FACE },
+  { id: "robot", rate: 1, icon: ROBOT_FACE },
+  { id: "kjempe", rate: 0.66, icon: GIANT_FACE },
 ] as const;
 
 export function papegoye(w: World): Scene {
@@ -349,9 +355,10 @@ export function papegoye(w: World): Scene {
   });
 
   return {
-    el, strip: "voices",
+    el, board: { columns: true, pad: (i) => ({ tone: (i % 4) + 1 as 1 | 2 | 3 | 4, face: VOICES[i % 4].icon }) },
     pad(i) {
-      voice = Math.floor(i / 4);
+      voice = i % 4;
+      w.choose(voice);
       parrot.dataset.voice = VOICES[voice].id;
       void say();
     },
@@ -368,8 +375,6 @@ export function papegoye(w: World): Scene {
     },
   };
 }
-export const VOICE_ICONS = VOICES.map((v) => v.icon);
-
 // ── 3. Kjempe og mus ───────────────────────────────────────────────
 
 const BASS = [45, 45, 41, 41, 48, 48, 43, 43];
@@ -383,7 +388,7 @@ export function kjempe(w: World): Scene {
       <path class="hill1" d="M0 470c200-40 380-20 520 10s330 20 480-20v160H0z"/>
       <rect class="ground" x="0" y="520" width="1000" height="80"/>
       <path class="crack" d="M180 525l20 22-16 18 22 20M220 528l-12 30 18 16"/></svg>
-    <div class="giant" style="left:6%"><svg viewBox="0 0 200 280" aria-hidden="true"><g class="whole">
+    <div class="giant" style="left:4%"><svg viewBox="0 0 200 280" aria-hidden="true"><g class="whole">
       <rect class="legL" x="52" y="200" width="38" height="78" rx="14"/><rect class="legR" x="110" y="200" width="38" height="78" rx="14"/>
       <rect class="bd" x="22" y="40" width="156" height="180" rx="66"/>
       <rect class="bl" x="10" y="110" width="30" height="70" rx="15"/><rect class="bl" x="160" y="110" width="30" height="70" rx="15"/>
@@ -392,7 +397,7 @@ export function kjempe(w: World): Scene {
       <rect class="mo" x="70" y="140" width="60" height="16" rx="8"/></g></svg>
       <svg class="dust" viewBox="0 0 200 60" style="position:absolute;left:0;bottom:-6%;width:100%;overflow:visible" aria-hidden="true">
         <circle cx="40" cy="40" r="14" style="--dx:-40px"/><circle cx="80" cy="46" r="10" style="--dx:-14px"/><circle cx="130" cy="46" r="12" style="--dx:16px"/><circle cx="170" cy="40" r="15" style="--dx:42px"/></svg></div>
-    <div class="mouse" style="left:72%"><svg viewBox="0 0 130 100" aria-hidden="true"><g class="whole">
+    <div class="mouse" style="left:60%"><svg viewBox="0 0 130 100" aria-hidden="true"><g class="whole">
       <path class="tl" d="M18 78c-14 0-16-20-4-24"/>
       <ellipse class="bd" cx="66" cy="70" rx="44" ry="28"/><circle class="er" cx="78" cy="30" r="16"/><circle class="er" cx="104" cy="36" r="13"/>
       <circle class="bd" cx="96" cy="56" r="22"/><circle class="ey" cx="104" cy="52" r="4"/><circle class="ey" cx="117" cy="60" r="3"/></g></svg></div>
@@ -401,7 +406,7 @@ export function kjempe(w: World): Scene {
   const giant = el.querySelector<HTMLElement>(".giant")!, mouse = el.querySelector<HTMLElement>(".mouse")!;
   const land = el.querySelector<SVGElement>(".land")!, dust = giant.querySelector<SVGElement>(".dust")!;
   const notes = el.querySelector<SVGSVGElement>(".notes")!;
-  let gx = 6, mx = 72, foot: "L" | "R" = "L", bi = 0, ti = 0;
+  let gx = 4, mx = 60, foot: "L" | "R" = "L", bi = 0, ti = 0;
   duck(0.55, 0.4);
   // Both breathe with the record: the giant on the beat, the mouse on the off-beat.
   const offBeat = w.clock.onBeat((n, when) => {
@@ -422,7 +427,7 @@ export function kjempe(w: World): Scene {
       land.removeAttribute("data-crack"); void land.getBoundingClientRect(); land.setAttribute("data-crack", "");
       setTimeout(() => delete giant.dataset.stomp, 160);
     }, 130);
-    gx = gx > 52 ? 2 : gx + 4;
+    gx = gx > 32 ? 2 : gx + 4;   // his pads are drawn on the right: both stay clear of them
     giant.style.left = `${gx}%`;
   };
   const tiptoe = (v: number) => {
@@ -431,7 +436,7 @@ export function kjempe(w: World): Scene {
     const n = TUNE[ti++ % TUNE.length];
     void note("marimba", n, { gain: 0.7 });
     setTimeout(() => delete mouse.dataset.hop, 200);
-    mx = mx > 90 ? 60 : mx + 3;
+    mx = mx > 62 ? 44 : mx + 3;
     mouse.style.left = `${mx}%`;
     // A note leaves the mouse: a small flat circle on a stem, rising and fading (drawn, not a glyph).
     const r = mouse.getBoundingClientRect(), s = el.getBoundingClientRect();
@@ -444,20 +449,24 @@ export function kjempe(w: World): Scene {
   };
 
   return {
-    el, strip: "pads", softRight: true,
-    // Alone: hard is the giant, soft the mouse. Two children: left keys the giant, right the mouse.
-    pad(i, v) { if (w.duet ? i < 8 : v >= 0.6) stomp(Math.max(v, 0.6)); else tiptoe(Math.min(v, 0.5)); w.lit(i, 1); },
+    // The two left columns are the giant, the two right the mouse, however hard he hits: at five
+    // "softly" is hard to do on purpose, and the pads on screen can only show him where.
+    el, board: { pad: (i) => (i % 4 < 2 ? { tone: 1, face: GIANT_FACE } : { tone: 2, face: MOUSE_FACE }) },
+    pad(i, v) { if (i % 4 < 2) stomp(Math.max(v, 0.6)); else tiptoe(Math.min(v, 0.5)); w.lit(i, 1); },
     stop() { offBeat(); duck(1, 0.3); },
     nudge() {
-      // The mouse scurries right up to the giant and squeaks; the giant looks down.
-      mx = Math.min(90, gx + 26);
+      // The move itself, one of each: the giant stomps, and a beat later the mouse hops, with their
+      // pads lit as they do it. Then the mouse is right up against the giant, who looks down.
+      stomp(0.6); w.lit(5, 1);
+      setTimeout(() => { tiptoe(0.4); w.lit(6, 1); }, 700);
+      mx = Math.min(64, gx + 26);
       mouse.style.left = `${mx}%`;
       const t = nextBeat(w.clock, 2);
       [0, 0.14, 0.28].forEach((d, k) => squeak(t + d, 1 + k * 0.15));
       setTimeout(() => { mouse.dataset.hop = ""; giant.dataset.look = ""; }, 400);
       setTimeout(() => { delete mouse.dataset.hop; }, 650);
       setTimeout(() => { delete giant.dataset.look; }, 2200);
-      glow(w, w.duet ? [2, 13] : [5, 10]);
+      glow(w, [5, 6]);
     },
   };
 }
@@ -468,7 +477,7 @@ export function kjempe(w: World): Scene {
  * The concert: he is the star. The crowd answers him: the people in front of the keys he hits
  * jump (the whole section cheers when he is on the beat, four in a row and the hall goes up),
  * and when he plays a bar and stops, the crowd claps his rhythm back to him. His mic goes
- * through the stage speakers with an echo. The house gives a bow; a key during it is an encore.
+ * through the stage speakers with an echo. As he leaves, the hall cheers him out.
  */
 export function konsert(w: World): Scene {
   const people: { x: number }[] = [];
@@ -478,10 +487,10 @@ export function konsert(w: World): Scene {
     return `<g class="h${row ? " b" : ""}"><circle cx="${x}" cy="${y}" r="${r}"/><rect x="${x - r * 1.1}" y="${y + r * 0.6}" width="${r * 2.2}" height="${r * 3}" rx="${r}"/>
       <line class="arm" x1="${x - r}" y1="${y + r}" x2="${x - r * 1.8}" y2="${y - r * 1.6}"/><line class="arm" x1="${x + r}" y1="${y + r}" x2="${x + r * 1.8}" y2="${y - r * 1.6}"/></g>`;
   }).join("");
-  const starAt = (left: number, kind: number, cc: string) => `<div class="star" style="left:${left}%;--cc:${cc}">
+  const starAt = (left: string, kind: number, cc: string) => `<div class="star" style="left:${left};--cc:${cc}">
     <div class="cr" data-awake style="--cc:${cc};width:100%;height:100%">${creature(kind)}</div>
     <svg class="mic" viewBox="0 0 40 120" aria-hidden="true"><rect x="10" y="0" width="20" height="30" rx="10"/><rect x="18" y="28" width="4" height="86"/><rect x="6" y="112" width="28" height="8" rx="4"/></svg></div>`;
-  const stars = w.duet ? starAt(36, 0, "var(--c1)") + starAt(64, 2, "var(--c2)") : starAt(50, 0, "var(--c1)");
+  const stars = w.duet ? starAt("28%", 0, "var(--c1)") + starAt("52%", 2, "var(--c2)") : starAt("var(--mid)", 0, "var(--c1)");
   const el = html(`<div class="stage"><div class="hall">
     <svg class="bars" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true"></svg>
     <div class="screen">${w.cover ? `<img src="${w.cover}" alt="">` : `<svg class="disc" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="var(--c1)"/><circle cx="50" cy="50" r="22" fill="var(--ink)"/><circle cx="50" cy="50" r="8" fill="var(--c2)"/></svg>`}</div>
@@ -612,10 +621,9 @@ export function konsert(w: World): Scene {
   let kit: AudioBuffer[] = [];
   void Promise.all(["kick.flac", "snare.flac", "hat-closed.flac", "clap.ogg"].map((f) => sample(`drums/${f}`))).then((b) => { kit = b; });
   const lat = () => (ctx.outputLatency || 0) + (ctx.baseLatency || 0);
-  const bowOff = () => starEls.forEach((st) => delete st.dataset.bow);
 
   return {
-    el, strip: "pads",
+    el, board: { pad: (i) => ({ tone: (i % 3) + 1 as 1 | 2 | 3 }) },
     pad(i, v) {
       const src = remix.chops.length ? remix.chops[i] : kit[i % 4];
       if (src) play(src, { gain: Math.max(0.5, v) });
@@ -629,7 +637,8 @@ export function konsert(w: World): Scene {
       // What he hears is late by the output latency: judge against that.
       const f = w.clock.at(ctx.currentTime - lat());
       const onBeat = Math.abs(f - Math.round(f)) * beat < 0.09;
-      const x = (i + 0.5) / 16;
+      // The people in front of the pad he hit: its column, over the part of the hall he can see.
+      const x = (((i % 4) + 0.5) / 4) * 0.76;
       if (onBeat) {
         streak++;
         const big = streak % 4 === 0;
@@ -653,24 +662,10 @@ export function konsert(w: World): Scene {
       starEls.forEach((st) => { st.dataset.flash = ""; setTimeout(() => delete st.dataset.flash, 500); });
       glow(w, w.duet ? [3, 12] : [6, 9], 8 * beat * 1000);
     },
-    finale() {
-      // The bow: the hall goes up, and then claps as one, faster and faster, for more.
+    bye() {
       starEls.forEach((st) => { st.dataset.bow = ""; });
-      cheer(ctx.currentTime, 3.4, 1.2);
+      cheer(ctx.currentTime, 2.2, 0.9);
       crowd.dataset.cheer = "";
-      const s = el.getBoundingClientRect();
-      for (let k = 0; k < 3; k++) setTimeout(() => w.burst(s.width * (0.25 + 0.25 * k), s.height * 0.4, 16), k * 220);
-      let t = ctx.currentTime + 1.6, gap = 0.5;
-      for (let k = 0; k < 7; k++) { clapAt(t, 1.2); t += gap; gap *= 0.86; }
-      return 4600;
-    },
-    encore() {
-      bowOff();
-      streak = 0;
-      cheer(ctx.currentTime, 2, 1);
-      const s = el.getBoundingClientRect();
-      w.burst(s.width / 2, s.height * 0.35, 20);
-      setTimeout(() => delete crowd.dataset.cheer, 1500);
     },
     stop() { stopped = true; cancelAnimationFrame(raf); off(); stopMic?.(); recordBus.gain.value = 1; },
   };

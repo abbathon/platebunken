@@ -20,15 +20,16 @@ import { createMonitorClient, type MonitorClient, type MonitorFacts } from "./mo
 import { drop } from "../drop.ts";
 import { setExtraSource } from "../visualiser.ts";
 import { loadSamples } from "./samples.ts";
-import { cycleKit } from "./voices.ts";
 import type { PadKit } from "./synth.ts";
 import { createMaker, type Maker } from "./maker.ts";
 import { GAMES, warmGames, type Devices, type GameDef, type GameId, type Running } from "./games/games.ts";
 import type { DeckRecord } from "./games/deck.ts";
 import { loadState, stateSaver } from "./keep.ts";
+import { OpenMic, nextVoice, voiceLevel, voiceOnKnob, type MicState } from "./openMic.ts";
+import { volumeGain } from "./engine.ts";
 
 let engine: StudioEngine | null = null;
-/** The JP-1's ‹: "again!" (maker.ts). The album playing names the clip's cover on his shelf. */
+/** "Again!" (maker.ts). The album playing names the clip's cover on his shelf. */
 export function studioAgain(albumUri: string | null): Promise<boolean> {
   // From the crate it can be the first thing the studio plays: the context must be running.
   engine?.wake();
@@ -92,26 +93,9 @@ function kitPicked(e: StudioEngine, bank: Bank): void {
   kitSaver.save({ v: 1, banks: ([0, 1, 2] as Bank[]).map((b) => wantKits[b] ?? e.kit(b).name) });
 }
 
-/** A bank's loaded kits in the order › steps through them, his chop first on bank 2 while there is one. */
+/** A bank's loaded kits in their order, his chop first on bank 2 while there is one. */
 function kitOptions(e: StudioEngine, bank: Bank): PadKit[] {
   return [...(bank === 1 && e.chopKit ? [e.chopKit] : []), ...kitSlots[bank].filter(Boolean)];
-}
-
-/**
- * The next kit on a bank (the JP-1's ›): its loaded kits in order, with his chop first on bank 2
- * while there is one. Returns where it is now, for the screen, or null with nothing to step to.
- * A kit put on the bank from another bank's row of the box is none of these: › goes on from the
- * bank's first.
- */
-export function nextStudioKit(bank: Bank): { at: number; of: number } | null {
-  if (!engine) return null;
-  const options = kitOptions(engine, bank);
-  const next = cycleKit(options, engine.kit(bank));
-  if (!next || options.length < 2) return null;
-  engine.selectKit(bank, next.kit);
-  kitPicked(engine, bank);
-  kitsChanged();
-  return { at: next.at, of: options.length };
 }
 
 /** A kit that has loaded, by name, and the bank it belongs to (samples.ts KITS). */
@@ -179,6 +163,7 @@ let volume = { level: 0.15, mix: 0, ceiling: 0.5 };
 
 /** The page's volume or the mix changed (his blocks, the speaker after a reload, the mix control). */
 export function setStudioVolume(level: number, mix: number, ceiling: number): void {
+  if (level !== volume.level) live?.roomChanged();
   volume = { level, mix, ceiling };
   engine?.setVolume(level, mix, ceiling);
 }
@@ -267,10 +252,16 @@ function handle(ev: StudioEvent): void {
     for (const fn of eventListeners) fn(ev);
     return;
   }
+  // The last knob is the creature in the microphone while it is on (openMic.ts); else a game's own.
+  if (ev.kind === "knob" && ev.index === 7 && live?.on) { micKnob(ev); return; }
+  // Paused with Space, a hit plays on: he wants to play.
+  if (gamePaused && (ev.kind === "pad" || (ev.kind === "key" && ev.on))) pauseGame(false);
+  // ● is the microphone on every screen (owner, 2026-12-24); the red key on the studio's face records.
+  if (ev.kind === "button" && ev.index === 4) { toggleMic(); return; }
   if (ev.kind === "button" && game) {
-    // In a game the JP-1's first key is the house; the others are the game's (the band's second
-    // undoes), and nothing in a scene game.
-    if (ev.index === 0) game.run?.leave();
+    // In a game ‹ is one step back, to the chooser, as it is everywhere; the other keys are the
+    // game's (the band's second undoes), and nothing in a scene game.
+    if (ev.index === 0) stopGame();
     else game.run?.input(ev);
     return;
   }
@@ -281,6 +272,9 @@ function handle(ev: StudioEvent): void {
     for (const fn of eventListeners) fn(ev);
     return;
   }
+  // The chooser is his own pads: a hit on a game's pad starts that game (main.ts). It is not
+  // played as a drum too; the game's sting answers it (startGame).
+  if (ev.kind === "pad" && !game && choosing?.(ev.index)) { reporter?.played(); return; }
   // A game takes his hits for its own scene: the studio's kits stay quiet under it.
   const taken = game?.run?.input(ev) ?? false;
   // A knob a game does not use is not heard in it (its sound comes in past the knobs), so it
@@ -296,6 +290,10 @@ function handle(ev: StudioEvent): void {
 }
 
 // ── the games (games/games.ts) ───────────────────────────────────────
+
+/** Whether a hit on this pad starts a game now: true when it did. Set by the page, which has the chooser. */
+let choosing: ((pad: number) => boolean) | null = null;
+export function onStudioChoice(fn: (pad: number) => boolean): void { choosing = fn; }
 
 let devices: Devices = { pads: false, keys: false, mic: false };
 /** The game on screen; `run` is null while it is still opening. */
@@ -316,6 +314,40 @@ export function availableGames(enabled: readonly string[]): GameDef[] {
   return list;
 }
 export const activeGame = (): GameId | null => game?.id ?? null;
+/** The game is up and playable, not only on its way. */
+export const gameIsUp = (): boolean => Boolean(game?.run);
+/** A keyboard is plugged in (the studio draws one only then). */
+export const studioHasKeys = (): boolean => devices.keys;
+
+/**
+ * What the studio itself is sounding stops as a game starts, or it plays on under it (review E5):
+ * his loop (the beat is kept, for ▶), a clip, a track, a held key. A take being recorded is kept.
+ */
+function hush(e: StudioEngine): void {
+  const m = maker, v = m?.view();
+  if (m && v) {
+    if (v.recording) m.toggleRecord();
+    if (v.looping) m.haltLoop();
+    if (v.playing) m.playTrack(v.playing);
+    if (v.clipping) m.playClip(v.clipping);
+  }
+  e.allOff();
+}
+
+/** Two notes for each game, up or down its own way, so the pad that starts it never falls silent. */
+const STINGS: Record<GameId, readonly [number, number]> = {
+  kjempe: [110, 82.4], bokstav: [523.3, 659.3], telle: [392, 523.3], konsert: [329.6, 493.9],
+  papegoye: [880, 698.5], syng: [440, 587.3], remiks: [293.7, 440], band: [261.6, 392],
+};
+function sting(e: StudioEngine, id: GameId): void {
+  STINGS[id].forEach((hz, k) => {
+    const t = e.ctx.currentTime + 0.01 + k * 0.13, g = e.ctx.createGain(), o = e.ctx.createOscillator();
+    o.type = "triangle"; o.frequency.value = hz;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.34, t + 0.008); g.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+    o.connect(g).connect(e.gameIn); o.start(t); o.stop(t + 0.52);
+    o.onended = () => g.disconnect();
+  });
+}
 
 /** The parent's game switches as the page last had them (`studioGames`); a running game reads them live. */
 let switches: readonly string[] = [];
@@ -341,13 +373,16 @@ let micLabels: string[] = [];
 async function gameMic(): Promise<MediaStream> {
   const mic = micDevice, media = navigator.mediaDevices;
   if (!mic || !media?.getUserMedia) throw new Error("no studio microphone");
+  // One owner: two live voices would double him, and the parrot would learn the mouse.
+  if (live?.on) { liveBack = true; live.stop(); }
   listening.start();
+  micChanged();
   return media.getUserMedia(micConstraints(mic.deviceId));
 }
 
 /**
- * Start a game over the whole screen (stopping any other), opening out of `from` (the cover on
- * the studio screen), with the record on his speaker. Nothing if the studio is off or the game
+ * Start a game over the whole screen (stopping any other), opening out of `from` (its tile in
+ * the chooser), with the record on his speaker. Nothing if the studio is off or the game
  * is not here.
  */
 export function startGame(id: GameId, record: DeckRecord, from?: DOMRect | null): void {
@@ -357,10 +392,15 @@ export function startGame(id: GameId, record: DeckRecord, from?: DOMRect | null)
   if (!def || !e || !def.needs(devices)) return;
   const mine = { id, run: null as Running | null };
   game = mine;
+  e.wake();
+  hush(e);
+  sting(e, id);
   gamesChanged();
   const ended = () => {
     if (game === mine) { game = null; gamesChanged(); }
+    pauseGame(false);
     listening.stop();
+    giveMicBack();
   };
   void def.start({
     ctx: e.ctx, out: e.gameIn, record, hold: recordHold, mic: gameMic, duet: false, devices, ended,
@@ -368,6 +408,7 @@ export function startGame(id: GameId, record: DeckRecord, from?: DOMRect | null)
   }, from, () => game !== mine).then((run) => {
     if (!run) return;
     mine.run = run;
+    gamesChanged();
   }).catch((err) => {
     console.warn(`[studio] ${id} did not start: ${(err as Error).message}`);
     ended();
@@ -379,10 +420,85 @@ export function stopGame(): void {
   if (!game) return;
   const g = game;
   game = null;
-  g.run?.leave(true);
+  pauseGame(false);
+  g.run?.leave();
   recordHold.stop();
   listening.stop();
+  giveMicBack();
   gamesChanged();
+}
+
+// ── Space in a game ──────────────────────────────────────────────────
+
+/**
+ * A game plays by the audio clock (games/sound.ts Clock), so stopping that clock stops all of it at
+ * once, his record's sound, the beat, the count, and it goes on from the same place. Anything that
+ * starts the sound again (a hit, a tap) ends the pause too: `statechange` says so (syncStudio).
+ */
+let gamePaused = false;
+function pauseGame(on: boolean): void {
+  if (on === gamePaused) return;
+  gamePaused = on;
+  document.querySelector(".takeover[data-open]")?.toggleAttribute("data-paused", on);
+  if (on) void engine?.ctx.suspend(); else void engine?.ctx.resume();
+}
+/** A key of the game's own (games.ts Running.key): true when it took it. */
+export const gameKey = (k: string): boolean => (!gamePaused && game?.run?.key?.(k)) || false;
+/** Space: the game waits, or goes on. */
+export function toggleGamePause(): void { if (game?.run) pauseGame(!gamePaused); }
+
+// ── the microphone in every mode (openMic.ts) ────────────────────────
+
+let live: OpenMic | null = null;
+/** It was on when a game that listens took the microphone: on again when that game is over. */
+let liveBack = false;
+const micFns = new Set<() => void>();
+const micChanged = () => { for (const fn of micFns) fn(); };
+/** Hear when it goes on, off, changes voice, or changes hands. */
+export function onMic(fn: () => void): void { micFns.add(fn); }
+/** Whether a record or a film sounds in the room now: the page knows (main.ts). */
+let roomPlays: () => boolean = () => false;
+export function setRoomPlays(fn: () => boolean): void { roomPlays = fn; }
+
+export function micState(): MicState {
+  return {
+    here: micDevice !== null && !listening.on, on: live?.on ?? false, voice: live?.voice ?? "mus",
+    hears: live?.hears ?? false, level: live?.level ?? 0, held: live?.held ?? 1, sleepy: live?.sleepy ?? false,
+  };
+}
+function mike(): OpenMic | null {
+  const e = engine;
+  if (!e || !micDevice || listening.on) return null;
+  return (live ??= new OpenMic({
+    ctx: e.ctx, out: e.gameIn,
+    stream: () => {
+      const mic = micDevice;
+      return mic ? navigator.mediaDevices.getUserMedia(micConstraints(mic.deviceId)) : Promise.reject(new Error("unplugged"));
+    },
+    level: () => voiceLevel(volumeGain(volume.level, 0, volume.ceiling), volumeGain(volume.ceiling, 0, volume.ceiling)),
+    playing: () => roomPlays() || game !== null,
+    changed: micChanged,
+  }));
+}
+/** M, ●, or its picture. */
+export function toggleMic(): void { const m = mike(); if (!m) return; if (m.on) m.stop(); else void m.start(); }
+/** N: the next creature; it turns the microphone on if it is off. */
+export function nextMicVoice(): void { const m = mike(); if (!m) return; if (m.on) m.set(nextVoice(m.voice)); else void m.start(); }
+/** Off, and not coming back by itself. */
+export function stopMic(): void { liveBack = false; live?.stop(); }
+/** The music in the room began, ended or changed. */
+export function micRoomChanged(): void { live?.roomChanged(); }
+function micKnob(ev: StudioEvent): void {
+  const m = live;
+  if (!m?.on || ev.kind !== "knob") return;
+  if ("value" in ev) m.set(voiceOnKnob(ev.value));
+}
+/** A game that listened is over: his microphone is his again, once its last tail has gone. */
+function giveMicBack(): void {
+  micChanged();
+  if (!liveBack) return;
+  liveBack = false;
+  setTimeout(() => { if (!listening.on) void mike()?.start(false); }, 400);
 }
 
 function setDevices(d: Partial<Devices>): void {
@@ -420,6 +536,8 @@ const checkMic = () => {
     if (!engine) return;
     micLabels = list.filter((d) => d.kind === "audioinput" && d.label).map((d) => d.label);
     micDevice = pickMic(list, config.mic);
+    if (!micDevice) stopMic();
+    micChanged();
     setDevices({ mic: micDevice !== null });
     monitor?.soon();
   }).catch(() => {});
@@ -483,7 +601,7 @@ export function studioInput(ev: StudioEvent): void {
 }
 
 /** Off the kiosk a context made before a tap starts suspended; any tap wakes it. */
-const wake = () => engine?.wake();
+const wake = () => { if (!gamePaused) engine?.wake(); };
 
 /**
  * `hardware` is read when the studio is turned on. Settings reach a kiosk page when it loads,
@@ -502,6 +620,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
       return;
     }
     const e = engine;
+    e.ctx.addEventListener("statechange", () => { if (engine === e && e.ctx.state === "running") pauseGame(false); });
     kitSlots = [[], [], []];
     wantKits = [null, null, null];
     // The kits he had on the banks last time (fail-soft: none known, each bank's first).
@@ -564,6 +683,8 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     // Stopping the connection lets go of every held key, through `handle`, so the screen's
     // held keys are released too; the engine is still there to hear it.
     stopGame();
+    stopMic();
+    live = null;
     // A game ends its own claims; these only make sure no claim outlives the studio.
     recordHold.stop();
     listening.stop();
@@ -575,6 +696,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     monitor = null;
     cables = [];
     micDevice = null;
+    micChanged();
     micLabels = [];
     devices = { pads: false, keys: false, mic: false };
     maker?.stop();

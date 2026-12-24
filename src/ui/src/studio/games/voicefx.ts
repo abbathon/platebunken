@@ -60,34 +60,8 @@ export function pitchHeight(hz: number): number {
   return (m - 52) / 32;
 }
 
-/** Frames of the screen (about 60 a second) he must have sung before a song counts: about 3 s. */
-export const TAKE_MIN_FRAMES = 90;
-/** Then this long quiet, and the song goes on the shelf. */
-export const TAKE_QUIET_S = 6;
-/** The longest song the shelf keeps (the tape's length), and how many songs it keeps. */
-export const TAKE_MAX_S = 30;
+/** How many of his songs the shelf holds. */
 export const SHELF_MAX = 6;
-
-/**
- * A few words now and then (talk, a cough, a laugh) never add up to a song: under TAKE_MIN_FRAMES,
- * this long quiet forgets them, so the shelf keeps only songs and never loses one to noise.
- */
-export const TAKE_FORGET_S = 10;
-/** The frames he has sung so far, `now` (s), his voice last heard at `lastVoice` (s). */
-export function sungSoFar(sungFrames: number, lastVoice: number, now: number): number {
-  return sungFrames < TAKE_MIN_FRAMES && now - lastVoice >= TAKE_FORGET_S ? 0 : sungFrames;
-}
-
-/**
- * Is his song done? He sang long enough, and has been quiet long enough since (or he is leaving:
- * `leaving` keeps a song he sang even without the quiet after it). Returns the seconds to keep
- * from the tape's end: from just before he started to now, at most TAKE_MAX_S; or 0 for "not yet".
- */
-export function takeDue(sungFrames: number, firstVoice: number, lastVoice: number, now: number, leaving = false): number {
-  if (sungFrames < TAKE_MIN_FRAMES) return 0;
-  if (!leaving && now - lastVoice < TAKE_QUIET_S) return 0;
-  return Math.min(TAKE_MAX_S, now - firstVoice + 1.5);
-}
 
 /** The effect he used most in a song: its badge on the shelf. */
 export function mostUsed<T extends string>(use: ReadonlyMap<T, number>, fallback: T): T {

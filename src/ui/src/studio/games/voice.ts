@@ -22,8 +22,14 @@
  * Every effect is a low-latency one: delays, filters, convolution with a generated room (no
  * impulse files to ship), ring modulation, and a two-head delay-line pitch shifter (about 25 ms
  * on average, no lookahead) as an AudioWorklet, loaded once per audio context.
+ *
+ * `say` plays the last thing said (phrase.ts) through any of the voices. The microphone is shut
+ * while it plays, so it cannot howl at any volume, and what a creature says is never taken for
+ * something new. Mouse and giant are the recording played faster and slower, which is cleaner than
+ * the live shifter and makes them quick and slow as well.
  */
 import { ctx } from "./sound.ts";
+import { PhraseTape, babble, backwards } from "./phrase.ts";
 import { detectPitch, type EffectId } from "./voicefx.ts";
 
 // ── the pitch shifter, as an AudioWorklet (two read heads, crossfaded) ─────────
@@ -34,7 +40,8 @@ class PitchShift extends AudioWorkletProcessor {
   constructor() {
     super();
     this.n = 1 << 14; this.buf = new Float32Array(this.n); this.w = 0;
-    this.grain = Math.floor(sampleRate * 0.05); this.phase = 0;
+    this.grain = Math.floor(sampleRate * 0.05); this.phase = 0; this.on = true;
+    this.port.onmessage = () => { this.on = false; };
   }
   read(d) {
     let p = this.w - d; while (p < 0) p += this.n;
@@ -43,6 +50,7 @@ class PitchShift extends AudioWorkletProcessor {
   }
   process(inputs, outputs, params) {
     const inp = inputs[0] && inputs[0][0], out = outputs[0][0];
+    if (!this.on) return false;
     if (!out) return true;
     const pitch = params.pitch[0], G = this.grain, step = (1 - pitch) / G;
     for (let k = 0; k < out.length; k++) {
@@ -56,7 +64,21 @@ class PitchShift extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor("pb-pitch-shift", PitchShift);`;
+registerProcessor("pb-pitch-shift", PitchShift);
+/* The microphone as it is, in pieces, for the last thing said (phrase.ts). */
+class PhraseTap extends AudioWorkletProcessor {
+  constructor() { super(); this.b = new Float32Array(1024); this.n = 0; this.on = true; this.port.onmessage = () => { this.on = false; }; }
+  process(inputs) {
+    if (!this.on) return false;
+    const a = inputs[0] && inputs[0][0];
+    for (let i = 0; i < 128; i++) {
+      this.b[this.n++] = a ? a[i] : 0;
+      if (this.n === 1024) { this.port.postMessage(this.b); this.n = 0; }
+    }
+    return true;
+  }
+}
+registerProcessor("pb-phrase-tap", PhraseTap);`;
 
 /**
  * Once per audio context: the studio may be turned off and on, and its context with it. A load
@@ -74,6 +96,11 @@ function loadShifter(): Promise<void> {
   }
   return p;
 }
+/**
+ * Take a node out for good. A worklet that answers `true` runs for ever, connected or not: forty
+ * changes of voice left sixty-six shifters running (2026-12-24), until the sound breaks up.
+ */
+const off = (n: AudioNode): void => { n.disconnect(); if (n instanceof AudioWorkletNode) n.port.postMessage("stop"); };
 const shifter = (pitch: number) => new AudioWorkletNode(ctx, "pb-pitch-shift", { outputChannelCount: [1], parameterData: { pitch } });
 
 // ── small building blocks ─────────────────────────────────────────────
@@ -128,7 +155,7 @@ const BUILD: Record<EffectId, Build> = {
     const d = ctx.createDelay(2); d.delayTime.value = Math.min(1.5, beat * 0.75);
     const fb = gain(0.5), tone = filter("lowpass", 3200), wet = gain(0.75);
     i.connect(o); i.connect(d); d.connect(tone).connect(fb).connect(d); tone.connect(wet).connect(o);
-    return () => { i.disconnect(); [d, fb, tone, wet].forEach((x) => x.disconnect()); };
+    return () => { i.disconnect(); [d, fb, tone, wet].forEach(off); };
   },
 
   // Stadium: a big bright room plus a slap off the far stand.
@@ -137,7 +164,7 @@ const BUILD: Record<EffectId, Build> = {
     const slap = ctx.createDelay(1); slap.delayTime.value = 0.21;
     const wet = gain(0.8), sg = gain(0.3);
     i.connect(o); i.connect(cv).connect(wet).connect(o); i.connect(slap).connect(sg).connect(cv);
-    return () => { i.disconnect(); [cv, slap, wet, sg].forEach((x) => x.disconnect()); };
+    return () => { i.disconnect(); [cv, slap, wet, sg].forEach(off); };
   },
 
   // A choir: him, a third up, a fifth up and a fourth down, in a small room.
@@ -147,14 +174,14 @@ const BUILD: Record<EffectId, Build> = {
     const cv = ctx.createConvolver(); cv.buffer = room(1.4, 3); const wet = gain(0.35);
     i.connect(o); i.connect(a).connect(ga).connect(o); i.connect(b).connect(gb).connect(o); i.connect(c).connect(gc).connect(o);
     [ga, gb, gc].forEach((g) => g.connect(cv)); cv.connect(wet).connect(o);
-    return () => { i.disconnect(); [a, b, c, ga, gb, gc, cv, wet].forEach((x) => x.disconnect()); };
+    return () => { i.disconnect(); [a, b, c, ga, gb, gc, cv, wet].forEach(off); };
   },
 
   // Mouse: up most of an octave, thin.
   mus: (i, o) => {
     const s = shifter(1.7), hp = filter("highpass", 300), g = gain(1.1);
     i.connect(s).connect(hp).connect(g).connect(o);
-    return () => { i.disconnect(); [s, hp, g].forEach((x) => x.disconnect()); };
+    return () => { i.disconnect(); [s, hp, g].forEach(off); };
   },
 
   // Giant: down a fifth and a bit, big in the low end, in a hall.
@@ -163,7 +190,7 @@ const BUILD: Record<EffectId, Build> = {
     lo.gain.value = 9;
     const cv = ctx.createConvolver(); cv.buffer = room(1.8, 2.5); const wet = gain(0.3);
     i.connect(s).connect(lo).connect(lp).connect(g).connect(o); g.connect(cv).connect(wet).connect(o);
-    return () => { i.disconnect(); [s, lo, lp, g, cv, wet].forEach((x) => x.disconnect()); };
+    return () => { i.disconnect(); [s, lo, lp, g, cv, wet].forEach(off); };
   },
 
   // Robot: ring-modulated at 70 Hz, through a short metal comb.
@@ -173,7 +200,7 @@ const BUILD: Record<EffectId, Build> = {
     const comb = ctx.createDelay(0.05); comb.delayTime.value = 0.009;
     const fb = gain(0.5), g = gain(0.65), lp = filter("lowpass", 4200);
     i.connect(ring); ring.connect(comb); comb.connect(fb).connect(comb); ring.connect(lp); comb.connect(lp); lp.connect(g).connect(o);
-    return () => { i.disconnect(); car.stop(); [ring, comb, fb, g, lp, car.out].forEach((x) => x.disconnect()); };
+    return () => { i.disconnect(); car.stop(); [ring, comb, fb, g, lp, car.out].forEach(off); };
   },
 
   // Alien: a little higher, wobbling (vibrato from a swinging delay), through a sweeping flanger.
@@ -184,7 +211,7 @@ const BUILD: Record<EffectId, Build> = {
     const f = lfo(0.35, 0.003); f.out.connect(fl.delayTime);
     const fb = gain(0.7), up = shifter(1.18), g = gain(0.9);
     i.connect(up).connect(vib); vib.connect(g); vib.connect(fl); fl.connect(fb).connect(fl); fl.connect(g); g.connect(o);
-    return () => { i.disconnect(); v.stop(); f.stop(); [vib, fl, fb, up, g, v.out, f.out].forEach((x) => x.disconnect()); };
+    return () => { i.disconnect(); v.stop(); f.stop(); [vib, fl, fb, up, g, v.out, f.out].forEach(off); };
   },
 
   // An old telephone or radio: a narrow band, a bit of grit.
@@ -193,7 +220,7 @@ const BUILD: Record<EffectId, Build> = {
     peak.gain.value = 5;
     const pre = gain(1.2), sh = crunch(2.5), g = gain(0.28);
     i.connect(hp).connect(peak).connect(pre).connect(sh).connect(lp).connect(g).connect(o);
-    return () => { i.disconnect(); [hp, lp, peak, pre, sh, g].forEach((x) => x.disconnect()); };
+    return () => { i.disconnect(); [hp, lp, peak, pre, sh, g].forEach(off); };
   },
 
   // Wah: a talking band-pass, opening and closing on the record's beat.
@@ -201,7 +228,7 @@ const BUILD: Record<EffectId, Build> = {
     const bp = filter("bandpass", 900, 5.5), dry = gain(0.25), g = gain(2.6);
     const sweep = lfo(1 / Math.max(0.2, beat), 700, "triangle"); sweep.out.connect(bp.frequency);
     i.connect(bp).connect(g).connect(o); i.connect(dry).connect(o);
-    return () => { i.disconnect(); sweep.stop(); [bp, dry, g, sweep.out].forEach((x) => x.disconnect()); };
+    return () => { i.disconnect(); sweep.stop(); [bp, dry, g, sweep.out].forEach(off); };
   },
 
   // Cave: dark and dripping, a long low room and a slow far echo.
@@ -210,9 +237,39 @@ const BUILD: Record<EffectId, Build> = {
     const lp = filter("lowpass", 1800), wet = gain(0.35), dry = gain(0.55);
     const d = ctx.createDelay(2); d.delayTime.value = 0.62; const fb = gain(0.35);
     i.connect(lp); lp.connect(dry).connect(o); lp.connect(cv).connect(wet).connect(o); lp.connect(d); d.connect(fb).connect(d); d.connect(cv);
-    return () => { i.disconnect(); [cv, lp, wet, dry, d, fb].forEach((x) => x.disconnect()); };
+    return () => { i.disconnect(); [cv, lp, wet, dry, d, fb].forEach(off); };
   },
 };
+
+/** The recording itself does the pitch for these two; the rest of the voice as when it is live. */
+const SAID: Partial<Record<EffectId, { rate: number; build: Build }>> = {
+  mus: { rate: 1.7, build: (i, o) => {
+    const hp = filter("highpass", 300), g = gain(1.1);
+    i.connect(hp).connect(g).connect(o);
+    return () => { i.disconnect(); [hp, g].forEach(off); };
+  } },
+  kjempe: { rate: 0.66, build: (i, o) => {
+    const lo = filter("lowshelf", 220), lp = filter("lowpass", 3400), g = gain(0.85), cv = ctx.createConvolver(), wet = gain(0.3);
+    lo.gain.value = 9; cv.buffer = room(1.8, 2.5);
+    i.connect(lo).connect(lp).connect(g).connect(o); g.connect(cv).connect(wet).connect(o);
+    return () => { i.disconnect(); [lo, lp, g, cv, wet].forEach(off); };
+  } },
+};
+/** How long a voice rings after its last word: the echo, the room. */
+const TAIL_S = 2.5;
+/** The microphone stays shut this long after a creature has spoken: the room is still sounding of it. */
+const AFTER_S = 0.25;
+
+/** How a creature says it. */
+export interface Say {
+  /** 0..1, a hard hit is loud. */
+  loud?: number;
+  /** Faster or slower than it was said (1). */
+  rate?: number;
+  back?: boolean;
+  /** Only the first bit, in seconds. */
+  only?: number;
+}
 
 // ── the voice ────────────────────────────────────────────────────────
 
@@ -226,6 +283,10 @@ export interface VoiceOpts {
    * +6.5 dB with these settings (research note 23 §4); Synge takes it back with MAKEUP_BACK.
    */
   after?: number;
+  /** Another judge of whether it is his voice (roomLevel.ts, with music in the room), asked every 30 ms. */
+  gate?: (rms: number) => boolean;
+  /** Keep the last thing said, for `say`. Called when there is a new one. */
+  phrase?: () => void;
 }
 export const MAKEUP_BACK = 0.47;
 
@@ -237,6 +298,8 @@ export class Voice {
   /** His pitch in Hz, or null. */
   hz: number | null = null;
   effect: EffectId = "plain";
+  /** How loud the microphone is now, whatever it hears (rms). */
+  rms = 0;
 
   #stream: MediaStream;
   #src: MediaStreamAudioSourceNode;
@@ -254,6 +317,12 @@ export class Voice {
   #hold = 0;
   #opts: VoiceOpts;
   #closed = false;
+  #tap: AudioWorkletNode | null = null;
+  #tape: PhraseTape | null = null;
+  #said: { src: AudioBufferSourceNode; an: AnalyserNode; end(): void } | null = null;
+  /** The microphone is shut until this context time: a creature speaks, or just did. */
+  #shutUntil = 0;
+  #talked = false;
 
   private constructor(stream: MediaStream, opts: VoiceOpts) {
     this.#stream = stream; this.#opts = opts;
@@ -269,6 +338,15 @@ export class Voice {
     this.#src.connect(hp); hp.connect(this.#an); hp.connect(this.#gate).connect(this.#fxIn);
     this.#after = gain(opts.after ?? 1);
     this.#out.connect(this.#limit).connect(this.#after).connect(opts.dest);
+    if (opts.phrase) {
+      const tape = (this.#tape = new PhraseTape(ctx.sampleRate));
+      this.#tap = new AudioWorkletNode(ctx, "pb-phrase-tap", { numberOfOutputs: 0 });
+      hp.connect(this.#tap);
+      this.#tap.port.onmessage = (e: MessageEvent<Float32Array>) => {
+        if (this.saying || ctx.currentTime < this.#shutUntil) { tape.drop(); return; }
+        if (tape.push(e.data, this.open)) opts.phrase!();
+      };
+    }
     this.setEffect("plain");
     this.#timer = window.setInterval(() => this.#tick(), 30);
   }
@@ -299,17 +377,80 @@ export class Voice {
     this.#teardown = () => { this.#fxIn.disconnect(input); down(); input.disconnect(); };
   }
 
+  /** A creature is speaking now. */
+  get saying(): boolean { return this.#said !== null; }
+  /** Something has been said that a creature can say. */
+  get hasPhrase(): boolean { return this.#tape?.last != null; }
+
+  /**
+   * The last thing said, in this voice, at once; with nothing said yet, a babble. A new one cuts
+   * the old, so quick presses become a rhythm. Returns its length in seconds.
+   */
+  say(id: EffectId, how: Say = {}): number {
+    if (this.#closed) return 0;
+    this.hush();
+    const said = this.#tape?.last ?? babble(ctx.sampleRate), x = how.back ? backwards(said) : said, own = SAID[id];
+    const b = ctx.createBuffer(1, x.length, ctx.sampleRate);
+    b.copyToChannel(x as Float32Array<ArrayBuffer>, 0);
+    const src = ctx.createBufferSource(), input = gain(1), out = gain(0.4 + 0.75 * (how.loud ?? 0.8)), an = ctx.createAnalyser();
+    src.buffer = b;
+    src.playbackRate.value = (own?.rate ?? 1) * (how.rate ?? 1);
+    an.fftSize = 2048;
+    const down = (own?.build ?? BUILD[id])(input, out, this.#opts.beat());
+    src.connect(input); out.connect(this.#out); out.connect(an);
+    const secs = Math.min(how.only ?? Infinity, x.length / ctx.sampleRate / src.playbackRate.value);
+    this.#shutUntil = ctx.currentTime + secs + AFTER_S;
+    this.#gate.gain.setTargetAtTime(0, ctx.currentTime, 0.008);
+    this.#tape?.drop();
+    let ended = false;
+    const end = () => {
+      if (ended) return;
+      ended = true;
+      if (this.#said?.src === src) this.#said = null;
+      setTimeout(() => { down(); [src, input, out, an].forEach(off); }, TAIL_S * 1000);
+    };
+    src.onended = end;
+    this.#said = { src, an, end };
+    if (how.only) src.start(0, 0, how.only * src.playbackRate.value); else src.start();
+    return secs;
+  }
+
+  /** The creature that speaks stops. */
+  hush(): void {
+    const s = this.#said;
+    if (!s) return;
+    this.#said = null;
+    try { s.src.stop(); } catch { /* ended */ }
+    s.end();
+    this.#shutUntil = ctx.currentTime + AFTER_S;
+  }
+
   #tick(): void {
+    // A creature speaks: the singer's mouth and the line follow what comes out, and the microphone is shut.
+    const shut = ctx.currentTime < this.#shutUntil;
+    if (this.#said || shut) {
+      if (this.#said) this.#said.an.getFloatTimeDomainData(this.#buf); else this.#buf.fill(0);
+      let e = 0;
+      for (const x of this.#buf) e += x * x;
+      const l = Math.sqrt(e / this.#buf.length);
+      this.rms = 0; this.#hold = 0;
+      this.open = l > 0.01;
+      this.level = Math.min(1, l * 5);
+      this.hz = this.open ? detectPitch(this.#buf, ctx.sampleRate) : null;
+      this.#talked = true;
+      return;
+    }
+    if (this.#talked) { this.#talked = false; this.open = false; this.#gate.gain.setTargetAtTime(0, ctx.currentTime, 0.01); }
     this.#an.getFloatTimeDomainData(this.#buf);
     let s = 0;
     for (const x of this.#buf) s += x * x;
-    const rms = Math.sqrt(s / this.#buf.length);
+    const rms = (this.rms = Math.sqrt(s / this.#buf.length));
     // The gate: opens a clear step over the room's own level and holds a quarter of a second.
     // The room's level is learnt only while it is shut, so his singing never raises the bar.
     const th = Math.max(0.018, this.#floor * 3.2);
     if (rms > th) this.#hold = 8;
     else if (this.#hold > 0) this.#hold--;
-    const open = this.#hold > 0;
+    const open = this.#opts.gate ? this.#opts.gate(rms) : this.#hold > 0;
     if (!open) this.#floor = this.#floor * 0.96 + rms * 0.04;
     if (open !== this.open) {
       this.open = open;
@@ -323,7 +464,9 @@ export class Voice {
   close(): void {
     if (this.#closed) return;
     this.#closed = true;
+    this.hush();
     clearInterval(this.#timer);
+    if (this.#tap) { this.#tap.port.onmessage = null; off(this.#tap); this.#tap = null; }
     this.#gate.gain.setTargetAtTime(0, ctx.currentTime, 0.03);
     for (const t of this.#stream.getTracks()) t.stop();
     setTimeout(() => { this.#teardown(); this.#src.disconnect(); this.#out.disconnect(); this.#limit.disconnect(); this.#after.disconnect(); }, 300);

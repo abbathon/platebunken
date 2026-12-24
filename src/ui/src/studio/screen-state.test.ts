@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   KEY_COUNT, KEY_HI, KEY_LO, MAX_BURSTS, PULSE_GAP_MS, PulseGate, ScreenState, entersStudio, isBlack, keyIndex,
-  PAD_FLOOR, PAD_REPEAT_S, knobTone, padAt, recordDisplay,
+  GAME_PADS, PAD_FLOOR, PAD_REPEAT_S, knobTone, padAt, padOfGame, recordDisplay, stepBackTo,
 } from "./screen-state.ts";
 import { KNOBS } from "./voices.ts";
 
@@ -183,7 +183,7 @@ test("safe flashing: the disc pulses at most three times a second", () => {
   assert.ok(MAX_BURSTS > 0 && MAX_BURSTS <= 32);
 });
 
-test("the transport keys: ▶ plays the loop, ■ ends a recording, then stops, then clears; ● records", async () => {
+test("the transport keys: ▶ plays the loop, ■ ends a recording, then stops, then clears; ● is not theirs", async () => {
   const { studioKey } = await import("./screen-state.ts");
   const calls: string[] = [];
   const m = (looping: boolean, recording: boolean) => ({
@@ -197,12 +197,29 @@ test("the transport keys: ▶ plays the loop, ■ ends a recording, then stops, 
   studioKey(3, m(true, false));                                          // ■: the loop stops, his beat is kept
   studioKey(3, m(false, false));                                         // ■ again, already stopped: now it is cleared
   assert.deepEqual(calls.splice(0), ["record", "halt", "clear"]);
-  studioKey(4, m(false, false));                                         // ●
+  studioKey(4, m(false, false)); studioKey(4, m(true, true));             // ● is the microphone
   studioKey(0, m(true, true)); studioKey(1, m(true, true));             // ‹ › are main.ts's
-  assert.deepEqual(calls, ["record"]);
+  assert.deepEqual(calls, []);
 });
 
 test("KNOB BANK 2's first knob is the mix: five steps across its turn", async () => {
   const { mixFromKnob } = await import("./screen-state.ts");
   assert.deepEqual([0, 0.2, 0.5, 0.8, 1].map(mixFromKnob), [-2, -1, 0, 1, 2]);
+});
+
+test("the chooser: every game has a pad of its own, on the two rows nearest him", () => {
+  assert.equal(new Set(GAME_PADS).size, 8);
+  assert.deepEqual(GAME_PADS.map(padOfGame), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(padOfGame("nothing we have"), -1);
+  // Pads 0-7 are the two bottom rows on screen and on the JP-1.
+  const bottom = [2, 3].flatMap((r) => [0, 1, 2, 3].map((c) => padAt(r, c))).sort((a, b) => a - b);
+  assert.deepEqual(bottom, [0, 1, 2, 3, 4, 5, 6, 7]);
+});
+
+test("‹ and Esc are one step back: game, chooser, pads, crate", () => {
+  assert.equal(stepBackTo({ game: true, panel: "games" }), "games");
+  assert.equal(stepBackTo({ game: false, panel: "games" }), "pads");
+  assert.equal(stepBackTo({ game: false, panel: "tracks" }), "pads");
+  assert.equal(stepBackTo({ game: false, panel: "box" }), "pads");
+  assert.equal(stepBackTo({ game: false, panel: "pads" }), "crate");
 });

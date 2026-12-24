@@ -3,7 +3,6 @@
    The only type on his screen is a numeral or a capital letter, in Andika (drawn for beginning
    readers, self-hosted in /fonts), never a word. */
 .takeover .scene {
-  --c4: color-mix(in oklab, var(--c1) 42%, var(--paper));
   --glyph: Andika, Archivo, sans-serif;
 }
 
@@ -16,15 +15,10 @@
 .takeover .telle .giant[data-jump] { transform: translateY(-9%); }
 .takeover .telle .giant .dust { height: auto; aspect-ratio: 200 / 60; }
 .takeover .telle .giant .pu { transform-box: fill-box; }
-.takeover .telle .conductor.free { left: 63%; top: 12%; width: min(46vh, 30vw); }
+.takeover .telle .conductor.free { left: 56%; top: 12%; width: min(46vh, 30vw); }
 .takeover .telle .conductor.free[hidden] { display: none; }
-/* Every pad is a drum here: lit enough to look like something to hit. */
-.takeover .stage.telle ~ .strip .k {
-  width: max(76px, var(--key)); height: max(76px, min(var(--key), calc(var(--strip-h) - 28px)));
-  background: color-mix(in oklab, var(--kc) calc(40% + var(--l, 0) * 60%), var(--well));
-}
 .takeover .telle .count {
-  position: absolute; left: 63%; top: 3%; transform: translateX(-50%);
+  position: absolute; left: 56%; top: 5%; transform: translateX(-50%);
   display: flex; flex-direction: column; align-items: center; gap: 1.2vh;
 }
 .takeover .telle .count[hidden] { display: none; }
@@ -64,10 +58,10 @@
 .takeover .band-stage .lights polygon[data-on] { opacity: 0.2; }
 .takeover .band-stage[data-riff] .lights polygon { opacity: 0.34; }
 .takeover .band {
-  position: absolute; left: 0; right: 0; top: 0; bottom: 5%;
-  display: flex; justify-content: center; align-items: flex-end; gap: var(--ggap); padding: 0 24px;
+  position: absolute; left: 1.5vw; right: var(--board-room); top: 0; bottom: 5%;
+  display: flex; justify-content: center; align-items: flex-end; gap: 1vw;
 }
-.takeover .lc { --cc: var(--c1); width: calc(var(--key) * 4 + var(--kgap) * 3); display: flex; flex-direction: column; align-items: center; }
+.takeover .lc { --cc: var(--c1); flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; }
 .takeover .lc[data-c="1"] { --cc: var(--c2); } .takeover .lc[data-c="2"] { --cc: var(--c3); } .takeover .lc[data-c="3"] { --cc: var(--c4); }
 .takeover .lc .bubble {
   position: relative; width: min(27vh, 84%); aspect-ratio: 1; border-radius: 30%; margin-bottom: 4.4vh; transform-origin: 50% 100%;
@@ -92,19 +86,6 @@
 .takeover .lc[data-wave] .body svg { animation: wave 380ms ease-in-out infinite alternate; }
 .takeover .lc[data-wave] .bubble { animation: bub 460ms var(--ease) infinite alternate; }
 @keyframes bub { to { transform: scale(1.1); box-shadow: inset 0 0 0 0.9vh var(--cc), 0 0 0 1.2vh color-mix(in oklab, var(--cc) 55%, transparent), 0 14px 30px rgb(0 0 0 / 0.4); } }
-
-/* The letters strip: one wide key under each creature, in its colour, with its letter. Never
-   under the 76 px floor, whatever the window. */
-.takeover .strip.letters .grp { gap: 0; }
-.takeover .strip.letters .k {
-  width: calc(var(--key) * 4 + var(--kgap) * 3); height: max(76px, calc(var(--strip-h) - 28px)); display: grid; place-items: center;
-  background: color-mix(in oklab, var(--kc) calc(40% + var(--l, 0) * 60%), var(--well));
-}
-.takeover .strip.letters .k[data-c="0"] { --kc: var(--c1); }
-.takeover .strip.letters .k[data-c="1"] { --kc: var(--c2); }
-.takeover .strip.letters .k[data-c="2"] { --kc: var(--c3); }
-.takeover .strip.letters .k[data-c="3"] { --kc: var(--c4); }
-.takeover .strip.letters .k .g { font: 700 calc(max(76px, var(--strip-h) - 28px) * 0.72)/1 var(--glyph); color: var(--paper); text-shadow: 0 2px 0 rgb(0 0 0 / 0.3); }
 
 @media (prefers-reduced-motion: reduce) {
   .takeover .lc[data-wave] .body svg, .takeover .lc[data-wave] .bubble { animation: none; }

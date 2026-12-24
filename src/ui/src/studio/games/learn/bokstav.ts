@@ -222,7 +222,7 @@ export function bokstav(w: World, cfg: BokstavCfg): Scene {
   });
 
   return {
-    el, strip: "letters",
+    el, board: { columns: true, pad: (i) => ({ tone: (i % 4) + 1 as 1 | 2 | 3 | 4 }) },
     pad(i, v) {
       const c = i % 4, row = Math.floor(i / 4) % 4;
       w.lit(i, 1);
@@ -243,25 +243,6 @@ export function bokstav(w: World, cfg: BokstavCfg): Scene {
       lcs[c].dataset.wave = ""; w.call(c, true);
       setTimeout(() => { lcs[c].removeAttribute("data-wave"); if (target !== c) w.call(c, false); }, 2400);
     },
-    finale() {
-      phase = "bye";
-      clearCall(); hush();
-      duck(1, 0.2);
-      el.dataset.riff = "";
-      lcs.forEach((_, c) => spot(c, true));
-      const t = nextBeat(w.clock);
-      [0, 1, 2, 3].forEach((c) => {
-        const ch = chordAt(w, t);
-        void note("marimba", ch[c % ch.length] + (c === 3 ? 12 : 0), { when: t + c * w.clock.beat * 0.5, gain: 0.6 });
-        at(t + c * w.clock.beat * 0.5, () => { lcs[c].dataset.sing = ""; setTimeout(() => lcs[c].removeAttribute("data-sing"), 300); });
-      });
-      cheer(ctx.currentTime, 2.4, 0.6);
-      return 2600;
-    },
-    encore() {
-      delete el.dataset.riff;
-      lcs.forEach((_, c) => spot(c, joined[c]));
-      phase = "play"; duck(0.6, 0.3);
-    },
+    bye() { clearCall(); hush(); cheer(ctx.currentTime, 1.8, 0.5); },
   };
 }

@@ -1,7 +1,7 @@
 // Syng med's rules: the pads and keys pick the ten voices, the ribbon's height, the shelf's songs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EFFECTS, SHELF_MAX, TAKE_FORGET_S, TAKE_MAX_S, TAKE_MIN_FRAMES, detectPitch, fxForPad, hzToMidi, mostUsed, pitchHeight, sungSoFar, takeDue, type EffectId } from "./voicefx.ts";
+import { EFFECTS, detectPitch, fxForPad, hzToMidi, mostUsed, pitchHeight, type EffectId } from "./voicefx.ts";
 import { keyPad } from "./record.ts";
 
 test("ten voices, each once, in the strip's order", () => {
@@ -54,31 +54,6 @@ test("the ribbon's height: higher is higher, and an octave slip stays on the scr
   for (const hz of [40, 80, 165, 262, 523, 1046, 2093, 4000]) {
     const h = pitchHeight(hz);
     assert.ok(h >= 0 && h <= 1, `${hz} Hz → ${h}`);
-  }
-});
-
-test("a song goes on the shelf after about 3 s sung and 6 s quiet, or when he leaves having sung", () => {
-  assert.equal(takeDue(30, 10, 12, 30), 0, "a word is not a song");
-  assert.equal(takeDue(200, 10, 20, 24), 0, "still singing, or just a breath");
-  assert.equal(takeDue(200, 10, 20, 26.5), 18, "from just before he started");
-  assert.equal(takeDue(2000, 0, 60, 70), TAKE_MAX_S, "never more than the tape");
-  assert.equal(takeDue(200, 10, 20, 21, true), 12.5, "leaving keeps it at once");
-  assert.equal(takeDue(30, 10, 20, 21, true), 0, "leaving without singing keeps nothing");
-  assert.ok(SHELF_MAX >= 1);
-});
-
-test("bits of noise with long quiet between never add up to a song; a song is never forgotten", () => {
-  // A second of talk, then quiet: after TAKE_FORGET_S it counts for nothing.
-  assert.equal(sungSoFar(60, 10, 10 + TAKE_FORGET_S - 1), 60, "a short breath keeps what he sang");
-  assert.equal(sungSoFar(60, 10, 10 + TAKE_FORGET_S), 0, "long quiet forgets a few words");
-  assert.equal(sungSoFar(TAKE_MIN_FRAMES, 10, 100), TAKE_MIN_FRAMES, "a real song waits for the shelf");
-  assert.equal(sungSoFar(0, 0, 100), 0);
-  // Three coughs a minute apart, a second each: never a song.
-  let frames = 0, last = 0;
-  for (const at of [0, 60, 120]) {
-    frames = sungSoFar(frames, last, at);
-    frames += 60; last = at + 1;
-    assert.equal(takeDue(frames, at, last, last + 7), 0, `cough at ${at} s`);
   }
 });
 

@@ -221,7 +221,8 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
   let chars: HTMLElement[] = [];
   let rowGos: HTMLElement[] = [];
   /** The JP-1 bank last played (null until the JP-1 is used): markHw. */
-  let hwBank: number | null = null;
+  // His first bank from the start: the frame says which clips his pads are before he has hit one.
+  let hwBank: number | null = 0;
   const grid = $(".bn-grid"), players = $(".bn-players"), stylesEl = $(".bn-styles"), stage = $(".bn-stage");
   const history = new History();
 
@@ -594,7 +595,7 @@ export async function startBand(d: TakeoverDeps, from: DOMRect | null | undefine
     }
     deck.stop();   // and the record comes back on his speaker
     layer.removeAttribute("data-open");
-    setTimeout(() => layer.remove(), still() ? 0 : 900);
+    setTimeout(() => layer.remove(), still() ? 0 : 450);
     d.ended();
   }
 

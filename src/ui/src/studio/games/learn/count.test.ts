@@ -52,3 +52,11 @@ test("a hit resets the wait, so steady slow drumming is never taken over", () =>
   assert.equal(c.helping, false);
   assert.equal(c.k, 3);
 });
+
+test("drumming wildly counts at the pace a number is said", () => {
+  const c = new Counting(5);
+  const counted = Array.from({ length: 20 }, (_, i) => c.hit(i * 0.05)).filter(Boolean).length;
+  assert.ok(counted >= 4 && counted <= 5, String(counted));
+  const slow = new Counting(3);
+  assert.deepEqual([slow.hit(0), slow.hit(0.4), slow.hit(0.8)], [true, true, true]);
+});

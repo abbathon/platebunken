@@ -1,0 +1,85 @@
+/**
+ * Whether it is his voice in the microphone, or the room, pure, so roomLevel.test.ts drives it.
+ *
+ * The microphone can be on while his record or a video plays (openMic.ts), and then the room is
+ * never quiet. Chromium's echo cancelling hears what the page plays, but not the record, which
+ * squeezelite plays outside it: a loud chorus would open the gate and come out again as a mouse
+ * chorus.
+ *
+ * What tells them apart is time. A voice has gaps: after a word or two there is half a second of
+ * nothing but the room. Music has a beat, and hardly half a second without one. So time is cut in
+ * half seconds, each remembered by its loudest moment, and the room is the QUIETEST of the last few
+ * of them. Nothing he does can raise it, not even a shout as he turns it on (an average, or the
+ * loudest moment, made that shout the room, and he was not heard again until he out-shouted it).
+ *
+ * That is slow to see a chorus come. The kiosk's own feed is not: it says how loud the record is
+ * right now, and the same half seconds say what the microphone makes of it.
+ */
+
+/** Nothing goes out until this much of the room has been heard. */
+export const ROOM_FIRST_S = 0.8;
+/** His voice opens the gate this many times over the room (6 dB), and keeps it open down to KEEP_OVER. */
+export const OPEN_OVER = 2;
+export const KEEP_OVER = 1.25;
+/** Nothing under this is a voice: a quiet room's hum, and more of it while something plays. */
+export const VOICE_MIN = 0.018, VOICE_MIN_PLAYING = 0.05;
+/** How long the gate stays open after the last loud moment. */
+export const HOLD_S = 0.24;
+/** A part of time, longer than a beat takes to come back; and how many are remembered (6 s: a long note is a note, what goes on longer is the room). */
+const PART_S = 0.5, PARTS = 12;
+/** What the microphone makes of the record is remembered longer: it changes only with the volume. */
+const RATIOS = 40;
+/** The record is heard here a little after the feed has it: its loudest of this long back. */
+const FEED_S = 0.4;
+
+export class RoomLevel {
+  /** The loudest moment of each half second, oldest first, and of the one that is going. */
+  #parts: number[] = [];
+  #part = 0;
+  #partFeed = 0;
+  #partS = 0;
+  /** The microphone's level for a level of 1 in the feed, one a half second in which the record sounded. */
+  #ratios: number[] = [];
+  #feeds: { v: number; left: number }[] = [];
+  #heardS = 0;
+  #held = 0;
+  open = false;
+
+  /**
+   * `rms` in the microphone over the last `dt` seconds; `feed`, how loud the record is now (0..1),
+   * null when there is no feed; `playing`, whether anything sounds in the room at all.
+   * Returns whether his voice is in it.
+   */
+  hear(rms: number, dt: number, feed: number | null = null, playing = false): boolean {
+    this.#heardS += dt;
+    for (const f of this.#feeds) f.left -= dt;
+    this.#feeds = this.#feeds.filter((f) => f.left > 0);
+    if (feed !== null) this.#feeds.push({ v: feed, left: FEED_S });
+    const record = Math.max(0, ...this.#feeds.map((f) => f.v));
+
+    this.#part = Math.max(this.#part, rms);
+    this.#partFeed = Math.max(this.#partFeed, record);
+    this.#partS += dt;
+    if (this.#partS >= PART_S) {
+      this.#parts.push(this.#part);
+      if (this.#parts.length > PARTS) this.#parts.shift();
+      if (this.#partFeed > 0.02) this.#ratios.push(this.#part / this.#partFeed);
+      if (this.#ratios.length > RATIOS) this.#ratios.shift();
+      this.#part = this.#partFeed = this.#partS = 0;
+    }
+    if (this.#heardS < ROOM_FIRST_S) return (this.open = false);
+
+    const quietest = this.#parts.length ? Math.min(...this.#parts) : 0;
+    const ofRecord = this.#ratios.length ? Math.min(...this.#ratios) * record : 0;
+    const bar = Math.max(playing ? VOICE_MIN_PLAYING : VOICE_MIN, Math.max(quietest, ofRecord) * (this.open ? KEEP_OVER : OPEN_OVER));
+    this.#held = rms > bar ? HOLD_S : Math.max(0, this.#held - dt);
+    return (this.open = this.#held > 0);
+  }
+
+  /** The music or its volume changed: what was heard before says nothing now. */
+  forget(): void {
+    this.#parts = []; this.#ratios = []; this.#feeds = [];
+    this.#part = this.#partFeed = this.#partS = this.#heardS = this.#held = 0;
+    this.open = false;
+  }
+}

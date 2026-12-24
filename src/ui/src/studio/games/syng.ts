@@ -1,51 +1,54 @@
 /**
- * Syng med: karaoke for the younger child, a mode on the studio's games shelf (games.ts), the
- * parent's to switch on (`studioGames` "syng", off by default), offered only while the studio's
- * microphone is plugged in. From the prototype's "Syng med" view (prototype/studio-games,
- * proto-karaoke/little.ts, QC 2026-12-04).
+ * Stemmer: his voice room (it was "Syng med", karaoke; the id is still "syng"). A mode in the
+ * studio's chooser (games.ts), the parent's to switch on, offered only while the studio's
+ * microphone is plugged in.
  *
- *   No words anywhere. A singer stands on his record, which spins as a stage. When he sings, the
- *   singer sings with his voice: its mouth opens as wide as he is loud, and his voice pours out of
- *   it as a ribbon across the screen, high when he sings high, thick when he is loud. Ten
- *   pictures along the bottom change his voice, and the singer with it (mouse ears, a robot, a
- *   cave, a choir of three…). The lit picture again, or a pad past the ten, is his own voice.
+ *   SAY SOMETHING. THEN HIT A CREATURE, AND IT SAYS IT.
  *
- * Nothing is scored, nothing fails, nothing waits for him: the record plays, and whatever he sings
- * or does not sing is the right thing. The record is his, from his speaker, as in the games
- * (deck.ts): the demo beat at once, his record's own sound from the kiosk's tape at a bar line,
- * and the speaker waits until he leaves. His records have no words here (no lyrics are fetched
- * on kiosk-1), and this view shows none anyway.
+ * That is all of it (karaoke review, 2026-12-24: trying the voices was as much fun as the singing,
+ * and every press was silent). The last thing he said (phrase.ts) is said again by whichever
+ * creature he hits, and from then on he sounds like it too, live, as before. Ten creatures, and
+ * six things to do with a sentence: backwards, slow, fast, a hiccup, his own voice, everyone
+ * (tricks.ts). With nothing said yet they babble, so no pad is ever silent.
  *
- * His voice goes out through the speaker (voice.ts), through the games' master into the studio's
- * limiter, ceiling and volume (engine.gameIn), like everything else a game plays.
+ *   A singer dressed as the voice he has: its mouth opens as wide as the voice is loud, and the
+ *   voice pours out of it as a ribbon, high when it is high, thick when it is loud. It leans in,
+ *   a hand to its ear, while it waits for him, and his pads glow once when it has got something.
  *
- * THE SHELF OF HIS SONGS. When he has sung for a few seconds and stops, the last stretch of what
- * sounded (the record and his voice, as he heard it) flies as a little sleeve onto the shelf at
- * the top; a tap on it plays it back to him. It is kept for him on the server (keep.ts, store
- * kind 'syng': mono s16 at about 24 kHz, at most 30 s, ~1.44 MB; his newest six, which is what the
- * shelf holds), so his songs are still there after a reload or a power cut. The shelf shows the
- * server's list when Syng med opens; a song's audio is fetched the first time it is tapped. A
- * song the server could not keep stays on the shelf for this page only. Nothing on screen ever
- * says whether a save worked.
+ * NO MUSIC until ▶: his record's own loop, or the demo beat; ▶ or Space again and it stops. In a
+ * quiet room he is heard at a whisper. Singing along to a whole record is the microphone's job now,
+ * on any screen (openMic.ts).
  *
- * The JP-1's pads and the keyboard's keys pick the voices (voicefx.ts `fxForPad`); the JP-1's
- * first key, the house, and Esc leave, at once.
+ * His live voice goes out through the speaker, through the howl guard (guard.ts), into the studio's
+ * limiter, ceiling and volume (engine.gameIn). While a creature speaks the microphone is shut.
+ *
+ * NOTHING HE SAYS IS KEPT (owner, 2026-12-24). It used to record by itself, and up to 30 s of him
+ * went to the server without anyone asking for it. The last sentence lives in memory until the next
+ * one or until he leaves. The shelf still holds the songs kept before that (keep.ts, store kind
+ * 'syng'), for him to play; the parent can delete them in /admin.
+ *
+ *   pads 1-10, 1-9 and 0   a creature      N, knob 8   the next, or any       knob 1  tiny to huge
+ *   ▶ and Space            music on, off   ■           quiet                  ‹, Esc  back, at once
  */
 import "./games.css";
+import { BACK, TO_GAMES, onTap } from "./layer.ts";
 import "./syng.css";
 import type { StudioEvent } from "../midi.ts";
 import { GameDeck, loadImg } from "./deck.ts";
+import { padBoard } from "./board.ts";
+import { gameColours } from "./colours.ts";
+import { HowlGuard } from "../guard.ts";
+import { CREATURES, EVERYONE, TRICK_FACE, nextCreature, onPad, padOfDigit, padOfVoice, sizeRate, type Trick } from "./tricks.ts";
 import type { Running, TakeoverDeps } from "./games.ts";
 import { barSwitch, keyPad } from "./record.ts";
 import { bindSound, ctx, duck, master, paletteFrom, startRecord, stopRecord, swapRecordAt } from "./sound.ts";
 import { DISC, ICONS, SINGER } from "./syngart.ts";
-import { Voice } from "./voice.ts";
-import { keepSong, listSongs, songBuffer, type SongMeta } from "../keep.ts";
-import { EFFECTS, SHELF_MAX, TAKE_MAX_S, fxForPad, mostUsed, pitchHeight, sungSoFar, takeDue, type EffectId } from "./voicefx.ts";
+import { MAKEUP_BACK, Voice, type Say } from "./voice.ts";
+import { listSongs, songBuffer, type SongMeta } from "../keep.ts";
+import { EFFECTS, SHELF_MAX, pitchHeight, type EffectId } from "./voicefx.ts";
 
 const html = (s: string): HTMLElement => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-const HOME = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg>`;
 /** How long with no voice and no touch before a picture glows at him. */
 const IDLE_MS = 20_000;
 
@@ -75,37 +78,12 @@ function mergeShelf(list: readonly SongMeta[]): void {
   takes.splice(0, takes.length, ...[...local, ...kept].slice(0, SHELF_MAX));
 }
 
-/**
- * The tape: the last TAKE_MAX_S seconds of the games' master (the record and his voice), kept in
- * a ring while Syng med is on screen. One pair of buffers for the page (11 MB at 48 kHz).
- */
-const tape = { l: new Float32Array(0), r: new Float32Array(0), pos: 0, fill: 0 };
-function tapeReset(rate: number): void {
-  const n = TAKE_MAX_S * rate;
-  if (tape.l.length !== n) { tape.l = new Float32Array(n); tape.r = new Float32Array(n); }
-  tape.pos = 0; tape.fill = 0;
-}
-/** The tape's last `seconds`, faded at both ends; null if under two seconds. */
-function tapeTake(seconds: number, rate: number): AudioBuffer | null {
-  const n = Math.min(tape.fill, Math.floor(seconds * rate)), len = tape.l.length;
-  if (n < rate * 2) return null;
-  const b = ctx.createBuffer(2, n, rate);
-  const L = b.getChannelData(0), R = b.getChannelData(1);
-  for (let i = 0; i < n; i++) { const j = (tape.pos - n + i + len * 2) % len; L[i] = tape.l[j]; R[i] = tape.r[j]; }
-  const fade = Math.floor(0.3 * rate);
-  for (let i = 0; i < fade; i++) { const g = i / fade; L[i] *= g; R[i] *= g; L[n - 1 - i] *= g; R[n - 1 - i] *= g; }
-  return b;
-}
-
 /** Start Syng med over the whole screen, opening out of `from`; null if `cancelled()` first. */
 export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefined, cancelled: () => boolean): Promise<Running | null> {
   bindSound(d.ctx, d.out);
   if (takesCtx !== d.ctx) { for (const t of takes) t.buffer = null; takes.splice(0, takes.length, ...takes.filter((t) => t.id)); takesCtx = d.ctx; }
-  const [img, deck] = await Promise.all([
-    d.record.cover ? loadImg(d.record.cover) : Promise.resolve(null),
-    GameDeck.open(d.record, d.hold),
-  ]);
-  if (cancelled()) { deck.stop(); return null; }
+  const img = d.record.cover ? await loadImg(d.record.cover) : null;
+  if (cancelled()) return null;
   const cover = img ? d.record.cover : null;
 
   // ── the screen ──
@@ -120,10 +98,10 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
       <div class="sg-record">${DISC}</div>
       <div class="sg-ghost g1">${SINGER}</div><div class="sg-ghost g2">${SINGER}</div>
       <div class="sg-singer">${SINGER}</div>
+      <div class="sg-hark" aria-hidden="true"><i></i><i></i><i></i></div>
     </div>
     <div class="sg-shelf"></div>
-    <div class="sg-strip" hidden>${EFFECTS.map((id, i) => `<button type="button" class="sg-fx" data-fx="${id}" aria-label="Stemme ${i + 1}"><svg viewBox="0 0 64 64" aria-hidden="true">${ICONS[id]}</svg></button>`).join("")}</div>
-    <button type="button" class="home" aria-label="Hjem">${HOME}</button>
+    <button type="button" class="home" aria-label="Tilbake til spillene">${BACK}${TO_GAMES}</button>
   </div></div>`);
   const scene = layer.querySelector<HTMLElement>(".scene")!;
   if (from) {
@@ -133,7 +111,7 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
   if (img) {
     let pal: string[] = [];
     try { pal = paletteFrom(img); } catch { /* a cover the canvas may not read: the theme's colours */ }
-    for (let i = 0; i < 3; i++) layer.style.setProperty(`--c${i + 1}`, pal[i] ?? `var(--k${i + 1})`);
+    gameColours(pal).forEach((c, i) => layer.style.setProperty(`--c${i + 1}`, c ?? `var(--k${i + 1})`));
     const sky = img.cloneNode() as HTMLImageElement;
     sky.alt = "";
     layer.querySelector(".sky")!.append(sky);
@@ -144,84 +122,123 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
   const singer = layer.querySelector<HTMLElement>(".sg-singer")!;
   const ghosts = Array.from(layer.querySelectorAll<HTMLElement>(".sg-ghost"));
   const record = layer.querySelector<HTMLElement>(".sg-record")!;
-  const strip = layer.querySelector<HTMLElement>(".sg-strip")!;
-  const fxKeys = Array.from(strip.querySelectorAll<HTMLElement>(".sg-fx"));
   const shelf = layer.querySelector<HTMLElement>(".sg-shelf")!;
   const home = layer.querySelector<HTMLElement>(".home")!;
 
-  // ── the record ──
-  let t0 = startRecord(deck.song), bpm = deck.song.bpm;
+  // ── the music, only when he asks for it ──
+  let deck: GameDeck | null = null, music = 0, t0 = Infinity, bpm = 100;
   const beat = () => 60 / bpm;
-  // His record's own sound arrived: it takes over at the next bar line, the beat running on.
-  deck.onchange = (song) => {
-    if (done) return;
-    const sw = barSwitch(t0, bpm, ctx.currentTime, song.bpm, 0.3);
-    const at = swapRecordAt(song, sw.at);
-    setTimeout(() => { if (!done) { t0 = at; bpm = song.bpm; } }, Math.max(0, (at - ctx.currentTime) * 1000));
+  const stopMusic = () => {
+    music++;
+    if (!deck) return;
+    stopRecord();
+    deck.stop();   // the record is his speaker's again; it waits there while the microphone is open
+    deck = null; t0 = Infinity; bpm = 100;
+    layer.removeAttribute("data-music");
   };
+  const startMusic = async () => {
+    const mine = ++music, dk = await GameDeck.open(d.record, d.hold);
+    if (done || mine !== music) { dk.stop(); return; }
+    deck = dk; t0 = startRecord(dk.song); bpm = dk.song.bpm;
+    layer.setAttribute("data-music", "");
+    // His record's own sound arrived: it takes over at the next bar line, the beat running on.
+    dk.onchange = (song) => {
+      if (done || deck !== dk) return;
+      const sw = barSwitch(t0, bpm, ctx.currentTime, song.bpm, 0.3), at = swapRecordAt(song, sw.at);
+      setTimeout(() => { if (!done && deck === dk) { t0 = at; bpm = song.bpm; } }, Math.max(0, (at - ctx.currentTime) * 1000));
+    };
+  };
+  const toggleMusic = () => { if (layer.hasAttribute("data-music")) stopMusic(); else void startMusic(); };
 
-  // ── his voice ──
-  let voice: Voice | null = null, done = false, fx: EffectId = "plain";
-  let lastTouch = performance.now(), lastNudge = lastTouch, raf = 0;
+  // ── his voice, and theirs ──
+  let voice: Voice | null = null, done = false, fx: EffectId = CREATURES[0], size = 1;
+  let lastTouch = performance.now(), nudges = 0, raf = 0;
+  const guard = new HowlGuard(ctx);
+  guard.node.connect(master);
+  const guardTimer = setInterval(() => { if (voice) guard.tick(voice, 0.03); }, 30);
   void (async () => {
     let stream: MediaStream | null = null;
     try {
       stream = await d.mic();
       // The microphone is slow to come: he may have left already.
       if (done) { for (const t of stream.getTracks()) t.stop(); return; }
-      voice = await Voice.open(stream, { dest: master, beat });
+      voice = await Voice.open(stream, { dest: guard.node, beat, after: MAKEUP_BACK, phrase: got });
       if (done) { voice.close(); voice = null; return; }
       voice.setEffect(fx);
-      // The pictures show only when there is a voice for them to change (hidden means hidden).
-      strip.hidden = false;
+      singer.setAttribute("data-ear", "");
     } catch (err) {
       // A microphone that opened for a voice that did not is let go: its light goes out.
       if (!voice) stream?.getTracks().forEach((t) => t.stop());
-      // No voice: no pictures, and the pads still dress the singer up, so they are never dead.
-      console.info(`[studio] syng: no microphone (${(err as Error).message}); the singer still dresses up on the pads`);
+      console.info(`[studio] voices: no microphone (${(err as Error).message}); the pads still dress the singer up`);
     }
   })();
 
-  const setFx = (id: EffectId) => {
-    fx = id;
-    voice?.setEffect(id);
-    layer.dataset.fx = id;
-    fxKeys.forEach((b) => b.toggleAttribute("data-on", b.dataset.fx === id));
-    singer.removeAttribute("data-pop"); void singer.offsetWidth; singer.setAttribute("data-pop", "");
-    lastTouch = performance.now();
+  const pad = (i: number): { tone: 1 | 2 | 3 | 4; face: string } => {
+    const p = onPad(i)!;
+    if ("trick" in p) return { tone: 4, face: TRICK_FACE[p.trick] };
+    return p.voice === "plain" ? { tone: 4, face: TRICK_FACE.own } : { tone: ((i + (i >> 2)) % 3) + 1 as 1 | 2 | 3, face: ICONS[p.voice] };
   };
-  const pick = (pad: number) => setFx(fxForPad(pad, EFFECTS, fx));
-  strip.addEventListener("pointerdown", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>(".sg-fx");
-    if (!b) return;
-    e.preventDefault();
+  const board = padBoard({ pad, first: 0 }, (i, v) => press(i, v));
+  scene.append(board.el);
+
+  /** A new sentence: the creatures' pads glow once, one after another, for "now hit one of us". */
+  function got(): void {
+    if (done) return;
+    lastTouch = performance.now(); nudges = 0;
+    singer.removeAttribute("data-pop"); void singer.offsetWidth; singer.setAttribute("data-pop", "");
+    if (!still()) CREATURES.forEach((_, i) => { setTimeout(() => board.call(i, true), i * 45); setTimeout(() => board.call(i, false), i * 45 + 260); });
+  }
+  const dress = (id: EffectId) => {
+    if (fx !== id) voice?.setEffect(id);
+    fx = id;
+    layer.dataset.fx = id;
+    board.pick(padOfVoice(id));
+    singer.removeAttribute("data-pop"); void singer.offsetWidth; singer.setAttribute("data-pop", "");
+  };
+  /** It says it, and the music makes room. Returns how long it takes. */
+  const say = (id: EffectId, how: Say = {}): number => {
+    const secs = voice?.say(id, { ...how, rate: (how.rate ?? 1) * size }) ?? 0;
+    if (deck && secs) { duck(0.35, 0.05); setTimeout(() => { if (!done && !voice?.saying) duck(1, 0.4); }, secs * 1000 + 60); }
+    return secs;
+  };
+  /** Everyone, one after the other, until he hits something else. */
+  let turn = 0;
+  const everyone = (loud: number) => {
+    const mine = ++turn, next = (k: number) => {
+      if (done || mine !== turn || k >= EVERYONE.length) return;
+      dress(EVERYONE[k]);
+      setTimeout(() => next(k + 1), say(EVERYONE[k], { loud }) * 1000 + 80);
+    };
+    next(0);
+  };
+  const TRICK: Record<Exclude<Trick, "own" | "all">, Say> = { back: { back: true }, slow: { rate: 0.55 }, fast: { rate: 1.75 }, hick: { only: 0.2 } };
+  function press(i: number, loud = 0.85): void {
+    const p = onPad(i);
+    if (!p || done) return;
     void ctx.resume();
-    const id = b.dataset.fx as EffectId;
-    setFx(fx === id ? "plain" : id);
-  });
+    stopShelf();
+    lastTouch = performance.now(); nudges = 0;
+    board.light(i, 1); setTimeout(() => board.light(i, 0), 160);
+    if ("trick" in p) {
+      if (p.trick === "all") everyone(loud);
+      else if (p.trick !== "own") { turn++; say(fx, { ...TRICK[p.trick], loud }); }
+      return;
+    }
+    turn++;
+    dress(p.voice);
+    say(p.voice, { loud });
+  }
   home.addEventListener("click", () => leave());
 
-  // ── the tape, and the shelf ──
-  const rate = ctx.sampleRate;
-  tapeReset(rate);
-  const cap = ctx.createScriptProcessor(4096, 2, 2);
-  const capSink = ctx.createGain(); capSink.gain.value = 0;
-  master.connect(cap); cap.connect(capSink).connect(ctx.destination);
-  cap.onaudioprocess = (e) => {
-    const l = e.inputBuffer.getChannelData(0), r = e.inputBuffer.numberOfChannels > 1 ? e.inputBuffer.getChannelData(1) : l;
-    const len = tape.l.length;
-    for (let i = 0; i < l.length; i++) { tape.l[tape.pos] = l[i]; tape.r[tape.pos] = r[i]; tape.pos = (tape.pos + 1) % len; }
-    tape.fill = Math.min(len, tape.fill + l.length);
-  };
-
+  // ── the shelf ──
   let playing: { src: AudioBufferSourceNode; take: Take } | null = null;
-  const renderShelf = (fresh: boolean) => {
+  const renderShelf = () => {
     shelf.replaceChildren(...takes.map((t, k) => {
       const badge = t.effect !== "plain" ? `<svg class="sg-badge" viewBox="0 0 64 64" aria-hidden="true">${ICONS[t.effect]}</svg>` : "";
       const art = t.cover ? `<img src="${t.cover}" alt="">` : `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="50" fill="var(--c1)"/></svg>`;
-      const b = html(`<button type="button" class="sg-sleeve" aria-label="Sang ${k + 1}"${fresh && k === 0 ? " data-new" : ""}><i class="sg-disc"></i><span class="sg-art">${art}</span>${badge}</button>`);
+      const b = html(`<button type="button" class="sg-sleeve" aria-label="Sang ${k + 1}"><i class="sg-disc"></i><span class="sg-art">${art}</span>${badge}</button>`);
       if (playing?.take === t) b.setAttribute("data-play", "");
-      b.addEventListener("pointerdown", (e) => { e.preventDefault(); toggle(t); });
+      onTap(b, () => toggle(t));
       return b;
     }));
   };
@@ -232,7 +249,7 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
     try { p.src.stop(); } catch { /* ended */ }
     duck(1, 0.4);
     singer.removeAttribute("data-listen");
-    renderShelf(false);
+    renderShelf();
   };
   /** The sleeve tapped last, while its audio is on its way from the server. */
   let fetching: Take | null = null;
@@ -262,44 +279,14 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
     playing = { src: s, take: t };
     duck(0.08, 0.3);
     singer.setAttribute("data-listen", "");
-    renderShelf(false);
+    renderShelf();
   };
-  const flyToShelf = () => {
-    if (still()) return;
-    const sleeve = html(`<i class="sg-flyer">${cover ? `<img src="${cover}" alt="">` : ""}</i>`);
-    const r = singer.getBoundingClientRect(), s = shelf.getBoundingClientRect();
-    const x = r.left + r.width / 2 - 40, y = r.top + r.height * 0.3;
-    sleeve.style.left = `${x}px`; sleeve.style.top = `${y}px`;
-    scene.append(sleeve);
-    sleeve.animate([
-      { transform: "translate(0,0) scale(1) rotate(0deg)" },
-      { transform: `translate(${s.left - x}px, ${s.top - y}px) scale(.8) rotate(-370deg)` },
-    ], { duration: 900, easing: "cubic-bezier(.5,0,.3,1)" }).onfinish = () => sleeve.remove();
-  };
-
-  let sungFrames = 0, firstVoice = 0, lastVoice = 0;
-  const fxUse = new Map<EffectId, number>();
-  /** His song is done (or he is leaving with one): it goes on the shelf. */
-  const maybeKeep = (leaving = false) => {
-    const secs = takeDue(sungFrames, firstVoice, lastVoice, ctx.currentTime, leaving);
-    if (!secs) return;
-    const buf = tapeTake(secs, rate), effect = mostUsed(fxUse, "plain" as EffectId);
-    sungFrames = 0; fxUse.clear();
-    if (!buf) return;
-    const take: Take = { id: null, buffer: buf, cover, effect };
-    takes.unshift(take);
-    takes.length = Math.min(takes.length, SHELF_MAX);
-    if (!leaving) { renderShelf(true); flyToShelf(); }
-    // Kept for him on the server; it is on the shelf now either way.
-    const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
-    void keepSong("syng", chans, buf.sampleRate, { cover: keepCover(cover), effect }).then((song) => { if (song) take.id = song.id; });
-  };
-  renderShelf(false);
+  renderShelf();
   // His songs from before (another visit, before a reload), as the server has them.
   void listSongs("syng").then((list) => {
     if (!list || done) return;
     mergeShelf(list);
-    renderShelf(false);
+    renderShelf();
   });
 
   // ── the ribbon and the singer, every frame ──
@@ -330,14 +317,8 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
     singer.toggleAttribute("data-sing", !!v?.open);
     // The echo's ghosts sing a moment late: the echo you can see. The choir sings with him.
     ghosts.forEach((gh, k) => gh.style.setProperty("--open", (fx === "ekko" ? (hist[hist.length - 12 * (k + 1)]?.lv ?? 0) : lv).toFixed(3)));
-    // Bits of talk and coughs far apart are forgotten; his own song playing back is not him singing.
-    sungFrames = sungSoFar(sungFrames, lastVoice, now);
-    if (v?.open && !playing) {
-      sungFrames++; lastVoice = now; if (sungFrames === 1) firstVoice = now;
-      fxUse.set(fx, (fxUse.get(fx) ?? 0) + 1);
-      lastTouch = performance.now();
-    }
-    maybeKeep();
+    // His own song playing back is not him singing.
+    if (v?.open && !v.saying && !playing) { lastTouch = performance.now(); nudges = 0; }
 
     // On the beat: the record's label kicks and the singer bobs.
     const b = Math.floor((now - t0) / beat());
@@ -347,14 +328,18 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
       singer.toggleAttribute("data-bob", b % 2 === 0);
     }
 
-    // Nobody sings and nobody touches: one picture glows at him and the singer waves.
+    // Nobody says anything and nobody touches: the singer waves, says a little something, and its pad
+    // breathes. At once the first time, so he sees what a pad does; then seldom, and after the
+    // third it leaves him alone.
     const pnow = performance.now();
-    if (pnow - lastTouch > IDLE_MS && pnow - lastNudge > IDLE_MS) {
-      lastNudge = pnow;
-      const k = fxKeys[Math.floor(Math.random() * fxKeys.length)];
-      k.setAttribute("data-call", ""); singer.setAttribute("data-wave", "");
-      setTimeout(() => { k.removeAttribute("data-call"); singer.removeAttribute("data-wave"); }, 2400);
+    if (v && !v.saying && nudges < 3 && pnow - lastTouch > [2000, 9000, IDLE_MS][nudges]) {
+      nudges++; lastTouch = pnow;
+      const k = padOfVoice(fx);
+      board.call(k, true); singer.setAttribute("data-wave", "");
+      say(fx, { loud: 0.35 });
+      setTimeout(() => { board.call(k, false); singer.removeAttribute("data-wave"); }, 2400);
     }
+    singer.toggleAttribute("data-ear", !!v && !v.saying && !v.open && !playing);
 
     // Where the voice comes out: the singer's mouth, in canvas pixels.
     const sr = singer.getBoundingClientRect(), cr = canvas.getBoundingClientRect();
@@ -429,38 +414,56 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
     g.globalAlpha = 1;
   };
   raf = requestAnimationFrame(frame);
-  setFx("plain");
+  dress(fx);
   // The scene's clip opens from the cover to the screen, a frame after it is in place.
   requestAnimationFrame(() => requestAnimationFrame(() => layer.setAttribute("data-open", "")));
 
   function leave(): void {
     if (done) return;
-    // Leaving mid-song still keeps it, if he sang.
-    maybeKeep(true);
     done = true;
     cancelAnimationFrame(raf);
     removeEventListener("resize", fit);
     stopShelf();
+    clearInterval(guardTimer);
     voice?.close();
     voice = null;
-    cap.onaudioprocess = null;
-    master.disconnect(cap); cap.disconnect(); capSink.disconnect();
-    stopRecord();
+    stopMusic();
     duck(1, 0.1);
-    deck.stop();   // and the record comes back on his speaker
+    setTimeout(() => guard.close(), 500);
     layer.removeAttribute("data-open");
-    setTimeout(() => layer.remove(), still() ? 0 : 900);
+    setTimeout(() => layer.remove(), still() ? 0 : 450);
     d.ended();
   }
 
   return {
     input(e: StudioEvent): boolean {
       if (done) return false;
-      if (e.kind === "pad") { void ctx.resume(); pick(e.index); return true; }
-      if (e.kind === "key") { if (e.on) { void ctx.resume(); pick(keyPad(e.note)); } return true; }
+      if (e.kind === "pad") { press(e.index, e.velocity); return true; }
+      if (e.kind === "key") { if (e.on) press(keyPad(e.note), e.velocity); return true; }
+      if (e.kind === "button") {
+        if (e.index === 2) toggleMusic();                                       // ▶
+        else if (e.index === 3) { turn++; voice?.hush(); stopMusic(); }          // ■
+        return true;
+      }
+      if (e.kind === "knob" && "value" in e) {
+        if (e.index === 0) { size = sizeRate(e.value); singer.style.setProperty("--size", (size ** -0.35).toFixed(3)); lastTouch = performance.now(); return true; }
+        if (e.index === 7) { const to = CREATURES[Math.min(9, Math.floor(e.value * 10))]; if (to !== fx) press(padOfVoice(to), 0.6); return true; }
+      }
       return false;
     },
-    // Syng med has no goodbye show: the house is home at once.
+    key(k) {
+      if (done) return false;
+      if (k === "n") { press(padOfVoice(nextCreature(fx))); return true; }
+      if (k === " ") {
+        // Space pauses what plays. With no music on, the creature says it once more.
+        if (layer.hasAttribute("data-music")) { stopMusic(); return true; }
+        turn++; lastTouch = performance.now(); say(fx); return true;
+      }
+      const i = padOfDigit(k);
+      if (i < 0) return false;
+      press(i);
+      return true;
+    },
     leave: () => leave(),
   };
 }

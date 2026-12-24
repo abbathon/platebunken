@@ -393,6 +393,69 @@ html, body {
 .shelf-btn[data-on="1"]::before { background: color-mix(in oklab, var(--glow) 70%, black); }
 .shelf-btn[data-empty="1"] { opacity: 0.22; pointer-events: none; }
 
+/* The number on each slot is its key. Small, in the corner the icon leaves free, and in the
+   numerals he already reads on the number line. */
+.keycap {
+  position: absolute; z-index: 2; left: 2px; bottom: 2px;
+  min-width: 24px; height: 24px; padding: 0 5px; border-radius: 7px;
+  display: grid; place-items: center;
+  font-family: var(--numeral-font); font-size: 15px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+  color: var(--ink); background: var(--bg-sunk); box-shadow: 0 0 0 2px var(--edge);
+  pointer-events: none;
+}
+/* The record's video: its key shows on the sleeve he is on, not on nine at once. */
+.tvmark .keycap { display: none; left: auto; right: -4px; bottom: -4px; }
+.slot[data-focus="1"] .tvmark .keycap { display: grid; }
+
+/* ── the light (keynav.ts) ────────────────────────────────────────
+   Which control the arrow keys are on. A ring well clear of the control and a step forward: the
+   same two things that say "this one" on a sleeve. While it is on a control the covers and the
+   track list give theirs up, so there is never more than one thing lit. */
+[data-lit] {
+  outline: 6px solid var(--glow) !important; outline-offset: 5px !important;
+  border-radius: 18px; z-index: 60; scale: 1.08;
+}
+.picker__dot[data-lit] { border-radius: 999px; }
+.takeover [data-lit] { outline-color: var(--paper) !important; }
+html[data-keylight] .slot[data-focus="1"] { transform: none; }
+html[data-keylight] .slot[data-focus="1"] .frame { animation: none; opacity: 0; }
+html[data-keylight] .wall__grid .slot .cover { opacity: 1 !important; }
+html[data-keylight] .slot[data-focus="1"] .tvmark .keycap { display: none; }
+html[data-keylight] .bb__item[data-focus="1"] { background: none; outline: none; }
+html[data-keylight] .track[data-focus="1"] { outline: none; }
+html[data-keylight] .track[data-focus="1"]:not([aria-current="true"]) { background: none; }
+
+/* ── the microphone (studio/openMic.ts) ───────────────────────────
+   One picture in one place on every screen: at the right edge, half way down, where the crate, the
+   studio, a film and the games all leave room. Grey and still while it is off; the creature's face
+   while it is on. The ring swells with his own voice, the one that comes out, and with nothing else. */
+.micmark {
+  --l: 0;
+  position: fixed; z-index: 110; right: 20px; top: 49%; width: 84px; height: 84px; padding: 0; border: 0; border-radius: 50%;
+  display: grid; place-items: center; cursor: default;
+  background: color-mix(in oklab, var(--bg) 82%, black); color: color-mix(in oklab, var(--ink) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--ink) 22%, transparent), 0 10px 24px -8px rgb(0 0 0 / 0.8);
+  transition: scale 260ms cubic-bezier(0.16, 1, 0.3, 1), opacity 260ms;
+}
+.micmark[hidden] { display: none; }
+.micmark svg { display: block; width: 50px; height: 50px; }
+.micmark[data-on] {
+  --c1: var(--glow); --c2: oklch(from var(--glow) 0.74 0.14 calc(h + 140)); --c3: oklch(from var(--glow) 0.80 0.12 calc(h + 220));
+  background: oklch(from var(--glow) 0.32 0.05 h); box-shadow: 0 0 0 5px var(--glow), 0 10px 24px -8px rgb(0 0 0 / 0.8);
+}
+.micmark[data-on] svg { width: 62px; height: 62px; }
+.micmark .mm-ring {
+  position: absolute; inset: -5px; border-radius: 50%; border: 7px solid var(--glow); opacity: 0; pointer-events: none;
+  scale: calc(1.08 + var(--l) * 0.42); transition: opacity 120ms, scale 90ms linear;
+}
+.micmark[data-hears] .mm-ring { opacity: 0.85; }
+.micmark[data-hears] .mm-face { scale: calc(1 + var(--l) * 0.12); }
+.micmark[data-held] { scale: 0.8; opacity: 0.6; }
+.micmark[data-sleepy] .mm-face { opacity: 0.35; }
+.micmark:active { scale: 0.94; }
+.micmark .keycap { left: -6px; bottom: -4px; }
+@media (prefers-reduced-motion: reduce) { .micmark, .micmark .mm-ring { transition: none; } .micmark .mm-ring { scale: 1.1; } }
+
 /* ── the theme picker ─────────────────────────────────────────────
    Three discs, top-left, in every crate variant, forever. No panel, no open state, nothing
    that waits for an answer — the device still never asks him a question, it just offers a
@@ -1060,8 +1123,9 @@ body[data-vis] .np__art .cover {
    theme's own material. One line weight for every printed line, flat fills, no glow halos.
    The sleeve keeps its lift shadow, the one exception, because it is a real object on top.
 
-   Sizes follow the screen (a 1366×768 or 1920×1080 kiosk): the pads take what the knob row
-   and the keyboard leave, and nothing he can press is ever under the 76 px floor. */
+   Sizes follow the screen (a 1366×768 or 1920×1080 kiosk, 12.5 inches both: a pixel is small
+   there): the pads take all the height there is, and nothing he can press is ever under the 76 px
+   floor. A keyboard, when one is plugged in, takes its strip from them. */
 .studio {
   --k1: var(--glow);
   --k2: oklch(from var(--glow) 0.72 0.15 calc(h + 140));
@@ -1078,21 +1142,18 @@ body[data-vis] .np__art .cover {
   --print: oklch(from var(--glow) 0.72 0.03 h);
   --line: 2px;
   /* Between the banks, the pads and the kit key; the open box reaches --box-over into it. */
-  --pads-gap: 44px;
+  --pads-gap: 52px;
   --box-over: 30px;
   --box-gap: 8px;
   --ks: max(var(--target), calc((4 * var(--ps) + 3 * var(--pg) + 2 * var(--box-over) - 5 * var(--box-gap)) / 6));
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --knobs-h: clamp(88px, 12.5vh, 132px);
-  /* The keyboard mirrors the Yamaha, so it is a strip and the pads get the height (review
-     2026-12-17). Its keys stay 76 px tall or more: they still play by touch. */
-  --keys-h: clamp(120px, 15.6vh, 176px);
-  --ps: clamp(76px, calc((100vh - 110px - var(--knobs-h) - var(--keys-h)) / 4), 160px);
+  /* No keyboard, no strip: [data-keys] gives it one. */
+  --keys-h: 0px;
+  --plate: 24px;
+  --cs: min(22vw, 40vh, 440px);
+  --ps: clamp(76px, min(calc((100vh - 20px - var(--keys-h) - 4 * var(--plate)) / 4.41),
+    calc((100vw - 22px - var(--cs) - 62px - 2 * var(--pads-gap) - 2 * var(--plate) - 48px) / 6.13)), 212px);
   --pg: calc(var(--ps) * 0.136);
-  /* The cover leaves room under it for the mode and the making-music keys (plan §9). */
-  --cs: min(22vw, calc(100vh - var(--keys-h) - 310px), 440px);
-  /* The home target's corner, kept clear of the keybed: §4.4's home is where it always is. */
-  --home-w: 112px;
   position: relative; height: 100%; padding: 10px; overflow: hidden;
   background: var(--bg);
 }
@@ -1103,9 +1164,11 @@ body[data-vis] .np__art .cover {
   position: relative; height: 100%; border-radius: 30px; overflow: hidden;
   display: grid; gap: var(--line); background: var(--seam);
   grid-template-columns: calc(var(--cs) + 62px) minmax(0, 1fr);
-  grid-template-rows: var(--knobs-h) 1fr var(--keys-h);
-  grid-template-areas: "rec knobs" "rec pads" "keys keys";
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "rec pads";
 }
+.studio[data-keys] { --keys-h: clamp(120px, 15.6vh, 176px); --cs: min(22vw, calc(100vh - var(--keys-h) - 470px), 440px); }
+.studio[data-keys] .studio__dev { grid-template-rows: minmax(0, 1fr) var(--keys-h); grid-template-areas: "rec pads" "keys keys"; }
 .studio .sm { position: relative; background: var(--body); min-width: 0; min-height: 0; }
 /* Between the face and the record: a shape flying in passes behind the sleeve, never over it. */
 .studio__bursts { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
@@ -1118,18 +1181,26 @@ body[data-vis] .np__art .cover {
   content: ""; position: absolute; inset: 5px 2px; border-radius: 1px;
   background: var(--seam); transform: rotate(35deg);
 }
-.studio .screw--tl { top: 14px; left: 14px; }
 .studio .screw--tr { top: 14px; right: 14px; }
 .studio .screw--br { bottom: 14px; right: 14px; }
+.studio .screw--bl { bottom: 14px; left: 14px; }
 
 /* The record: the real cover, untouched, and the vinyl behind it saying what it is doing. */
 .studio .sm-rec {
-  grid-area: rec; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
-  gap: 26px; padding: 26px 30px 32px;
+  grid-area: rec; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  gap: 14px; padding: 20px 24px 34px;
 }
-/* On the tall screen the column has room over the record: the cover and its keys sit in its
-   middle, not at its foot. (At 768 high the disc needs the room above the cover.) */
-@media (min-height: 900px) { .studio .sm-rec { justify-content: center; } }
+/* ‹, where every game has it, with a picture of where it leads. */
+.studio__back {
+  align-self: flex-start; flex: none; display: flex; align-items: center; gap: 10px;
+  height: 84px; padding: 0 26px 0 14px; border: 0; border-radius: 42px;
+  background: var(--well); color: var(--key-w);
+}
+.studio__back svg { width: 42px; height: 42px; }
+.studio__back .chev { width: 40px; height: 40px; }
+.studio__back:active { transform: scale(0.96); }
+/* The record steps down as far as its disc stands out above it. */
+.studio .sm-rec .sleeve { margin-top: calc(var(--cs) * 0.2); }
 .studio .sleeve {
   --pulse: 0;
   position: relative; z-index: 2; flex: none; width: var(--cs); aspect-ratio: 1;
@@ -1160,14 +1231,25 @@ body[data-vis] .np__art .cover {
 @keyframes studio-spin { to { transform: rotate(360deg); } }
 
 
-/* Making music (plan §9): chop, loop, record, his tracks. Keys he presses, so ≥ 76 px; they wrap
-   two by two where the column is narrow. Lit as solid keys, like the bank that is up. Record is
-   the one red on the machine, because red-for-recording is what every recorder he will meet says. */
+/* The two ways on, large: the games and his tracks. Under them the keys that work on a record,
+   in places that stay theirs while they are away. Lit as solid keys, like the bank that is up.
+   Record is the one red on the machine, because red-for-recording is what every recorder he will
+   meet says. */
 .studio { --rec: oklch(0.63 0.2 27); }
-/* Three by two, always: the same places on every screen size. */
-.studio .makebar { display: grid; grid-template-columns: repeat(3, var(--target)); gap: 10px; justify-content: center; align-self: stretch; }
+.studio .ways { flex: none; display: grid; grid-template-columns: 1.42fr 1fr; gap: 14px; width: max(var(--cs), 292px); }
+.studio .ways .make { width: 100%; height: clamp(96px, 13vh, 140px); border-radius: 26px; padding: 0; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.studio .ways .make svg { width: auto; height: 72%; }
+.studio .ways .make .chev { height: 34%; }
+.studio .ways .make--games, .studio .ways .make--games[data-on] { --mc: var(--k3); background: var(--k3); color: var(--on-k); }
+.studio .ways .make--games .ft { fill: var(--k3); }
+.studio .ways .make--mine { color: var(--k2); }
+.studio .ways .make[data-on] { box-shadow: 0 0 0 5px var(--key-w); }
+.studio .makebar { flex: none; display: grid; grid-template-columns: repeat(4, max(var(--target), calc((var(--cs) - 30px) / 4))); gap: 10px; justify-content: center; }
+.studio .makebar .make { width: 100%; height: auto; aspect-ratio: 1; }
+/* The red key needs no record, and nothing else starts a recording: it stays. */
+.studio .makebar .make, .studio .bank--grid { transition: opacity 260ms, translate 320ms var(--ease), visibility 0s; }
+.studio:not([data-making]) .makebar .make:not(.make--rec), .studio:not([data-making]) .bank--grid { visibility: hidden; opacity: 0; translate: 0 14px; transition: none; }
 .studio .make[hidden] { display: none; }
-.studio .makebar[hidden] { display: none; }
 .studio .make {
   --mc: var(--k1);
   width: var(--target); aspect-ratio: 1; border: 0; padding: 14px; border-radius: 18px;
@@ -1194,32 +1276,24 @@ body[data-vis] .np__art .cover {
   .studio .make[data-busy], .studio .make[data-no], .studio .make--rec[data-on] { animation: none; }
 }
 
-/* Knobs: turned on the JP-1 and mirrored here. A value arc and a pointer, coloured by job. */
-.studio .sm-knobs { grid-area: knobs; display: flex; align-items: center; justify-content: center; gap: 36px; padding: 0 26px; }
-.studio .knobrow { display: flex; align-items: center; gap: 48px; margin-left: auto; }
-
-/* The mix: the record at one end, a pad at the other, five steps that grow towards the pads.
-   Lit up to the step chosen, like the volume's blocks. Each step a full-height target. */
-.studio .mix { display: flex; align-items: center; gap: 6px; margin-left: auto; height: var(--knobs-h); padding: 10px 0; }
-.studio .mix__end { width: 34px; height: 34px; color: var(--print); flex: none; }
+/* The knobs, turned on the JP-1: each one here while it is turned, or while it holds the sound
+   away from where it starts. Their places are kept, so one that comes moves nothing. */
+.studio .turned { margin-top: auto; translate: -26px 0;   /* clear of the microphone at the edge */ display: grid; justify-items: center; gap: 16px; pointer-events: none; }
+.studio .turned > * { opacity: 0; scale: 0.8; transition: opacity 220ms, scale 260ms var(--ease); }
+.studio .turned > [data-show] { opacity: 1; scale: 1; }
+/* The mix: the record at one end, a pad at the other, five steps that grow towards the pads. */
+.studio .mix { display: flex; align-items: flex-end; gap: 4px; height: calc(var(--ps) * 0.36); }
+.studio .mix__end { width: 20px; height: 20px; color: var(--print); flex: none; }
 .studio .mix__end svg { width: 100%; height: 100%; fill: currentColor; }
 .studio .mix__end--rec .disc__vinyl { fill: var(--print); }
 .studio .mix__end--rec .disc__grooves, .studio .mix__end--rec .disc__shine { display: none; }
 .studio .mix__end--rec .disc__label { fill: var(--body); }
-.studio .mix__end--rec .disc__hole { fill: var(--print); }
 .studio .mix__end--pad { color: var(--k1); }
-.studio .mix__step {
-  display: flex; align-items: flex-end; justify-content: center;
-  width: 44px; height: 100%; min-height: 76px; border: 0; padding: 0 6px; background: none;
-}
-.studio .mix__step i {
-  display: block; width: 100%; border-radius: 6px; background: var(--well);
-  height: calc(30% + var(--i) * 17%);
-  transition: background 160ms;
-}
-.studio .mix__step[data-on] i { background: var(--k1); }
-.studio .mix__step:active i { transform: scale(0.94); }
-.studio .knob { --kc: var(--print); --l: 0; --v: 0; width: calc(var(--ps) * 0.57); aspect-ratio: 1; }
+.studio .mix i { width: 14px; border-radius: 4px; background: var(--well); }
+.studio .mix i:nth-of-type(1) { height: 32%; } .studio .mix i:nth-of-type(2) { height: 49%; } .studio .mix i:nth-of-type(3) { height: 66%; }
+.studio .mix i:nth-of-type(4) { height: 83%; } .studio .mix i:nth-of-type(5) { height: 100%; }
+.studio .mix i[data-on] { background: var(--k1); }
+.studio .knob { --kc: var(--print); --l: 0; --v: 0; width: calc(var(--ps) * 0.56); aspect-ratio: 1; }
 .studio .knob[data-tone="k1"] { --kc: var(--k1); }
 .studio .knob[data-tone="k2"] { --kc: var(--k2); }
 .studio .knob[data-tone="k3"] { --kc: var(--k3); }
@@ -1268,7 +1342,6 @@ body[data-vis] .np__art .cover {
 .studio .bank[data-on] { color: var(--on-k); background: var(--bk); }
 .studio .bank:active { transform: scale(0.95); }
 .studio .bank--grid { --bk: var(--key-w); padding: 16%; }
-.studio .bank--grid[hidden] { display: none; }
 
 /* The grid: the pads are the loop's sixteen steps, read top-left first, for one sound. A step
    that plays is filled in its bank's colour; the step sounding now is ringed. */
@@ -1285,7 +1358,7 @@ body[data-vis] .np__art .cover {
   display: grid; grid-template-columns: repeat(auto-fill, calc(var(--ps) * 1.25));
   gap: 18px; align-content: start; justify-content: center; background: var(--body);
 }
-.studio .shelf[data-mode="games"], .studio .shelf:has(.mine-empty) { align-content: center; }
+.studio .shelf:has(.mine-empty) { align-content: center; }
 .studio .shelf[hidden] { display: none; }
 .studio .mine-disc { aspect-ratio: 1; border: 0; padding: 0; background: none; }
 .studio .mine-disc svg { width: 100%; height: 100%; fill: oklch(0.7 0.14 var(--hue)); }
@@ -1317,7 +1390,37 @@ body[data-vis] .np__art .cover {
 @media (prefers-reduced-motion: reduce) { .studio .mine-disc[data-on] svg { animation: none; } }
 
 .studio .pads { display: grid; grid-template-columns: repeat(4, var(--ps)); gap: var(--pg); }
-.studio .pads[hidden] { display: none; }
+.studio .pads[hidden], .studio .chooser[hidden] { display: none; }
+/* His pad, drawn as an object: the plate the sixteen sit on, here and in every game (board.ts). */
+.studio .padwell::before {
+  content: ""; position: absolute; inset: calc(-1 * var(--plate)); border-radius: calc(var(--ps) * 0.18 + var(--plate));
+  background: color-mix(in oklab, var(--well) 42%, var(--body)); box-shadow: inset 0 0 0 var(--line) var(--seam);
+}
+.studio .padwell > * { position: relative; }
+
+/* The games, on his pads. Only they stand on the screen: the banks and the kits do nothing here. */
+.studio[data-panel="games"] .banks, .studio[data-panel="games"] .kitcol { visibility: hidden; }
+.studio .chooser { display: grid; grid-template-columns: repeat(4, var(--ps)); gap: var(--pg); }
+.studio .game {
+  --gc: var(--k1);
+  position: relative; width: var(--ps); aspect-ratio: 1; border: 0; padding: 0; border-radius: calc(var(--ps) * 0.18);
+  display: grid; place-items: center; color: var(--k3);
+  background: color-mix(in oklab, var(--gc) 24%, var(--well)); box-shadow: inset 0 calc(var(--ps) * -0.035) 0 color-mix(in oklab, var(--gc) 48%, var(--well));
+  transition: background 160ms, transform 160ms var(--ease);
+}
+.studio .game[data-c="2"] { --gc: var(--k2); } .studio .game[data-c="3"] { --gc: var(--k3); }
+.studio .game > svg { width: 68%; height: 68%; margin-top: 11%; fill: currentColor; }
+/* The games' creatures, awake, as they look inside. */
+.studio .game .bd { fill: var(--cc); } .studio .game .ey { fill: var(--key-w); } .studio .game .pu, .studio .game .mo { fill: var(--well); } .studio .game .lid { display: none; }
+.studio .game .ft { fill: var(--well); }
+.studio .game:active, .studio .game[data-run] { background: var(--gc); transform: scale(0.96); }
+.studio .game .keycap { left: 7%; top: 7%; bottom: auto; min-width: 34px; height: 34px; border-radius: 10px; font-size: 21px; color: var(--key-w); background: var(--well); box-shadow: none; }
+/* A pad with no game on it: there, dark, and it still sounds. */
+.studio .nogame {
+  --l: 0; display: grid; place-items: center; width: var(--ps); aspect-ratio: 1; border-radius: calc(var(--ps) * 0.18);
+  background: color-mix(in oklab, var(--k1) calc(var(--l) * 100%), transparent); box-shadow: inset 0 0 0 var(--line) var(--seam);
+}
+.studio .nogame i { width: 24%; aspect-ratio: 1; border-radius: 50%; background: color-mix(in oklab, var(--k1) 38%, var(--well)); }
 
 /* The box: every kit's sleeve, in the pads' place while it is open, one row for each bank's own.
    Six sleeves to a row at pad size, so nothing is under the 76 px floor; the key beside the pads
@@ -1396,9 +1499,10 @@ body[data-vis] .np__art .cover {
 
 
 /* The keyboard: display only. The Yamaha is the instrument. */
-.studio .sm-keys { grid-area: keys; padding: 18px 30px 22px var(--home-w); }
+.studio .sm-keys { grid-area: keys; padding: 18px 30px 22px; }
+.studio .sm-keys[hidden] { display: none; }
 .studio .sm-keys::before { /* the keybed: the keys sit down in the body */
-  content: ""; position: absolute; inset: 10px 22px 10px calc(var(--home-w) - 8px);
+  content: ""; position: absolute; inset: 10px 22px;
   border-radius: 14px; background: var(--well);
 }
 .studio .kbd { --kgap: 4px; --bw: 2.7%; position: relative; width: 100%; height: 100%; touch-action: none; }
@@ -1431,24 +1535,7 @@ body[data-vis] .np__art .cover {
   .studio .pad::after { display: none; }
 }
 
-/* ── the studio games (studio/games/games.ts, plan §9b) ──────────────────
-   Pictures, never words. A game's key sits at the top of his shelf; the one running is a solid
-   key, as everywhere on the machine. Lights say where (a ring on the pad or key to hit); the
-   sound says when, so the ring breathes slowly rather than flashing on the beat. */
-.studio .shelf__games { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, calc(var(--ps) * 1.6)); gap: 18px; justify-content: center; }
-.studio .shelf[data-mode="tracks"] .shelf__games, .studio .shelf[data-mode="games"] .shelf__discs { display: none; }
-.studio .shelf__games[hidden] { display: none; }
 .studio .shelf__discs { display: contents; }
-.studio .game {
-  width: 100%; aspect-ratio: 1; border: 0; padding: 11%; border-radius: 26px;
-  background: var(--well); color: var(--k3);
-}
-.studio .game svg { width: 100%; height: 100%; fill: currentColor; }
-.studio .game .ft { fill: var(--well); }
-.studio .game[data-on] { background: var(--k3); color: var(--on-k); }
-.studio .game[data-on] .ft { fill: var(--k3); }
-.studio .make--games { --mc: var(--k3); }
-.studio .make--games[data-game] { box-shadow: inset 0 0 0 4px var(--k3); }
 
 /* ── his music videos (videoRoom.ts) ──────────────────────────────
    The video shelf is his record wall again: the same 3x3, the same frame, the same flip. A video

@@ -150,15 +150,7 @@ test("without a chop, samples replace the synthesised banks as they arrive", () 
   assert.deepEqual([0, 1, 2].map((b) => banks.get(b as 0 | 1 | 2).name), ["a", "fun", "marimba"]);
 });
 
-test("cycleKit: the next kit, wrapping round; the first when the current is none of them", async () => {
-  const { cycleKit } = await import("./voices.ts");
-  assert.deepEqual(cycleKit(["a", "b", "c"], "a"), { kit: "b", at: 1 });
-  assert.deepEqual(cycleKit(["a", "b", "c"], "c"), { kit: "a", at: 0 });
-  assert.deepEqual(cycleKit(["a", "b"], "synth"), { kit: "a", at: 0 });
-  assert.equal(cycleKit([], "a"), null);
-});
-
-test("BankSlots: a kit chosen with › plays even over his chop, and the chop is still there to come back to", async () => {
+test("BankSlots: a kit chosen out of the box plays even over his chop, and the chop is still there to come back to", async () => {
   const { BankSlots } = await import("./voices.ts");
   const s = new BankSlots(["d", "f", "n"]);
   s.setChop("chop");

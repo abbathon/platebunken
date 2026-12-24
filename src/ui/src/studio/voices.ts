@@ -209,15 +209,8 @@ export class BankSlots<K> {
     this.#chop = kit;
   }
 
-  /** A kit chosen with › (cycleKit): it plays from the next hit, chop or not. */
+  /** A kit chosen out of the box: it plays from the next hit, chop or not. */
   select(bank: 0 | 1 | 2, kit: K): void {
     this.#kits[bank] = kit;
   }
-}
-
-/** The kit after `current` among `options`, wrapping round; the first when `current` is none of them. */
-export function cycleKit<K>(options: readonly K[], current: K): { kit: K; at: number } | null {
-  if (!options.length) return null;
-  const at = (options.indexOf(current) + 1) % options.length;
-  return { kit: options[at], at };
 }

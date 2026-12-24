@@ -3,16 +3,21 @@
  * after Teenage Engineering and Chrome Music Lab: a body in the theme's own hue, printed modules
  * with fixed places, and colour only where something can light.
  *
- *   ┌ record ┬─ knobs ─────────────────────────┐
- *   │ cover  │ bank │ 4 × 4 pads               │
- *   │ make   │      │ (shelves open over them) │
- *   ├────────┴──────┴──────── 37 keys ─────────┤
- *   └ home ────────────────────────────────────┘
+ *   ┌ ‹ back ┬────────────────────────────┐
+ *   │ cover  │ bank │  his 4 × 4 pads │ kit │
+ *   │ games  │      │                 │     │
+ *   │ make   │      │                 │     │
+ *   └────────┴────────────────────────────┘
  *
- * Every thing on the face does something (the parent's rule, 2026-12-03): no control is drawn
- * before its sound exists. So the guitar and microphone modules are not here until their sound
- * paths are, the knobs shown are only those that have a job, and the keyboard can be played by
- * touch as well as mirror the Yamaha. The pads dominate because the pads are what he hits.
+ * What he can use now, and nothing else (Christmas Eve, 2026, after watching him: about forty
+ * controls, and the games behind the sixth of six small ones). The pads take the screen. Two large
+ * keys lead on: the games and his tracks. The red key records his own track. The keys that work on
+ * a record (scissors, loop, "again", the grid) come when a record is on or one of them is running,
+ * and their places stay kept. A knob is drawn while it is turned, or while it changes the sound. The piano is drawn only
+ * with a keyboard plugged in. The mix is the parent's, in /admin, and on the JP-1's own knob.
+ *
+ * The games are his pad again: the same sixteen pads in the same place, the games on the two rows
+ * nearest him, and hitting a game's pad starts it (screen-state.ts GAME_PADS).
  *
  * Every hit answers twice: the pad or key lights and falls back, and a flat shape of its bank
  * leaves it and drops into the record behind the cover, which pulses as it lands (at most three
@@ -37,9 +42,10 @@ import type { Bank } from "./midi.ts";
 import type { MakerView } from "./maker.ts";
 import { KNOBS } from "./voices.ts";
 import { sleeveOf } from "./sleeves.ts";
+import { BACK, TO_GAMES } from "./games/layer.ts";
 import {
-  BANK_SHAPES, KEY_COUNT, KEY_LO, MAX_BURSTS, PulseGate, ScreenState, isBlack, knobTone, padAt,
-  type Hit, type RecordDisplay, type RecordMode,
+  BANK_SHAPES, KEY_COUNT, KEY_LO, MAX_BURSTS, PulseGate, ScreenState, isBlack, knobTone, padAt, padOfGame,
+  type Hit, type Panel, type RecordDisplay, type RecordMode,
 } from "./screen-state.ts";
 
 export interface StudioScreenOptions {
@@ -50,8 +56,10 @@ export interface StudioScreenOptions {
   onCover: () => void;
   /** A key on the screen's keyboard pressed or let go. */
   onKey?: (note: number, on: boolean) => void;
-  /** The mix was tapped: the pads against the record, -2 … +2 (settings `studioMix`). */
-  onMix?: (step: number) => void;
+  /** ‹ on screen, as on the JP-1: one step back. */
+  onBack: () => void;
+  /** What lies over the pads changed: the light and the JP-1's keys follow (main.ts). */
+  onPanel?: (p: Panel) => void;
   /** The making-music keys (maker.ts). Missing until the maker has loaded. */
   onMake?: {
     chop(): Promise<boolean>;
@@ -61,9 +69,9 @@ export interface StudioScreenOptions {
     track(id: string): void;
     /** A step tapped in the grid, 0 = top-left. */
     step(i: number): void;
-    /** A game's key on the shelf: start it, or stop it if it is the one running. */
+    /** A game's pad in the chooser: start it. */
     game(id: string): void;
-    /** "Again!" (the JP-1's ‹ too): the bit he just heard loops and is kept; again stops it. */
+    /** "Again!": the bit he just heard loops and is kept; again stops it. */
     again(): Promise<boolean>;
     /** One of his clips on the shelf: loop it, or stop it. */
     clip(id: string): void;
@@ -74,7 +82,7 @@ export interface StudioScreenOptions {
   clipSleeve?: (albumUri: string | null) => HTMLElement | null;
 }
 
-/** A game as the shelf draws it (games/games.ts). */
+/** A game as the chooser draws it (games/games.ts). */
 export interface ShelfGame { id: string; label: string; icon: string }
 
 export interface StudioModel {
@@ -94,15 +102,20 @@ export interface StudioScreen {
   wake(): void;
   /** Draw the loop, grid, take and shelf; null hides the making-music keys. */
   maker(v: MakerView | null): void;
-  /** The games on the shelf, and the one running (plan §9b). */
+  /** The games in the chooser, and the one running (plan §9b). */
   games(list: readonly ShelfGame[], active: string | null): void;
-  /** Where the record's window is on screen: a game opens out of it (games/games.ts). */
-  coverRect(): DOMRect;
-  /** Draw the mix, -2 … +2. */
+  /** Where a game's tile is on screen: the game opens out of it, and closes back into it. */
+  tileRect(id: string): DOMRect | null;
+  /** The game on a pad of the chooser, while the chooser is up; null anywhere else. */
+  gameAt(pad: number): string | null;
+  /** What lies over the pads now, and putting something there. */
+  readonly panel: Panel;
+  show(p: Panel): void;
+  /** Draw the mix, -2 … +2, for a moment: the JP-1's knob moved it. */
   mix(step: number): void;
-  /** Nothing to take (no record on this kiosk): the key shakes once. */
-  nothing(what: "again"): void;
-  /** A bank's kit changed (the JP-1's ›): which of how many, drawn as dots on its bank key. */
+  /** A keyboard is plugged in, or not: only then is one drawn. */
+  keyboard(on: boolean): void;
+  /** A bank's kit changed: which of how many, drawn as dots on its bank key. */
   kit(bank: Bank, at: number, of: number): void;
   /** The kits loaded (in the box, by the bank they belong to) and the kit on each bank now, by name. */
   kits(loaded: readonly { name: string; home: Bank }[], on: readonly string[]): void;
@@ -140,11 +153,19 @@ const MAKE_SVG = {
   chop: `<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"><circle cx="18" cy="46" r="9"/><circle cx="46" cy="46" r="9"/><path d="M24 39 48 8M40 39 16 8"/></g>`,
   loop: `<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 36a20 20 0 0 1 34-17l4 4"/><path d="M52 28a20 20 0 0 1-34 17l-4-4"/><path d="M50 10v13H37M14 54V41h13"/></g>`,
   rec: `<circle cx="32" cy="32" r="17"/>`,
-  games: `<rect x="8" y="8" width="48" height="48" rx="12"/><circle class="ft" cx="20" cy="20" r="5"/><circle class="ft" cx="44" cy="20" r="5"/><circle class="ft" cx="32" cy="32" r="5"/><circle class="ft" cx="20" cy="44" r="5"/><circle class="ft" cx="44" cy="44" r="5"/>`,
+  // One of the games' own creatures, awake: a dice looked like the grid beside it.
+  games: `<rect x="9" y="6" width="46" height="52" rx="21"/><circle class="ft" cx="23" cy="27" r="6.5"/><circle class="ft" cx="41" cy="27" r="6.5"/><path class="ft" d="M19 40h26a13 11 0 0 1-26 0Z"/>`,
   again: `<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M48 40A18 18 0 1 1 44 19"/><path d="M47 7v13H34"/></g><circle cx="31" cy="34" r="6"/>`,
-  mine: `<circle cx="24" cy="34" r="18" opacity=".45"/><circle cx="38" cy="30" r="20"/><circle class="ft" cx="38" cy="30" r="5"/>`,
+  mine: `<circle cx="23" cy="35" r="19" opacity=".45"/><circle cx="38" cy="29" r="22"/><circle class="ft" cx="38" cy="29" r="6"/>`,
   grid: [0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3].map((c) => `<rect x="${8 + c * 13}" y="${8 + r * 13}" width="9" height="9" rx="2.5"/>`)).join(""),
 } as const;
+
+/** › as the JP-1 has it: on the key that does the same. */
+const CHEVRON = `<svg class="chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8.5 4 8 8-8 8" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+/** Where ‹ leads from the pads: home, to his records. */
+const TO_HOME = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9.5 12 3l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z" fill="currentColor"/></svg>`;
+/** Where ‹ leads from the games, his tracks and the kits: his sixteen pads. */
+const TO_PADS = TO_GAMES.replaceAll(` opacity=".35"`, "");
 
 /** A track's disc colour, from its id: the same track is always the same disc. */
 const discHue = (id: string): number => {
@@ -195,6 +216,10 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   const empty = h("span", "sleeve__empty", MARK);
   sleeve.append(disc, window_);
   sleeve.addEventListener("click", () => o.onCover());
+  const back = h("button", "studio__back");
+  back.type = "button";
+  onPress(back, () => o.onBack());
+  const ways = h("div", "ways");
   const makebar = h("div", "makebar");
   const makeBtn = (id: keyof typeof MAKE_SVG, label: string, fn: () => void) => {
     const b = h("button", `make make--${id}`, svg("0 0 64 64", MAKE_SVG[id]));
@@ -217,64 +242,53 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   });
   const loopBtn = makeBtn("loop", "Løkke", () => o.onMake?.loop());
   const recBtn = makeBtn("rec", "Ta opp", () => o.onMake?.record());
-  // Two shelves over the pads: his tracks, and the games the parent switched on. One key each,
-  // and a second press closes it.
-  const openShelf = (which: "tracks" | "games") => {
-    shelfOpen = !(shelfOpen && shelfMode === which);
-    shelfMode = which;
-    if (shelfOpen) boxOpen = false;
-    paintShelf();
+  // What lies over the pads: the games, his tracks or the kits. One key each, and a second press
+  // puts the pads back.
+  let panel: Panel = "pads";
+  const show = (p: Panel) => {
+    if (p === "games" && gameList.length === 0) p = "pads";
+    if (p === panel) return;
+    panel = p;
+    paintPanel();
+    o.onPanel?.(panel);
   };
+  const flip = (p: Panel) => show(panel === p ? "pads" : p);
   const shake = (b: HTMLElement) => { b.removeAttribute("data-no"); void b.offsetWidth; b.setAttribute("data-no", ""); };
   const againBtn = makeBtn("again", "Igjen!", () => {
     if (!o.onMake) return;
     void o.onMake.again().then((ok) => { if (!ok) shake(againBtn); });
   });
-  const mineBtn = makeBtn("mine", "Mine låter", () => openShelf("tracks"));
-  const gamesBtn = makeBtn("games", "Spill", () => openShelf("games"));
-  gamesBtn.hidden = true;
-  makebar.append(chopBtn, loopBtn, recBtn, againBtn, mineBtn, gamesBtn);
-  makebar.hidden = true;
-  rec.append(sleeve, makebar);
+  const mineBtn = makeBtn("mine", "Mine låter", () => flip("tracks"));
+  const gamesBtn = makeBtn("games", "Spill", () => flip("games"));
+  gamesBtn.insertAdjacentHTML("beforeend", CHEVRON);
+  ways.append(gamesBtn, mineBtn);
+  makebar.append(chopBtn, loopBtn, recBtn, againBtn);
+  rec.append(back, sleeve, ways, makebar);
 
-  // Knobs: turned on the JP-1, mirrored here. Never turned by a finger.
-  const knobsM = h("section", "sm sm-knobs");
-  const knobRow = h("span", "knobrow");
-  knobRow.setAttribute("aria-hidden", "true");
-  knobsM.append(knobRow);
-  // Only the knobs that do something; the JP-1's others have no job yet, so they are not drawn.
+  // The knobs that do something, turned on the JP-1 and mirrored here while it matters: while one
+  // is being turned, and as long as it holds the sound away from where it starts. Three pictures
+  // of knobs that a pointer cannot turn were three things too many.
+  const turned = h("div", "turned");
+  turned.setAttribute("aria-hidden", "true");
   const knobs = KNOBS.filter((k) => !k.name.startsWith("spare")).map((_, i) => {
     const k = h("span", "knob", KNOB);
     k.dataset.tone = knobTone(i);
-    knobRow.append(k);
+    turned.append(k);
     return k;
   });
-
-  // The mix (owner, 2026-12-11): the record at one end, a pad at the other, five steps between,
-  // lit up to the one chosen. Tapped, it moves the pads against the record; his volume buttons
-  // still turn both, and his ceiling holds.
-  const mixEl = h("div", "mix");
-  mixEl.setAttribute("role", "radiogroup");
-  mixEl.setAttribute("aria-label", "Padene mot platen");
-  mixEl.append(h("span", "mix__end mix__end--rec", DISC));
-  const mixBtns = [-2, -1, 0, 1, 2].map((step, i) => {
-    const b = h("button", "mix__step", "<i></i>");
-    b.type = "button";
-    b.style.setProperty("--i", String(i));
-    b.setAttribute("role", "radio");
-    b.setAttribute("aria-label", ["Padene mye lavere", "Padene lavere", "Like høyt", "Padene høyere", "Padene mye høyere"][i]);
-    onPress(b, () => o.onMix?.(step));
-    mixEl.append(b);
-    return b;
-  });
-  mixEl.append(h("span", "mix__end mix__end--pad", svg("0 0 64 64", `<rect x="8" y="8" width="48" height="48" rx="12"/>`)));
-  knobsM.append(mixEl);
-  const paintMix = (step: number) => mixBtns.forEach((b, i) => {
-    const s = i - 2;
-    b.toggleAttribute("data-on", s <= step);
-    b.setAttribute("aria-checked", s === step ? "true" : "false");
-  });
-  paintMix(0);
+  // The mix, as the JP-1's knob moves it: the record at one end, a pad at the other.
+  const mixEl = h("div", "mix", `<span class="mix__end mix__end--rec">${DISC}</span>${"<i></i>".repeat(5)}<span class="mix__end mix__end--pad">${svg("0 0 64 64", `<rect x="8" y="8" width="48" height="48" rx="12"/>`)}</span>`);
+  turned.prepend(mixEl);
+  let mixStep: number | null = null, mixTimer = 0;
+  const paintMix = (step: number) => {
+    const moved = mixStep !== null && mixStep !== step;
+    mixStep = step;
+    mixEl.querySelectorAll("i").forEach((b, i) => b.toggleAttribute("data-on", i - 2 <= step));
+    if (!moved) return;
+    mixEl.setAttribute("data-show", "");
+    clearTimeout(mixTimer);
+    mixTimer = window.setTimeout(() => mixEl.removeAttribute("data-show"), 2200);
+  };
 
   // Pads and the bank buttons. The bank's shape and colour are both on every pad.
   const padsM = h("section", "sm sm-pads");
@@ -291,7 +305,6 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   const gridBtn = h("button", "bank bank--grid", svg("0 0 64 64", MAKE_SVG.grid));
   gridBtn.type = "button";
   gridBtn.setAttribute("aria-label", "Rutenett");
-  gridBtn.hidden = true;
   onPress(gridBtn, () => o.onMake?.grid());
   banks.append(gridBtn);
   const gridEl = h("div", "pads");
@@ -311,18 +324,17 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   }
   // His tracks: a shelf of discs laid over the pads while it is open.
   const shelf = h("div", "shelf");
-  shelf.hidden = true;
-  const gamesEl = h("div", "shelf__games");
   const discsEl = h("div", "shelf__discs");
-  shelf.append(gamesEl, discsEl);
+  shelf.append(discsEl);
+  let shelfIds = "";
+  // The games, on his own pads: each on the pad that starts it, with that pad's number. A pad with
+  // no game keeps its place, dark, and still sounds when he hits it.
+  const chooser = h("div", "chooser");
+  const tiles: HTMLElement[] = new Array(16);
   let gameList: readonly ShelfGame[] = [];
   let activeGame: string | null = null;
-  let shelfOpen = false;
-  let shelfMode: "tracks" | "games" = "tracks";
-  let shelfIds = "";
   // The box: every kit's sleeve, in the pads' place while it is open (see the top of the file).
   const box = h("div", "box");
-  box.hidden = true;
   const boxRows = ([0, 1, 2] as Bank[]).map((b) => {
     const row = h("div", "box__row");
     row.dataset.b = String(b);
@@ -333,22 +345,21 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
   kitKey.type = "button";
   kitKey.setAttribute("aria-label", "Lydkassen");
   kitKey.hidden = true;
-  onPress(kitKey, () => { boxOpen = !boxOpen; if (boxOpen) shelfOpen = false; paintShelf(); });
-  let boxOpen = false;
+  onPress(kitKey, () => flip("box"));
   let kitsLoaded: readonly { name: string; home: Bank }[] = [];
   let kitsOn: readonly string[] = [];
   let boxIds = "";
   // In a column as tall as the banks', so the key sits level with the first bank's.
   const kitCol = h("div", "kitcol");
-  kitCol.append(kitKey);
+  kitCol.append(kitKey, turned);
   // The pads and the box share one well as wide as the box, so opening the box, or the key
   // turning up when a second kit loads, moves nothing else on the screen.
   const padWell = h("div", "padwell");
-  padWell.append(gridEl, box);
+  padWell.append(gridEl, box, chooser);
   padsM.append(banks, padWell, kitCol, shelf);
 
-  // The keyboard: it mirrors the Yamaha, and it plays by touch too (the parent's rule: nothing on
-  // the face may look playable and not be). A key held down sounds until the finger lifts or
+  // The keyboard, once he has one: it mirrors the Yamaha, and it plays by touch too (the parent's
+  // rule: nothing on the face may look playable and not be). A key held down sounds until the finger lifts or
   // slides off.
   const keysM = h("section", "sm sm-keys");
   const kbd = h("div", "kbd");
@@ -383,29 +394,41 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     kbd.append(...blacks);   // black keys last, so they paint over the whites
   }
   keysM.append(kbd);
+  keysM.hidden = true;
 
   const canvas = h("canvas", "studio__bursts");
   canvas.setAttribute("aria-hidden", "true");
-  // Three screws: the fourth corner is the home target's (main.ts draws it, as on every screen).
-  for (const s of ["tl", "tr", "br"]) dev.append(h("i", `screw screw--${s}`));
-  dev.append(rec, knobsM, padsM, keysM, canvas);
+  for (const s of ["tr", "br", "bl"]) dev.append(h("i", `screw screw--${s}`));
+  dev.append(rec, padsM, keysM, canvas);
 
   // ── drawing ─────────────────────────────────────────────────────
 
   // Not yet drawn: `null` is "no record", which has a drawing of its own (the empty sleeve).
   let recordId: string | null | undefined;
   let display: RecordDisplay = "off";
-  const last = { pad: new Float32Array(16).fill(-1), key: new Float32Array(KEY_COUNT).fill(-1), knob: new Float32Array(8).fill(-1), v: new Float32Array(8).fill(-1) };
+  const last = { pad: new Float32Array(16).fill(-1), key: new Float32Array(KEY_COUNT).fill(-1), knob: new Float32Array(8).fill(-1), v: new Float32Array(8).fill(-1), tile: new Float32Array(16).fill(-1) };
 
   let mv: MakerView | null = null;
+
+  /** The one thing that lies over the pads, its key lit, and ‹ showing where it leads. */
+  function paintPanel(): void {
+    root.dataset.panel = panel;
+    gridEl.hidden = panel !== "pads";
+    chooser.hidden = panel !== "games";
+    shelf.hidden = panel !== "tracks";
+    box.hidden = panel !== "box";
+    gamesBtn.toggleAttribute("data-on", panel === "games");
+    mineBtn.toggleAttribute("data-on", panel === "tracks");
+    kitKey.toggleAttribute("data-on", panel === "box");
+    back.innerHTML = BACK + (panel === "pads" ? TO_HOME : TO_PADS);
+    back.setAttribute("aria-label", panel === "pads" ? "Tilbake til bunken" : "Tilbake til padene");
+    if (panel === "tracks") paintShelf();
+    if (panel === "box") paintBox();
+  }
 
   function paintShelf(): void {
     const tracks = mv?.tracks ?? [];
     const clips = mv?.clips ?? [];
-    shelf.hidden = !shelfOpen || !mv;
-    shelf.dataset.mode = shelfMode;
-    mineBtn.toggleAttribute("data-on", shelfOpen && shelfMode === "tracks");
-    gamesBtn.toggleAttribute("data-on", shelfOpen && shelfMode === "games");
     const ids = [...clips.map((c) => c.id), ...tracks.map((t) => t.id)].join(",");
     if (ids !== shelfIds || discsEl.childElementCount === 0) {
       shelfIds = ids;
@@ -440,8 +463,6 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     for (const d of Array.from(discsEl.children) as HTMLElement[]) {
       d.toggleAttribute("data-on", d.dataset.id === mv?.playing || (d.dataset.id !== undefined && d.dataset.id === mv?.clipping));
     }
-    paintGames();
-    paintBox();
   }
 
   /** The box and the key that opens it: the sleeves loaded, and which bank each is on now. */
@@ -449,10 +470,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     // Nothing to choose between until two kits have loaded: until then there is no key.
     // Its place stays kept (visibility, not display: see .kitcol), so nothing moves when it comes.
     kitKey.hidden = kitsLoaded.length < 2;
-    if (kitKey.hidden) boxOpen = false;
-    box.hidden = !boxOpen;
-    gridEl.hidden = boxOpen;
-    kitKey.toggleAttribute("data-on", boxOpen);
+    if (kitKey.hidden && panel === "box") show("pads");
     const on = kitsOn[S.bank];
     if (kitKey.dataset.kit !== on) {
       kitKey.dataset.kit = on ?? "";
@@ -469,13 +487,12 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
         x.setAttribute("aria-label", sl.label);
         onPress(x, () => {
           o.onKit?.(S.bank, k.name);
-          boxOpen = false;
-          paintShelf();
+          show("pads");
         });
         return x;
       })));
     }
-    if (!boxOpen) return;
+    if (panel !== "box") return;
     // The one on the bank that is up is lifted and ringed in its colour; one on another bank
     // wears that bank's shape, small, in the corner: where it is, without a word.
     for (const x of Array.from(box.querySelectorAll<HTMLElement>(".kit"))) {
@@ -490,35 +507,43 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     }
   }
 
-  let gameIds = "";
+  let gameIds: string | null = null;
   function paintGames(): void {
     const ids = gameList.map((g) => g.id).join(",");
     if (ids !== gameIds) {
       gameIds = ids;
-      gamesEl.replaceChildren(...gameList.map((g) => {
-        const b = h("button", "game", svg("0 0 64 64", g.icon));
-        b.type = "button";
-        b.dataset.id = g.id;
-        b.setAttribute("aria-label", g.label);
-        onPress(b, () => { o.onMake?.game(g.id); });
-        return b;
-      }));
+      const on = new Map(gameList.map((g) => [padOfGame(g.id), g]));
+      const cells: HTMLElement[] = [];
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+        const i = padAt(r, c), g = on.get(i);
+        const e = g ? h("button", "game", `${svg("0 0 64 64", g.icon)}<kbd class="keycap" aria-hidden="true">${i + 1}</kbd>`) : h("span", "nogame", `<i></i>`);
+        if (g) {
+          (e as HTMLButtonElement).type = "button";
+          e.dataset.id = g.id;
+          e.dataset.n = String(i + 1);
+          e.dataset.c = String(((i + (i >> 2)) % 3) + 1);
+          e.setAttribute("aria-label", g.label);
+          onPress(e, () => o.onMake?.game(g.id));
+        }
+        tiles[i] = e;
+        cells.push(e);
+      }
+      last.tile.fill(-1);
+      chooser.replaceChildren(...cells);
     }
     // The games key is there only when the parent switched a game on and its hardware is here.
-    gamesBtn.hidden = gameList.length === 0 || !mv;
-    if (gameList.length === 0 && shelfMode === "games") shelfOpen = false;
-    for (const b of Array.from(gamesEl.children) as HTMLElement[]) b.toggleAttribute("data-on", b.dataset.id === activeGame);
-    // A game running is shown on its key too, so the way out is where the way in was.
-    gamesBtn.toggleAttribute("data-game", activeGame !== null);
+    gamesBtn.hidden = gameList.length === 0;
+    if (gameList.length === 0 && panel === "games") show("pads");
+    for (const t of tiles) t?.toggleAttribute("data-run", activeGame !== null && t.dataset.id === activeGame);
   }
 
   function paintMaker(): void {
     const v = mv;
-    makebar.hidden = !v;
-    gridBtn.hidden = !v;
     grid = Boolean(v?.grid);
     root.toggleAttribute("data-grid", grid);
-    if (!v) { paintShelf(); return; }
+    paintMaking();
+    if (panel === "tracks") paintShelf();
+    if (!v) return;
     chopBtn.toggleAttribute("data-busy", v.chopping);
     loopBtn.toggleAttribute("data-on", v.looping);
     recBtn.toggleAttribute("data-on", v.recording);
@@ -535,7 +560,15 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     } else {
       for (const p of padOfStep) { p.removeAttribute("data-step"); p.removeAttribute("data-now"); }
     }
-    paintShelf();
+  }
+
+  /**
+   * The keys that work on a record are there while there is one, or while one of them is running:
+   * a loop he started must keep the key that stops it. Hidden, their places stay kept.
+   */
+  function paintMaking(): void {
+    const v = mv;
+    root.toggleAttribute("data-making", Boolean(v && (recordId || v.looping || v.recording || v.clipping || v.chopping || v.grid)));
   }
 
   function paintBank(): void {
@@ -553,6 +586,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
 
   function paintKnobs(): void {
     for (let i = 0; i < knobs.length; i++) {
+      knobs[i].toggleAttribute("data-show", S.knob[i] > 0 || Math.abs(S.knobs[i] - KNOBS[i].initial) > 0.02);
       const v = Math.round(S.knobs[i] * 200) / 200;
       if (v === last.v[i]) continue;
       last.v[i] = v;
@@ -648,6 +682,7 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     lastT = t;
     const lit = S.decay(dt);
     paintLevels(pads, S.pad, last.pad);
+    if (panel === "games") paintLevels(tiles, S.pad, last.tile);
     paintLevels(keys, S.key, last.key);
     paintLevels(knobs, S.knob, last.knob);
     paintKnobs();
@@ -698,17 +733,20 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     // waits a microtask), and a canvas with no colour paints black: read them now.
     if (!colours.k1) { readColours(); fit(); }
     if (x.kind === "pad") {
-      const r = pads[x.index].getBoundingClientRect();
+      const r = (panel === "games" ? tiles : pads)[x.index].getBoundingClientRect();
+      if (!r.width) return;   // the pads lie under his tracks or the kits
       const colour = colours[(["k1", "k2", "k3"] as const)[x.bank]];
       launch(r, x.bank, colour, r.width * (0.2 + 0.1 * x.velocity));
     } else {
       const k = keys[x.key].getBoundingClientRect();
+      if (!k.width) return;   // no keyboard drawn
       // From the top of the key, where his finger is not.
       const from = new DOMRect(k.left, k.top, k.width, Math.min(k.height, 24));
       launch(from, 3, colours.kk, 9 + 5 * x.velocity);
     }
   }
 
+  paintPanel();
   return {
     el: root,
     sync(m) {
@@ -717,10 +755,10 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
         recordId = m.record?.id ?? null;
         window_.replaceChildren(m.record ? m.record.sleeve() : empty);
         sleeve.disabled = !m.record;
-        // With no record there is nothing to cut and nothing to hear again: the two keys are
-        // printed, not pressable (style.css `.make[data-off]`). The JP-1's own ‹ still asks.
+        // With no record there is nothing to cut and nothing to hear again, whatever else runs.
         chopBtn.toggleAttribute("data-off", !m.record);
         againBtn.toggleAttribute("data-off", !m.record);
+        paintMaking();
       }
       display = m.display;
       root.dataset.rec = m.display;
@@ -739,13 +777,22 @@ export function createStudioScreen(o: StudioScreenOptions): StudioScreen {
     games(list, active) {
       gameList = list;
       activeGame = active;
-      // Starting a game closes the shelf: the game takes the whole screen.
-      if (active && shelfMode === "games") { shelfOpen = false; }
-      paintShelf();
+      // The chooser stays up under a game: that is what he comes back to.
+      paintGames();
     },
-    coverRect: () => window_.getBoundingClientRect(),
+    tileRect(id) {
+      const r = tiles[padOfGame(id)]?.getBoundingClientRect();
+      return panel === "games" && r?.width ? r : null;
+    },
+    gameAt: (pad) => (panel === "games" ? tiles[pad]?.dataset.id ?? null : null),
+    get panel() { return panel; },
+    show,
     mix: paintMix,
-    nothing() { shake(againBtn); },
+    keyboard(on) {
+      if (keysM.hidden !== on) return;
+      keysM.hidden = !on;
+      root.toggleAttribute("data-keys", on);
+    },
     kit(bank, at, of) {
       const b = bankBtns[bank];
       let dots = b.querySelector<HTMLElement>(".bank__kits");

@@ -19,14 +19,17 @@ import { createPress } from "./press";
 import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setGameSwitches, setPremiere,
-  nextStudioKit, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
+  gameIsUp, gameKey, micRoomChanged, micState, nextMicVoice, onMic, onStudioChoice, setRoomPlays, stopMic, toggleGamePause, toggleMic, studioHasKeys, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
   onStudioKits, putStudioKit, studioKits, studioChop, centreStudioPitch,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
-import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from "./studio/screen-state.ts";
+import { ScreenState, entersStudio, mixFromKnob, recordDisplay, stepBackTo, studioKey, type Panel } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
 import { PAD_ICON, arcade, cameBack, consoleArt, padKeys, playHref, watchArcade, type ArcadeGame } from "./games/room.ts";
 import { JUMP_SEC, createPlayer, refreshVideos, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
+import { DIR_OF, KeyLight, pressable, type Dir } from "./keynav.ts";
+import { volumeGain } from "./studio/engine.ts";
+import { micMark } from "./studio/openMic.ts";
 import { giftKey, initGift } from "./gave.ts";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
@@ -308,8 +311,9 @@ let settingsLoaded = false;
  * theme and the rotation follow, as they would have; `?theme=` still wins.
  */
 function adoptSettings(stored: Record<string, unknown>): void {
-  // The numeral face keeps what boot gave it (below: `?font=` or the default), as at boot.
-  state.settings = { ...state.settings, ...(stored as Partial<Settings>), numeralFace: state.settings.numeralFace };
+  const font = new URLSearchParams(location.search).get("font");
+  state.settings = { ...state.settings, ...(stored as Partial<Settings>), ...(font ? { numeralFace: state.settings.numeralFace } : {}) };
+  applyNumeralFace(state.settings.numeralFace);
   settingsLoaded = true;
   syncStudioVolume();
   studioScreen?.mix(state.settings.studioMix ?? 0);
@@ -389,6 +393,7 @@ for (const ev of ["keydown", "pointerdown", "pointermove", "wheel"] as const) {
 }
 const idleFor = () => Date.now() - lastInputAt;
 const STILL_MS = 2 * 60_000;
+const GAME_STILL_MS = 10 * 60_000;
 
 function scheduleRotation(): void {
   clearTimeout(rotationTimer);
@@ -418,7 +423,8 @@ function applyNumeralFace(id: string): void {
     document.documentElement.style.setProperty(k, v);
   }
 }
-state.settings.numeralFace = numeralFace(new URLSearchParams(location.search).get("font")).id;
+// The parent's choice, once the settings have come: it used to be written over at every load (review D9).
+state.settings.numeralFace = numeralFace(new URLSearchParams(location.search).get("font") ?? (settingsLoaded ? state.settings.numeralFace : null)).id;
 applyNumeralFace(state.settings.numeralFace);
 
 /** His disc, the keyboard theme key, or the parent: a deliberate choice restarts the rotation. */
@@ -525,14 +531,34 @@ const VIDEO_SHELF = { id: "videos" as Shelf, icon: ICON.tv, label: "Videoer" };
 /** The games room (games/room.ts, PROTOTYPE): the last slot, only once the parent has switched it on. */
 const ARCADE_SHELF = { id: "spill" as Shelf, icon: PAD_ICON, label: "Spill" };
 
+/** The studio: after everything else, so no slot he knows moves. It is a place, not a shelf (shelfRail). */
+const STUDIO_SLOT = { icon: `<svg viewBox="0 0 24 24">${[0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3].map((c) => `<rect x="${2 + c * 5.4}" y="${2 + r * 5.4}" width="4.2" height="4.2" rx="1.2"/>`)).join("")}</svg>`, label: "Studio" };
+const studioSlot = (): boolean => state.settings.studioEnabled === true;
+function studioFromRail(): void {
+  const quiet = Date.now() - lastStudioAt;
+  lastStudioAt = Date.now();
+  openStudio(quiet);
+  light.light(studioStart());
+}
+
+/** The slots on the rail now, top to bottom. The number on each is its key (onKey). */
+const railShelves = () => [...SHELVES, ...(videos.on ? [VIDEO_SHELF] : []), ...(arcade.on ? [ARCADE_SHELF] : [])];
+const shelfEmpty = (id: Shelf): boolean =>
+  id === "videos" ? vids().length === 0 : id === "spill" ? arcade.list.length === 0 : shelfAlbums(id).every((a) => !a);
+
 function shelfRail(): HTMLElement {
   const rail = el(`<nav class="rail rail--right" aria-label="Hyller"></nav>`);
-  for (const sh of [...SHELVES, ...(videos.on ? [VIDEO_SHELF] : []), ...(arcade.on ? [ARCADE_SHELF] : [])]) {
-    const empty = sh.id === "videos" ? vids().length === 0 : sh.id === "spill" ? arcade.list.length === 0 : shelfAlbums(sh.id).every((a) => !a);
-    const b = el(`<button class="btn shelf-btn" aria-label="${sh.label}" aria-pressed="${sh.id === state.shelf}">${sh.icon}</button>`);
+  for (const [i, sh] of railShelves().entries()) {
+    const empty = shelfEmpty(sh.id);
+    const b = el(`<button class="btn shelf-btn" aria-label="${sh.label}" aria-pressed="${sh.id === state.shelf}">${sh.icon}<kbd class="keycap" aria-hidden="true">${i + 1}</kbd></button>`);
     if (sh.id === state.shelf) b.dataset.on = "1";
     if (empty) { b.dataset.empty = "1"; b.toggleAttribute("disabled", true); }
     else onPress(b, () => setShelf(sh.id));
+    rail.append(b);
+  }
+  if (studioSlot()) {
+    const b = el(`<button class="btn shelf-btn" aria-label="${STUDIO_SLOT.label}">${STUDIO_SLOT.icon}<kbd class="keycap" aria-hidden="true">${railShelves().length + 1}</kbd></button>`);
+    onPress(b, studioFromRail);
     rail.append(b);
   }
   return rail;
@@ -657,7 +683,7 @@ const coverEl = (a: Album, onPlay: (a: Album) => void, which: "sm" | "lg" = tile
    */
   const v = videoForRecord(a.uri);
   if (v) {
-    const tv = el(`<button class="tvmark" aria-label="Se videoen">${ICON.tv}</button>`);
+    const tv = el(`<button class="tvmark" aria-label="Se videoen">${ICON.tv}<kbd class="keycap" aria-hidden="true">V</kbd></button>`);
     onPress(tv, () => playVideo(v));
     slot.append(tv);
   }
@@ -872,7 +898,7 @@ const openAlbum = (album: Album | null | undefined) => {
   render();
 };
 
-const goHome = () => { state.view = { name: "crate" }; render(); };
+const goHome = () => { light.off(); state.view = { name: "crate" }; render(); };
 
 /**
  * The record ended.
@@ -895,7 +921,9 @@ function endOfRecord(): void {
     const i = shown().findIndex((a) => a?.id === done.id);
     if (i >= 0) { state.cursor = i; state.from = { x: 0, y: 0 }; }
   }
-  state.view = { name: "crate" };
+  // Not out of the studio (review E3): he is playing, and a record that runs out under him, or
+  // under a game, is no reason to take the instrument away.
+  if (state.view.name !== "studio") state.view = { name: "crate" };
   render();
 }
 
@@ -1116,6 +1144,8 @@ function videoCaption(v: Video | undefined): HTMLElement {
 }
 
 let player: Player | null = null;
+/** The film goes down a little while he speaks into the microphone, and comes back (micTick). */
+let micDuck = 1;
 /** His record was playing when the video started: it carries on when the video is done. */
 let resumeRecord = false;
 
@@ -1129,7 +1159,10 @@ function playVideo(v: Video): void {
   player = createPlayer(v, {
     el, onPress,
     icons: { home: ICON.home, play: ICON.play, pause: ICON.pause, again: ICON.again, next: ICON.next, tv: ICON.tv },
-    volume: () => (state.volume / VOL_STEPS) * ((SPEAKER?.ceiling ?? 50) / 100),
+    // The pads' curve, not the plain fraction: at half volume a video was some 10 dB louder than
+    // the pads and further still above the record, so turning the speaker down for a video made
+    // the next record too quiet to hear (kiosk-1, Christmas Eve, 2026).
+    volume: () => { const top = (SPEAKER?.ceiling ?? 50) / 100; return micDuck * volumeGain((state.volume / VOL_STEPS) * top, 0, top); },
     touch: () => { lastInputAt = Date.now(); },
     onAgain: () => playVideo(v),
     onNext: (n) => { const i = vids().findIndex((x) => x.id === n.id); if (i >= 0) state.cursor = i; playVideo(n); },
@@ -1244,7 +1277,7 @@ function activateBillboard(): void {
  * Arrows on the billboard. Up and down walk a column and stop at its ends; left and right
  * cross to the same rank in the other column, or its last row if that one is shorter.
  */
-function moveBillboard(dx: number, dy: number): void {
+function moveBillboard(dx: number, dy: number): boolean {
   const items = billboardItems();
   const albumsN = items.filter((i) => i.kind === "album").length;
   const tracksN = items.length - albumsN;
@@ -1252,15 +1285,16 @@ function moveBillboard(dx: number, dy: number): void {
   const row = inTracks ? state.cursor - albumsN : state.cursor;
   if (dy !== 0) {
     const next = row + dy, len = inTracks ? tracksN : albumsN;
-    if (next < 0 || next >= len) return;
+    if (next < 0 || next >= len) return false;
     state.cursor = (inTracks ? albumsN : 0) + next;
   } else {
-    if ((dx > 0) === inTracks) return;                       // already on that side
+    if ((dx > 0) === inTracks) return false;                 // already on that side
     const len = dx > 0 ? tracksN : albumsN;
-    if (len === 0) return;
+    if (len === 0) return false;
     state.cursor = (dx > 0 ? albumsN : 0) + Math.min(row, len - 1);
   }
   render();
+  return true;
 }
 
 // ── now playing ─────────────────────────────────────────────────
@@ -1333,7 +1367,7 @@ function albumView(album: Album, track: number): HTMLElement {
      */
     if (state.settings.favouritesShown) {
       const liked = t.favouriteManual;
-      const like = el(`<button class="track__like" aria-pressed="${liked}" aria-label="Lik">${markSvg(state.settings.manualFavouriteMark)}</button>`);
+      const like = el(`<button class="track__like" data-nav="like-${t.n}" aria-pressed="${liked}" aria-label="Lik">${markSvg(state.settings.manualFavouriteMark)}</button>`);
       onPress(like as HTMLButtonElement, () => toggleManualFavourite(album, t), { scrolls: true });
       row.append(like);
     }
@@ -1550,6 +1584,8 @@ function nowBar(): HTMLElement {
 let POS: { p: SpeakerPosition; at: number } | null = null;
 /** The last thing the speaker was seen on, kept through "nothing playing": for `playIntent`. */
 let LAST_SEEN: SpeakerPosition | null = null;
+/** When he last stopped playing the studio: the record's level is on its way back for a moment. */
+let duckedAt = 0;
 
 async function pollPosition(): Promise<void> {
   if (!booted || silent() || state.view.name === "admin") { POS = null; return; }
@@ -1558,11 +1594,14 @@ async function pollPosition(): Promise<void> {
   const settled = commandsSettled(GRACE_MS);
   let redraw = false;
 
+  if (r.alarm && !state.alarm) stopMic();
   state.alarm = r.alarm;
 
   // The blocks follow the speaker: after a reload, the alarm's fade, the parent's phone. Not
-  // while he plays the studio, where the record is turned down under him on purpose (duck).
-  if (settled && r.volume !== null && SPEAKER && SPEAKER.ceiling > 0 && state.view.name !== "studio" && !studioActive()) {
+  // while the record is turned down under him on purpose (duck), nor just after, while it comes
+  // back up. In the other modes nothing but a hand moves the volume, in the studio too (review E8).
+  const ducked = (state.settings.studioRecordMode ?? "mix") === "duck" && (studioActive() || Date.now() - duckedAt < 6000);
+  if (settled && r.volume !== null && SPEAKER && SPEAKER.ceiling > 0 && !ducked) {
     const blocks = blocksFor(r.volume, SPEAKER.ceiling, VOL_STEPS);
     if (blocks !== state.volume) { state.volume = blocks; redraw = true; syncStudioVolume(); }
   }
@@ -1698,12 +1737,14 @@ function switcher(): HTMLElement {
 // How he gets there: **the instrument is the way in.** With the studio on (the parent's
 // setting, default off), a pad hit or a key pressed while the crate or a record's page is up
 // brings the studio screen up, and the same hit is already sounding and already lit on it.
-// There is no studio button. A button would be one more 76 px target on screens that are full,
-// and a picture of an instrument he has to find on screen to use the instrument under his hand
-// is a step a four-year-old does not need: he plays, and the screen comes to him.
+// He plays, and the screen comes to him. On the rail it has the last slot too (Christmas Eve,
+// 2026: with the pad unplugged, or a parent at the keyboard, there was no way in at all).
 //
-// How he leaves: the home target, in the corner it has on every other screen (§4.4), Esc as
-// everywhere, a tap on the cover (that record's number line, as the now-playing panel does),
+// The JP-1's ‹ and › mean one thing each, on every screen: ‹ is one step back, as Esc is (game,
+// chooser, studio, crate), and › is the games. "Again!" and the next kit were on them; those are
+// keys on the screen. ● is the microphone, over anything (studio/openMic.ts).
+//
+// How he leaves: ‹, in the same corner as in every game, a tap on the cover (that record's number line, as the now-playing panel does),
 // or by walking away — two minutes with nothing played and no hand on the machine and the crate
 // comes back by itself. Nothing in the studio is a question, and nothing he leaves is lost: the
 // next hit brings it straight back.
@@ -1726,8 +1767,9 @@ function studioView(): StudioScreen {
       const a = uri ? (state.now?.album.uri === uri ? state.now.album : slots().find((x) => x?.uri === uri) ?? undefined) : undefined;
       return a ? studioSleeve(a) : null;
     },
-    // The mix: saved for the kiosk, heard at once.
-    onMix: (step) => setStudioMix(step),
+    onBack: () => studioBack(),
+    // Over the pads or off them again: where the light stands is gone, so it goes with him.
+    onPanel: (p) => { chooserSince = Date.now(); if (light.on) light.light(p === "pads" ? first(`.studio .make--games`) : studioStart()); },
     // A sleeve out of the box: that kit on the bank, its dots on the bank's key as › draws them.
     onKit: (bank, name) => {
       lastStudioAt = Date.now();
@@ -1745,23 +1787,26 @@ function studioView(): StudioScreen {
       again: () => studioAgain(state.now?.album.uri ?? null),
       clip: (id) => studioMaker()?.playClip(id),
       game: (id) => {
-        if (activeGame() === id) stopGame();
-        else startGame(id as GameId, {
+        lastStudioAt = Date.now();
+        startGame(id as GameId, {
           uri: state.now?.album.uri ?? null,
           cover: state.now?.album.cover?.lg ?? null,
           playing: state.playing,
-        }, studioScreen?.coverRect());
+        }, studioScreen?.tileRect(id));
       },
     },
   });
   paintGames();
   paintKits();
+  studioScreen.keyboard(studioHasKeys());
   studioScreen.mix(state.settings.studioMix ?? 0);
   studioScreen.maker(studioMaker()?.view() ?? null);
   // The quiet return to the crate (§4.4), started with the first studio screen and not before.
   setInterval(() => {
     if (state.view.name !== "studio") return;
-    if (idleFor() < STILL_MS || Date.now() - lastStudioAt < STILL_MS || studioState.holding) return;
+    // Singing presses nothing: a game waits longer before it is taken for left (review E3).
+    const still = activeGame() ? GAME_STILL_MS : STILL_MS;
+    if (idleFor() < still || Date.now() - lastStudioAt < still || studioState.holding) return;
     goHome();
   }, 10_000);
   return studioScreen;
@@ -1790,39 +1835,58 @@ function syncStudioScreen(): void {
  * itself (STILL_MS), with nothing of his still playing, the pitch knob is back in the middle: he
  * comes back to an instrument in tune, never one still turned down an octave from last time.
  */
-function openStudio(quietMs: number): void {
+function openStudio(quietMs: number, panel: Panel = "pads"): void {
   const v = studioMaker()?.view();
   if (quietMs >= STILL_MS && !v?.looping && !v?.recording && !v?.clipping && !v?.playing) {
     centreStudioPitch();
     studioState.resetKnob("pitch");
   }
   state.view = { name: "studio" };
+  studioView().show(panel);
   render();
 }
+
+/** ‹, Esc and the key they are drawn on: one step back, never two. */
+function studioBack(): void {
+  lastStudioAt = Date.now();
+  const to = stepBackTo({ game: activeGame() !== null, panel: studioScreen?.panel ?? "pads" });
+  if (to === "games") stopGame();
+  else if (to === "crate") goHome();
+  else studioScreen?.show("pads");
+}
+
+/** When the chooser came up. A child still drumming as he leaves one game must not start the next. */
+let chooserSince = 0;
+const CHOOSER_REST_MS = 700;
+/** And his hands must have rested a moment: one hit chooses, a run of them is drumming (15 of 15 landed in a new game). */
+const PADS_REST_MS = 400;
+let lastPadAt = 0;
+onStudioChoice((pad) => {
+  const rested = Date.now() - lastPadAt >= PADS_REST_MS;
+  lastPadAt = Date.now();
+  const id = state.view.name === "studio" ? studioScreen?.gameAt(pad) : null;
+  if (!id || !rested || Date.now() - chooserSince < CHOOSER_REST_MS) return false;
+  light.off();
+  app.querySelector<HTMLElement>(`.studio .game[data-id="${id}"]`)?.click();
+  return true;
+});
+
+/** The pad he used last: where the light starts in a game. */
+let lastPad = 0;
+/** A hit made with a key, not on the JP-1: the light stays where it is. */
+let keyed = false;
 
 onStudioEvent((ev) => {
   if (ev.kind === "button") {
     const m = studioMaker();
-    if (ev.index === 0 && (state.view.name === "crate" || state.view.name === "album") && !activeGame()) {
-      // "That bit again!" is said while listening, on the crate or a record's page: the studio
-      // comes up with the bit looping, where its key and his clips are. Again stops it, as there.
-      const quiet = Date.now() - lastStudioAt;
-      lastStudioAt = Date.now();
-      openStudio(quiet);
-      const screen = studioScreen;
-      void studioAgain(state.now?.album.uri ?? null).then((ok) => { if (!ok) screen?.nothing("again"); });
-    } else if (state.view.name === "studio" && studioScreen && !activeGame()) {
-      lastStudioAt = Date.now();
-      if (ev.index === 1) {
-        const at = nextStudioKit(studioState.bank);
-        if (at) studioScreen.kit(studioState.bank, at.at, at.of);
-      } else if (ev.index === 0) {
-        // "Again!": the bit he just heard loops and is kept; again stops it. Nothing to take
-        // (no record on this kiosk) shakes the key, as the scissors do.
-        const screen = studioScreen;
-        void studioAgain(state.now?.album.uri ?? null).then((ok) => { if (!ok) screen.nothing("again"); });
-      } else if (m) studioKey(ev.index, m);
-    }
+    const quiet = Date.now() - lastStudioAt, here = state.view.name;
+    lastStudioAt = Date.now();
+    if (activeGame()) return;   // the game's own (studio/index.ts)
+    if (ev.index === 0) { if (here === "studio") studioBack(); }
+    else if (ev.index === 1) {
+      if (here === "crate" || here === "album") openStudio(quiet, "games");
+      else if (here === "studio") studioScreen?.show("games");
+    } else if (here === "studio" && m) studioKey(ev.index, m);
     return;
   }
   if (ev.kind === "knob" && ev.bank === 1 && ev.index === 0) {
@@ -1835,6 +1899,11 @@ onStudioEvent((ev) => {
   if (ev.kind === "knob" && activeGame()) return;
   const quiet = Date.now() - lastStudioAt;
   lastStudioAt = Date.now();
+  if (ev.kind === "pad") {
+    lastPad = ev.index;
+    lastPadAt = Date.now();
+    if (!keyed && light.on && state.view.name === "studio") light.off();   // his hands have it now
+  }
   wakeVisualiser();   // a pad's sound has bars of its own, and the bars rest while nothing sounds
   const hit = studioState.apply(ev);
   if (entersStudio(ev, state.view.name)) openStudio(quiet);
@@ -1843,7 +1912,7 @@ onStudioEvent((ev) => {
   else studioScreen.wake();
 });
 // He started or stopped playing: the disc ducks, pauses or comes back out.
-onStudioActivity(() => syncStudioScreen());
+onStudioActivity((on) => { if (!on) duckedAt = Date.now(); syncStudioScreen(); });
 
 // The loop and his tracks: their hits light the machine, but never bring the studio up.
 onStudioEcho((ev) => {
@@ -1853,14 +1922,39 @@ onStudioEcho((ev) => {
   if (hit) studioScreen.hit(hit);
   else studioScreen.wake();
 });
-/** The shelf's games: the parent's choice, narrowed to the hardware plugged in now. */
+/** The chooser's games: the parent's choice, narrowed to the hardware plugged in now. */
 function paintGames(): void {
   const enabled = state.settings.studioGames ?? [];
   setPremiere(enabled.includes("premiere"));
   setGameSwitches(enabled);
   studioScreen?.games(availableGames(enabled).map((g) => ({ id: g.id, label: g.label, icon: g.icon })), activeGame());
 }
-onStudioGames(paintGames);
+/** The game that is on, as the light last saw it, and whether he started it with the keys. */
+let soundsNow = false;
+let gameSeen: GameId | null = null, gameKeyed = false;
+onStudioGames(() => {
+  paintGames();
+  studioScreen?.keyboard(studioHasKeys());
+  const id = activeGame(), was = gameSeen;
+  gameSeen = id;
+  if (id && id !== was) gameKeyed = light.on;
+  if (!id && was) chooserSince = Date.now();
+  if (state.view.name !== "studio") return;
+  // Started with the keys, the light goes onto the game's own keys, his pads first; and when he
+  // leaves, back onto the tile he came from. Asked again for a moment: the scene opens over a
+  // second, and until it has reached that corner nothing there can be pressed.
+  if (id && (!gameIsUp() || !gameKeyed)) return;
+  if (!id && !(was && (gameKeyed || light.on))) return;
+  let tries = 20;
+  const settle = () => {
+    if (activeGame() !== id || state.view.name !== "studio") return;
+    const e = id ? first(".takeover[data-open] .board .p[data-first]") ?? (tries < 6 ? first(".takeover[data-open] button:not(.home)") : null)
+      : first(`.studio .game[data-id="${was}"]`);
+    if (e) light.light(e);
+    else if (--tries > 0) setTimeout(settle, 100);
+  };
+  setTimeout(settle, 60);
+});
 
 /** The box's sleeves: the kits loaded so far and the one on each bank (a kit loaded, ›, the box, a chop). */
 function paintKits(): void {
@@ -1883,8 +1977,14 @@ onStudioMaker((m) => {
 // accuracy on an intended target at ages 4-6 is about 57%. Four arrows map onto a grid
 // without reading, and Enter is unambiguous. Mouse and touch keep working alongside.
 //
-//   ← ↑ → ↓   move            Enter / Space  play        Esc  back to the crate
-//   + / -     volume          *              next theme (his key; picker discs do the same)
+//   ← ↑ → ↓   move, everywhere (the light, below)      Enter  press what is lit
+//   Space     pause what plays, or play on             Esc    one step back
+//   1-7       a shelf, a track, a game or a bank       Tab    the next part of the screen
+//   + / -     volume          V  the record's video    *      next theme
+//   M         the microphone, over anything            N      the next voice in it
+//
+// Left and right used to be the volume outside the crate. With no touch screen he steered with
+// them, and turned his music down to nothing instead (Christmas Eve, 2026).
 
 function clampCursor(n: number): number {
   return Math.max(0, Math.min(shelfLength() - 1, n));
@@ -1907,9 +2007,12 @@ function moveCursor(delta: number): void {
  *
  * Flipping keeps the cursor in the same row and puts it on the opposite column, so the
  * hand's sense of position survives the flip.
+ *
+ * False when there was nowhere left to go that way: the arrow then goes on, out of the covers,
+ * to the controls beside them (`arrow`, below).
  */
-function moveGrid(dx: number, dy: number): void {
-  if (state.shelf === "played") { moveBillboard(dx, dy); return; }
+function moveGrid(dx: number, dy: number): boolean {
+  if (state.shelf === "played") return moveBillboard(dx, dy);
   const page = Math.floor(state.cursor / PER_PAGE);
   const slot = state.cursor % PER_PAGE;
   const row = Math.floor(slot / COLS);
@@ -1918,31 +2021,218 @@ function moveGrid(dx: number, dy: number): void {
 
   if (dy !== 0) {
     const nextRow = row + dy;
-    if (nextRow < 0 || nextRow >= COLS) return;             // stop at the top and bottom
+    if (nextRow < 0 || nextRow >= COLS) return false;       // the top and the bottom
+    // The last page may be short: a row with nothing on it is past the bottom too.
+    if (dy > 0 && page * PER_PAGE + nextRow * COLS >= shelfLength()) return false;
     state.from = { x: 0, y: dy };
     state.cursor = clampCursor(page * PER_PAGE + nextRow * COLS + col);
     render();
-    return;
+    return true;
   }
 
   const nextCol = col + dx;
   if (nextCol >= 0 && nextCol < COLS) {
     const target = page * PER_PAGE + row * COLS + nextCol;
-    if (target >= shelfLength()) return;                    // past the end of the last page
+    if (target >= shelfLength()) return false;              // past the end of the last page
     state.from = { x: dx, y: 0 };
     state.cursor = target;
     render();
-    return;
+    return true;
   }
 
   // Off the edge: flip a page and land on the opposite column, same row.
   const nextPage = page + dx;
-  if (nextPage < 0 || nextPage > lastPage) return;          // silent at the ends of the crate
+  if (nextPage < 0 || nextPage > lastPage) return false;    // the ends of the crate
   const landingCol = dx > 0 ? 0 : COLS - 1;
   state.from = { x: dx, y: 0 };
   state.cursor = clampCursor(nextPage * PER_PAGE + row * COLS + landingCol);
   render();
+  return true;
 }
+
+// ── the light: every other control, with the same four arrows (keynav.ts) ─────
+//
+// The covers and the number line have a light of their own (the frame, the focused row). Past
+// their edge an arrow goes on to the control beside them, so nothing on a screen of his needs a
+// pointer: the kiosk has a trackpad and no touch screen, and the pointer hides itself.
+//
+//   up, or right past the last sleeve   the shelves        down    what is playing
+//   left past the first sleeve          themes, volume     Esc     back to the covers
+//   1-6                                 that shelf         V       the lit record's video
+//
+// Not reachable, on purpose: the parent's menu, and the flip and scroll arrows, whose job the
+// arrow keys do themselves.
+const NOT_LIT = ".topbar__menu, .switch__theme, .flip, .tracks__page, .cover, .bb__item, .track, .tvmark";
+
+/** A game, or a shelf in the studio, lies over the screen: what is under it cannot be pressed. */
+const inReach = (e: HTMLElement): boolean => {
+  const r = e.getBoundingClientRect();
+  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return top !== null && (e.contains(top) || top.contains(e) && !(top as HTMLElement).matches(".takeover, .scene"));
+};
+
+const light = new KeyLight({
+  controls() {
+    if (state.view.name === "admin" || state.view.name === "video") return [];
+    // In a game the way back is Esc and ‹, not a key the light can stand on: one press too many
+    // on an arrow, and Enter would have thrown him out.
+    const game = document.querySelector<HTMLElement>(".takeover[data-open]");
+    return [...Array.from((game ?? app).querySelectorAll<HTMLElement>("button")), mark.el]
+      .filter((e) => !e.matches(game ? `${NOT_LIT}, .home` : NOT_LIT) && pressable(e) && inReach(e));
+  },
+  main: () => (state.view.name === "crate" ? app.querySelector(".wall__grid, .billboard") : state.view.name === "album" ? app.querySelector(".tracks") : null),
+  mainFocus: () => (state.view.name === "crate"
+    ? app.querySelector('.slot[data-focus="1"], .bb__item[data-focus="1"]')
+    : state.view.name === "album" ? app.querySelector('.track[data-focus="1"]') : null),
+});
+const first = (sel: string): HTMLElement | null => Array.from(document.querySelectorAll<HTMLElement>(sel)).find((e) => pressable(e) && inReach(e)) ?? null;
+const shelfNow = () => first('.shelf-btn[data-on="1"]') ?? first(".shelf-btn");
+
+/** Where the light starts in the studio: on the first thing over the pads, else on the games. */
+const studioStart = (): HTMLElement | null => {
+  const games = Array.from(app.querySelectorAll<HTMLElement>(".studio .chooser .game")).sort((a, b) => Number(a.dataset.n) - Number(b.dataset.n));
+  return games.find((e) => pressable(e) && inReach(e))
+    ?? first(".studio .shelf .mine-clip, .studio .shelf .mine-disc") ?? first(".studio .box .kit")
+    ?? first(".studio .make--games") ?? first(".studio .make--mine");
+};
+
+/** One arrow, on any of his screens. */
+function arrow(dir: Dir): void {
+  const dx = dir === "right" ? 1 : dir === "left" ? -1 : 0, dy = dir === "down" ? 1 : dir === "up" ? -1 : 0;
+  const lit = light.element();
+  if (lit) {
+    // The hearts beside the tracks: up and down walk the list, and the heart goes with it.
+    const heart = lit.matches(".track__like");
+    if (heart && dy !== 0 && moveTrack(dy)) { light.light(first(`.track__like[data-nav="like-${state.focusTrack}"]`)); return; }
+    if (heart && dir === "left") { light.off(); return; }
+    light.move(dir);
+    return;
+  }
+  light.off();
+  if (state.view.name === "crate") {
+    if (!asleep() || state.shelf !== "crate") { if (moveGrid(dx, dy)) return; }
+    if (dir === "up" || dir === "right") light.light(shelfNow());
+    else if (dir === "down") light.light(first(".nowbar__art") ?? first(".nowbar button"));
+    else light.move(dir);
+  } else if (state.view.name === "album") {
+    if (dy !== 0 && moveTrack(dy)) return;
+    if (dir === "right") light.light(first(`.track__like[data-nav="like-${state.focusTrack}"]`) ?? shelfNow());
+    else if (dir !== "up") light.move(dir);
+  } else if (state.view.name === "studio") {
+    // In a game: from the pad he used last. In the studio: from the games.
+    light.light(activeGame() ? first(`.takeover[data-open] .board .p[data-i="${lastPad}"]`) ?? first(".takeover[data-open] button:not(.home)") : studioStart());
+  }
+  else light.move(dir);
+}
+
+/** Tab: from one part of the screen to the next. Shift+Tab: back. */
+function nextPart(back: boolean): void {
+  const parts = state.view.name === "studio"
+    ? [studioStart(), first(".studio .bank[data-on]"), first(".studio .pad"), first(".studio .kitkey"), first(".studio__back")]
+    : [null, shelfNow(), first(".transport .btn--play") ?? first(".transport button") ?? first(".nowbar__art"), first('.picker__dot[data-on="1"]'), first(".home")];
+  const stops = parts.filter((p, i) => p !== null || (i === 0 && state.view.name !== "studio"));
+  const lit = light.element();
+  const same = (p: HTMLElement | null) => p === lit || (p !== null && lit !== null && p.parentElement === lit.parentElement);
+  const at = Math.max(0, stops.findIndex(same));
+  const to = stops[(at + (back ? stops.length - 1 : 1)) % stops.length] ?? null;
+  if (to) light.light(to); else light.off();
+}
+
+/** Enter on the lit control: the same as a press on it. False when nothing is lit. */
+function pressLit(): boolean {
+  const e = light.element();
+  if (!e) return false;
+  const leaves = e.matches(".shelf-btn, .home, .studio__back, .nowbar__art");   // to another screen, or to the covers
+  if (leaves) light.off();
+  // What opens over the pads takes the light with it (`onPanel`), and so does a game (`onStudioGames`).
+  keyed = true;
+  try { e.click(); } finally { keyed = false; }
+  if (!leaves) light.paint();
+  return true;
+}
+
+/**
+ * Space, on every screen: what is playing waits, and plays on at the next press (owner, 2026-12-24:
+ * "space-key should be pause running media - globally"). A film has its own, in the player. With
+ * nothing on it starts what he is looking at, as Enter does, so the key is never dead.
+ */
+function spaceKey(): void {
+  if (activeGame()) { toggleGamePause(); return; }
+  const now = state.now, m = studioMaker(), v = state.view.name === "studio" ? m?.view() : null;
+  if (state.playing && now) { pause(); return; }
+  // His own music, with no record over it: his loop, a track, a clip.
+  if (m && v?.looping) { m.haltLoop(); return; }
+  if (m && v?.playing) { m.playTrack(v.playing); return; }
+  if (m && v?.clipping) { m.playClip(v.clipping); return; }
+  if (now) { resumeOrPlay(now.album, now.track || 1); return; }
+  if (state.view.name === "studio") { m?.toggleLoop(); return; }
+  if (!pressLit()) enterKey();
+}
+
+/** Esc: one step back, never two. The game, what lies over the pads, the studio; else the light, the screen, the shelf. */
+function stepBack(): void {
+  if (state.view.name === "studio") { studioBack(); return; }
+  if (light.element()) { light.off(); return; }
+  if (state.view.name !== "crate") { goHome(); return; }
+  if (state.shelf !== "crate") setShelf("crate");
+}
+
+/** 1-7 on the crate: that slot of the rail. On a record: that track. In the studio: that game, or that bank. */
+function digit(n: number): void {
+  if (state.view.name === "crate") {
+    const sh = railShelves()[n - 1];
+    if (sh && !shelfEmpty(sh.id)) { light.off(); setShelf(sh.id); }
+    else if (!sh && studioSlot() && n === railShelves().length + 1) studioFromRail();
+  } else if (state.view.name === "album") {
+    const album = state.view.album;
+    if (album.tracks.some((t) => t.n === n)) { light.off(); play(album, n); }
+  } else if (state.view.name === "studio" && !activeGame()) {
+    if (studioScreen?.panel === "games") {
+      const tile = first(`.studio .game[data-n="${n}"]`);
+      if (tile) { light.light(tile); tile.click(); }
+    } else if (studioScreen?.panel === "pads") first(`.studio .bank[data-b="${n - 1}"]`)?.click();
+  }
+}
+
+/** V: the video of the record he is on. */
+function videoKey(): void {
+  const a = state.view.name === "album" ? state.view.album : state.view.name === "crate" && state.shelf !== "played" && state.shelf !== "videos" && state.shelf !== "spill" ? shown()[state.cursor] : null;
+  const v = a ? videoForRecord(a.uri) : null;
+  if (v) { light.off(); playVideo(v); }
+}
+
+// ── the microphone, over everything he does (studio/openMic.ts) ───
+//
+// Its picture hangs on the body, above the games and the films: render() rebuilds everything in
+// #app, and a game covers it.
+const mark = micMark(toggleMic);
+document.body.append(mark.el);
+setRoomPlays(() => state.playing || player !== null);
+let micTimer = 0, micWake: { release(): Promise<void> } | null = null;
+function micTick(): void {
+  const s = micState(), quiet = state.view.name === "admin" || app.inert || asleep();
+  mark.paint({ ...s, here: s.here && !quiet });
+  if (s.on && s.hears) lastInputAt = Date.now();   // singing is using the kiosk, though it presses nothing
+  const to = s.on && s.hears ? 0.6 : 1, was = micDuck;
+  micDuck = Math.abs(to - was) < 0.02 ? to : was + (to - was) * (to < was ? 0.4 : 0.06);
+  if (micDuck !== was) player?.setVolume();
+}
+onMic(() => {
+  const on = micState().on;
+  micTick();
+  // The ring and the film follow his voice while it is on, and until the film is back up.
+  if (on && !micTimer) micTimer = window.setInterval(() => {
+    micTick();
+    if (!micState().on && micDuck === 1) { clearInterval(micTimer); micTimer = 0; }
+  }, 33);
+  const nav = navigator as Navigator & { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } };
+  if (on && !micWake && nav.wakeLock) void nav.wakeLock.request("screen").then((w) => { if (micState().on) micWake = w; else void w.release(); }).catch(() => {});
+  else if (!on && micWake) { void micWake.release().catch(() => {}); micWake = null; }
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopMic(); });
+
+// A finger or the pointer takes over: one light at a time.
+addEventListener("pointerdown", () => light.off(), { capture: true });
 
 /**
  * Volume, from anywhere.
@@ -1963,6 +2253,16 @@ function setVolume(delta: number): void {
   player?.setVolume();
   if (!silent()) void speaker.volume(state.volume, VOL_STEPS);
   render();
+}
+
+/** Enter with nothing lit: the sleeve, the film, the game or the track he is on. */
+function enterKey(): void {
+  const where = state.view.name;
+  if (where === "crate" && state.shelf === "played") activateBillboard();
+  else if (where === "crate" && state.shelf === "videos") { const v = vids()[state.cursor]; if (v) playVideo(v); }
+  else if (where === "crate" && state.shelf === "spill") { const g = arcade.list[state.cursor]; if (g) launchGame(g); }
+  else if (where === "crate") openAlbum(shown()[state.cursor]);
+  else if (where === "album") play(state.view.name === "album" ? state.view.album : null, state.focusTrack);
 }
 
 function onKey(e: KeyboardEvent): void {
@@ -2013,29 +2313,21 @@ function onKey(e: KeyboardEvent): void {
     p.wake();
   }
 
-  const where = state.view.name;
-  const now = state.now;
+  // Some games have keys of their own: the voices on the digits, the last sentence on Space.
+  if (activeGame() && /^([0-9]| |n)$/i.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && gameKey(e.key.toLowerCase())) { e.preventDefault(); return; }
 
   switch (e.key) {
     case "ArrowLeft":
-      e.preventDefault();
-      if (where === "crate") moveGrid(-1, 0);
-      else setVolume(-1);                       // left and right are volume once a record is on
-      return;
     case "ArrowRight":
-      e.preventDefault();
-      if (where === "crate") moveGrid(1, 0);
-      else setVolume(1);
-      return;
     case "ArrowUp":
-    case "ArrowDown": {
+    case "ArrowDown":
       e.preventDefault();
-      const d = e.key === "ArrowDown" ? 1 : -1;
-      if (where === "crate") { moveGrid(0, d); return; }
-      // The list is already on screen, so these just walk it. Nothing to open.
-      moveTrack(d);
+      arrow(DIR_OF[e.key]!);
       return;
-    }
+    case "Tab":
+      e.preventDefault();
+      nextPart(e.shiftKey);
+      return;
     case "Enter":
       e.preventDefault();
       // Held, a key repeats about thirty times a second, and every repeat used to be another
@@ -2043,32 +2335,22 @@ function onKey(e: KeyboardEvent): void {
       // CHOICES in the store). Enter and Space act once per press. Arrows and volume still
       // repeat — holding one to travel or turn it up is the point of holding it.
       if (e.repeat) return;
-      if (where === "crate" && state.shelf === "played") activateBillboard();
-      else if (where === "crate" && state.shelf === "videos") { const v = vids()[state.cursor]; if (v) playVideo(v); }
-      else if (where === "crate" && state.shelf === "spill") { const g = arcade.list[state.cursor]; if (g) launchGame(g); }
-      else if (where === "crate") openAlbum(shown()[state.cursor]);
-      else if (where === "album") play(state.view.name === "album" ? state.view.album : null, state.focusTrack);
+      if (!pressLit()) enterKey();
       return;
     case " ":
-      // Space is play/pause everywhere, the way every media player has worked forever.
       e.preventDefault();
-      if (e.repeat) return;   // once per press, as Enter above
-      if (where === "crate" && state.shelf === "played") activateBillboard();
-      else if (where === "crate" && state.shelf === "videos") { const v = vids()[state.cursor]; if (v) playVideo(v); }
-      else if (where === "crate" && state.shelf === "spill") { const g = arcade.list[state.cursor]; if (g) launchGame(g); }
-      else if (where === "crate") openAlbum(shown()[state.cursor]);
-      else if (state.playing && now) pause();
-      // Play, as the button on this screen would: the sleeve he is looking at, or else the
-      // record he paused. With nothing to play (the studio, nothing on) it is a non-event.
-      else if (state.view.name === "album") resumeOrPlay(state.view.album, state.focusTrack || 1);
-      else if (now) resumeOrPlay(now.album, now.track || 1);
+      if (!e.repeat) spaceKey();
       return;
     case "Escape":
     case "Backspace":
       e.preventDefault();
-      if (where !== "crate") goHome();
+      if (!e.repeat) stepBack();
       return;
   }
+  if (/^[1-9]$/.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) digit(Number(e.key)); return; }
+  // M: the microphone, on whatever he is doing. N: the next creature in it (openMic.ts).
+  if (/^[mn]$/i.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) { if (e.key.toLowerCase() === "m") toggleMic(); else nextMicVoice(); } return; }
+  if (e.key.toLowerCase() === "v" && !e.ctrlKey && !e.altKey && !e.metaKey) { e.preventDefault(); if (!e.repeat) videoKey(); return; }
 
   // Volume, across layouts. On a Norwegian keyboard "+" and "-" are both unshifted keys,
   // so e.key matches directly; NumpadAdd/Subtract and the media keys cover a keypad and
@@ -2153,12 +2435,15 @@ function moveGateFocus(key: string): void {
  * Walk the number line of the record ON SCREEN. This read the playing record's length, so on a
  * sleeve he had pulled out while another record played the arrows walked the wrong list — and
  * with nothing playing, they did not move at all. `render()` keeps the focused row in view.
+ * False at either end: the arrow then goes on, to the buttons under the list.
  */
-function moveTrack(delta: number): void {
+function moveTrack(delta: number): boolean {
   const n = state.view.name === "album" ? state.view.album.tracks.length : 0;
-  if (n === 0) return;
-  state.focusTrack = Math.max(1, Math.min(n, state.focusTrack + delta));
+  const to = Math.max(1, Math.min(n, state.focusTrack + delta));
+  if (n === 0 || to === state.focusTrack) return false;
+  state.focusTrack = to;
   render();
+  return true;
 }
 
 /**
@@ -2270,6 +2555,8 @@ function draw() {
   // The bars run behind the crate as well as the album view while a record plays (the parent's
   // request, 2026-11-29). On the crate they are dimmed (style.css), so the covers stay the hero.
   document.body.dataset.view = state.view.name;
+  if (state.view.name === "admin" || asleep()) stopMic();
+  if (soundsNow !== (soundsNow = state.playing || player !== null)) micRoomChanged();
   syncVisualiser(state.settings.visualiser ?? "off", state.view.name === "album" || state.view.name === "crate");
   // Off unless the parent turned it on; strictly true, so an older server's missing key is off.
   syncStudio(state.settings.studioEnabled === true, { mic: state.settings.studioMic ?? "", knobs: state.settings.studioKnobs ?? [] });
@@ -2281,8 +2568,8 @@ function draw() {
   // The preview ran on a tile that is about to be replaced.
   stopPreview();
   // The parent switched videos off, or the hours closed, while he was on the shelf: back to the crate.
-  if (state.shelf === "videos" && !videos.on) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
-  if (state.shelf === "spill" && !arcade.on) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
+  if (state.shelf === "videos" && vids().length === 0) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
+  if (state.shelf === "spill" && (!arcade.on || arcade.list.length === 0)) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
   if (state.view.name === "video" && !player) state.view = { name: "crate" };
   const oldList = app.querySelector<HTMLElement>(".tracks");
   const keep = oldList && app.querySelector(".np") ? { album: String(oldList.dataset.album), top: oldList.scrollTop } : null;
@@ -2365,8 +2652,8 @@ function draw() {
    */
   // The bar is on the child's screens only: settings has its own header and its own way out.
   // The studio is a machine face edge to edge, with the mark printed on it; the rails would
-  // cut it in three, and nothing on them is about what he is doing there. The home target
-  // below is his way back to them.
+  // cut it in three, and nothing on them is about what he is doing there. Its ‹ is his way back
+  // to them.
   if (state.view.name !== "admin" && state.view.name !== "studio" && state.view.name !== "video") {
     app.append(topbar());
     const left = el(`<div class="rail rail--left"></div>`);
@@ -2380,7 +2667,8 @@ function draw() {
 
   // Settings has its own close, in its own header, and Esc. The child's home target would be a
   // third way out of a screen he should not be on, sitting on top of the footnote.
-  if (state.view.name === "album" || state.view.name === "studio") {
+  // (The studio draws its own, in the corner a game has it: studio/screen.ts.)
+  if (state.view.name === "album") {
     const home = el(`<button class="btn home" aria-label="Tilbake til bunken">${ICON.home}</button>`) as HTMLButtonElement;
     onPress(home, goHome);
     app.append(home);
@@ -2399,6 +2687,7 @@ function draw() {
   settleTrackList(keep);
   syncStudioScreen();
   paintProgress();
+  light.paint();   // the buttons are new: light the same one again
 }
 render();
 booted = true;

@@ -42,6 +42,23 @@ export function keyIndex(note: number): number {
  */
 export const padAt = (row: number, col: number): number => (3 - row) * 4 + col;
 
+/**
+ * Which pad starts which game in the chooser, pad 0 first: the row nearest him, then the one
+ * above. A game's pad never changes; one the parent switched off leaves its pad dark, so the
+ * others stay where he learned them. The number on the tile is the pad's, and the key's (1-8).
+ */
+export const GAME_PADS = ["kjempe", "bokstav", "telle", "konsert", "papegoye", "syng", "remiks", "band"] as const;
+export const padOfGame = (id: string): number => (GAME_PADS as readonly string[]).indexOf(id);
+
+/** What lies over the pads in the studio: nothing, the games, his tracks, or the kits. */
+export type Panel = "pads" | "games" | "tracks" | "box";
+
+/** ‹ and Esc, everywhere the same: one step back. Game, chooser, studio, crate. */
+export function stepBackTo(at: { game: boolean; panel: Panel }): "games" | "pads" | "crate" {
+  if (at.game) return "games";
+  return at.panel === "pads" ? "crate" : "pads";
+}
+
 /** The bank's shape, so colour is never the only thing that says which bank is up. */
 export const BANK_SHAPES = ["circle", "triangle", "square"] as const;
 
@@ -240,8 +257,8 @@ export const MAX_BURSTS = 30;
  * The JP-1's transport keys (studio/midi.ts: 0 ‹, 1 ›, 2 ▶, 3 ■, 4 ●) work the studio's own
  * machine, only while it is on screen and no game runs: ▶ starts the loop (or plays his beat on
  * from where ■ left it), ■ ends a recording, then stops the loop and keeps his beat, and only a
- * second ■ while it is stopped clears it; ● records (again: stops). A key pressed by mistake
- * never takes his beat. › (the next kit) and ‹ (again) are main.ts's.
+ * second ■ while it is stopped clears it. A key pressed by mistake never takes his beat. ● is the
+ * microphone everywhere (index.ts), so the red key on screen starts a recording. ‹ is one step back and › is the games, on every screen (main.ts).
  */
 export function studioKey(index: number, m: {
   view(): { looping: boolean; recording: boolean };
@@ -250,7 +267,6 @@ export function studioKey(index: number, m: {
   const v = m.view();
   if (index === 2 && !v.looping) m.toggleLoop();
   else if (index === 3) { if (v.recording) m.toggleRecord(); else if (v.looping) m.haltLoop(); else m.clearLoop(); }
-  else if (index === 4) m.toggleRecord();
 }
 
 /** KNOB BANK 2's first knob as the mix, -2 … +2 (settings `studioMix`), from its 0..1 position. */

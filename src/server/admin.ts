@@ -905,6 +905,14 @@ const ADMIN_HTML = `<!doctype html>
           <button type="button" data-v="50">50 %</button>
           <button type="button" data-v="75">75 %</button>
         </div>
+        <div class="field-label" id="kset-mix-h" style="margin-top: 12px">Padene mot platen</div>
+        <div class="seg" id="kset-mix" role="group" aria-labelledby="kset-mix-h">
+          <button type="button" data-v="-2">Mye lavere</button>
+          <button type="button" data-v="-1">Lavere</button>
+          <button type="button" data-v="0">Like høyt</button>
+          <button type="button" data-v="1">Høyere</button>
+          <button type="button" data-v="2">Mye høyere</button>
+        </div>
         <div id="kset-games" hidden>
           <div class="field-label" style="margin-top: 12px">Spill i studioet</div>
           <p class="hint">Av som standard. Et spill vises bare når utstyret det trenger er koblet til. Ingen poeng eller stjerner: når han får det til, blir musikken større.</p>
@@ -2730,6 +2738,8 @@ const ADMIN_HTML = `<!doctype html>
       $("kset-studio-on").checked = !!s.studioEnabled;
       $("kset-mode").hidden = !s.studioEnabled; $("kset-mode-h").hidden = !s.studioEnabled;
       $("kset-duck").hidden = !s.studioEnabled || s.studioRecordMode !== "duck";
+      $("kset-mix").hidden = !s.studioEnabled; $("kset-mix-h").hidden = !s.studioEnabled;
+      segPaint($("kset-mix"), String(s.studioMix || 0));
       segPaint($("kset-mode"), s.studioRecordMode);
       segPaint($("kset-duck"), String(s.studioDuckPercent));
     }
@@ -2801,9 +2811,9 @@ const ADMIN_HTML = `<!doctype html>
   var GAMES = [
     ["remiks", "Remiks", "Plata hans blir hakket i 16 biter, én figur over hver pad. Figurene roper en rytme, han svarer, og for hver gang blir låta større. (Pads eller keyboard)"],
     ["papegoye", "Papegøye", "Papegøya hermer det han sier eller synger, med fire stemmer: vanlig, mus, kjempe og robot. Uten mikrofon skriker den på de fire knappene. (Pads, mikrofon)"],
-    ["kjempe", "Kjempe og mus", "Hardt slag er kjempen som tramper, mykt er musa som lister seg, i takt med plata. (Pads eller keyboard)"],
+    ["kjempe", "Kjempe og mus", "De to venstre padradene er kjempen som tramper, de to høyre er musa som lister seg, i takt med plata. (Pads eller keyboard)"],
     ["konsert", "Konsert", "Han er stjerna på scenen: slag i takt får publikum til å juble, og spiller han en rytme, klapper salen den tilbake. Mikrofonen går gjennom høyttalerne med ekko. (Pads, mikrofon)"],
-    ["syng", "Syng med", "Karaoke uten ord: en figur står på plata og synger med stemmen hans, og stemmen blir et fargebånd over skjermen. Ti bilder (eller pad 1–10 og tangentene) gjør stemmen om til ekko, stadion, kor, mus, kjempe, robot, romvesen, telefon, wah eller hule. Når han har sunget og blir stille, havner sangen på en hylle der han kan spille den av igjen; den lagres ikke. Stemmen går ut i høyttaleren litt forsinket: hyler det, flytt mikrofonen lenger fra høyttaleren. (Mikrofon, pads eller keyboard)"],
+    ["syng", "Stemmer", "Han sier noe, trykker på en skapning, og den sier det: mus, kjempe, robot, romvesen, kor, ekko, hule, stadion, telefon eller wah. Etterpå høres han ut som den selv også. Resten av padene sier det baklengs, sakte, fort, hakkete, med hans egen stemme eller med alle på rad. Ingen musikk før han trykker på ▶. Ingenting blir tatt opp eller lagret; det siste han sa, glemmes når han går ut. Sanger som ble lagret før 24. desember 2026, ligger fortsatt på hylla hans. Knappen lenger ned sletter alt han har laget i studioet, sangene også. (Mikrofon, pads eller tastatur)"],
     ["band", "Bandet", "Et band av figurer, én per spor: trommer, bass, akkorder, melodi, stemmen hans og plata hans. Han starter klipp og hele rader, alt lander på neste takt i samme toneart og platas tempo. Trykk en figur for å gjøre den stum, hold for å høre bare den, den store pila angrer. Med mikrofon kan han synge inn sine egne løkker. (Pads eller keyboard, mikrofon valgfritt)"],
     ["telle", "Telletromma", "Et tall kommer opp med prikkene sine, og hvert slag på en pad telles høyt: én prikk, ett tramp fra kjempen, én tone. På det siste lander bandet akkorden. Stopper han, teller kjempen resten. Tallene går fra 1–3 til 6–10 etter hvordan det går, og han ser aldri noen poeng. (Pads eller keyboard)"],
     ["bokstav", "Bokstavbandet", "Fire figurer med hver sin store bokstav synger på platas takt når han slår padene under dem, og stemmen sier bokstavens navn. Når en ny bokstav kommer inn eller blir ropt opp, kommer lyden etter navnet hvis dere har spilt den inn (under). Bokstavene i navnet hans kommer først. Når alle har sunget, spiller bandet dem som en riff, og én figur får neste bokstav (I S O L, E V A T …). (Pads eller keyboard)"],
@@ -3186,7 +3196,7 @@ const ADMIN_HTML = `<!doctype html>
         (c.tracks === 1 ? "én egen låt" : c.tracks + " egne låter") + " og " +
         (clips === 1 ? "én bit han ville høre igjen" : clips + " biter han ville høre igjen") +
         " (platens egen lyd, noen sekunder hver, høyst 12). " +
-        "Syng med: " + (c.songs === 1 ? "én sang" : (c.songs || 0) + " sanger") + " (høyst 6, inntil 30 sekunder hver). " +
+        "Stemmer: " + (c.songs === 1 ? "én sang" : (c.songs || 0) + " sanger") + " (høyst 6, inntil 30 sekunder hver). " +
         "Bandet: " + (c.band ? "bandet hans er lagret" : "ikke noe band lagret") + ", " +
         (c.voices === 1 ? "ett stemmeopptak" : (c.voices || 0) + " stemmeopptak") + ". Lagret på serveren, aldri delt.";
       $("kset-made-clear").hidden = !c.chop && !c.tracks && !clips && !c.songs && !c.voices && !c.band;
@@ -3248,6 +3258,10 @@ const ADMIN_HTML = `<!doctype html>
   $("kset-mode").addEventListener("click", function (ev) {
     var b = ev.target.closest("button"); if (!b) return;
     putKset({ studioRecordMode: b.getAttribute("data-v") }, "Lagret.", false);
+  });
+  $("kset-mix").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button"); if (!b) return;
+    putKset({ studioMix: Number(b.getAttribute("data-v")) }, "Lagret.", true);
   });
   $("kset-duck").addEventListener("click", function (ev) {
     var b = ev.target.closest("button"); if (!b) return;

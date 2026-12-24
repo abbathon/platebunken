@@ -87,7 +87,7 @@ export interface Maker {
   /** Seconds since he last played, while a loop with something in it keeps playing; else -1. */
   loopLeftFor(): number;
   /**
-   * The JP-1's ‹: the last two bars of the record, looping, kept as a clip; again while one
+   * "Again!": the last two bars of the record, looping, kept as a clip; again while one
    * loops: stop it, and the record carries on. False when there is nothing to take.
    */
   again(albumUri: string | null): Promise<boolean>;

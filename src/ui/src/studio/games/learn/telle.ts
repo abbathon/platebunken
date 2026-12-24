@@ -108,6 +108,7 @@ export function telle(w: World, cfg: TelleCfg): Scene {
     duck(0.42, 0.3);
     if (rounds === 0) w.log(`Telletromma: ${voiceNote()}`);
     announce();
+    if (rounds === 0) glow(w, [5, 6, 9, 10], 4000);
   };
 
   /** One more was counted (c.k went up): his hit, or the giant's tap. */
@@ -189,13 +190,14 @@ export function telle(w: World, cfg: TelleCfg): Scene {
   }));
 
   return {
-    el, strip: "pads",
+    // Every pad is a drum here, and every one counts.
+    el, board: { pad: (i) => ({ tone: (i % 3) + 1 as 1 | 2 | 3 }) },
     pad(i, v) {
       void sample(`drums/${KIT[i % 16]}`).then((b) => play(b, { gain: 0.35 + v * 0.65 }));
       w.lit(i, 1);
       if (phase === "bye") return;
       if (phase === "count") {
-        if (c.hit()) { tick(false); return; }
+        if (c.hit(ctx.currentTime)) { tick(false); return; }
         // The giant is counting the rest: this is drumming along with him (not counted).
       }
       // After the number (or between numbers) a hit is a drum hit and a small stomp.
@@ -206,18 +208,6 @@ export function telle(w: World, cfg: TelleCfg): Scene {
     nudge() {
       if (phase === "free") glow(w, [4, 7, 8, 11]);
     },
-    finale() {
-      phase = "bye";
-      hush();
-      count.hidden = true; disc.hidden = true;
-      giant.dataset.cheer = ""; if (!still()) giant.dataset.jump = "";
-      duck(1, 0.2);
-      cheer(ctx.currentTime, 2.2, 0.6);
-      boom(ctx.currentTime, 1);
-      const r = giant.getBoundingClientRect(), s = el.getBoundingClientRect();
-      w.burst(r.left - s.left + r.width / 2, r.top - s.top + r.height * 0.3, 22);
-      return 2400;
-    },
-    encore() { delete giant.dataset.jump; delete giant.dataset.cheer; phase = "wait"; duck(0.5, 0.3); },
+    bye() { hush(); cheer(ctx.currentTime, 1.8, 0.5); boom(ctx.currentTime, 1); },
   };
 }

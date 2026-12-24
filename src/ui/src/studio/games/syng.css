@@ -1,19 +1,16 @@
-/* Syng med (syng.ts): karaoke for the younger child, over the studio. It is a .takeover like the
-   games (games.css gives it the palette, the scene's opening clip from the cover, the sky and the
-   house), and everything of its own is scoped to .syng and named sg-, because games.css and the
-   page's style.css have their own .fx, .strip, .stage, .record and .home. */
-.syng {
-  --strip-h: clamp(104px, 18vh, 150px);
-}
+/* Stemmer (syng.ts): his voice room, over the studio. It is a .takeover like the games (games.css
+   gives it the palette, the scene's opening clip, the sky, the pads and the way back), and
+   everything of its own is scoped to .syng and named sg-, because games.css and the page's style.css
+   have their own .fx, .stage, .record and .home. */
 /* Hidden means hidden, whatever display a class sets (prototype QC 2026-12-04: the voices showed without a microphone). */
 .syng [hidden] { display: none !important; }
 
 /* The record's cover is the sky: blurred, quiet, the room's light. */
-.syng .sky img { inset: -10%; width: 120%; height: 120%; filter: blur(48px) saturate(1.4); opacity: 0.38; }
-.syng .sky::after { background: radial-gradient(ellipse at 60% 40%, transparent, color-mix(in oklab, var(--ink) 80%, transparent) 75%); }
+.syng .sky img { inset: -10%; width: 120%; height: 120%; filter: blur(90px) saturate(1.4); opacity: 0.22; }
+.syng .sky::after { background: radial-gradient(ellipse at 50% 40%, transparent, color-mix(in oklab, var(--ink) 14%, transparent) 85%); }
 
-.syng .sg-ribbon { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - var(--strip-h)); pointer-events: none; z-index: 2; }
-.syng .sg-room { position: absolute; left: 40%; right: 0; top: 0; bottom: var(--strip-h); z-index: 1; }
+.syng .sg-ribbon { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+.syng .sg-room { position: absolute; left: 27%; right: calc(var(--board-room) + 1vw); top: 0; bottom: 0; z-index: 1; }
 
 /* ── the record he stands on ──────────────────────────────────────── */
 .syng .sg-record { position: absolute; left: 50%; bottom: 3%; width: min(92%, 74vh * 1.6); translate: -50% 0; }
@@ -100,7 +97,7 @@
 .syng[data-fx="ekko"] .g2 { opacity: 0.16; translate: -113% -22%; }
 
 /* The stadium's lights; the cave's roof and its dark. */
-.syng .sg-lights { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - var(--strip-h)); opacity: 0; mix-blend-mode: screen; transition: opacity 500ms; pointer-events: none; }
+.syng .sg-lights { position: absolute; left: 0; top: 0; width: 100%; height: 100%; opacity: 0; mix-blend-mode: screen; transition: opacity 500ms; pointer-events: none; }
 .syng .sg-lights polygon { opacity: 0.2; transform-box: view-box; transform-origin: 50% 0; animation: sg-sweep 3.2s ease-in-out infinite alternate; }
 .syng .sg-lights polygon:nth-child(1) { fill: var(--c1); }
 .syng .sg-lights polygon:nth-child(2) { fill: var(--c2); animation-delay: -1.1s; }
@@ -109,27 +106,26 @@
 .syng[data-fx="hall"] .sg-lights { opacity: 1; }
 .syng .sg-cave { position: absolute; left: 0; top: 0; width: 100%; height: 24%; fill: var(--ink); opacity: 0; translate: 0 -40%; transition: opacity 500ms, translate 700ms var(--ease); pointer-events: none; z-index: 3; }
 .syng[data-fx="hule"] .sg-cave { opacity: 1; translate: 0 0; }
-.syng .sg-dark { position: absolute; left: 0; top: 0; right: 0; bottom: var(--strip-h); background: radial-gradient(ellipse at 66% 58%, transparent 26%, rgb(0 0 0 / 0.8) 80%); opacity: 0; transition: opacity 600ms; pointer-events: none; z-index: 1; }
+.syng .sg-dark { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: radial-gradient(ellipse at 66% 58%, transparent 26%, rgb(0 0 0 / 0.8) 80%); opacity: 0; transition: opacity 600ms; pointer-events: none; z-index: 1; }
 .syng[data-fx="hule"] .sg-dark { opacity: 1; }
 /* In the cave the house would vanish into the roof: it keeps a rim. */
 .syng[data-fx="hule"] .home { box-shadow: 0 0 0 4px var(--seam), 0 6px 18px rgb(0 0 0 / 0.45); }
 
-/* ── ten pictures, one row along the bottom ───────────────────────── */
-.syng .sg-strip {
-  position: absolute; left: 0; right: 0; bottom: 0; height: var(--strip-h); z-index: 4;
-  display: flex; gap: 10px; justify-content: center; align-items: center; padding: 14px 20px;
-  background: var(--body); border-top: 2px solid var(--seam);
-}
-.syng .sg-fx {
-  flex: 1 1 0; min-width: 76px; max-width: 132px; height: 100%; min-height: 76px; border-radius: 20px; display: grid; place-items: center;
-  background: color-mix(in oklab, var(--c1) 10%, var(--well)); box-shadow: inset 0 -6px 0 color-mix(in oklab, var(--c1) 22%, var(--well));
-  transition: translate 220ms var(--ease), background 220ms, box-shadow 220ms, scale 120ms;
-}
-.syng .sg-fx svg { width: 68%; height: 68%; max-height: 84px; }
-.syng .sg-fx:active { scale: 0.94; }
-.syng .sg-fx[data-on] { background: color-mix(in oklab, var(--c1) 40%, var(--well)); box-shadow: inset 0 -6px 0 var(--c1), 0 0 0 5px var(--c1), 0 12px 30px color-mix(in oklab, var(--c1) 40%, transparent); translate: 0 -6px; }
-.syng .sg-fx[data-call] { animation: sg-call 600ms var(--ease) infinite alternate; }
-@keyframes sg-call { to { translate: 0 -10px; box-shadow: inset 0 -6px 0 var(--c2), 0 0 0 5px var(--c2); } }
+/* ── his pads (board.ts), with what this room adds ─────────────────── */
+.takeover .board .hole-line { stroke: color-mix(in oklab, var(--kc) 30%, var(--well)); }
+.syng .board .p svg { width: 84%; height: 84%; }
+/* The size knob: the singer shrinks and grows with what it says. */
+.syng .sg-singer { zoom: var(--size, 1); }
+/* It listens: leaning in, and what he says is on its way in to it, wave by wave. */
+.syng .sg-hark { position: absolute; left: 50%; bottom: 26%; width: 34vh; aspect-ratio: 1; translate: -122% 0; opacity: 0; transition: opacity 260ms; pointer-events: none; }
+.syng .sg-singer[data-ear] + .sg-hark { opacity: 1; }
+.syng .sg-hark i { position: absolute; inset: 0; border-radius: 50%; border: 12px solid var(--c2); clip-path: inset(0 0 0 72%); opacity: 0; }
+.syng .sg-singer[data-ear] + .sg-hark i { animation: sg-hark 1.5s ease-in infinite; }
+.syng .sg-hark i:nth-child(2) { animation-delay: 0.5s !important; } .syng .sg-hark i:nth-child(3) { animation-delay: 1s !important; }
+@keyframes sg-hark { 0% { opacity: 0; translate: -60% 0; scale: 1.15; } 35% { opacity: 0.9; } 100% { opacity: 0; translate: 6% 0; scale: 0.45; } }
+.syng .sg-singer[data-ear] .whole { transform: rotate(-5deg) translateX(-2%); }
+.syng .sg-singer[data-ear] .armL { transform: translate(6%, -78%) rotate(62deg); }
+.syng .sg-singer[data-ear] .pupils { transform: translateX(-5px); }
 
 /* ── the shelf of his songs, top right (the house is top left) ──────── */
 .syng .sg-shelf { position: absolute; right: 24px; top: 20px; z-index: 5; display: flex; flex-direction: row-reverse; gap: 22px; max-width: 54%; }
@@ -144,14 +140,10 @@
 .syng .sg-sleeve[data-play] .sg-disc { translate: -46% 0; animation: sg-spin 1.8s linear infinite; }
 .syng .sg-sleeve[data-play] .sg-art { box-shadow: 0 0 0 5px var(--c1), 0 10px 24px rgb(0 0 0 / 0.45); }
 .syng .sg-badge { position: absolute; z-index: 2; right: -10px; bottom: -10px; width: 38px; height: 38px; padding: 4px; border-radius: 50%; background: var(--ink); box-shadow: 0 4px 10px rgb(0 0 0 / 0.4); }
-.syng .sg-sleeve[data-new] { animation: sg-arrive 800ms var(--ease) 700ms both; }
-@keyframes sg-arrive { from { scale: 0.3; rotate: -30deg; opacity: 0; } to { scale: 1; rotate: 0deg; opacity: 1; } }
 @keyframes sg-spin { to { rotate: 360deg; } }
-.syng .sg-flyer { position: absolute; z-index: 6; width: 80px; height: 80px; border-radius: 8px; overflow: hidden; background: var(--c1); box-shadow: 0 16px 40px rgb(0 0 0 / 0.5); }
-.syng .sg-flyer img { width: 100%; height: 100%; object-fit: cover; }
 
 @media (prefers-reduced-motion: reduce) {
   .syng .sg-room .lid, .syng .sg-lights polygon, .syng .sg-singer[data-listen] .whole, .syng .sg-singer[data-wave] .whole,
-  .syng[data-fx="romvesen"] .sg-singer .whole, .syng[data-fx="wah"] .mouthG, .syng .sg-sleeve[data-play] .sg-disc,
-  .syng .sg-fx[data-call], .syng .sg-sleeve[data-new] { animation: none; }
+  .syng[data-fx="romvesen"] .sg-singer .whole, .syng[data-fx="wah"] .mouthG, .syng .sg-sleeve[data-play] .sg-disc, .syng .sg-hark i { animation: none !important; }
+  .syng .sg-singer[data-ear] + .sg-hark i:first-child { opacity: 0.8; }
 }

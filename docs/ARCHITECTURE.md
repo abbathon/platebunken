@@ -203,8 +203,10 @@ target at ages 4–6 is about **57%**, while a keypress cannot miss. Four arrows
 grid without reading, and Enter is unambiguous.
 
 ```
-← ↑ → ↓   move / flip     Enter   play        Space   play / pause
-+ / −     volume          Esc     back to the crate      *   next theme
+← ↑ → ↓   move, over everything on the screen   Enter   press what is lit
+Space     play / pause (in the studio: a hit)    Esc     one step back
+1-7       a shelf, a track, a game or a bank     Tab     the next part of the screen
++ / −     volume      V   the record's video     *       next theme
 ```
 
 In the crate, **← and → never wrap onto the next row.** They walk the row, and crossing the
@@ -214,7 +216,8 @@ sense of position survives it. ↑↓ move within the page and stop at its edges
 stops silently at the ends of the crate: no error, nothing happens.
 
 On the now-playing view ←→ are volume, and ↑↓ open the **number line** (§4.2) and then walk
-it; Enter plays the focused track. **Space is play/pause everywhere.**
+it; Enter plays the focused track. **Space is play/pause everywhere but in the studio**, where it is
+a drum. On the JP-1, ‹ is Esc on every screen and › is the games.
 
 **Volume lives in one place, on every screen** — vertical, on the left rail under the theme
 discs, louder up. It was first in the now-playing transport, so the crate took the keys and

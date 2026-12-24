@@ -1,0 +1,69 @@
+/** The room under his voice (roomLevel.ts): node --test src/ui/src/studio/ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ROOM_FIRST_S, RoomLevel } from "./roomLevel.ts";
+
+const DT = 0.03;
+/** Feed `s` seconds; returns the share of it the gate was open. */
+function feed(r: RoomLevel, s: number, mic: (t: number) => number, record?: (t: number) => number): number {
+  let open = 0, n = 0;
+  for (let t = 0; t < s; t += DT) { if (r.hear(mic(t), DT, record ? record(t) : null, Boolean(record))) open++; n++; }
+  return open / n;
+}
+/** A beat twice a second, 10 dB over the rest. */
+const beat = (t: number) => (t % 0.5 < 0.06 ? 1 : 0.32) * (1 + 0.2 * Math.sin(t * 7));
+
+test("a quiet room: a voice opens it, silence shuts it", () => {
+  const r = new RoomLevel();
+  assert.equal(feed(r, 2, () => 0.004), 0);
+  assert.ok(feed(r, 1, () => 0.1) > 0.95);
+  feed(r, 0.4, () => 0.004);
+  assert.equal(r.open, false);
+});
+
+test("music with a beat never opens it, with or without the feed", () => {
+  for (const loud of [0.01, 0.04, 0.12]) {
+    assert.equal(feed(new RoomLevel(), 20, (t) => loud * beat(t)), 0, `no feed, ${loud}`);
+    assert.equal(feed(new RoomLevel(), 20, (t) => loud * beat(t), beat), 0, `feed, ${loud}`);
+  }
+});
+
+test("a chorus four times as loud as the verse stays out when the feed says it came", () => {
+  const r = new RoomLevel(), song = (t: number) => (t < 10 ? 0.2 : 0.8) * beat(t);
+  // The microphone hears the record a tenth of a second after the feed has it.
+  assert.equal(feed(r, 20, (t) => 0.15 * song(Math.max(0, t - 0.1)), song), 0);
+});
+
+test("his voice over the music opens it, and it shuts between the words", () => {
+  const r = new RoomLevel(), m = (t: number) => 0.04 * beat(t);
+  feed(r, 5, m, beat);
+  const share = feed(r, 6, (t) => m(t) + (t % 1 < 0.6 ? 0.25 : 0), beat);
+  assert.ok(share > 0.6 && share < 0.95, `open ${share.toFixed(2)} of the time`);
+  feed(r, 1, m, beat);
+  assert.equal(r.open, false);
+});
+
+test("a long note is heard to its end; what never stops becomes the room", () => {
+  const r = new RoomLevel();
+  feed(r, 3, () => 0.01);
+  assert.ok(feed(r, 5, () => 0.2) > 0.95);
+  feed(r, 3, () => 0.2);
+  assert.equal(feed(r, 2, () => 0.2), 0);
+});
+
+test("a shout as he turns it on is not the room: his next words are heard", () => {
+  for (const music of [() => 0.004, (t: number) => 0.03 * beat(t)]) {
+    const r = new RoomLevel();
+    feed(r, 1, (t) => 0.3 + music(t));
+    feed(r, 0.9, music);
+    assert.ok(feed(r, 0.6, (t) => 0.25 + music(t)) > 0.9);
+  }
+});
+
+test("nothing goes out before the room has been heard, nor just after the volume changed", () => {
+  const r = new RoomLevel();
+  assert.equal(feed(r, ROOM_FIRST_S - 0.1, () => 0.3), 0);
+  feed(r, 3, () => 0.01);
+  r.forget();
+  assert.equal(feed(r, 5, (t) => 0.1 * beat(t)), 0);
+});
