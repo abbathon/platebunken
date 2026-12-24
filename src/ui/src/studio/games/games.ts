@@ -33,11 +33,13 @@ import { homeButton, takeoverLayer } from "./layer.ts";
 import { startSyng } from "./syng.ts";
 import { SYNG_ICON } from "./syngart.ts";
 import { startBand } from "./band/band.ts";
+import { dunk } from "./dunk/dunk.ts";
+import { DUNK_ICON } from "./dunk/art.ts";
 import { telle } from "./learn/telle.ts";
 import { bokstav } from "./learn/bokstav.ts";
 import { WINDOWS, afterCall, afterRound, letterQueue, lettersFrom, showsWhere, store, swapOne, telleFrom } from "./learn/progress.ts";
 
-export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band" | "telle" | "bokstav";
+export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band" | "telle" | "bokstav" | "dunk";
 
 /** Bokstavbandet's call ("rop"): a switch of its own in /admin, read every bar, so it works at once. */
 export const BOKSTAV_CALL = "bokstavrop";
@@ -151,6 +153,8 @@ export const GAMES: readonly GameDef[] = [
     icon: crew(0, 2, 30, 0.26, "--k1") + crew(2, 36, 30, 0.26, "--k2")
       + `<rect x="2" y="2" width="26" height="26" rx="8"/>${glyph(15, 23, 21, "A", "ft")}<rect x="36" y="2" width="26" height="26" rx="8"/>${glyph(49, 23, 21, "B", "ft")}`,
   },
+  // The groove game (dunk/dunk.ts): he takes a place in the band, alone or two together.
+  { id: "dunk", label: "Dunk", needs: anyHands, start: scene(dunk), icon: DUNK_ICON },
 ];
 
 let warmed = false;
@@ -229,6 +233,7 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
   let sc: Scene | null = null;
   let board: Board | null = null;
   let glyphs: readonly string[] = [];
+  let marks: { here: readonly number[]; on: readonly number[] } = { here: [], on: [] };
   const mics: MediaStream[] = [];
   const lights: number[] = [];
   /** The pads an invitation asked for, and whether one is being given right now. */
@@ -280,6 +285,9 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
       glyphs = g.slice();
       board?.labels(glyphs);
     },
+    // Before the board is there (a scene marks as it is made), it waits for it.
+    mark(here, on) { marks = { here, on }; board?.mark(here, on); },
+    faces(p) { board?.faces(p); },
     log: (m) => console.info(`[studio] game: ${m}`),
     async mic() {
       const s = await d.mic();
@@ -312,6 +320,7 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
 
   board = padBoard(sc.board, hit);
   board.labels(glyphs);
+  board.mark(marks.here, marks.on);
   const home = homeButton(() => leave());
   const fx = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   fx.setAttribute("class", "fx");

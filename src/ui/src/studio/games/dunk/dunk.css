@@ -1,0 +1,166 @@
+/* Dunk, the groove game (dunk.ts), on top of games.css. Everything of the band lies left of his pads
+   (--room). Three sit at the front of a wooden deck; the groove's picture stands on the hill behind. */
+.takeover .dunk { --room: calc(100% - var(--board-room)); --m0: var(--c1); --m1: var(--c2); --m2: var(--c3); }
+/* Two players: the foot is one child's colour, the hands the other's. */
+.takeover .dunk[data-players="2"] { --m2: var(--c2); }
+
+.takeover .dk-land { position: absolute; inset: 0; width: 100%; height: 100%; }
+.takeover .dk-land .far { fill: color-mix(in oklab, var(--c3) 20%, var(--seam)); }
+.takeover .dk-land .road { fill: color-mix(in oklab, var(--c3) 26%, var(--print)); }
+.takeover .dk-land .near { fill: color-mix(in oklab, var(--c2) 14%, var(--seam)); }
+.takeover .dk-land .deck { fill: color-mix(in oklab, var(--c1) 16%, var(--body)); }
+.takeover .dk-land .edge { fill: color-mix(in oklab, var(--c1) 40%, var(--seam)); }
+
+/* ── the band ─────────────────────────────────────────────────────── */
+.takeover .dk-band { position: absolute; left: 0.9vw; width: var(--room); bottom: 5.5%; height: 58%; }
+.takeover .dk-m { position: absolute; bottom: 0; height: 100%; aspect-ratio: 500 / 620; }
+.takeover .dk-m[data-m="0"] { left: 0; --cc: var(--m0); } .takeover .dk-m[data-m="1"] { left: 34%; --cc: var(--m1); } .takeover .dk-m[data-m="2"] { left: 65%; --cc: var(--m2); }
+.takeover .dk-m > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.takeover .dk-m .bd, .takeover .dk-m .tuft { fill: var(--cc); }
+.takeover .dk-m .lim { fill: color-mix(in oklab, var(--cc) 74%, var(--ink)); }
+.takeover .dk-m .leg { fill: none; stroke: color-mix(in oklab, var(--cc) 74%, var(--ink)); stroke-width: 40; stroke-linecap: round; }
+.takeover .dk-m .sole, .takeover .dk-m .pu, .takeover .dk-m .mo { fill: var(--ink); }
+.takeover .dk-m .mo { stroke: var(--ink); stroke-width: 9; stroke-linejoin: round; }
+.takeover .dk-m .ey, .takeover .dk-m .ball { fill: var(--paper); }
+.takeover .dk-m .tick { stroke: var(--cc); stroke-width: 10; stroke-linecap: round; }
+.takeover .dk-m .wood { stroke: var(--paper); stroke-width: 13; stroke-linecap: round; fill: none; }
+.takeover .dk-m .stand { stroke: var(--print); stroke-width: 11; stroke-linecap: round; fill: none; }
+.takeover .dk-m .shell { fill: color-mix(in oklab, var(--cc) 62%, var(--ink)); }
+.takeover .dk-m .rim { fill: color-mix(in oklab, var(--cc) 78%, var(--ink)); }
+.takeover .dk-m .skin { fill: color-mix(in oklab, var(--cc) 14%, var(--paper)); }
+.takeover .dk-m .heart { fill: var(--cc); }
+.takeover .dk-m .brass { fill: color-mix(in oklab, var(--cc) 46%, var(--paper)); } .takeover .dk-m .brass.low { fill: color-mix(in oklab, var(--cc) 70%, var(--ink)); }
+.takeover .dk-m .drum { transform-box: fill-box; transform-origin: 50% 80%; }
+.takeover .dk-m .top { transition: transform 110ms var(--ease); }
+.takeover .dk-m .drum[data-open] .top { transform: translateY(-26px) rotate(-4deg); transform-box: fill-box; transform-origin: 50% 50%; }
+/* The floor drum stands there only when it is somebody's (the giant's other foot). */
+.takeover .dk-m [data-drum="floor"], .takeover .dk-m [data-of="floor"], .takeover .dk-m[data-floor] [data-drum="snare"], .takeover .dk-m[data-floor] [data-of="snare"] { display: none; }
+.takeover .dk-m[data-floor] [data-drum="floor"], .takeover .dk-m[data-floor] [data-of="floor"] { display: inline; }
+
+/* Playing. Up before the beat, down on it. */
+.takeover .dk-m .who { transform-box: view-box; transform-origin: 0 0; transition: transform 620ms var(--ease); }
+.takeover .dk-m .bob { transform-box: fill-box; transform-origin: 50% 100%; transition: transform 200ms var(--ease); }
+.takeover .dunk[data-b] .dk-m .bob { transform: scale(1.02, 0.97); }
+.takeover .dk-m .shoe { transform-box: fill-box; transform-origin: 78% 100%; transition: transform 90ms ease-in; }
+.takeover .dk-m .leg { transition: transform 90ms ease-in; }
+.takeover .dk-m[data-m="0"][data-up] .shoe { transform: translateY(-46px) rotate(20deg); }
+.takeover .dk-m[data-m="0"][data-up] .leg { transform: translate(8px, -34px); }
+.takeover .dk-m[data-m="0"][data-hit] .bob { transform: translateY(10px) scale(1.05, 0.93); transition-duration: 60ms; }
+.takeover .dk-m .palmL, .takeover .dk-m .palmR { transition: transform 150ms var(--ease); }
+.takeover .dk-m .palmL { transform: translate(96px, 330px) rotate(-18deg); } .takeover .dk-m .palmR { transform: translate(404px, 330px) rotate(18deg); }
+.takeover .dk-m[data-m="1"][data-up] .palmL { transform: translate(92px, 210px) rotate(-26deg); transition: transform 90ms ease-in; } .takeover .dk-m[data-m="1"][data-up] .palmR { transform: translate(408px, 210px) rotate(26deg); transition: transform 90ms ease-in; }
+.takeover .dk-m[data-m="1"][data-hit] .palmL { transform: translate(196px, 412px) rotate(38deg); transition-duration: 50ms; } .takeover .dk-m[data-m="1"][data-hit] .palmR { transform: translate(304px, 412px) rotate(-38deg); transition-duration: 50ms; }
+.takeover .dk-m .stick { transform-box: view-box; transform-origin: 240px 262px; transition: transform 90ms ease-in; }
+.takeover .dk-m[data-m="2"][data-up] .stick { transform: rotate(-34deg); }
+.takeover .dk-m[data-m="2"][data-hit] .stick { transform: rotate(9deg); transition-duration: 40ms; }
+.takeover .dk-m .tick, .takeover .dk-m .ball { transform-box: view-box; transform-origin: 160px 100px; transition: transform 260ms ease-in-out; transform: rotate(-15deg); }
+.takeover .dunk[data-b] .dk-m .tick, .takeover .dunk[data-b] .dk-m .ball { transform: rotate(15deg); }
+
+/* ── a place that is his: its player sits on the floor beside it, and the light is on the drum ── */
+.takeover .dk-m .spot, .takeover .dk-m .pool, .takeover .dk-m .ring, .takeover .dk-m .soles { opacity: 0; transition: opacity 400ms; }
+.takeover .dk-m .spot { fill: color-mix(in oklab, var(--cc) 30%, var(--paper)); } .takeover .dk-m .pool { fill: var(--paper); }
+.takeover .dk-m .ring { fill: none; stroke: var(--paper); stroke-width: 13; }
+.takeover .dk-m[data-sits] .spot { opacity: 0.17; } .takeover .dk-m[data-sits] .pool { opacity: 0.32; }
+.takeover .dk-m[data-sits] .ring, .takeover .dk-m[data-sits] .soles { opacity: 1; }
+.takeover .dk-m[data-sits] .leg, .takeover .dk-m[data-sits] .feet, .takeover .dk-m[data-sits] .shoe, .takeover .dk-m[data-sits] .stick { opacity: 0; }
+.takeover .dk-m[data-sits][data-m="0"] .who { transform: translate(-100px, 392px) scale(0.62); }
+.takeover .dk-m[data-sits][data-m="1"] .who { transform: translate(-96px, 342px) scale(0.6); }
+.takeover .dk-m[data-sits][data-m="2"] .who { transform: translate(-36px, 270px) scale(0.62); }
+.takeover .dk-m[data-sits][data-m="1"] .palmR { transform: translate(346px, 330px) rotate(18deg); }
+.takeover .dk-m[data-sits] .pupils { transform: translate(9px, 3px); }
+.takeover .dk-m .pupils { transition: transform 300ms var(--ease); }
+/* The helper taps along with a toe; with his own hit the one beside him goes up with it. */
+.takeover .dk-m[data-tap] .bob { transform: scale(1.03, 0.94); transition-duration: 60ms; }
+.takeover .dk-m[data-with] .bob { transform: translateY(-34px) scale(0.96, 1.07); transition-duration: 70ms; }
+.takeover .dk-m[data-with][data-m="1"] .palmL { transform: translate(206px, 300px) rotate(20deg); transition-duration: 60ms; } .takeover .dk-m[data-with][data-m="1"] .palmR { transform: translate(294px, 300px) rotate(-20deg); transition-duration: 60ms; }
+
+/* The next one waves: up on the toes, side to side, and the drum breathes. */
+.takeover .dk-m[data-waves] .bob, .takeover .dk-m[data-beckons] .bob { animation: dk-wave 420ms ease-in-out infinite alternate; }
+@keyframes dk-wave { from { transform: translateY(-14px) rotate(-7deg); } to { transform: translateY(-14px) rotate(7deg); } }
+.takeover .dk-m[data-waves] .ring { opacity: 1; animation: dk-breathe 640ms ease-in-out infinite alternate; }
+.takeover .dk-m[data-waves] .spot { opacity: 0.12; }
+@keyframes dk-breathe { from { opacity: 0.35; } to { opacity: 1; } }
+/* One with nothing to play in this groove dances. */
+.takeover .dk-m[data-free] .stick { opacity: 0; }
+.takeover .dunk[data-b] .dk-m[data-free] .bob { transform: rotate(-5deg); } .takeover .dunk:not([data-b]) .dk-m[data-free] .bob { transform: rotate(5deg); }
+
+.takeover .dk-ring { position: absolute; z-index: 2; width: 24vh; aspect-ratio: 1; border-radius: 50%; border: 1.3vh solid var(--cc); pointer-events: none; }
+
+/* ── two players: a floor each, in the colour of their pads, with their half of the pads drawn on it ── */
+.takeover .dk-rugs { opacity: 0; transition: opacity 400ms; }
+.takeover .dunk[data-players="2"] .dk-rugs { opacity: 1; }
+.takeover .dk-rugs i { position: absolute; bottom: 0; height: 20.4%; --cc: var(--c1); background: color-mix(in oklab, var(--cc) 62%, var(--body)); }
+.takeover .dk-rugs i[data-side="0"] { left: 0; width: calc(var(--room) * 0.335); }
+.takeover .dk-rugs i[data-side="1"] { left: calc(var(--room) * 0.335); width: calc(var(--room) * 0.665); --cc: var(--c2); box-shadow: -10px 0 0 var(--ink); }
+.takeover .dk-rugs svg { position: absolute; bottom: 7%; left: 50%; height: 25%; translate: -50% 0; }
+.takeover .dk-rugs rect { fill: color-mix(in oklab, var(--cc) 30%, var(--ink)); } .takeover .dk-rugs rect.on { fill: var(--paper); }
+.takeover .dunk[data-players="2"] .dk-band { bottom: 8.5%; }
+
+/* ── the groove's picture, moved by the drums: over the pads it was chosen on, clear of the band ── */
+.takeover .dk-prop { position: absolute; left: 78vw; bottom: 46.6%; width: 44vh; height: 44vh; margin-left: -22vh; color: var(--c4); --amp: 1; }
+.takeover .dk-prop > svg { width: 100%; height: 100%; overflow: visible; animation: dk-pop 420ms var(--ease); }
+@keyframes dk-pop { from { scale: 0.4; opacity: 0; } 70% { scale: 1.08; opacity: 1; } }
+.takeover .dk-prop .hole { fill: var(--ink); }
+.takeover .dk-prop .cut { stroke: color-mix(in oklab, var(--ink) 66%, var(--c4)); fill: none; stroke-linecap: round; }
+/* Only the parts that move: a drawing's own turned groups keep the origin they were drawn with. */
+.takeover .dk-prop g[class], .takeover .dk-prop .cloud, .takeover .dk-prop .snap, .takeover .dk-prop .pud, .takeover .dk-prop .star { transform-box: view-box; transform-origin: 32px 60px; transition: transform 120ms var(--ease), opacity 200ms; }
+.takeover .dk-prop .wheel, .takeover .dk-prop .star { transform-box: fill-box; transform-origin: center; }
+
+/* Kjempen går: over the hills, one foot and then the other. */
+.takeover .dunk[data-groove="kjempen"] .dk-prop { transform: translateX(calc(var(--go) * -2.5vw)); transition: transform 380ms var(--ease); }
+.takeover .dk-prop[data-wrap] { transition: none !important; }
+.takeover .dunk[data-groove="kjempen"] .dk-prop .footL { transform: translateY(-5px); } .takeover .dunk[data-groove="kjempen"] .dk-prop .trunk { transform: rotate(2.5deg); }
+.takeover .dunk[data-groove="kjempen"] .dk-prop[data-odd] .footL { transform: none; } .takeover .dunk[data-groove="kjempen"] .dk-prop[data-odd] .footR { transform: translateY(-5px); } .takeover .dunk[data-groove="kjempen"] .dk-prop[data-odd] .trunk { transform: rotate(-2.5deg); }
+/* Dunk og klapp */
+.takeover .dunk[data-groove="klapp"] .dk-prop .handL, .takeover .dunk[data-groove="klapp"] .dk-prop .handR { transform-box: fill-box; transform-origin: center; }
+.takeover .dunk[data-groove="klapp"] .dk-prop .handL { transform: translateX(-8px) rotate(-14deg); } .takeover .dunk[data-groove="klapp"] .dk-prop .handR { transform: translateX(8px) rotate(14deg); }
+.takeover .dunk[data-groove="klapp"] .dk-prop .snap { opacity: 0; transition-duration: 40ms; }
+.takeover .dunk[data-groove="klapp"] .dk-prop[data-kick] > svg { transform: translateY(calc(var(--amp) * 2.4vh)); }
+.takeover .dk-prop > svg { transition: transform 120ms var(--ease); }
+.takeover .dunk[data-groove="klapp"] .dk-prop[data-clap] .handL, .takeover .dunk[data-groove="klapp"] .dk-prop[data-clap] .handR { transform: none; transition-duration: 50ms; }
+.takeover .dunk[data-groove="klapp"] .dk-prop[data-clap] .snap { opacity: 1; }
+/* Stampe, stampe, klapp: one boot, the other boot, and both jump at the clap. */
+.takeover .dunk[data-groove="stampe"] .dk-prop .footL { transform: translateY(-13px) rotate(-6deg); } .takeover .dunk[data-groove="stampe"] .dk-prop .footR { transform: translateY(13px); }
+.takeover .dunk[data-groove="stampe"] .dk-prop[data-odd] .footL { transform: none; } .takeover .dunk[data-groove="stampe"] .dk-prop[data-odd] .footR { transform: rotate(6deg); }
+.takeover .dunk[data-groove="stampe"] .dk-prop[data-clap] > svg { transform: translateY(-4vh) rotate(-5deg); }
+/* Regnet drypper: a drop for every tick (dunk.ts), and the cloud shakes on the kick. */
+.takeover .dunk[data-groove="regn"] .dk-prop { bottom: 53%; }
+.takeover .dunk[data-groove="regn"] .dk-prop .drop { opacity: 0; }
+.takeover .dunk[data-groove="regn"] .dk-prop .cloud { transform-origin: 32px 20px; }
+.takeover .dunk[data-groove="regn"] .dk-prop[data-kick] .cloud { transform: scale(calc(1 + var(--amp) * 0.12), calc(1 - var(--amp) * 0.1)); }
+/* Rockefoten */
+.takeover .dunk[data-groove="rock"] .dk-prop .axe { transform-origin: 32px 40px; transform: rotate(-9deg); transition-duration: 220ms; }
+.takeover .dunk[data-groove="rock"] .dk-prop[data-odd] .axe { transform: rotate(9deg); }
+.takeover .dunk[data-groove="rock"] .dk-prop[data-clap] > svg { transform: scale(1.09); }
+/* Diskokula */
+.takeover .dunk[data-groove="disko"] .dk-prop { bottom: auto; top: 0; }
+.takeover .dunk[data-groove="disko"] .dk-prop .ball { transform-origin: 32px 37px; }
+.takeover .dunk[data-groove="disko"] .dk-prop[data-odd] .ball { transform: rotate(14deg); }
+.takeover .dunk[data-groove="disko"] .dk-prop .star { color: var(--paper); transform: scale(0.55); }
+.takeover .dunk[data-groove="disko"] .dk-prop[data-tick] .star { transform: scale(1.35) rotate(45deg); }
+/* Hopp i sølepytten: the frog is in the air on the kick, and lands in it (dunk.ts throws the drops). */
+.takeover .dunk[data-groove="hopp"] .dk-prop .pud { color: var(--c3); transform-box: fill-box; transform-origin: center; }
+.takeover .dunk[data-groove="hopp"] .dk-prop[data-kick] .frog { transform: translateY(calc(var(--amp) * -11px)) scale(0.94, 1.07); }
+.takeover .dunk[data-groove="hopp"] .dk-prop[data-clap] .pud { transform: scale(1.14, 0.9); }
+/* Toget: every tick drives it on. */
+.takeover .dunk[data-groove="toget"] .dk-prop { left: 0; margin: 0; bottom: 45.6%; width: 38vh; height: 38vh; transform: translateX(calc(var(--go) * 1.6vw - 20vw)); transition: transform 240ms linear; }
+.takeover .dunk[data-groove="toget"] .dk-prop[data-tick] .loco { transform: translateY(-1.4px); }
+.takeover .dunk[data-groove="toget"] .dk-prop[data-kick] .loco { transform: translateY(1px) scale(1.02, 0.97); }
+
+.takeover .dk-drop { position: absolute; width: 3vh; height: 3.8vh; border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%; background: var(--c3); }
+.takeover .dunk[data-groove="regn"] .dk-drop { background: var(--paper); }
+.takeover .dk-puff { position: absolute; width: 7vh; height: 7vh; border-radius: 50%; background: color-mix(in oklab, var(--paper) 82%, var(--air)); }
+
+/* ── his pads ─────────────────────────────────────────────────────── */
+/* His to play now: lit and still. He keeps time by ear; only an invitation breathes. */
+.takeover .board .p[data-here] { background: var(--kc); color: var(--ink); z-index: 1; box-shadow: 0 0 0 calc(var(--board) * 0.014) var(--paper); }
+.takeover .board .p[data-here] .hole, .takeover .board .p[data-on] .hole, .takeover .board .p[data-call] .hole { fill: color-mix(in oklab, var(--kc) 55%, var(--paper)); }
+.takeover .board .p .cut { stroke: color-mix(in oklab, var(--kc) 30%, var(--well)); fill: none; stroke-linecap: round; }
+.takeover .board .p[data-on] .cut { stroke: var(--kc); }
+/* Two children: a gap down the middle of the two lower rows. */
+.takeover .board[data-split] .p[data-i="1"], .takeover .board[data-split] .p[data-i="5"], .takeover .board[data-split] .p[data-i="0"], .takeover .board[data-split] .p[data-i="4"] { translate: -4% 0; }
+.takeover .board[data-split] .p[data-i="2"], .takeover .board[data-split] .p[data-i="6"], .takeover .board[data-split] .p[data-i="3"], .takeover .board[data-split] .p[data-i="7"] { translate: 4% 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .takeover .dk-m .who, .takeover .dk-m .bob, .takeover .dk-m .shoe, .takeover .dk-m .palmL, .takeover .dk-m .palmR, .takeover .dk-m .stick, .takeover .dk-prop, .takeover .dk-prop * { transition: none; animation: none !important; }
+}

@@ -615,6 +615,15 @@ test("the learning games and Bokstavbandet's call are switches of their own, in 
   assert.deepEqual(r.json.studioGames, ["kjempe", "telle", "bokstav", "bokstavrop", "premiere"]);
 });
 
+test("Dunk is the parent's to switch on, and listens to nobody", async (t) => {
+  const { call } = await serve(t);
+  assert.deepEqual((await call("/api/settings")).json.studioGames, [], "off by default");
+  const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["premiere", "dunk", "kjempe"] } });
+  assert.deepEqual(r.json.studioGames, ["kjempe", "dunk", "premiere"]);
+  const { STUDIO_MIC_GAMES } = await import("./settings.ts");
+  assert.ok(!STUDIO_MIC_GAMES.includes("dunk"));
+});
+
 test("the learning games' words: Piper's audio for the listed words only, made once, and only with a game on", async (t) => {
   const asked: string[] = [];
   const speech = {

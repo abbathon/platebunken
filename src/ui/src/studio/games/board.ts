@@ -23,6 +23,8 @@ export interface BoardPlan {
   columns?: boolean;
   /** Where the light starts when he comes with the keys (5: in the middle). */
   first?: number;
+  /** Two children on the two lower rows: a gap between the left half and the right (Dunk). */
+  split?: boolean;
 }
 
 export interface Board {
@@ -37,16 +39,22 @@ export interface Board {
   pick(i: number): void;
   /** One glyph a column (Bokstavbandet's letters). */
   labels(glyphs: readonly string[]): void;
+  /** The pads that are his to play now, lit and still, and those that are on (Dunk's drums, its groove). */
+  mark(here: readonly number[], on: readonly number[]): void;
+  /** Other pictures and colours on the same pads (Dunk: another groove, one player or two). */
+  faces(plan: BoardPlan): void;
 }
 
 const html = (s: string): HTMLElement => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
 
+const picture = (f: PadFace) => (f.face ? (f.face.startsWith("<svg") ? f.face : `<svg viewBox="0 0 64 64" aria-hidden="true">${f.face}</svg>`) : `<i class="dot"></i>`);
+
 export function padBoard(plan: BoardPlan, hit: (i: number, v: number) => void): Board {
-  const el = html(`<div class="board" role="group" aria-label="Padene"${plan.columns ? " data-columns" : ""}></div>`);
+  const el = html(`<div class="board" role="group" aria-label="Padene"${plan.columns ? " data-columns" : ""}${plan.split ? " data-split" : ""}></div>`);
   const pads: HTMLElement[] = new Array(16);
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
     const i = padAt(r, c), f = plan.pad(i);
-    const pic = f.face ? (f.face.startsWith("<svg") ? f.face : `<svg viewBox="0 0 64 64" aria-hidden="true">${f.face}</svg>`) : `<i class="dot"></i>`;
+    const pic = picture(f);
     const p = html(`<button type="button" class="p" data-i="${i}" data-c="${f.tone}" aria-label="Pad ${i + 1}">${plan.columns && !f.face ? `<span class="g"></span>` : pic}</button>`);
     // A key has no strength of its own: a firm hit.
     onTap(p, () => hit(i, 0.92));
@@ -61,6 +69,11 @@ export function padBoard(plan: BoardPlan, hit: (i: number, v: number) => void): 
     call(k, on) { for (const p of group(k)) p.toggleAttribute("data-call", on); },
     choose(k) { pads.forEach((p, i) => p.toggleAttribute("data-on", i % 4 === k)); },
     pick(i) { pads.forEach((p, k) => p.toggleAttribute("data-on", k === i)); },
+    mark(here, on) { pads.forEach((p, i) => { p.toggleAttribute("data-here", here.includes(i)); p.toggleAttribute("data-on", on.includes(i)); }); },
+    faces(next) {
+      el.toggleAttribute("data-split", Boolean(next.split));
+      pads.forEach((p, i) => { const f = next.pad(i); p.dataset.c = String(f.tone); p.innerHTML = picture(f); });
+    },
     labels(glyphs) { pads.forEach((p, i) => { const g = p.querySelector(".g"); if (g) g.textContent = glyphs[i % 4] ?? ""; }); },
   };
 }
