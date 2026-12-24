@@ -75,7 +75,7 @@ function seed(): number { return (Date.now() ^ Math.floor(Math.random() * 1e9)) 
 function start(game: Game, level: number): void {
   try { localStorage.setItem(LEVEL_KEY + game.id, String(level)); } catch { /* remembered for this visit */ }
   // Ten questions, none the same as the one before it, from one seed (engine.ts).
-  const qs = roundQuestions(game, level, seed());
+  const first = seed(), qs = roundQuestions(game, level, game.seed?.(level, first) ?? first); // Lesedetektiven: texts she did not just read
   screen = { at: "play", game, level, qs, i: 0, right: 0, started: Date.now(), picked: [], answered: null };
   draw();
 }
@@ -130,17 +130,17 @@ function draw(): void {
     const sc = screen;
     const q = sc.qs[sc.i];
     const a = screen.answered;
-    const shown = (q.kind === "type" ? q.answer : q.kind === "choose" ? q.choices[q.answer] : q.answer.join(" ").replace(/\u200b/g, ""));
+    const shown = (q.kind === "type" ? q.answer : q.kind === "choose" ? q.choices[q.answer] : q.answer.join(q.items.some((x) => x.includes(" ")) ? " → " : " ").replace(/\u200b/g, ""));
     html = `<header class="sp-head sp-head--play"><p class="sp-kicker">${esc(sc.game.name)} · ${sc.level}. trinn</p>
         <div class="sp-progress" aria-label="Spørsmål ${sc.i + 1} av ${sc.qs.length}">${sc.qs.map((_, k) => `<i class="${k < sc.i ? "done" : k === sc.i ? "now" : ""}"></i>`).join("")}</div></header>
       <div class="sp-q${a ? (a.ok ? " is-right" : " is-wrong") : ""}">
         ${q.visual ? `<div class="sp-visual">${q.visual}</div>` : ""}
         <p class="sp-prompt">${esc(q.prompt)}</p>
         ${q.kind === "type" ? `<form class="sp-type" data-sp-form><input class="sp-input" id="sp-input" autocomplete="off" spellcheck="false" inputmode="${/^-?[\d.,]+$/.test(q.answer) ? "decimal" : "text"}"${a ? " disabled" : ""} aria-label="Svar">${q.unit ? `<span class="sp-unit">${esc(q.unit)}</span>` : ""}<button class="sp-go" type="submit"${a ? " disabled" : ""}>Svar</button></form>` : ""}
-        ${q.kind === "choose" ? `<div class="sp-choices">${q.choices.map((c, k) => `<button class="sp-choice${a && k === q.answer ? " is-answer" : ""}" type="button" data-sp-nav data-sp-choice="${k}"${k === 0 ? " data-sp-first" : ""}${a ? " disabled" : ""}><kbd>${k + 1}</kbd>${esc(c)}</button>`).join("")}</div>` : ""}
+        ${q.kind === "choose" ? `<div class="sp-choices">${q.choices.map((c, k) => `<button class="sp-choice${a && k === q.answer ? " is-answer" : ""}" type="button" data-sp-nav data-sp-choice="${k}"${k === 0 ? " data-sp-first" : ""}${a ? " disabled" : ""}><kbd>${k + 1}</kbd>${q.pics ? `<span class="sp-pic" role="img" aria-label="${esc(c)}">${q.pics[c]}</span>` : esc(c)}</button>`).join("")}</div>` : ""}
         ${q.kind === "order" ? `<div class="sp-order"><div class="sp-picked" aria-live="polite">${sc.picked.map((p) => `<span>${esc(p.replace(/\u200b/g, ""))}</span>`).join("") || `<span class="sp-picked__empty">Trykk i riktig rekkefølge</span>`}</div>
           <div class="sp-items">${q.items.map((it, k) => `<button class="sp-item" type="button" data-sp-nav data-sp-item="${k}"${k === 0 ? " data-sp-first" : ""}${sc.picked.includes(it) || a ? " disabled" : ""}><kbd>${k + 1}</kbd>${esc(it.replace(/\u200b/g, ""))}</button>`).join("")}</div></div>` : ""}
-        <div class="sp-fb">${q.hint && !a ? `<p class="sp-hint">${esc(q.hint)}</p>` : ""}${a ? (a.ok ? `<p class="sp-said sp-said--right">Riktig!</p>` : `<div class="sp-said sp-said--wrong"><p>Riktig svar er <b>${esc(shown)}</b>${q.kind === "type" && q.unit ? ` ${esc(q.unit)}` : ""}.</p>
+        <div class="sp-fb">${q.hint && !a ? `<p class="sp-hint">${esc(q.hint)}</p>` : ""}${a ? (a.ok ? `<p class="sp-said sp-said--right">Riktig!</p>` : `<div class="sp-said sp-said--wrong"><p>Riktig svar er <b>${esc(shown)}</b>${q.kind === "type" && q.unit ? ` ${esc(q.unit)}` : ""}.</p>${q.why ? `<p class="sp-why">${esc(q.why)}</p>` : ""}
           <button class="sp-go" type="button" data-sp-nav data-sp-next data-sp-first>Neste <kbd>Enter</kbd></button></div>`) : ""}</div>
       </div>`;
   } else {
