@@ -33,6 +33,9 @@ RUN npm ci
 
 COPY tsconfig.json ./
 COPY src ./src
+# A test measures the studio's sound sets with the script that made them, and the type check below
+# reads the tests too. Only this stage has it.
+COPY scripts/studio-banks.ts ./scripts/studio-banks.ts
 
 # Fail the build on a type error rather than shipping it. This is the only place the check
 # is enforced automatically, and the page is the half that cannot be fixed by restarting.
