@@ -252,6 +252,8 @@ function handle(ev: StudioEvent): void {
     for (const fn of eventListeners) fn(ev);
     return;
   }
+  // Let go of a pad: for a game that holds something, and for the page. Not a hit, and not playing.
+  if (ev.kind === "release") { game?.run?.input(ev); for (const fn of eventListeners) fn(ev); return; }
   // The last knob is the creature in the microphone while it is on (openMic.ts); else a game's own.
   if (ev.kind === "knob" && ev.index === 7 && live?.on) { micKnob(ev); return; }
   // Paused with Space, a hit plays on: he wants to play.

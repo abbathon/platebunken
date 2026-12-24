@@ -1903,6 +1903,7 @@ onStudioEvent((ev) => {
     } else if (here === "studio" && m) studioKey(ev.index, m);
     return;
   }
+  if (ev.kind === "release") return;   // nothing on the page is held by a pad yet
   if (ev.kind === "knob" && ev.bank === 1 && ev.index === 0) {
     // KNOB BANK 2's first knob is the mix, the same as the steps on screen.
     const step = "value" in ev ? mixFromKnob(ev.value) : Math.max(-2, Math.min(2, (state.settings.studioMix ?? 0) + Math.sign(ev.delta)));
@@ -2247,6 +2248,13 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) stopM
 
 // A finger or the pointer takes over: one light at a time.
 addEventListener("pointerdown", () => light.off(), { capture: true });
+/** Enter held on a lit pad is that pad held: letting go of the key lets go of it. */
+addEventListener("keyup", (e) => {
+  if (e.key !== "Enter" || state.view.name !== "studio") return;
+  const pad = light.element()?.closest<HTMLElement>(".board .p, .studio .pad");
+  const i = pad ? Number(pad.dataset.i ?? Number(/\d+/.exec(pad.getAttribute("aria-label") ?? "")?.[0]) - 1) : NaN;
+  if (Number.isInteger(i)) studioInput({ kind: "release", bank: studioState.bank, index: i });
+});
 
 /**
  * Volume, from anywhere.

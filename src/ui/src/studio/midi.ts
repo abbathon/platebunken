@@ -42,8 +42,10 @@ export type StudioEvent =
   /** `value` 0..1 from an absolute knob, or `delta` in detents from an endless (relative) one. */
   | { kind: "knob"; index: number; value: number; bank?: 1 | 2 }
   | { kind: "knob"; index: number; delta: number; bank?: 1 | 2 }
-  /** A firm press held on a pad (the JP-1's polyphonic aftertouch), 0..1. */
-  | { kind: "pressure"; value: number }
+  /** He let go of a pad. Kits are one-shots and do not care; what is held does (holds.ts). */
+  | { kind: "release"; bank: Bank; index: number }
+  /** A firm press held on a pad (the JP-1's polyphonic aftertouch), 0..1, and which pad it is. */
+  | { kind: "pressure"; value: number; bank: Bank; index: number }
   /** One of the pad controller's six keys, pressed. They send no release (research/12 §4). */
   | { kind: "button"; index: number; long: boolean };
 
@@ -226,6 +228,8 @@ export class MidiRouter {
   #lastHit = new Map<string, { at: number; device: number }>();
   /** device index → held notes */
   #held = new Map<number, Set<number>>();
+  /** The pads that are down, by the cable that counted the hit. */
+  #pads = new Map<number, Map<string, { bank: Bank; index: number }>>();
 
   constructor(map: PadMap = PAD_MAP) {
     this.#map = map;
@@ -235,7 +239,7 @@ export class MidiRouter {
   devices(list: MidiDevice[]): StudioEvent[] {
     const present = new Set(list.map((d) => d.index));
     const out: StudioEvent[] = [];
-    for (const index of [...this.#held.keys()]) {
+    for (const index of new Set([...this.#held.keys(), ...this.#pads.keys()])) {
       if (!present.has(index)) out.push(...this.#release(index));
     }
     this.#roles = new Map(list.map((d) => [d.index, roleOf(d.name, this.#map)]));
@@ -245,7 +249,7 @@ export class MidiRouter {
 
   /** Releases for every held key on every device. For a lost connection. */
   releaseAll(): StudioEvent[] {
-    return [...this.#held.keys()].flatMap((i) => this.#release(i));
+    return [...new Set([...this.#held.keys(), ...this.#pads.keys()])].flatMap((i) => this.#release(i));
   }
 
   message(m: RawMidi, now: number = performance.now()): StudioEvent[] {
@@ -259,11 +263,15 @@ export class MidiRouter {
         const pad = padOf(channel, m.data1, this.#map);
         if (!pad) return [];
         if (this.#echo(m.device, `p:${pad.bank}:${pad.index}`, now)) return [];
+        let down = this.#pads.get(m.device);
+        if (!down) this.#pads.set(m.device, (down = new Map()));
+        down.set(`${pad.bank}:${pad.index}`, pad);
         return [{ kind: "pad", ...pad, velocity: Math.min(1, m.data2 / (this.#map.velocityFull || 127)) }];
       }
       if (type === 0xa0) {
         if (this.#echo(m.device, `a:${m.data1}:${m.data2}`, now)) return [];
-        return [{ kind: "pressure", value: m.data2 / 127 }];
+        const pad = padOf(channel, m.data1, this.#map);
+        return pad ? [{ kind: "pressure", value: m.data2 / 127, ...pad }] : [];
       }
       if (type === 0xb0) {
         const e = knobEvent(m.data1, m.data2, this.#map) ?? buttonEvent(m.data1, m.data2, this.#map);
@@ -271,7 +279,16 @@ export class MidiRouter {
         if (!e || this.#echo(m.device, `c:${channel}:${m.data1}:${m.data2}`, now)) return [];
         return [e];
       }
-      return [];   // pads are one-shots: letting go means nothing
+      if (off) {
+        // Every message comes on two cables, and the hit was counted on one of them: the pad is let
+        // go once, whichever says so first.
+        const pad = padOf(channel, m.data1, this.#map), key = pad && `${pad.bank}:${pad.index}`;
+        if (!pad || !key) return [];
+        let was = false;
+        for (const down of this.#pads.values()) was = down.delete(key) || was;
+        return was ? [{ kind: "release", ...pad }] : [];
+      }
+      return [];
     }
 
     if (on) {
@@ -300,6 +317,11 @@ export class MidiRouter {
   #release(index: number): StudioEvent[] {
     const held = this.#held.get(index);
     this.#held.delete(index);
-    return [...(held ?? [])].map((note) => ({ kind: "key", note, velocity: 0, on: false }) as const);
+    const down = this.#pads.get(index);
+    this.#pads.delete(index);
+    return [
+      ...[...(held ?? [])].map((note) => ({ kind: "key", note, velocity: 0, on: false }) as const),
+      ...[...(down?.values() ?? [])].map((pad) => ({ kind: "release", ...pad }) as const),
+    ];
   }
 }

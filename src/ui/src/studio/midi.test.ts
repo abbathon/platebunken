@@ -100,10 +100,11 @@ function router() {
   return r;
 }
 
-test("a pad hit is a pad event with velocity 0..1; letting go of a pad is nothing", () => {
+test("a pad hit is a pad event with velocity 0..1; letting go of it says which, once", () => {
   const r = router();
   assert.deepEqual(r.message({ device: 0, status: 0x90, data1: 36, data2: 127 }), [{ kind: "pad", bank: 0, index: 0, velocity: 1 }]);
-  assert.deepEqual(r.message({ device: 0, status: 0x80, data1: 36, data2: 0 }), []);
+  assert.deepEqual(r.message({ device: 0, status: 0x80, data1: 36, data2: 0 }), [{ kind: "release", bank: 0, index: 0 }]);
+  assert.deepEqual(r.message({ device: 0, status: 0x80, data1: 36, data2: 0 }), [], "the other cable says it again: once is enough");
 });
 
 test("a note outside the pad map, from the pads, is ignored rather than played as a key", () => {
@@ -144,7 +145,7 @@ test("a keyboard that disappears lets go of every key it was holding", () => {
   const out = r.devices([{ index: 0, id: "JP1", name: "JAMJUM JP-1" }]);
   assert.deepEqual(out.map((e) => e.kind === "key" && e.note).sort(), [60, 64]);
   assert.ok(out.every((e) => e.kind === "key" && !e.on));
-  assert.deepEqual(r.releaseAll(), [], "and they are not released twice");
+  assert.deepEqual(r.releaseAll(), [{ kind: "release", bank: 0, index: 0 }], "the keys are not released twice; the pad was still down");
 });
 
 test("losing the connection releases everything held, on every device", () => {
@@ -272,11 +273,18 @@ test("a hit at the JP-1's measured firm strength is full; a soft one about half"
 
 test("a firm press held on a pad is pressure, once, from the pads only", () => {
   const r = router();
-  assert.deepEqual(r.message({ device: 0, status: 0xa9, data1: 36, data2: 127 }, 0), [{ kind: "pressure", value: 1 }]);
+  assert.deepEqual(r.message({ device: 0, status: 0xa9, data1: 36, data2: 127 }, 0), [{ kind: "pressure", value: 1, bank: 0, index: 0 }]);
   // Its echo on the sibling cable is nothing.
   r.devices([{ index: 0, id: "1-0-0", name: "JP-1 Pad MIDI 1", card: "1", port: "" }, { index: 2, id: "1-0-1", name: "JP-1 Pad MIDI 2", card: "1", port: "" }, { index: 1, id: "2-0-0", name: "PSS-A50", card: "2", port: "" }]);
-  assert.deepEqual(r.message({ device: 0, status: 0xa9, data1: 36, data2: 90 }, 100), [{ kind: "pressure", value: 90 / 127 }]);
+  assert.deepEqual(r.message({ device: 0, status: 0xa9, data1: 36, data2: 90 }, 100), [{ kind: "pressure", value: 90 / 127, bank: 0, index: 0 }]);
   assert.deepEqual(r.message({ device: 2, status: 0xa9, data1: 36, data2: 90 }, 109), []);
   // A keyboard's aftertouch is nothing.
   assert.deepEqual(r.message({ device: 1, status: 0xa0, data1: 60, data2: 90 }, 200), []);
+});
+
+test("a pad that is down when the cable goes is let go", () => {
+  const r = router();
+  r.message({ device: 0, status: 0x90, data1: 40, data2: 90 });
+  assert.deepEqual(r.releaseAll(), [{ kind: "release", bank: 0, index: 4 }]);
+  assert.deepEqual(r.releaseAll(), []);
 });
