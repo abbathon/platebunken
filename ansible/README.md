@@ -110,6 +110,11 @@ Off by default. `kiosk_karaoke: true` in the host's `host_vars` lets the page op
 and makes the visualiser feed keep the last 92 seconds of the record in memory, for recordings.
 Apply with the `kiosk` tag. Turn Synge itself on in /admin.
 
+The USB microphone's own buttons are left out of X on every kiosk (`xorg-10-kiosk.conf.j2`,
+"platebunken microphone buttons"): they get stuck and send key presses with nobody there, so the
+screen never went dark. X reads that file when it starts, so it takes a kiosk restart. To check
+it, `grep "MIC VOX" /var/log/Xorg.0.log` shows no "Adding extended input device" after the restart.
+
 ## The studio's MIDI feed (`kiosk_studio`)
 
 Off by default. `kiosk_studio: true` installs `platebunken-studio.py` and its system service: it

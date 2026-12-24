@@ -7,6 +7,17 @@ Section "ServerFlags"
     # Ctrl+Alt+Backspace kills the X server outright.
     Option "DontZap" "true"
 EndSection
+
+# The USB microphone's own buttons ("... MIC VOX  Consumer Control") get stuck and send about 20
+# key presses a second with nobody there (both kiosks, 2026-12-24): X is then never idle, so the
+# screen never goes dark. X leaves that one device alone; the microphone itself is ALSA's and is
+# not touched. Matched by USB id and by name, so no other keyboard or media key can be caught.
+Section "InputClass"
+    Identifier "platebunken microphone buttons"
+    MatchUSBID "0bda:4a21"
+    MatchProduct "Consumer Control"
+    Option "Ignore" "on"
+EndSection
 {% if kiosk_touchpad_tap | bool %}
 
 # Tap to click on the touchpad (owner, 2026-12-05): a light tap is a click, as a child expects
