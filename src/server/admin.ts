@@ -918,6 +918,9 @@ const ADMIN_HTML = `<!doctype html>
           <p class="hint">Av som standard. Et spill vises bare når utstyret det trenger er koblet til. Ingen poeng eller stjerner: når han får det til, blir musikken større.</p>
           <p class="hint" id="kset-games-off" hidden>Studioet er av, så han ser ingen av dem ennå. Kryss av nå; de kommer når du slår på studioet over.</p>
           <div id="kset-games-list"></div>
+          <div class="field-label" style="margin-top: 12px">Nye lyder i kassen</div>
+          <p class="hint">Av som standard: hør på dem først. Hvert sett er 16 opptak på padbank 2, sist i kassen med omslagene, og de andre lydene hans flytter seg ikke.</p>
+          <div id="kset-sets-list"></div>
           <label for="kset-light" style="margin-top: 8px">Lys i rommet (Home Assistant, valgfritt)</label>
           <input id="kset-light" type="text" placeholder="light.…" autocomplete="off" spellcheck="false">
           <p class="hint" id="kset-light-hint"></p>
@@ -2829,6 +2832,7 @@ const ADMIN_HTML = `<!doctype html>
       list.appendChild(lab);
       list.appendChild(el("p", "hint", g[2]));
     });
+    paintSets(s);
     var ha = s.studioHa || {};
     var light = $("kset-light");
     if (document.activeElement !== light) light.value = s.studioLight || "";
@@ -2842,6 +2846,28 @@ const ADMIN_HTML = `<!doctype html>
     var cb = ev.target; if (!cb.getAttribute) return;
     var picked = Array.prototype.map.call($("kset-games-list").querySelectorAll("input:checked"), function (x) { return x.getAttribute("data-game"); });
     putKset({ studioGames: picked }, cb.checked ? "Spillet er på." : "Spillet er av.", true);
+  });
+  // The newest sound sets (studio/samples.ts, ASKED_FOR): recordings, so the parent hears them first.
+  var SETS = [
+    ["vehicles", "Kjøretøy", "Brannbil, politi, ambulanse, tog, bil, sykkelbjelle, traktor, ferje, helikopter, fly og rakett. Tre av lydene er sirener."],
+    ["house", "Huset", "Promp, rap, nys, snorking, do, tannbørste, støvsuger, ringeklokke, dør som knirker, telefon, latter og badeand."],
+    ["forest", "Skogen", "Ulv, ugle, gjøk, bjørn, ravn, trane, hakkespett, bie, rev, hjort, mus, gresshoppe, torden, regn, snø og kvister."]
+  ];
+  function paintSets(s) {
+    var list = $("kset-sets-list"), on = s.studioSets || [];
+    list.textContent = "";
+    SETS.forEach(function (g) {
+      var lab = el("label", "check"), cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = on.indexOf(g[0]) >= 0; cb.setAttribute("data-set", g[0]);
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(" " + g[1]));
+      list.appendChild(lab);
+      list.appendChild(el("p", "hint", g[2]));
+    });
+  }
+  $("kset-sets-list").addEventListener("change", function (ev) {
+    var cb = ev.target; if (!cb.getAttribute) return;
+    var picked = Array.prototype.map.call($("kset-sets-list").querySelectorAll("input:checked"), function (x) { return x.getAttribute("data-set"); });
+    putKset({ studioSets: picked }, cb.checked ? "Lydene er på." : "Lydene er av.", true);
   });
   $("kset-light").addEventListener("change", function () {
     var v = $("kset-light").value.trim();

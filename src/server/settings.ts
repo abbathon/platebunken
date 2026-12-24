@@ -70,6 +70,9 @@ export type StudioRecordMode = (typeof STUDIO_RECORD_MODES)[number];
  */
 export const STUDIO_GAMES = ["remiks", "papegoye", "kjempe", "konsert", "syng", "band", "telle", "bokstav", "bokstavrop", "premiere"] as const;
 export type StudioGame = (typeof STUDIO_GAMES)[number];
+/** The sound sets the parent listens to first (src/ui/src/studio/samples.ts, ASKED_FOR). */
+export const STUDIO_SETS = ["vehicles", "house", "forest"] as const;
+export type StudioSet = (typeof STUDIO_SETS)[number];
 
 /** The games that listen through the microphone. While one runs, the record waits (studio.ts). */
 export const STUDIO_MIC_GAMES: readonly StudioGame[] = ["papegoye", "konsert", "syng", "band"];
@@ -128,6 +131,8 @@ export interface StoredSettings {
   studioMix: number;
   /** The games the parent switched on. Empty: free play only. */
   studioGames: StudioGame[];
+  /** The newest sound sets the parent has listened to and switched on. Empty: his box is as it was. */
+  studioSets: StudioSet[];
   /** The room light some games may brighten and colour (HA), or null for none. */
   studioLight: string | null;
   /**
@@ -212,6 +217,7 @@ export const DEFAULTS: StoredSettings = {
   studioDuckPercent: 50,
   studioMix: 0,
   studioGames: [],
+  studioSets: [],
   studioLight: null,
   studioMic: "",
   studioKnobs: Array<StudioKnobMode>(STUDIO_KNOBS).fill("absolute"),
@@ -283,6 +289,7 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
     // Only known games, each once, in the canonical order: a stray value switches nothing on.
     studioGames: Array.isArray(s.studioGames)
       ? STUDIO_GAMES.filter((g) => (s.studioGames as unknown[]).includes(g)) : [],
+    studioSets: Array.isArray(s.studioSets) ? STUDIO_SETS.filter((x) => (s.studioSets as unknown[]).includes(x)) : [],
     studioLight: isLightEntity(s.studioLight) ? s.studioLight : null,
     // A name to look for, not markup: control characters go, and it is short.
     studioMic: typeof s.studioMic === "string" ? s.studioMic.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 100) : "",
@@ -318,7 +325,7 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
  * screen writes (the theme, the studio switch and its record mode, the sources) is not here.
  */
 export const PARENT_SETTINGS: readonly (keyof StoredSettings)[] = [
-  "videosEnabled", "videoHours", "gamesEnabled", "studioGames", "studioLight", "studioMic", "studioKnobs",
+  "videosEnabled", "videoHours", "gamesEnabled", "studioGames", "studioSets", "studioLight", "studioMic", "studioKnobs",
   "studioPadLights", "studioPadLightLevel", "ttsVoice", "ttsSpeaker",
 ];
 

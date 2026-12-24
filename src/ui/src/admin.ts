@@ -64,6 +64,7 @@ export interface Settings {
   studioMix?: number;
   /** The studio games the parent switched on (plan §9b), set from the phone's /admin. */
   studioGames?: string[];
+  studioSets?: string[];
   /** The studio's microphone, by part of its name; empty takes the plugged-in one. From /admin. */
   studioMic?: string;
   /** Each knob's encoding (studio/midi.ts `KnobMode`), knob 1 first. From /admin. */

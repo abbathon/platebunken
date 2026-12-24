@@ -578,6 +578,9 @@ test("the lights under his pads: off until the parent says so, and three steps",
   const { call } = await serve(t);
   const now = (await call("/api/settings")).json;
   assert.deepEqual([now.studioPadLights, now.studioPadLightLevel], [false, 2]);
+  assert.deepEqual(now.studioSets, [], "a sound set nobody has listened to is off");
+  assert.deepEqual((await call("/api/settings", { method: "PUT", body: { studioSets: ["forest", "x", "vehicles"] } })).json.studioSets, ["vehicles", "forest"]);
+  assert.deepEqual((await call("/api/settings", { method: "PUT", body: { studioSets: "forest" } })).json.studioSets, []);
   const put = async (body: object) => { const r = (await call("/api/settings", { method: "PUT", body })).json; return [r.studioPadLights, r.studioPadLightLevel]; };
   assert.deepEqual(await put({ studioPadLights: "yes", studioPadLightLevel: 9 }), [false, 2]);
   assert.deepEqual(await put({ studioPadLights: true, studioPadLightLevel: 1 }), [true, 1]);

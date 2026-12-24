@@ -13,7 +13,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { FOREST_FILES, HOUSE_FILES, KITS, VEHICLE_FILES } from "./samples.ts";
+import { ASKED_FOR, FOREST_FILES, HOUSE_FILES, KITS, VEHICLE_FILES, loadSamples } from "./samples.ts";
+import { STUDIO_SETS } from "../../../server/settings.ts";
 import { PACK_PEAK } from "./packs.ts";
 import { LOUDNESS, PEAK, RATE, loudness, measure, readLedger, shape } from "../../../../scripts/studio-banks.ts";
 
@@ -32,6 +33,24 @@ function opus(b: Buffer): { channels: number; seconds: number } {
 
 test("the three banks stand last on bank 2: no kit that was there has moved", () => {
   assert.deepEqual(KITS[1], ["fun", "robots", "fx", "voices", "orchestra", "vehicles", "house", "forest"]);
+});
+
+test("none of the three is even fetched before the parent has said yes, and then only the one that was", async () => {
+  assert.deepEqual([...ASKED_FOR], [...STUDIO_SETS], "/admin and the studio know the same sets");
+  const real = globalThis.fetch, warn = console.warn;
+  try {
+    console.warn = () => {};
+    for (const sets of [[], ["house"], ["vehicles", "house", "forest"], ["nonsense"]]) {
+      const asked = new Set<string>(), got: string[] = [];
+      globalThis.fetch = (async (url: string) => { asked.add(String(url).split("/").at(-2)!); return new Response(new Uint8Array(4)); }) as typeof fetch;
+      const ctx = { decodeAudioData: async () => ({}) } as unknown as BaseAudioContext;
+      await loadSamples(ctx, (x) => { if ("kit" in x) got.push(x.kit.name); }, sets).catch(() => {});
+      const want = ASKED_FOR.filter((x) => sets.includes(x));
+      assert.deepEqual(ASKED_FOR.filter((x) => asked.has(x)), want, "fetched");
+      assert.deepEqual(ASKED_FOR.filter((x) => got.includes(x)), want, "in his box");
+      assert.ok(got.includes("fun") && got.includes("robots"), "the kits he has are there whatever is chosen");
+    }
+  } finally { globalThis.fetch = real; console.warn = warn; }
 });
 
 test("each bank's sixteen pads are the ledger's sounds in its order, and the folder has no others", () => {

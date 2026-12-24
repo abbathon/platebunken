@@ -184,15 +184,19 @@ export const KITS = [
   ["marimba", "kalimba", "glockenspiel", "piano", "bass", "stabs"],
 ] as const;
 
+/** The kits that are his only when the parent has listened to them and said yes (/admin, `studioSets`). */
+export const ASKED_FOR: readonly string[] = ["vehicles", "house", "forest"];
+
 export type LoadedSounds =
   | { bank: 0 | 1 | 2; slot: number; kit: PadKit }
   | { piano: KeyInstrument };
 
 /**
  * Load every kit, handing each to `ready` as it arrives. A kit that fails is logged and left out
- * (a bank's first kit failing leaves it synthesised); the others still arrive.
+ * (a bank's first kit failing leaves it synthesised); the others still arrive. Of ASKED_FOR only
+ * those in `sets` are fetched: the rest are nowhere in his studio.
  */
-export function loadSamples(ctx: BaseAudioContext, ready: (s: LoadedSounds) => void): Promise<void> {
+export function loadSamples(ctx: BaseAudioContext, ready: (s: LoadedSounds) => void, sets: readonly string[] = []): Promise<void> {
   const kit = async (what: string, load: () => Promise<LoadedSounds>) => {
     try {
       ready(await load());
@@ -200,8 +204,12 @@ export function loadSamples(ctx: BaseAudioContext, ready: (s: LoadedSounds) => v
       console.warn(`[studio] ${what} is not loaded: ${(e as Error).message}`);
     }
   };
-  const pads = (bank: 0 | 1 | 2, slot: number, files: string[]) => kit(KITS[bank][slot], async () =>
-    ({ bank, slot, kit: samplePads(KITS[bank][slot], await Promise.all(files.map((f) => decode(ctx, f)))) }));
+  const pads = async (bank: 0 | 1 | 2, slot: number, files: string[]) => {
+    const name = KITS[bank][slot];
+    if (ASKED_FOR.includes(name) && !sets.includes(name)) return;
+    await kit(name, async () =>
+      ({ bank, slot, kit: samplePads(name, await Promise.all(files.map((f) => decode(ctx, f)))) }));
+  };
   const notes = (slot: number, dir: string, roots: string[], transpose = 0) => kit(KITS[2][slot], async () =>
     ({ bank: 2 as const, slot, kit: pitchedKit(KITS[2][slot], await Pitched.load(ctx, dir, roots), transpose) }));
   const first = Promise.all([

@@ -2592,7 +2592,7 @@ function draw() {
   if (soundsNow !== (soundsNow = state.playing || player !== null)) micRoomChanged();
   syncVisualiser(state.settings.visualiser ?? "off", state.view.name === "album" || state.view.name === "crate");
   // Off unless the parent turned it on; strictly true, so an older server's missing key is off.
-  syncStudio(state.settings.studioEnabled === true, { mic: state.settings.studioMic ?? "", knobs: state.settings.studioKnobs ?? [] });
+  syncStudio(state.settings.studioEnabled === true, { mic: state.settings.studioMic ?? "", knobs: state.settings.studioKnobs ?? [], sets: state.settings.studioSets ?? [] });
   padLights.set(state.settings.studioPadLights === true, state.settings.studioPadLightLevel ?? 2);
   // The parent turned the studio off while it was up: back to the crate, not to a dead machine.
   if (state.view.name === "studio" && state.settings.studioEnabled !== true) state.view = { name: "crate" };

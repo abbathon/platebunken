@@ -522,8 +522,10 @@ export interface StudioConfig {
   mic: string;
   /** Each knob's encoding, knob 1 first (midi.ts `KnobMode`); anything else is absolute. */
   knobs: readonly unknown[];
+  /** The newest sound sets the parent has switched on (samples.ts ASKED_FOR). */
+  sets: readonly string[];
 }
-let config: StudioConfig = { mic: "", knobs: [] };
+let config: StudioConfig = { mic: "", knobs: [], sets: [] };
 
 /**
  * A microphone game is offered only while THE studio's microphone is plugged in — not while
@@ -618,7 +620,7 @@ const wake = () => { if (!gamePaused) engine?.wake(); };
 export function syncStudio(on: boolean, hardware?: StudioConfig): void {
   if (on === (engine !== null)) return;
   if (on) {
-    config = hardware ?? { mic: "", knobs: [] };
+    config = hardware ?? { mic: "", knobs: [], sets: [] };
     try {
       engine = new StudioEngine();
       engine.setVolume(volume.level, volume.mix, volume.ceiling);
@@ -645,7 +647,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
       if (s.slot === 0) e.setKit(s.bank, s.kit);
       restoreKits(e);
       kitsChanged();
-    });
+    }, config.sets);
     const makerReady = createMaker(e, { hold: (on) => (on ? againHold.start() : againHold.stop()) }).then((m) => {
       if (engine !== e) { m.stop(); return; }
       maker = m;
