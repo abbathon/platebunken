@@ -7,35 +7,48 @@
  *   light       the wall's sunrise, read by the page from GET /api/alarm (lightFullAt).
  *   sound       her record or station on her player, from MA level 1 up to her level over a
  *               minute (fadeLevel), never above her room's ceiling (ceiling.ts). No choice
- *               made: a spoken chime.
+ *               made: the chime, a soft sound of our own that grows by itself (chime.ts).
  *               Her choice is asked of the play gate again as it rings (playGate.ts): what was
  *               blocked or taken off her shelf since she chose is not played, and she gets the
- *               spoken chime instead.
- *   chime       an MA announcement over what already plays ("God morgen!", MA's chime first).
+ *               chime instead. A chime that cannot be played: a station from her own shelf.
+ *               The alarm never speaks (the owner, 2026-12-24).
+ *   chime       the same chime, as an MA announcement over what already plays.
  *   fadeOut     down to nothing, paused, and her own volume put back for whatever comes next.
  *   event       logged, and passed to whoever listens (the MQTT bridge publishes them to HA).
  *
  * Nothing here throws into the loop: a speaker that will not answer is a log line, and the
- * machine carries on (it rang, as far as HA is concerned).
+ * machine carries on (it rang, as far as HA is concerned). A chime that failed, or a ring without
+ * a sound, is told to the parent: `fault` in /admin, and `problems` in the Musikk-sjekk (index.ts).
  *
  * Every profile rings on its own player. Whether it can is asked of that player, never of the
  * default profile's (`speaker.canPlay()`): her alarm rang silently whenever his speaker was unset.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { SECONDS as CHIME_SECONDS } from "../alarm/chime.ts";
 import { FADE_UP_MS, GRACE_MS, fadeLevel, initialAlarm, nextRing, step, type AlarmPhase, type AlarmState, type Effect } from "../alarm/alarm.ts";
 import { alarmConfig } from "../alarm/store.ts";
+import { MaTimeout } from "../ma/client.ts";
 import { getProfile, listProfiles } from "../store/profiles.ts";
+import { shelves } from "../store/shelves.ts";
 import { config, maConfigured } from "./config.ts";
 import { ceilingFor, startFor } from "./ceiling.ts";
+import type { Chime } from "./chime.ts";
 import { commandState, queueCommand } from "./kioskCommands.ts";
 import { machinesNow } from "./machine.ts";
 import { load } from "./settings.ts";
 import type { PlayGate } from "./playGate.ts";
 import * as speaker from "./speaker.ts";
-import { announce, noteLevel, type SpeechVoice } from "./speech.ts";
+import { announce, noteLevel } from "./speech.ts";
 
 export const TICK_MS = 5_000;
-const GREETING = "God morgen!";
+/** MA fetches the chime as soon as it is told to play it; not within this, it will not. */
+const CHIME_FETCH_MS = 10_000;
+/** How long the chime sounds, with the moment MA takes to start it. */
+const CHIME_MS = (CHIME_SECONDS + 2) * 1000;
+/** A failed ring stays in the Musikk-sjekk this long, or until the next good one. */
+const FAULT_KEPT_MS = 24 * 3_600_000;
+/** How many of her stations are tried when the chime cannot be played. */
+const STATIONS_TRIED = 2;
 const FADE_OUT_STEPS = 6;
 const FADE_OUT_STEP_MS = 500;
 
@@ -47,12 +60,18 @@ export interface AlarmView {
   lightFullAt: number | null;
   /** When the alarm last only chimed over something already playing (the wall says "God morgen!"). */
   chimedAt: number | null;
+  /** The last ring, if its chime could not be played or it made no sound; null after a good one. */
+  fault: AlarmFault | null;
 }
 
-/** `fading`: the alarm still owns the volume. Over once it is up, or once the child pressed it. */
-interface Sound { player: string; since: number; herLevel: number; restore: number | null; fading: boolean }
+/** `heard`: what sounded instead of the chime. Null: nothing did. */
+export interface AlarmFault { at: number; heard: "station" | "music" | null }
 
-interface Speech { audioUrl(message: string, voice?: SpeechVoice | null): Promise<string | null> }
+/**
+ * `fading`: the alarm still owns the volume. Over once it is up, or once the child pressed it.
+ * `ends`: the chime ends by itself, then; null for a record or a station.
+ */
+interface Sound { player: string; since: number; herLevel: number; restore: number | null; fading: boolean; ends: number | null }
 
 export interface AlarmRunner {
   tick(now?: number): Promise<void>;
@@ -68,6 +87,8 @@ export interface AlarmRunner {
   volumePressed(profileId: string): boolean;
   /** Called with every ringing / snoozed / stopped, after it is carried out. */
   onEvent(fn: (profileId: string, name: "ringing" | "snoozed" | "stopped") => void): void;
+  /** What the parent must know about the alarms, in words for the log and the Musikk-sjekk. Empty: nothing. */
+  problems(now?: number): Promise<string[]>;
 }
 
 /**
@@ -82,6 +103,8 @@ export interface AlarmRoom {
   play(player: string, uri: string): Promise<void>;
   pause(player: string): Promise<void>;
   announce(player: string, url: string, level: number): Promise<boolean>;
+  /** End an announcement now. */
+  hush(player: string): Promise<void>;
 }
 
 const maRoom: AlarmRoom = {
@@ -90,7 +113,14 @@ const maRoom: AlarmRoom = {
   setVolume: speaker.setPlayerVolume,
   play: async (player, uri) => { await (await speaker.ma()).playAlbum(player, uri); },
   pause: speaker.pausePlayer,
-  announce: async (player, url, level) => announce(await speaker.ma(), player, url, level),
+  // Without MA's own chime first: it is not soft.
+  announce: async (player, url, level) => announce(await speaker.ma(), player, url, level, undefined, false),
+  // The queue's stop, not the player's: `players/cmd/stop` waits until the announcement is over,
+  // and a pause can leave the rest of the chime for her next Play (MA's source, 2.10.15).
+  hush: async (player) => {
+    try { await (await speaker.ma()).command("player_queues/stop", { queue_id: player }); }
+    catch { await speaker.pausePlayer(player); }
+  },
 };
 
 export interface AlarmOptions { started?: number; room?: AlarmRoom }
@@ -100,7 +130,7 @@ export interface AlarmOptions { started?: number; room?: AlarmRoom }
  * which is the hole this parameter closes.
  */
 export function createAlarmRunner(
-  db: DatabaseSync, speech: Speech, gate: Pick<PlayGate, "mayStart">, opts: AlarmOptions = {},
+  db: DatabaseSync, chime: Pick<Chime, "url" | "asked">, gate: Pick<PlayGate, "mayStart">, opts: AlarmOptions = {},
 ): AlarmRunner {
   const started = opts.started ?? Date.now();
   const room = opts.room ?? maRoom;
@@ -108,6 +138,7 @@ export function createAlarmRunner(
   const light = new Map<string, number>();
   const sounds = new Map<string, Sound>();
   const chimed = new Map<string, number>();
+  const faults = new Map<string, AlarmFault>();
   let busy = false;
   const listeners: ((pid: string, name: "ringing" | "snoozed" | "stopped") => void)[] = [];
 
@@ -117,26 +148,36 @@ export function createAlarmRunner(
     machinesNow().find((m) => m.kiosk && (m.profile ?? config.profile.id) === pid)?.kiosk ?? null;
   const stateOf = (pid: string) => states.get(pid) ?? initialAlarm(started);
   const log = (pid: string, m: string) => console.log(`[alarm] ${pid}: ${m}`);
-  const voiceOf = (pid: string): SpeechVoice | null => {
-    const s = load(db, pid);
-    return s.ttsVoice ? { voice: s.ttsVoice, speaker: s.ttsSpeaker } : null;
-  };
 
   /** Can this profile's own speaker be reached? `player` is the profile's, from `playerOf`. */
   const canRing = (player: string) => speaker.playable(room.ready(), player);
 
-  /** The spoken chime. Never throws: it is the fallback, and nothing stands behind it. */
-  async function greet(pid: string, player: string): Promise<void> {
+  /**
+   * The chime, at the lowest level the alarm uses (the file itself grows). True once MA has
+   * fetched it; false when it cannot be played. Never throws. `sound`: hers to stop, unlike a
+   * chime over a record that already plays.
+   */
+  async function playChime(pid: string, player: string, sound: Sound | null): Promise<boolean> {
     try {
-      const url = await speech.audioUrl(GREETING, voiceOf(pid));
-      if (!url) return log(pid, "no greeting audio (speech is off or failed)");
-      await room.announce(player, url, noteLevel(null, 7, ceilingFor(db, pid)));
+      const url = await chime.url();
+      if (!url) return false;
+      const fetched = chime.asked(CHIME_FETCH_MS);
+      if (sound) sounds.set(pid, sound);
+      const level = noteLevel(null, 7, ceilingFor(db, pid));
+      // MA answers when the chime is over, so only a refusal is waited for.
+      const refused = new Promise<boolean>((r) => {
+        void room.announce(player, url, level).then((ok) => { if (!ok) r(false); }, () => r(false));
+      });
+      if (await Promise.race([fetched, refused])) return true;
+      log(pid, "Music Assistant did not play the chime");
+      if (sound) await room.hush(player).catch(() => {}); // never over a record: that would stop it
     } catch (e) {
-      log(pid, `greeting: ${(e as Error).message}`);
+      log(pid, `chime: ${(e as Error).message}`);
     }
+    return false;
   }
 
-  /** The play gate's answer for her choice, now. Any doubt is a no: she gets the greeting. */
+  /** The play gate's answer for her choice, now. Any doubt is a no: she gets the chime. */
   async function allowed(pid: string, source: string): Promise<boolean> {
     const profile = getProfile(db, pid);
     if (!profile) return false;
@@ -150,25 +191,48 @@ export function createAlarmRunner(
 
   async function startSound(pid: string, source: string | null, now: number): Promise<void> {
     const player = playerOf(pid);
-    if (!canRing(player)) return log(pid, "no speaker; rang silently");
+    if (!canRing(player)) {
+      faults.set(pid, { at: now, heard: null });
+      return log(pid, "no speaker; rang silently");
+    }
     const before = await room.playerNow(player).catch(() => null);
     const restore = before?.volume ?? null;
     // Her level is what her speaker was left at, but never so low that she would not hear it.
     const herLevel = Math.max(restore ?? startFor(db, pid), noteLevel(null, 7, ceilingFor(db, pid)));
-    if (source && !(await allowed(pid, source))) {
-      log(pid, `${source} is not allowed on this wall (any more); greeting instead`);
-      source = null;
+    const sound: Sound = { player, since: now, herLevel, restore, fading: true, ends: null };
+
+    /** Her record or station, from almost nothing. False when it cannot be played. */
+    const start = async (uri: string): Promise<boolean> => {
+      if (!(await allowed(pid, uri))) { log(pid, `${uri} is not allowed on this wall (any more)`); return false; }
+      try {
+        await room.setVolume(player, 1); // volume BEFORE audio, as speaker.play does
+        await room.play(player, uri);
+        sounds.set(pid, sound);
+        return true;
+      } catch (e) {
+        slow = e instanceof MaTimeout;
+        log(pid, `could not play ${uri}: ${(e as Error).message}`);
+        if (restore !== null) await room.setVolume(player, Math.min(restore, ceilingFor(db, pid))).catch(() => {});
+        return false;
+      }
+    };
+
+    let slow = false;
+    faults.delete(pid);
+    if (source && await start(source)) return;
+    if (source) log(pid, "the chime instead");
+    if (await playChime(pid, player, { ...sound, fading: false, ends: now + CHIME_MS })) return;
+    faults.set(pid, { at: now, heard: null });
+    // Pressed while we waited for MA: she is up, or asked for nine minutes more.
+    if (stateOf(pid).phase !== "ringer") return;
+    sounds.delete(pid);
+    for (const uri of shelves(db, pid).radio.filter((u) => u !== source).slice(0, STATIONS_TRIED)) {
+      if (slow) break; // a hung MA may still play what it was asked for: never a pile of stations
+      if (!(await start(uri))) continue;
+      faults.set(pid, { at: now, heard: "station" });
+      return log(pid, "the chime failed; a station from the shelf instead");
     }
-    if (!source) return greet(pid, player);
-    try {
-      await room.setVolume(player, 1); // volume BEFORE audio, as speaker.play does
-      await room.play(player, source);
-      sounds.set(pid, { player, since: now, herLevel, restore, fading: true });
-    } catch (e) {
-      log(pid, `could not play ${source}: ${(e as Error).message}; greeting instead`);
-      if (restore !== null) await room.setVolume(player, Math.min(restore, ceilingFor(db, pid))).catch(() => {});
-      await greet(pid, player);
-    }
+    log(pid, "the chime failed and nothing else could be played; rang silently");
   }
 
   async function fadeOut(pid: string): Promise<void> {
@@ -181,7 +245,7 @@ export function createAlarmRunner(
         await room.setVolume(s.player, Math.round((from * i) / FADE_OUT_STEPS));
         await new Promise((r) => setTimeout(r, FADE_OUT_STEP_MS));
       }
-      await room.pause(s.player);
+      await (s.ends === null ? room.pause(s.player) : room.hush(s.player));
       // What her speaker was at before, but not above her ceiling if something else left it there.
       if (s.restore !== null) await room.setVolume(s.player, Math.min(s.restore, ceilingFor(db, pid)));
     } catch (e) {
@@ -204,7 +268,9 @@ export function createAlarmRunner(
         case "chime": {
           chimed.set(pid, now);
           const player = playerOf(pid);
-          if (canRing(player)) await greet(pid, player);
+          if (!canRing(player)) break;
+          if (await playChime(pid, player, null)) faults.delete(pid);
+          else faults.set(pid, { at: now, heard: "music" });
           break;
         }
         case "fadeOut": await fadeOut(pid); break;
@@ -244,6 +310,7 @@ export function createAlarmRunner(
     // volume (volumePressed). After that the level is theirs: it used to be set again on
     // every tick for as long as it rang.
     const s = sounds.get(pid);
+    if (s?.ends && now >= s.ends) sounds.delete(pid); // the chime is over: nothing left to stop
     if (s?.fading && r.state.phase === "ringer") {
       await room.setVolume(s.player, fadeLevel(now - s.since, s.herLevel, ceilingFor(db, pid))).catch(() => {});
       if (now - s.since >= FADE_UP_MS) s.fading = false;
@@ -273,10 +340,10 @@ export function createAlarmRunner(
     view(pid) {
       // The loop ticks every few seconds, so the machine's own state is current enough.
       const s = stateOf(pid);
-      return { phase: s.phase, nextRing: s.ringAt, lightFullAt: light.get(pid) ?? null, chimedAt: chimed.get(pid) ?? null };
+      return { phase: s.phase, nextRing: s.ringAt, lightFullAt: light.get(pid) ?? null, chimedAt: chimed.get(pid) ?? null, fault: faults.get(pid) ?? null };
     },
-    // Sounding, not merely in the ringing phase: an alarm with no record chosen says its
-    // greeting once and stays "ringer" for minutes with the room quiet.
+    // Sounding, not merely in the ringing phase: an alarm with no record chosen plays its
+    // chime once and stays "ringer" for minutes with the room quiet.
     ringing: (pid) => stateOf(pid).phase === "ringer" && sounds.has(pid),
     volumePressed(pid) {
       const s = sounds.get(pid);
@@ -286,5 +353,17 @@ export function createAlarmRunner(
       return true;
     },
     onEvent(fn) { listeners.push(fn); },
+    async problems(now = Date.now()) {
+      const out: string[] = [];
+      const on = listProfiles(db).map((p) => p.id).filter((pid) => { const c = alarmConfig(db, pid); return c.enabled && c.wake !== "lys"; });
+      if (on.length && !(await chime.url())) {
+        out.push(`the alarm's chime cannot be fetched (${on.join(", ")}): SERVER_URL must be this server's address as Music Assistant reaches it`);
+      }
+      for (const [pid, f] of faults) {
+        if (!on.includes(pid) || now - f.at > FAULT_KEPT_MS) continue;
+        out.push(`${pid}: at the last ring the chime could not be played; ${f.heard === "station" ? "a station played instead" : f.heard === "music" ? "the music went on" : "NOTHING was heard"}`);
+      }
+      return out;
+    },
   };
 }

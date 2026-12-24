@@ -81,6 +81,7 @@ import { metricsText } from "./metrics.ts";
 import type { ContractReport } from "./maContract.ts";
 import { ADMIN_COOKIE, createAdminSessions, newSecret } from "./adminSession.ts";
 import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
+import { CHECK_HEADER, CHIME_PATH, createChime, type Chime } from "./chime.ts";
 import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
 import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
@@ -173,7 +174,7 @@ export interface AppDeps {
   ma?: () => Promise<MaPick>;
   /** Her weather (weather.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY. */
   weather?: { get(): Promise<Weather | null> };
-  /** A spoken word (speech.ts): his learning games, his premiere and the alarm's greeting. Nothing is read aloud on her wall. The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE. */
+  /** A spoken word (speech.ts): his learning games and his premiere. Nothing is read aloud on her wall. The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE. */
   speech?: {
     configured: boolean;
     audioUrl(text: string, voice?: SpeechVoice | null): Promise<string | null>;
@@ -182,6 +183,8 @@ export interface AppDeps {
   };
   /** The alarm loop (alarmRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
   alarm?: AlarmRunner;
+  /** The alarm's chime (chime.ts), told here when Music Assistant fetches the file. */
+  chime?: Chime;
   /**
    * What a profile may start (playGate.ts). index.ts makes one and hands the same one to the
    * alarm loop, so the alarm and the play button cannot disagree; tests may leave it out.
@@ -229,7 +232,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const lyrics = createLyrics();
   const nrk = deps.nrk ?? NO_NRK_ART;
   const speech = deps.speech ?? createSpeech(config.haSpeech);
-  const alarm = deps.alarm ?? createAlarmRunner(db, speech, gate);
+  const chime = deps.chime ?? createChime(config.serverUrl);
+  const alarm = deps.alarm ?? createAlarmRunner(db, chime, gate);
   const sleep = deps.sleep ?? createSleepRunner(db, maSleepRoom(maOrNull));
   const albums = deps.albums ?? createAlbumLookup();
   // Record labels (albumKind.ts) read MA's type from what this lookup already keeps.
@@ -1737,7 +1741,10 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           const home = homeFor(!id || id === config.profile.id ? defaultProfile() : getProfile(db, id));
           if (home !== "crate" && await serveStatic(HOME_FILE[home], res)) return;
         }
-        if (await serveStatic(route, res)) return;
+        if (await serveStatic(route, res)) {
+          if (route === CHIME_PATH && method === "GET" && !req.headers[CHECK_HEADER]) chime.served();
+          return;
+        }
         // Single page, no client-side router: anything else is genuinely not here. Do NOT
         // fall back to index.html — a typo'd asset path silently returning HTML is how a
         // missing font takes a week to find.

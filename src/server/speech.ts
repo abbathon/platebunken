@@ -1,10 +1,10 @@
 /**
  * A spoken word, made by Home Assistant's Piper. Nothing on the older child's wall is read aloud
- * (the owner, 2026-12-24: she reads well); what is left is
+ * (the owner, 2026-12-24: she reads well), and the alarm clock plays a chime of its own
+ * (chime.ts), never a voice. What is left is his kiosk's:
  *
  *   - his learning games' numbers and letters (`audio`, app.ts /api/studio/word)
  *   - his "Premiere" (app.ts /api/studio/premiere)
- *   - the alarm clock's "God morgen!", when no record or station is chosen or allowed (alarmRunner.ts)
  *
  *   1. HA makes the audio with its Piper engine (`tts.piper`, a Wyoming server on the LAN):
  *      `POST /api/tts_get_url` with the voice in `options`, answered with a link to the audio.
@@ -18,7 +18,7 @@
  * The token is the same non-admin HA token as the weather's (PLATEBUNKEN_HA_TOKEN). Never logged;
  * never sent to the audio link. Nothing here throws: a failure is null or false and a log line.
  */
-import type { MassClient } from "../ma/client.ts";
+import { MaTimeout, type MassClient } from "../ma/client.ts";
 
 export interface HaSpeechConfig { url: string; token: string; voice: string; speaker: number | null }
 
@@ -109,13 +109,15 @@ export function noteLevel(step: unknown, steps: unknown, ceiling: number): numbe
 export async function announce(
   ma: Pick<MassClient, "command">, playerId: string, url: string, level: number,
   log: (m: string) => void = (m) => console.error(`[speech] ${m}`),
-  /** MA's chime before it. On for a message or a greeting; off for a title she asked to hear. */
+  /** MA's own chime before it. On for a spoken word; off for the alarm's chime, which starts softly. */
   chime = true,
 ): Promise<boolean> {
   try {
     await ma.command("players/cmd/play_announcement", { player_id: playerId, url, pre_announce: chime, volume_level: level });
     return true;
   } catch (e) {
+    // MA answers when the sound is over, and the alarm's is longer than we wait: slow, not refused.
+    if (e instanceof MaTimeout) return true;
     log(`announcement: ${(e as Error).message}`);
     return false;
   }

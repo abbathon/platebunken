@@ -1,7 +1,7 @@
 /** The last thing said (phrase.ts): node --test src/ui/src/studio/games/ */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BEFORE_S, LONGEST_S, PhraseTape, babble, backwards, level } from "./phrase.ts";
+import { LONGEST_S, PhraseTape, babble, backwards, fromFirstSound, level } from "./phrase.ts";
 
 const RATE = 8000, PIECE = 400;   // 50 ms
 /** Feed seconds of a level; returns how many sentences came. */
@@ -18,7 +18,8 @@ test("a sentence: from a moment before it, until a short quiet", () => {
   assert.equal(t.last, null);
   feed(t, 1.5, 0.3, true);
   assert.equal(feed(t, 1, 0.01, false), 1);
-  assert.ok(secs(t) > 1.5 + BEFORE_S && secs(t) < 1.5 + BEFORE_S + 0.35, String(secs(t)));
+  // The silence kept from before it is gone but for a breath, so the answer comes at once.
+  assert.ok(secs(t) > 1.5 && secs(t) < 1.8, String(secs(t)));
 });
 
 test("a breath between two words does not end it; a new sentence replaces the last", () => {
@@ -63,4 +64,12 @@ test("backwards is a copy, and the babble is a short sound", () => {
   const b = babble(RATE);
   assert.ok(b.length / RATE < 0.8 && b.some((v) => Math.abs(v) > 0.5));
   assert.ok(b.every(Number.isFinite));
+});
+
+test("the first sound is found, a soft consonant too, with a little in front of it", () => {
+  const x = new Float32Array(RATE);
+  x.fill(0.002, 0, 3000); x.fill(0.05, 3000, 3400); x.fill(0.6, 3400, 7000);
+  const cut = x.length - fromFirstSound(x, RATE).length;
+  assert.ok(cut > 2700 && cut <= 3000, String(cut));
+  assert.equal(fromFirstSound(new Float32Array(100), RATE).length, 100, "silence is left alone");
 });

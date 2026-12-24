@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { discoveryPayload, discoveryTopic, lightStatePayload, parseCommand, parseLightCommand, statePayload } from "./haBridge.ts";
 
 const PARENT = { enabled: true, time: "06:45", days: "alle" as const, maxRingMinutes: 3 };
-const VIEW = { phase: "venter" as const, nextRing: Date.parse("2026-12-07T05:45:00Z"), lightFullAt: null, chimedAt: null };
+const VIEW = { phase: "venter" as const, nextRing: Date.parse("2026-12-07T05:45:00Z"), lightFullAt: null, chimedAt: null, fault: null };
 
 test("HA sees one retained state per profile: the switch as ON/OFF, the time with seconds, the days as HA's labels", () => {
   assert.deepEqual(JSON.parse(statePayload(PARENT, VIEW)), {

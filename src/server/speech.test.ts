@@ -7,6 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { MaTimeout } from "../ma/client.ts";
 import { announce, createSpeech, haSpeechConfig, noteLevel } from "./speech.ts";
 
 const cfg = { url: "https://ha.example", token: "secret", voice: "no_NO-talesyntese-medium", speaker: null };
@@ -93,6 +94,9 @@ test("the announcement: her player, the url, MA's chime, the level", async () =>
   assert.deepEqual(sent, [{ cmd: "players/cmd/play_announcement", args: { player_id: "her-player", url: "http://ha.example/a.mp3", pre_announce: true, volume_level: 14 } }]);
   const broken = { async command<T>(): Promise<T> { throw new Error("player off"); } };
   assert.equal(await announce(broken, "her-player", "http://ha.example/a.mp3", 14, () => {}), false);
+  // MA answers when the sound is over: a long one is not a failed one.
+  const slow = { command: async () => { throw new MaTimeout("Timed out", Promise.resolve()); } } as never;
+  assert.equal(await announce(slow, "her-player", "http://ha.example/a.mp3", 14, () => {}), true);
 });
 
 test("a profile's own voice is read in, instead of the standard one", async () => {

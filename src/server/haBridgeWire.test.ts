@@ -71,7 +71,7 @@ async function fixture(t: { after: (fn: () => void) => void }) {
     setVolume: async () => { did.push("volume"); }, play: async () => { did.push("play"); },
     pause: async () => { did.push("pause"); }, announce: async () => { did.push("announce"); return true; },
   };
-  const alarm = createAlarmRunner(db, { audioUrl: async () => null } as never, createPlayGate(db, async () => null), { room: room as never });
+  const alarm = createAlarmRunner(db, { url: async () => null, asked: async () => false }, createPlayGate(db, async () => null), { room: room as never });
   const pressed: string[] = [];
   const sleep = {
     start: async (pid: string) => { pressed.push(`start ${pid}`); return false; },
