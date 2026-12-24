@@ -31,6 +31,7 @@ def load(port, tmp, extra_sites=0):
         "kiosk_freeze_recover_after": "3",
         "kiosk_relogin_after": "2",
         "kiosk_user": "kiosk",
+        "kiosk_home": f"{tmp}/home",
         "kiosk_origin": "http://server.example",
         "inventory_hostname | lower": "kiosk-2",
         "kiosk_url": "http://server.example/?profile=child_b",

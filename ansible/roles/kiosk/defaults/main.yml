@@ -55,6 +55,12 @@ kiosk_debug_port: "{{ 0 if kiosk_keyboard | bool else kiosk_remote_debugging_por
 # unanswered minutes in a row it saves evidence under kiosk_freeze_evidence_dir and restarts
 # Chromium (not the machine), so a freeze heals itself in about three minutes. Without the
 # port the watch still runs, for everything else it does; it just cannot ask the page.
+# Chromium's own log (--enable-logging=stderr), appended to ~/.local/state/platebunken/chromium.log
+# across restarts, one old file kept (kiosk.sh.j2). The freeze watch copies its tail into each
+# evidence folder.
+kiosk_chromium_log: true
+kiosk_chromium_log_max_mb: 20
+
 kiosk_freeze_watch_log: /var/log/platebunken-freeze-watch.log
 kiosk_freeze_evidence_dir: /var/log/platebunken-freeze
 kiosk_freeze_recover_after: 3

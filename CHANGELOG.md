@@ -5,6 +5,12 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.63] — 2026-12-25
+
+Christmas Eve on both kiosks: what was mended while the children played, and what was built that night.
+**Off until you turn it on in /admin:** Snurr, Lysløypa, Dunk, the lights under his pads, the three new
+sound sets, and Synthen on her wall. The rest is there at once.
+
 ### Added
 - **Snurr: he bends his own record (pad 9).** His record fills the screen, with its cover on the label and a
   flamingo's beak for a needle. While he holds a pad something happens to it: the first column chops a beat
@@ -43,11 +49,11 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
   answer the sentences that hold the right one turn yellow. Four texts a round at 2. and 3. trinn, three
   at 4. and 5., and the next round has others. Written for this game; a parent should read them once.
 - **The learning games: stars that mean something.** One star for a finished round, two for eight of ten
-  right at the first try, three for nine of ten on two different days. The stars she has are kept, and none ever goes down.
-  Her own answer stands beside the right one, with the whole fact under it. What she missed comes once
+  right at the first try, three for nine of ten on two different days. The stars she has are kept, and
+  none ever goes down. Her own answer stands beside the right one, with the whole fact under it. What she missed comes once
   more at the end, uncounted, and up to three come back another day. "Passer nå" marks the level that
   fits her; she still chooses.
-- **"Ukas øving"**: the week's times table and practice words from the school plan. /admin → Uke proposes
+- **"Ukas øving"**: the week's times table and practice words from the school plan. /admin → Uka proposes
   them; nothing is on her wall before you press "Bekreft og vis henne". Below it, the week says per game
   what she missed most and whether a level is too easy or too hard.
 - **The lights under his real pads follow the screen.** Dim where there is something, bright when he
@@ -65,6 +71,9 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 - The sounds are kept on the server, one for each pad and only for his profile, and come back after a
   reload. /admin (Oppsett → Studio) lists them, plays them and deletes them one by one, and "Slett alt
   han har laget" takes them too.
+- **Three new sound sets for bank 2: vehicles, the house, the forest.** 48 recordings, all free to use
+  (CC0 or public domain; CREDITS.md says where each is from). Off until you have heard them: /admin →
+  Oppsett → Studio → "Nye lyder i kassen", one switch for each set. The kits he knows have not moved.
 - **Three new voices, on both kiosks.** The ghost whispers: his words on noise instead of tone, with a
   breath of wind. Under water is muffled and swaying, with bubbles that rise while he speaks. The
   singing robot says it on a held chord, and takes the next chord after a pause. Each has a picture,

@@ -41,6 +41,7 @@ PORT = {{ kiosk_debug_port }}
 LOG = "{{ kiosk_freeze_watch_log }}"
 LOG_MAX = 5_000_000
 EVIDENCE = "{{ kiosk_freeze_evidence_dir }}"
+CHROMIUM_LOG = "{{ kiosk_home }}/.local/state/platebunken/chromium.log"
 EVIDENCE_KEEP = 10
 RECOVER_AFTER = {{ kiosk_freeze_recover_after }}
 # More page targets than this, two runs in a row, is a window leak, not a page she opened: the
@@ -348,6 +349,12 @@ def save_evidence():
     try:
         lines = open(LOG).read().splitlines()[-60:]
         open(f"{out}/watch-log-tail.txt", "w").write("\n".join(lines) + "\n")
+    except OSError:
+        pass
+    # Chromium's own log (kiosk.sh.j2), the last of it: what the browser said before this.
+    try:
+        lines = open(CHROMIUM_LOG, errors="replace").read().splitlines()[-400:]
+        open(f"{out}/chromium-log-tail.txt", "w").write("\n".join(lines) + "\n")
     except OSError:
         pass
     for old in sorted(os.listdir(EVIDENCE))[:-EVIDENCE_KEEP]:

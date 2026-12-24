@@ -112,6 +112,28 @@ stop_leftover_chromium() {
   sleep 1
 }
 
+# Chromium's own log, kept across restarts (2026-12-21). Kiosk 1's page renderer died about 8 h
+# after every page load from 2026-12-19 ("Render process gone" over DevTools, no kernel OOM or
+# segfault) and nothing said why: Chromium's stderr went nowhere and Debian's build writes no
+# minidumps without crash-reporting consent. --enable-logging=stderr sends its log here, the
+# browser process's line on a dead renderer (its exit status) included. Appended, not the plain
+# --enable-logging file in the profile, which every start overwrites, and the freeze watch
+# restarts Chromium. One old file is kept; each is capped at {{ kiosk_chromium_log_max_mb }} MB.
+{% if kiosk_chromium_log %}
+CHROMIUM_LOG="$HOME/.local/state/platebunken/chromium.log"
+mkdir -p "${CHROMIUM_LOG%/*}"
+LOG_FLAGS='--enable-logging=stderr --v=0'
+rotate_chromium_log() {
+  [ "$(stat -c %s "$CHROMIUM_LOG" 2>/dev/null || echo 0)" -gt $(({{ kiosk_chromium_log_max_mb | int }} * 1048576)) ] \
+    && mv -f "$CHROMIUM_LOG" "$CHROMIUM_LOG.1"
+  echo "=== kiosk: chromium starting $(date -Is)" >>"$CHROMIUM_LOG"
+}
+{% else %}
+CHROMIUM_LOG=/dev/null
+LOG_FLAGS=''
+rotate_chromium_log() { :; }
+{% endif %}
+
 # Restart always, with no rate limit. systemd gives up after ~5 rapid restarts by default,
 # which is the failure mode that looks like "the screen just went black and stayed black".
 # But a Chromium that returns within seconds did not run the page: back off rather than spin.
@@ -119,6 +141,7 @@ while true; do
   wait_for_server
   stop_leftover_chromium
   mark_clean_exit
+  rotate_chromium_log
   started=$(date +%s)
   chromium \
     --kiosk \
@@ -138,7 +161,8 @@ while true; do
     --audio-buffer-size={{ kiosk_audio_buffer_size | int }} \
 {% endif %}
     $SECURE_ORIGIN_FLAG \
-    $DEBUG_FLAGS
+    $DEBUG_FLAGS \
+    $LOG_FLAGS 2>>"$CHROMIUM_LOG"
   if [ $(( $(date +%s) - started )) -lt 5 ]; then
     echo "kiosk: chromium returned at once; waiting 10 s"
     sleep 10
