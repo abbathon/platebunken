@@ -16,6 +16,7 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { bankCredits, readLedger } from "./studio-banks.ts";
 
 const OUT = "src/ui/public/studio/samples";
 const PI = "https://raw.githubusercontent.com/sonic-pi-net/sonic-pi/dev/etc/samples/";
@@ -110,6 +111,9 @@ await writeFile(join(OUT, "CREDITS.md"), [
   "All public domain (CC0). Fetched by `scripts/studio-samples.ts`, which says where each licence is stated.",
   "",
   ...all.map((it) => `- \`${it.file}\` — ${it.credit}`),
+  "",
+  // The vehicles, the house and the forest are made by the other script, and keep their lines here.
+  ...bankCredits(readLedger()),
   "",
 ].join("\n"));
 console.log(`${all.length} files, ${(bytes / 1024).toFixed(0)} KiB`);

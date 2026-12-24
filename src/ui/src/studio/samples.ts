@@ -1,6 +1,7 @@
 /**
- * The studio's real sounds (plan §9): CC0 samples in /studio/samples/, fetched once by
- * scripts/studio-samples.ts (CREDITS.md there says where each comes from).
+ * The studio's real sounds (plan §9): CC0 and public-domain samples in /studio/samples/, fetched
+ * once by scripts/studio-samples.ts and scripts/studio-banks.ts (CREDITS.md there says where each
+ * comes from).
  *
  * They load after the studio starts. Until they are decoded — or if they never are, say on a
  * page served without them — the synthesised banks in synth.ts keep playing, so the first hit
@@ -47,6 +48,31 @@ export const ROBOT_FILES = piFiles("robots", [
   "mehackit_robot1", "mehackit_robot2", "mehackit_robot3", "mehackit_robot4", "mehackit_robot5", "mehackit_robot6",
   "mehackit_robot7", "mehackit_phone1", "mehackit_phone2", "mehackit_phone3", "mehackit_phone4", "vinyl_scratch",
   "vinyl_rewind", "vinyl_backspin", "misc_burp", "glitch_robot1",
+]);
+
+/**
+ * Three banks of things he knows (2026-12-24): vehicles, the house, the forest. Recordings under
+ * CC0 or in the public domain, made by scripts/studio-banks.ts (Ogg/Opus, one loudness). Kinds
+ * lie side by side, and the bottom row, nearest him, has the four best.
+ */
+const bankFiles = (dir: string, names: string[]) => names.map((n) => `${dir}/${n}.ogg`);
+export const VEHICLE_FILES = bankFiles("vehicles", [
+  "fire-engine", "police", "ambulance", "train",
+  "car-horn", "car-start", "race-car", "motorcycle",
+  "bicycle-bell", "dustcart", "brakes", "tractor",
+  "ferry", "helicopter", "plane", "rocket",
+]);
+export const HOUSE_FILES = bankFiles("house", [
+  "fart", "burp", "sneeze", "snore",
+  "toilet", "gargle", "toothbrush", "vacuum",
+  "doorbell", "knock", "creak", "telephone",
+  "giggle", "bath-duck", "crisps", "zip",
+]);
+export const FOREST_FILES = bankFiles("forest", [
+  "wolf", "owl", "cuckoo", "bear",
+  "raven", "crane", "woodpecker", "bee",
+  "fox", "deer", "mouse", "cricket",
+  "thunder", "rain", "snow", "twigs",
 ]);
 
 const NOTE_NAMES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -149,11 +175,12 @@ function pianoKeys(p: Pitched): KeyInstrument {
  * The kits on each bank, in the order › steps through them. Slot 0 is the one a bank starts with.
  * The recorded kits come first; after them the packs made in the browser (packs.ts), each on the
  * bank whose job it shares: drum machines with the drums, effects and voices with the fun
- * sounds, anything with notes on bank 3, where its notes are bank 3's.
+ * sounds, anything with notes on bank 3, where its notes are bank 3's. The three newest banks are
+ * recordings too, but stand last on bank 2, so no kit he knows has moved.
  */
 export const KITS = [
   ["drums", "elektro", "tabla", "808", "lofi", "perc"],
-  ["fun", "robots", "fx", "voices", "orchestra"],
+  ["fun", "robots", "fx", "voices", "orchestra", "vehicles", "house", "forest"],
   ["marimba", "kalimba", "glockenspiel", "piano", "bass", "stabs"],
 ] as const;
 
@@ -185,6 +212,8 @@ export function loadSamples(ctx: BaseAudioContext, ready: (s: LoadedSounds) => v
   return first.then(() => Promise.all([
     pads(0, 1, ELEKTRO_FILES), pads(0, 2, TABLA_FILES), pads(1, 1, ROBOT_FILES),
     notes(1, "kalimba", KALIMBA_ROOTS), notes(2, "glockenspiel", GLOCK_ROOTS, 12),
+  ])).then(() => Promise.all([
+    pads(1, 5, VEHICLE_FILES), pads(1, 6, HOUSE_FILES), pads(1, 7, FOREST_FILES),
   ])).then(() => renderPacks(ctx, kit));
 }
 
