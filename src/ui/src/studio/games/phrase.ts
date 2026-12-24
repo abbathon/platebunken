@@ -62,9 +62,22 @@ export class PhraseTape {
     const out = new Float32Array(len);
     let o = 0;
     for (const b of parts) { if (o >= len) break; out.set(b.subarray(0, Math.min(b.length, len - o)), o); o += b.length; }
-    this.last = level(out, this.#rate);
+    this.last = level(fromFirstSound(out, this.#rate), this.#rate);
     return true;
   }
+}
+
+/**
+ * From just before the first sound. What was kept from before the gate opened is mostly silence, and
+ * a creature that waits a third of a second before it answers seems not to have heard him. A soft
+ * consonant is far under the loudest vowel, so the bar is low, and a little is left in front of it.
+ */
+const FIRST = 0.06, LEAD_S = 0.03;
+export function fromFirstSound(x: Float32Array, rate: number): Float32Array {
+  let top = 0;
+  for (const v of x) top = Math.max(top, Math.abs(v));
+  const i = x.findIndex((v) => Math.abs(v) >= top * FIRST);
+  return top > 0 && i > 0 ? x.slice(Math.max(0, i - Math.floor(LEAD_S * rate))) : x;
 }
 
 /** Evened to one loudness, a whisper lifted at most this much, with soft ends. */
