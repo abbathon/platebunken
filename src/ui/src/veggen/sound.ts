@@ -62,7 +62,7 @@ function onFrame(buf: ArrayBuffer, origin: SilkOptions["origin"]): void {
   const b = new Uint8Array(buf);
   if (b.length < 1 + BANDS + WAVE) return;
   const now = performance.now();
-  if (b[0] === 1) lastAudioAt = now;
+  if (b[0] === 1) { lastAudioAt = now; wakeSilk(); }
   for (let i = 0; i < BANDS; i++) target[i] = b[0] ? b[1 + i] / 255 : 0;
   for (let i = 0; i < WAVE; i++) wave[i] = b[0] ? (b[1 + BANDS + i] - 128) / 128 : 0;
   // A beat is found in the data: the bass jumping well above its own recent average.
@@ -74,6 +74,9 @@ function onFrame(buf: ArrayBuffer, origin: SilkOptions["origin"]): void {
   }
   bassAvg = bassAvg * 0.9 + low * 0.1;
 }
+
+/** Starts the drawing if it has stopped (startSilk). */
+let wakeSilk = (): void => { /* not started yet */ };
 
 function connect(opts: SilkOptions): void {
   if (ws) return;
@@ -152,8 +155,10 @@ function thread(g: CanvasRenderingContext2D, w: number, base: number, amp: numbe
 }
 
 /**
- * Start drawing. Runs for the life of the page; idles to nothing while silent or hidden, and
- * does nothing at all under reduced motion (the dock's own playing mark still says it plays).
+ * Start listening. It draws only while there is something to draw: the first sound starts the
+ * frames, and once the last ribbon has faded they stop until the next sound. (They ran for the life
+ * of the page, and cleared a 4K canvas 60 times a second in a silent room.) Nothing at all under
+ * reduced motion (the dock's own playing mark still says it plays).
  */
 export function startSilk(opts: SilkOptions): void {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
@@ -163,21 +168,28 @@ export function startSilk(opts: SilkOptions): void {
   let fillKey = "";
   let lastT = performance.now(), flow = 0, level = 0, stageMix = 0;
 
+  let raf = 0, drawn = false;
+  const again = () => { raf ||= requestAnimationFrame(frame); };
+  wakeSilk = () => { if (!raf) lastT = performance.now(); again(); };
+  const wipe = () => { rings.length = 0; if (drawn) { drawn = false; g.clearRect(0, 0, opts.canvas.width, opts.canvas.height); opts.canvas.style.opacity = "0"; } };
+
   const frame = (now: number) => {
-    requestAnimationFrame(frame);
-    if (document.hidden) return;
+    raf = 0;
+    if (document.hidden) return; // the next sound tries again
     const dt = Math.min(0.1, Math.max(0, (now - lastT) / 1000));
     lastT = now;
 
     // Covered by the shop: stop at once rather than fade, so the GPU is not drawing what no one sees.
-    if (opts.covered?.()) { if (level > 0) { level = 0; rings.length = 0; opts.canvas.style.opacity = "0"; g.clearRect(0, 0, opts.canvas.width, opts.canvas.height); } return; }
+    if (opts.covered?.()) { level = 0; wipe(); return; }
     const on = hearing() && !reduce.matches;
     // The whole layer fades in and out, rather than ribbons popping on the first frame.
     level += ((on ? 1 : 0) - level) * Math.min(1, dt * (on ? 1.2 : 0.8));
     const lytt = opts.stage() === "lytt";
     stageMix += ((lytt ? 1 : 0) - stageMix) * Math.min(1, dt * 0.9);
+    if (level < 0.004) { wipe(); if (on) again(); return; }
+    again();
+    drawn = true;
     opts.canvas.style.opacity = level.toFixed(3);
-    if (level < 0.004) { rings.length = 0; if (sized) { g.clearRect(0, 0, opts.canvas.width, opts.canvas.height); } return; }
 
     const key = `${innerWidth}x${innerHeight}`;
     if (key !== sized) {
@@ -233,5 +245,4 @@ export function startSilk(opts: SilkOptions): void {
     }
     g.globalAlpha = 1;
   };
-  requestAnimationFrame(frame);
 }

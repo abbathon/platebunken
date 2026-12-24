@@ -4,7 +4,7 @@
  * The rule is config.ts's (`roomCeilings`: VOLUME_CEILING, or the room's own
  * `VOLUME_CEILING__<ID>`). This file only joins it to the profiles in the store, so that every
  * place that sets a level on a child's speaker asks one question: the play route and the volume
- * button (speaker.ts), the parent's volume from the phone, notes read aloud, the alarm's fade
+ * button (speaker.ts), the parent's volume from the phone, the alarm's fade
  * and greeting, the studio's restore, and the number the page is shown.
  *
  * Asked per use, not kept: a profile can be added with `pb profile` while the server runs, and

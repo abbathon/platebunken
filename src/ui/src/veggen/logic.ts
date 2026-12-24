@@ -166,11 +166,76 @@ export function restBusy(s: { palette: boolean; tema: boolean; games: boolean; a
  * The games sleep while the wall is in dusk by the clock (19:00–07:00), and the door is drawn
  * asleep for exactly those hours. A dusk pinned in the URL (`?lys=kveld`, a parent looking in
  * daytime) puts nothing to sleep, and a morning the alarm lit before seven is day already.
+ * `sleeps` is the parent's switch in /admin (store/practice.ts, gamesSleep): off, they never do.
  */
-export function gamesAsleep(light: Light, search: string): boolean {
-  return light === "kveld" && new URLSearchParams(search).get("lys") !== "kveld";
+export function gamesAsleep(light: Light, search: string, sleeps = true): boolean {
+  return sleeps && light === "kveld" && new URLSearchParams(search).get("lys") !== "kveld";
 }
 export const GAMES_WAKE_LINE = `Våkner klokka ${EVENING_UNTIL}`;
+
+/* ── Space ─────────────────────────────────────────────────────────── */
+
+/**
+ * What Space does, everywhere on her page (the owner's rule, 2026-12-24): it pauses what plays,
+ * and pressed again it plays on. One rule for every view (main.ts, spaceKey), so none can have
+ * its own, and a button is pressed with Enter.
+ *
+ *   type     in a text field it is a space
+ *   own      the morning scene (Space snoozes) and the present: each lists its own keys on screen
+ *   toggle   pause or play
+ *   quiet    the same from a resting or sleeping wall, which goes on resting
+ *   wake     nothing is on: a resting wall wakes, as for any key
+ *   nothing  nothing is on
+ */
+export function spaceDoes(s: { typing: boolean; own: boolean; resting: boolean; on: boolean }): "type" | "own" | "toggle" | "quiet" | "wake" | "nothing" {
+  if (s.own) return "own";
+  if (s.typing) return "type";
+  if (s.resting) return s.on ? "quiet" : "wake";
+  return s.on ? "toggle" : "nothing";
+}
+
+/* ── the way back ──────────────────────────────────────────────────── */
+
+/** What is up over her wall, the topmost first being the one Esc closes (main.ts, wayState). */
+export interface WayState {
+  /** Something with its own keys and no Esc, or a dark screen: the morning scene, the present, a sleeping wall. */
+  none: boolean;
+  chat: boolean;
+  spill: "hub" | "levels" | "play" | "done" | null;
+  arcade: boolean;
+  /** The round of the shop on her first visit, and the starter pack: both lie over what is under them. */
+  first: boolean;
+  /** A page over the wall, the shop or Verden rundt. `named`: a shelf's name, asked from a record's page. */
+  sheet: "page" | "named" | null;
+  shop: "shop" | "cards" | "card" | null;
+  verden: "globe" | "records" | null;
+  synge: boolean;
+  /** The search, or an artist opened from it. */
+  search: "search" | "artist" | null;
+  tema: boolean;
+  resting: boolean;
+}
+
+/**
+ * Where Esc leads from here, for the one button at the top left (main.ts, paintWay); null on the
+ * wall itself, where there is nothing to go back to. `faint`: a resting view keeps it, but quietly.
+ * The order is the keydown handler's: what has the keys is what Esc closes.
+ */
+export function wayBack(s: WayState): { to: string; faint: boolean } | null {
+  if (s.none) return null;
+  const to = (name: string) => ({ to: name, faint: false });
+  const room = s.shop === "cards" || s.shop === "card" ? "Kortene" : s.shop ? "Butikken" : s.verden ? "Verden" : "Veggen";
+  if (s.first || s.chat) return to(room);
+  if (s.spill) return to(s.spill === "hub" ? "Veggen" : s.spill === "play" ? "Trinnene" : "Spillene");
+  if (s.arcade) return to("Veggen");
+  if (s.sheet) return to(s.sheet === "named" ? "Plata" : room);
+  if (s.shop) return to(s.shop === "card" ? "Kortene" : "Veggen");
+  if (s.verden) return to(s.verden === "records" ? "Kloden" : "Veggen");
+  if (s.synge) return to("Veggen");
+  if (s.search) return to(s.search === "artist" ? "Søket" : "Veggen");
+  if (s.tema) return to("Veggen");
+  return s.resting ? { to: "Veggen", faint: true } : null;
+}
 
 /**
  * Tab and Shift+Tab walk the wall's sections (her records, Øv og lek, Mine sanger, Nylig spilt,
@@ -584,16 +649,21 @@ export function wallArtists(wall: readonly WallAlbum[], max = ARTISTS_OFFERED): 
   return out.slice(0, max);
 }
 
+/** The playing record is not on her wall, and the server says she may hang it there (now-playing's `mayHang`). */
+export function hangable(wall: readonly WallAlbum[], np: NowPlaying): boolean {
+  return np.state !== "idle" && !!np.mayHang && !!np.album && !!np.uri && !wall.some((a) => a.uri === np.uri);
+}
+
 /**
- * Why J did nothing, said as a thing to do and never as a question: the playing record is not
- * on her wall (the server would refuse the heart), or it is a station or a story. null when
+ * Why J did nothing, said as a thing and never as a question: the playing record is not on her
+ * wall and cannot hang there (`hangable`), or it is a station or a story. null when
  * the heart can be given, when nothing plays, and in the moment before the speaker has named
  * the song on a record of hers.
  */
 export function heartHint(wall: readonly WallAlbum[], np: NowPlaying, shelfItem: boolean): string | null {
   if (np.state === "idle" || !np.uri) return null;
   if (shelfItem) return "Hjerter er for sanger fra platene dine";
-  if (!wall.some((a) => a.uri === np.uri)) return "Fest plata på veggen først, så kan du gi hjerter";
+  if (!wall.some((a) => a.uri === np.uri)) return "Hjerter er for platene som kan henge på veggen din";
   return null;
 }
 
@@ -618,21 +688,6 @@ export function lyricPair(lines: readonly { t: number | null; text: string }[], 
   const at = lyricAt(lines, elapsed);
   const next = lines.slice(at + 1).find((l) => l.text.trim())?.text ?? "";
   return { now: at < 0 ? "" : lines[at].text.trim(), next: next.trim() };
-}
-
-/**
- * Whether the parent's note should read itself now (plan §7b): once per note on this kiosk, the
- * first time she touches the wall after it came, in daylight on the wall (07–19), never while
- * she is busy with something that has the room: a game, or the alarm ringing.
- *
- * The caller asks only on input from her. The wall also wakes by itself (the alarm's dawn and
- * its morning scene), and a note must never be read to a sleeping child because the clock
- * passed seven.
- */
-export function shouldAutoRead(note: { id: string; heard: boolean } | null, lastReadId: string | null, now: Date, busy: boolean): boolean {
-  if (!note || note.heard || note.id === lastReadId || busy) return false;
-  const h = now.getHours();
-  return h >= EVENING_UNTIL && h < EVENING_FROM;
 }
 
 /* ── what the wall keeps when the server is slow or away ───────────── */
@@ -809,8 +864,7 @@ export function shelfOf(shelves: readonly OwnShelf[], uri: string): number | nul
  * about it but the place. No "new", no up or down, no weeks: it is a list to pick from.
  *
  * An album is shown by its title and plays from the top. A song is shown by its own name and
- * plays its album from that song (`from`), as a song in her search does. `read` is what Les opp
- * is asked to say. An entry that is not whole is left out, and no list draws no row.
+ * plays its album from that song (`from`), as a song in her search does. An entry that is not whole is left out, and no list draws no row.
  */
 export const CHART_SHOWN = 10;
 export interface ChartTile {
@@ -820,7 +874,6 @@ export interface ChartTile {
   sub: string;
   album: SearchAlbum;
   from: WallTrack | undefined;
-  read: { uri: string };
   /** On her wall: by the server's word, or pinned a moment ago. */
   pinned: boolean;
 }
@@ -838,7 +891,6 @@ export function chartTiles(items: readonly ChartItem[] | null, wall: readonly Wa
       sub: t?.artist ?? it.album.artist,
       album: it.album,
       from: t ? { n: t.n ?? 0, title: t.title, uri: t.uri } : undefined,
-      read: { uri: t?.uri ?? it.album.uri },
       pinned: it.album.pinned || wall.some((a) => a.uri === it.album.uri),
     });
   }

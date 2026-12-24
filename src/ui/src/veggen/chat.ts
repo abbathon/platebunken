@@ -3,28 +3,27 @@
  *
  *   - The chip in the top bar, where the note sat: "Meldinger" with M, or "Melding fra pappa"
  *     with the one breathing dot while something is new.
- *   - A new message drops from the chip as a speech bubble with "Les opp" and "Svar M". Once she
- *     has heard it (read aloud, or the thread opened) it folds back into the chip.
+ *   - A new message drops from the chip as a speech bubble with "Lest" and "Svar M". It has a place
+ *     of its own over her records, and covers none; ↓ from the chip goes into it, and the arrows
+ *     among her records pass it by. Esc closes it, and it stays unread in the chip. Once she has
+ *     seen it ("Lest", the thread or her day opened) it folds back into the chip, and the parent
+ *     sees when. Nothing is read aloud: she reads it herself (the owner, 2026-12-24).
  *   - M opens the drawer on the right, her wall still beside it: her contacts on top, the thread,
  *     her presets as the biggest thing ("Be om" solid, "Pappa får en huskelapp"), "Det jeg har
  *     skrevet" (her recent texts, starred ones stay), the text field, "Pappa kan se meldingene".
  *
  * She is never shown whether anyone read what she wrote: no ticks, counts, "seen" or "typing".
  * The server decides whether chat is on (the parent's switch and this kiosk's device secret);
- * when it is not, this is the note as it always was: Pappa's words, read aloud, and nothing to
+ * when it is not, this is the note as it always was: Pappa's words, and nothing to
  * send. Nothing lives here: the page asks every 5 s, hidden or not, so a reload loses nothing.
  */
 import * as api from "./api.ts";
-import { oneAtATime, shouldAutoRead } from "./logic.ts";
+import { oneAtATime } from "./logic.ts";
 import "./chat.css";
 
 export interface ChatHost {
-  /** Her volume step, for Les opp. */
-  step(): number;
   /** The record on her speaker, for "Hør på denne plata!", or null. */
   playing(): { artist: string; title: string } | null;
-  /** A game or the alarm has the room: nothing reads itself aloud then. */
-  busy(): boolean;
   toast(text: string): void;
   /** The wall and dock go inert while the drawer is open, and come back after. */
   setInert(on: boolean): void;
@@ -32,16 +31,16 @@ export interface ChatHost {
   chipAfter(): HTMLElement;
   /** Something changed that the day sheet shows (the newest message from Pappa). */
   changed(): void;
+  /** Her day, where the newest message stands: what the chip opens while there is no drawer. */
+  openDay(): void;
 }
 
 const POLL_MS = 5_000;
 const FULL_MS = 60_000;
-/** On this kiosk: the last message read aloud by itself, so it is read once. A convenience. */
-const READ_KEY = "veggen.melding.lest";
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const ICON = {
-  loud: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h3.2L11 5.6v12.8l-4.8-3.9H3zM14.2 8.4a5 5 0 0 1 0 7.2l-1.4-1.4a3 3 0 0 0 0-4.4zM17 5.6a9 9 0 0 1 0 12.8l-1.4-1.4a7 7 0 0 0 0-10z"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.6 18.2 3.8 12.4l1.5-1.5 4.3 4.3L18.9 6l1.5 1.5z"/></svg>`,
   send: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>`,
   list: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v2h3a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3zm1 2v1h4V5zm-2 6v2h8v-2zm0 4v2h6v-2z"/></svg>`,
   disc: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm0 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/></svg>`,
@@ -73,7 +72,6 @@ export function startChat(host: ChatHost) {
   let draft = "";
   /** Heard while the drawer is open: "Ny" stays on it until she closes (the note's rule). */
   const justHeard = new Set<number>();
-  let speaking = false;
   let sending = false;
 
   const byId = (id: string) => data?.contacts.find((c) => c.id === id) ?? null;
@@ -89,7 +87,8 @@ export function startChat(host: ChatHost) {
   const bubble = document.createElement("div");
   bubble.className = "vg-chatbubble";
   bubble.hidden = true;
-  document.getElementById("vg")!.append(bubble);
+  // In the wall itself, before her records: they make room, it scrolls with them, and a page or a room covers it.
+  document.getElementById("vg-grid")!.before(bubble);
   let bubbleFor = 0;
 
   function newest(): api.ChatMessage | null {
@@ -114,14 +113,11 @@ export function startChat(host: ChatHost) {
       bubble.style.setProperty("--c", c.colour);
       bubble.innerHTML = `<p class="vg-chatbubble__from"><span class="vg-chatav" aria-hidden="true">${esc(c.label.slice(0, 1))}</span><b>${esc(c.label)}</b><span>${hm(new Date(n!.at))}</span></p>
         <p class="vg-chatbubble__text">${esc(n!.text)}</p>
-        <div class="vg-chatbubble__row"><button type="button" class="vg-note__speak" data-nav data-key="chat:les" data-chat-read="${n!.id}">${ICON.loud}<span>Les opp</span></button>
-        ${on() ? `<button type="button" class="vg-chatbubble__reply" data-nav data-key="chat:svar" data-chat-open>Svar <kbd>M</kbd></button>` : ""}</div>`;
+        <div class="vg-chatbubble__row"><button type="button" class="vg-chatbubble__seen" data-chat-seen>${ICON.check}<span>Lest</span></button>
+        ${on() ? `<button type="button" class="vg-chatbubble__reply" data-chat-open>Svar <kbd>M</kbd></button>` : ""}</div>`;
     }
-    if (show) {
-      const r = chip.getBoundingClientRect();
-      bubble.style.left = `${Math.max(16, r.left)}px`;
-      bubble.style.top = `${r.bottom + 14}px`;
-    }
+    // Its tail points at the chip.
+    if (show) bubble.style.marginLeft = `${Math.max(0, Math.round(chip.getBoundingClientRect().left - bubble.parentElement!.getBoundingClientRect().left - parseFloat(getComputedStyle(bubble.parentElement!).paddingLeft)))}px`;
   }
 
   /* ── the server ───────────────────────────────────────────────────── */
@@ -156,7 +152,7 @@ export function startChat(host: ChatHost) {
     host.changed();
   }
 
-  /* ── reading aloud ────────────────────────────────────────────────── */
+  /* ── seen ─────────────────────────────────────────────────────────── */
   function markHeard(m: api.ChatMessage): void {
     m.heard = true;
     if (data?.newest?.id === m.id) data.newest.heard = true;
@@ -165,31 +161,14 @@ export function startChat(host: ChatHost) {
     host.changed();
   }
 
-  function findMessage(id: number): api.ChatMessage | null {
-    if (data?.newest?.id === id) return data.newest;
-    for (const t of threads.values()) { const m = t.find((x) => x.id === id); if (m) return m; }
-    return null;
-  }
-
-  async function speak(id: number): Promise<void> {
-    const m = findMessage(id);
-    if (!m || speaking) return;
-    speaking = true;
-    host.toast(`Melding fra ${(byId(m.contactId)?.label ?? "").toLocaleLowerCase("nb")}`);
-    let ok: boolean;
-    try { ok = await api.chatSpeak(id, host.step()); } finally { speaking = false; }
-    if (ok) markHeard(m);
-  }
-
-  /** Once per message on this kiosk, on her first touch after it came, 07–19, never into a game. */
-  function autoRead(): void {
+  /** "Lest" on the bubble, or her day opened with the message in it: seen, and the parent is told when. */
+  function seen(): void {
     const n = newest();
     if (!n) return;
-    let last: string | null = null;
-    try { last = localStorage.getItem(READ_KEY); } catch { /* a convenience only */ }
-    if (!shouldAutoRead({ id: String(n.id), heard: n.heard }, last, new Date(), host.busy())) return;
-    try { localStorage.setItem(READ_KEY, String(n.id)); } catch { /* read it anyway */ }
-    void speak(n.id);
+    const had = bubble.contains(document.activeElement);
+    markHeard(n);
+    if (had) chip.focus();
+    void api.chatHeard(n.contactId, n.id);
   }
 
   /* ── the drawer ───────────────────────────────────────────────────── */
@@ -208,7 +187,7 @@ export function startChat(host: ChatHost) {
       const isNew = !m.mine && (!m.heard || justHeard.has(m.id));
       return `${sep}<div class="vg-chat__msg ${m.mine ? "is-mine" : "is-theirs"}${isNew ? " is-new" : ""}">
         <p class="vg-chat__text">${esc(m.text)}</p>
-        <span class="vg-chat__meta">${isNew ? `<b class="vg-chat__ny">Ny</b>` : ""}<time>${hm(new Date(m.at))}</time>${m.mine ? "" : `<button type="button" class="vg-chat__les" data-cn data-chat-read="${m.id}">${ICON.loud}<span>Les opp</span></button>`}</span>
+        <span class="vg-chat__meta">${isNew ? `<b class="vg-chat__ny">Ny</b>` : ""}<time>${hm(new Date(m.at))}</time></span>
       </div>`;
     }).join("");
   }
@@ -238,7 +217,7 @@ export function startChat(host: ChatHost) {
           return `<button type="button" class="vg-chat__person${k.id === who ? " is-on" : ""}" data-cn data-chat-who="${esc(k.id)}" style="--c:${k.colour}" aria-pressed="${k.id === who}">
             <span class="vg-chat__av" aria-hidden="true">${esc(k.label.slice(0, 1))}</span><b>${esc(k.label)}</b>${hasNew ? `<i class="vg-chat__dot" aria-label="ny"></i>` : ""}</button>`;
         }).join("")}</nav>
-        <button class="vg-sheet__x" type="button" data-cn data-chat-close><span>Lukk</span><kbd>Esc</kbd>${ICON.x}</button>
+        <button class="vg-sheet__x" type="button" data-cn data-chat-close aria-label="Lukk">${ICON.x}</button>
       </header>
       <section class="vg-chat__thread" data-chat-thread>${threadHtml(threads.get(who), c)}</section>
       <section class="vg-chat__say">
@@ -350,10 +329,10 @@ export function startChat(host: ChatHost) {
 
   /* ── pointer ──────────────────────────────────────────────────────── */
   document.addEventListener("click", (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLElement>("[data-chat-open],[data-chat-close],[data-chat-who],[data-chat-preset],[data-chat-recent],[data-chat-star],[data-chat-read],[data-chat-send]");
+    const t = (e.target as HTMLElement).closest<HTMLElement>("[data-chat-open],[data-chat-close],[data-chat-who],[data-chat-preset],[data-chat-recent],[data-chat-star],[data-chat-seen],[data-chat-send]");
     if (!t) return;
     e.stopPropagation();
-    if (t.dataset.chatOpen !== undefined) { if (!openDrawer() && newest()) void speak(newest()!.id); return; }
+    if (t.dataset.chatOpen !== undefined) { if (!openDrawer() && newest()) host.openDay(); return; }
     if (t.dataset.chatClose !== undefined) return close();
     if (t.dataset.chatWho) return void pick(t.dataset.chatWho);
     if (t.dataset.chatPreset) { const p = data?.presets.find((x) => x.id === Number(t.dataset.chatPreset)); if (p) void send(p.text, p); return; }
@@ -363,7 +342,7 @@ export function startChat(host: ChatHost) {
       if (r) { r.starred = !r.starred; void api.chatStar(r.text, r.starred); paintDrawer(); }
       return;
     }
-    if (t.dataset.chatRead) return void speak(Number(t.dataset.chatRead));
+    if (t.dataset.chatSeen !== undefined) return seen();
     if (t.dataset.chatSend !== undefined) return void send(draft);
   }, true);
   document.addEventListener("input", (e) => {
@@ -420,7 +399,18 @@ export function startChat(host: ChatHost) {
     }
   }
 
-  /** The day sheet's note place: the newest message from Pappa, with Les opp. */
+  /** The arrows between the chip and the bubble under it; false when the wall should move her. */
+  function arrow(dir: Dir): boolean {
+    const a = document.activeElement as HTMLElement | null;
+    if (bubble.hidden) return false;
+    const inside = Array.from(bubble.querySelectorAll<HTMLElement>("button")), i = a ? inside.indexOf(a as HTMLButtonElement) : -1;
+    if (i < 0) { if (a !== chip || dir !== "down") return false; inside[0]?.focus(); return true; }
+    if (dir === "down") return false;
+    (dir === "up" ? chip : inside[i + (dir === "right" ? 1 : -1)] ?? a)?.focus();
+    return true;
+  }
+
+  /** The day sheet's note place: the newest message from Pappa. */
   function dayBlock(): string {
     const n = data?.newest;
     if (!n) return "";
@@ -428,16 +418,7 @@ export function startChat(host: ChatHost) {
     return `<h3 class="vg-day__h">Fra ${esc(c?.label ?? "")}</h3>
       <section class="vg-note${n.heard ? "" : " is-new"}" aria-label="Melding">
         <p class="vg-note__text">${esc(n.text)}</p>
-        <button class="vg-note__speak" type="button" data-nav data-key="s:note" data-chat-read="${n.id}">${ICON.loud}<span>Les opp</span></button>
       </section>`;
-  }
-
-  /** Her day opened with the message in it: heard, as opening the day was for the note. */
-  function dayOpened(): void {
-    const n = newest();
-    if (!n) return;
-    markHeard(n);
-    void api.chatHeard(n.contactId, n.id);
   }
 
   void refresh();
@@ -454,11 +435,19 @@ export function startChat(host: ChatHost) {
     open: () => openDrawer(),
     close,
     key,
-    autoRead,
+    arrow,
     dayBlock,
-    dayOpened,
-    /** Esc on the wall folds the bubble away (it stays in the chip). */
-    hideBubble: () => { const n = newest(); if (n && !bubble.hidden) { bubbleFor = -n.id; paintWall(); return true; } return false; },
+    /** Her day opened with the message in it. */
+    dayOpened: seen,
+    /** Esc on the wall closes the bubble; the message stays unread, in the chip. */
+    hideBubble: () => {
+      const n = newest();
+      if (!n || bubble.hidden) return false;
+      const had = bubble.contains(document.activeElement);
+      bubbleFor = -n.id; paintWall();
+      if (had) chip.focus();
+      return true;
+    },
     hasNewest: () => !!data?.newest,
   };
 }

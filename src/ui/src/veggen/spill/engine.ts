@@ -3,11 +3,16 @@
  * generator so every question can be made again in a test. No DOM here (ui.ts draws).
  */
 
-/** Type the answer (digits or a word); choose one of a few; or put items in order. */
-export type Question =
+/**
+ * Type the answer (digits or a word); choose one of a few; or put items in order. `about` is what
+ * it asks about, when that says it better than the words on the screen do: the same clock drawn or
+ * in digits, the same riddle with its letters mixed anew (see gist).
+ */
+export type Question = { about?: string } & (
   | { kind: "type"; prompt: string; answer: string; accept?: string[]; visual?: string; hint?: string; unit?: string }
   | { kind: "choose"; prompt: string; choices: string[]; answer: number; visual?: string; hint?: string }
-  | { kind: "order"; prompt: string; items: string[]; answer: string[]; visual?: string; hint?: string };
+  | { kind: "order"; prompt: string; items: string[]; answer: string[]; visual?: string; hint?: string }
+);
 
 export interface Rng { next(): number; int(lo: number, hi: number): number; pick<T>(xs: readonly T[]): T }
 
@@ -40,14 +45,18 @@ export function mix<T>(xs: readonly T[], r: Rng): T[] {
 
 const norm = (s: string) => s.trim().toLocaleLowerCase("nb").replace(/\s+/g, " ").replace(/[.!?]$/, "");
 const asNumber = (s: string) => {
-  const t = s.trim().replace(/\s+/g, "").replace(",", ".").replace(/^\+/, "");
+  const t = s.trim().replace(/\s+/g, "").replace(",", ".").replace(/^\+/, "").replace(/^−/, "-");
   return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : null;
 };
 
+/** An item as she sees it: a word that repeats carries a mark that does not show (games.ts, setning). */
+const seen = (s: string) => s.replace(/\u200b/g, "");
+
 export function check(q: Question, given: string | number | string[]): boolean {
   if (q.kind === "choose") return given === q.answer;
-  if (q.kind === "order") return Array.isArray(given) && given.length === q.answer.length && given.every((g, i) => g === q.answer[i]);
-  const g = String(given);
+  if (q.kind === "order") return Array.isArray(given) && given.length === q.answer.length && given.every((g, i) => seen(g) === seen(q.answer[i]));
+  // "90 min" is as right as "90" when the unit stands beside the box.
+  const typed = String(given).trim(), g = q.unit && typed.toLowerCase().endsWith(q.unit) ? typed.slice(0, -q.unit.length) : typed;
   const want = asNumber(q.answer);
   if (want !== null) { const n = asNumber(g); return n !== null && Math.abs(n - want) < 1e-9; }
   return [q.answer, ...(q.accept ?? [])].some((a) => norm(a) === norm(g));
@@ -66,17 +75,30 @@ export interface Game {
 
 export const ROUND = 10;
 
+/** What a question is to her: the same words, picture and answer are the same question, however the choices lie. */
+export const gist = (q: Question): string =>
+  q.about ?? [q.prompt, q.visual ?? "", q.kind === "choose" ? q.choices[q.answer] : q.kind === "order" ? q.answer.join(" ") : ""].join("\n");
+
+/** Of a round's ten, how many may have the same choice right, or the same key: pressing one thing all the way gives no star. */
+const SAME = 4;
+
 /**
  * A round's questions, made from its seed: ten, none the same as one before it (a small game
- * can make fewer). The same seed gives the same round, which is how the server reads a
- * question aloud without being sent its words (server/gameQuestion.ts).
+ * can make fewer). The same seed gives the same round.
  */
 export function roundQuestions(game: Game, level: number, seed: number): Question[] {
   const r = rng(seed);
-  const qs: Question[] = [];
-  for (let k = 0; qs.length < ROUND && k < ROUND * 6; k++) {
+  const qs: Question[] = [], had = new Set<string>(), right = new Map<string | number, number>();
+  for (let k = 0; qs.length < ROUND && k < ROUND * 50; k++) {
     const q = game.make(level, r);
-    if (!qs.some((p) => p.prompt === q.prompt && JSON.stringify(p) === JSON.stringify(q))) qs.push(q);
+    if (had.has(gist(q))) continue;
+    if (q.kind === "choose") {
+      const both = [q.answer, q.choices[q.answer]];
+      if (both.some((x) => (right.get(x) ?? 0) >= SAME)) continue;
+      for (const x of both) right.set(x, (right.get(x) ?? 0) + 1);
+    }
+    had.add(gist(q));
+    qs.push(q);
   }
   return qs;
 }
@@ -91,3 +113,10 @@ export function starsFor(right: number, asked: number): number {
 export function roundLine(right: number, asked: number, seconds: number): string {
   return `${right} av ${asked} riktige · ${Math.max(1, Math.round(seconds / 60))} min`;
 }
+
+/**
+ * The room is drawn for 1800 x 1020 (its tallest question, answered wrong, just fits) and grows
+ * with the screen: her 4K panel is 2560 x 1440 to the page, where the plain sizes left a small
+ * card in an empty room. Never smaller than drawn; a small screen scrolls.
+ */
+export const roomScale = (w: number, h: number): number => Math.min(2, Math.max(1, Math.min(w / 1800, h / 1020)));

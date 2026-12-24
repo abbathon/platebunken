@@ -18,7 +18,6 @@ export interface ArcadeHost {
 
 const W = 1707, H = 960;
 const COLS = 5;
-const HOME = `<svg viewBox="0 0 24 24"><path d="M4 9.5 12 3l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>`;
 const PLAY = `<svg viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.53.85l10-6.5a1 1 0 0 0 0-1.7l-10-6.5A1 1 0 0 0 8 5.5Z"/></svg>`;
 const CURSOR_KEY = "veggen.arcade.game";
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -48,7 +47,7 @@ export function initArcade(h: ArcadeHost, el: HTMLElement): void {
   root.innerHTML = `<section class="ar" hidden aria-label="Spillrommet">
     <div class="ar-stage">
       <header class="ar-top">
-        <button class="ar-home" type="button" data-ar-home>${HOME}<span>Hjem</span></button>
+        <i class="vg-way-room" aria-hidden="true"></i>
         <h1 class="ar-title"><span class="ar-title__mark" aria-hidden="true">${PAD_ICON}</span>Spillrommet</h1>
         <p class="ar-hint">Velg et spill og trykk <b class="ar-a">A</b> &nbsp;·&nbsp; Ut av spillet: hold <b class="ar-pill">Select</b>+<b class="ar-pill">Start</b> eller huset i hjørnet</p>
       </header>
@@ -146,9 +145,8 @@ function pickConsole(i: number, focus: "console" | "game"): void {
 }
 
 function onClick(e: MouseEvent): void {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-ar-home],[data-ar-console],[data-ar-game]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-ar-console],[data-ar-game]");
   if (!t) return;
-  if (t.dataset.arHome !== undefined) return closeArcade();
   if (t.dataset.arConsole) return pickConsole(Number(t.dataset.arConsole), "game");
   if (t.dataset.arGame) void play(Number(t.dataset.arGame));
 }
@@ -158,7 +156,7 @@ export function arcadeKey(e: KeyboardEvent): void {
   const a = document.activeElement as HTMLElement | null;
   const onGame = a?.dataset.arGame, onConsole = a?.dataset.arConsole;
   if (e.key === "Escape" || e.key === "Backspace") { e.preventDefault(); closeArcade(); return; }
-  if (e.key === "Enter" || e.key === " ") {
+  if (e.key === "Enter") {
     e.preventDefault();
     if (e.repeat) return;
     if (onGame) void play(Number(onGame));

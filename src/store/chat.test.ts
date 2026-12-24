@@ -12,8 +12,8 @@ import { createProfile, profileSettings, setProfileSettings } from "./profiles.t
 import {
   CHAT_TEXT_MAX, FLOOD_PER_HOUR, RECENT_KEEP, addContact, byTelegram, chatCommand, chatEnabled, contacts, ensureChat, eventCounts,
   latestId, markDelivered, markHeard, newEnrolCode, newestUnheard, parentContact, parentChats, presets, presetsFor, purgeBefore,
-  receive, recents, recordSpoken, redeemEnrol, removeContact, savePresets, sendFromWall, setChatEnabled, setTelegramOffset, since,
-  speechFor, starRecent, telegramChatOf, telegramOffset, thread, tickTodo, todoText, todos, undelivered, unnotified,
+  receive, recents, redeemEnrol, removeContact, savePresets, sendFromWall, setChatEnabled, setTelegramOffset, since,
+  starRecent, telegramChatOf, telegramOffset, thread, tickTodo, todoText, todos, undelivered, unnotified,
   SEND_TRIES, NOTICE_TRIES, sendFailed, noticeFailed, unlinkTelegram,
 } from "./chat.ts";
 
@@ -103,7 +103,7 @@ test("ensureChat: a note written again after a rollback is moved too, and a send
   assert.equal(thread(db, HER, parentContact(db, HER)!.id).length, 1, "moved once: the setting is gone after");
 });
 
-test("ensureChat: the old note becomes a message from Pappa, once, keeping heard and spoken", () => {
+test("ensureChat: the old note becomes a message from Pappa, once, keeping when it was heard", () => {
   const db = openStore(":memory:");
   createProfile(db, { id: HER, label: "child B", gate: "open-with-review", text: true, search: true });
   setProfileSettings(db, HER, { note: { id: "n1", text: "Husk gymtøy!", from: "pappa", setAt: at(2, 7).toISOString(), heardAt: at(2, 8).toISOString(), spoken: { at: at(2, 8).toISOString(), ok: true } } });
@@ -116,7 +116,6 @@ test("ensureChat: the old note becomes a message from Pappa, once, keeping heard
   assert.equal(t[0].via, "note");
   assert.equal(t[0].direction, "in");
   assert.equal(t[0].heardAt, at(2, 8).toISOString());
-  assert.deepEqual(t[0].spoken, { at: at(2, 8).toISOString(), ok: true });
   assert.equal(profileSettings(db, HER).note, null, "the note setting is gone");
 });
 
@@ -182,7 +181,7 @@ test("receive: an adult writes; long text is cut at the guard; the flood guard h
   assert.deepEqual(receive(db, HER, "nobody", "hei", "telegram"), { ok: false, reason: "nobody" });
 });
 
-test("since, thread, latest, newest unheard, heard and spoken", () => {
+test("since, thread, latest, newest unheard and heard", () => {
   const { db, dad } = store();
   const a = receive(db, HER, dad.id, "en", "admin", at(6, 8));
   sendFromWall(db, HER, { contactId: dad.id, text: "to" }, at(6, 9));
@@ -195,9 +194,6 @@ test("since, thread, latest, newest unheard, heard and spoken", () => {
   assert.equal(newestUnheard(db, HER)!.text, "tre");
   assert.equal(markHeard(db, HER, dad.id, c.message.id, at(6, 11)), 2);
   assert.equal(newestUnheard(db, HER), null);
-  assert.ok(recordSpoken(db, HER, c.message.id, false, at(6, 11)));
-  assert.deepEqual(thread(db, HER, dad.id).at(-1)!.spoken, { at: at(6, 11).toISOString(), ok: false });
-  assert.equal(speechFor({ text: "Middag kl. 17 🍝\nKom ned" }, "Pappa"), "Melding fra pappa. Middag kl. 17. Kom ned");
 });
 
 /* ── recent texts ─────────────────────────────────────────────────────── */

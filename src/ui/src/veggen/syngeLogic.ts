@@ -17,6 +17,10 @@ export interface LineView {
   resting: boolean;
   /** 3, 2, 1: dots counting her in. 0: none. */
   count: number;
+  /** Seconds until the coming line, in a rest; 0 while a line is sung, or when none is coming. */
+  wait: number;
+  /** How long that rest is in all, so a bar can empty over it. 0 when `wait` is. */
+  rest: number;
   /** Which line `now` is, so the page redraws only on a change. */
   at: number;
 }
@@ -32,25 +36,79 @@ const sungOut = (text: string) => Math.max(3, text.split(/\s+/).length * 0.7 + 1
  */
 export function lineView(lines: readonly Line[], e: number): LineView {
   const sung = lines.map((l, i) => ({ t: l.t ?? 0, text: l.text.trim(), i })).filter((l) => l.text);
-  const none: LineView = { now: "", next: "", after: "", resting: true, count: 0, at: -1 };
+  const none: LineView = { now: "", next: "", after: "", resting: true, count: 0, wait: 0, rest: 0, at: -1 };
   if (!sung.length) return none;
   let k = -1;
   for (let i = 0; i < sung.length && sung[i].t <= e; i++) k = i;
   const coming = sung[k + 1];
   let resting = k < 0;
+  /** When this rest began: the top of the song, the empty line, or when the last line was sung out. */
+  let since = 0;
   if (k >= 0) {
     const cur = sung[k];
     const blank = lines.slice(cur.i + 1, coming ? coming.i : undefined).find((l) => !l.text.trim() && l.t !== null && l.t <= e);
     const wait = (coming?.t ?? Infinity) - cur.t;
     resting = !!blank || (wait > sungOut(cur.text) + PAUSE_S && e > cur.t + sungOut(cur.text));
+    since = blank ? blank.t! : cur.t + sungOut(cur.text);
   }
   if (resting && !coming) return none;
   const at = resting ? k + 1 : k;
   const left = coming ? coming.t - e : Infinity;
   return {
     now: sung[at].text, next: sung[at + 1]?.text ?? "", after: sung[at + 2]?.text ?? "",
-    resting, count: resting && left <= 3 ? Math.max(1, Math.ceil(left)) : 0, at,
+    resting, count: resting && left <= 3 ? Math.max(1, Math.ceil(left)) : 0,
+    wait: resting ? left : 0, rest: resting ? Math.max(left, coming!.t - since) : 0, at,
   };
+}
+
+/** A rest shorter than this is only the dots: a bar that comes and goes in a breath says nothing. */
+export const COMING_S = 6;
+/**
+ * The words are on their way: what the line over them says through a long intro or a long solo,
+ * and how much of the bar is left (1 to 0). null in a short rest, where the three dots are enough.
+ */
+export function comingUp(v: Pick<LineView, "resting" | "wait" | "rest">): { text: string; left: number } | null {
+  if (!v.resting || v.rest < COMING_S || v.wait <= 3) return null;
+  return { text: `Du synger om ${Math.ceil(v.wait)}`, left: Math.min(1, v.wait / v.rest) };
+}
+
+/**
+ * How far down a text without timing should be, 0..1, `e` seconds into the song. Nobody knows
+ * where a line is sung, so the text only drifts with the song: still through a short intro, at
+ * the end a little before the record is. The arrows move it from there (synge.ts).
+ */
+export function readPlace(e: number, duration: number | null): number {
+  if (!duration || duration <= 0) return 0;
+  const from = Math.min(12, duration * 0.08), to = duration * 0.92;
+  return Math.max(0, Math.min(1, (e - from) / Math.max(1, to - from)));
+}
+
+/** A microphone's sound card is not ready the moment the browser says a device came: look again at these (ms). */
+export const LOOK_AGAIN_MS = [1500, 4000, 10_000] as const;
+
+// ── the room's two faces ──────────────────────────────────────────────
+/** A song paused this long gives the screen to the voices; one that ended, or a gap between two songs, this long. */
+export const PAUSED_S = 10, GAP_S = 2.5;
+export type Face = "words" | "voices";
+/**
+ * Who owns the screen. While a song plays, the words. Without one the voices: she says something,
+ * presses a creature, and it says it (karaoke review, 2026-12-24). `kept`: a song stands paused, or
+ * is over. `asked`: she pressed a voice since it stopped, so she is playing with them already.
+ */
+export function faceFor(s: { state: "playing" | "paused" | "idle"; kept: boolean; stillS: number; asked: boolean }): Face {
+  if (s.state === "playing") return "words";
+  if (s.asked || (s.state === "idle" && !s.kept)) return "voices";
+  return s.stillS >= (s.state === "idle" ? GAP_S : PAUSED_S) ? "voices" : "words";
+}
+
+/**
+ * Space in here, by the owner's rule for every view: it pauses what plays and plays on what is
+ * paused. Only with no song at all does it say her last sentence once more.
+ */
+export function spaceHere(s: { state: "playing" | "paused" | "idle"; kept: boolean; take: boolean }): "stop" | "pause" | "resume" | "say" {
+  if (s.take) return "stop";
+  if (s.state === "playing") return "pause";
+  return s.state === "paused" || s.kept ? "resume" : "say";
 }
 
 // ── where the song is ─────────────────────────────────────────────────

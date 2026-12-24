@@ -4,7 +4,7 @@
    the only thing redrawn every frame is the voice's canvas. */
 .sy {
   --r1: #ffc46b; --r2: #7fd1ff; --r3: #ff8fa8;   /* the cover's colours (synge.ts), never too dark to see */
-  --c1: oklch(from var(--r1) clamp(.68, l, .88) c h); --c2: oklch(from var(--r2) clamp(.68, l, .88) c h); --c3: oklch(from var(--r3) clamp(.68, l, .88) c h); --ink: #14121c; --paper: #fff7ea;
+  --c1: oklch(from var(--r1) clamp(.68, l, .88) c h); --c2: oklch(from var(--r2) clamp(.68, l, .88) c h); --c3: oklch(from var(--r3) clamp(.68, l, .88) c h); --ink: #14121c; --paper: #fff7ea; --seam: #cfc6d8; --ease: cubic-bezier(.16, 1, .3, 1);
   position: fixed; inset: 0; z-index: 100; overflow: hidden; color: #fff7ea; font-family: Lexend, system-ui, sans-serif;
   background: radial-gradient(ellipse 75% 45% at 62% 104%, color-mix(in oklab, var(--c1) 34%, #15121f), transparent 75%), #15121f;
 }
@@ -20,8 +20,8 @@
 .sy kbd { display: inline-grid; place-items: center; min-width: 1.8em; height: 1.8em; padding: 0 .4em; border-radius: 7px; background: rgb(255 255 255 / .16); font: 600 13px/1 Lexend, sans-serif; }
 
 .sy-top { position: absolute; left: 40px; right: 40px; top: 22px; height: 56px; display: flex; align-items: center; gap: 24px; }
-.sy-home, .sy-play button, .sy-nudge button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 16px; border-radius: 999px; background: rgb(255 255 255 / .12); font-weight: 600; font-size: 17px; }
-.sy-home svg, .sy-play svg { width: 22px; height: 22px; flex: none; }
+.sy-play button, .sy-nudge button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 16px; border-radius: 999px; background: rgb(255 255 255 / .12); font-weight: 600; font-size: 17px; }
+.sy-play svg { width: 22px; height: 22px; flex: none; }
 .sy-status { font-size: 18px; color: rgb(255 247 234 / .82); }
 .sy-nudge { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 16px; color: rgb(255 247 234 / .82); }
 .sy-nudge button { height: 44px; font-size: 15px; padding: 0 14px 0 8px; }
@@ -49,6 +49,10 @@
 .sy-take__t { display: block; margin-top: 5px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .sy-words { position: absolute; left: 440px; right: 60px; top: 110px; height: 490px; display: flex; flex-direction: column; justify-content: center; text-align: center; text-wrap: balance; }
+/* Through a long intro or solo: how long until she sings, and a bar that empties. Paused: what starts it. */
+.sy-words .sy-coming { align-self: center; display: grid; justify-items: center; gap: 12px; margin-bottom: 14px; font-size: 26px; line-height: 1.2; font-weight: 600; color: rgb(255 247 234 / .9); font-variant-numeric: tabular-nums; }
+.sy-coming i { display: block; width: 320px; height: 8px; border-radius: 4px; background: rgb(255 255 255 / .16); overflow: hidden; }
+.sy-coming b { display: block; height: 100%; border-radius: 4px; background: var(--c1); transform-origin: 0 0; }
 .sy-count { height: 30px; margin-bottom: 18px; display: flex; gap: 18px; justify-content: center; }
 .sy-count i { width: 26px; height: 26px; border-radius: 50%; background: var(--c1); transform: scale(0); transition: transform 160ms cubic-bezier(.16,1,.3,1); }
 .sy-count i[data-on] { transform: none; }
@@ -58,8 +62,78 @@
 .sy-words .sy-now--say { font-size: 38px; font-weight: 600; color: rgb(255 247 234 / .86); }
 .sy-words .sy-next { margin-top: 26px; min-height: 1.25em; font-size: 46px; line-height: 1.25; font-weight: 500; color: rgb(255 247 234 / .74); }
 .sy-words .sy-after { margin-top: 12px; min-height: 1.25em; font-size: 30px; line-height: 1.25; color: rgb(255 247 234 / .55); }
-.sy-read { position: absolute; left: 440px; right: 60px; top: 110px; height: 490px; overflow-y: auto; font-size: 34px; line-height: 1.5; text-align: center; scrollbar-width: none; }
-.sy-voice { color: var(--c1); outline-color: var(--c2); position: absolute; left: 440px; top: 610px; width: 1207px; height: 130px; }
+.sy-read { mask-image: linear-gradient(transparent, #000 70px, #000 calc(100% - 70px), transparent); padding: 60px 0; box-sizing: border-box; position: absolute; left: 440px; right: 60px; top: 110px; height: 490px; overflow-y: auto; font-size: 34px; line-height: 1.5; text-align: center; scrollbar-width: none; }
+.sy-voice { color: var(--c1); outline-color: var(--c2); position: absolute; z-index: 3; left: 440px; top: 610px; width: 1207px; height: 130px; pointer-events: none; }
+
+/* ── the two faces (synge.ts, setFace) ────────────────────────────────
+   With a song: the words, and the singer small at the right, where the line of her voice comes
+   out. Without one: the singer large in the middle, and no words. The deck is the same. */
+.sy-tell { position: absolute; left: 440px; width: 826px; top: 92px; text-align: center; font-size: 36px; line-height: 1.2; font-weight: 700; }
+.sy-tell span { color: rgb(255 247 234 / .5); transition: color .4s; }
+.sy-tell span[data-on] { color: #fff7ea; }
+.sy-tricks { margin-left: auto; display: flex; gap: 10px; }
+.sy-tricks button { display: inline-flex; align-items: center; gap: 10px; height: 56px; padding: 0 16px; border-radius: 999px; background: rgb(255 255 255 / .12); font-weight: 600; font-size: 18px; }
+.sy-tricks svg { width: 26px; height: 26px; }
+.sy[data-face="words"] :is(.sy-tell, .sy-tricks), .sy[data-face="voices"] :is(.sy-words, .sy-read, .sy-nudge) { display: none !important; }
+.sy[data-face="voices"] .sy-voice { top: 249px; height: 450px; }
+/* The left column without a song is hers alone: what she has recorded. A paused song keeps a line and its button. */
+.sy[data-face="voices"] .sy-side { display: grid; grid-template-columns: 84px 1fr; column-gap: 16px; align-content: start; }
+.sy[data-face="voices"] .sy-side > :is(h2, .sy-takes, .sy-play) { grid-column: 1 / -1; }
+.sy[data-face="voices"] .sy-cover { grid-row: 1 / 3; width: 84px; height: 84px; border-radius: 6px; box-shadow: none; }
+.sy[data-face="voices"] .sy-cover svg { width: 40px; height: 40px; }
+.sy[data-face="voices"] .sy-side h1 { margin-top: 8px; font-size: 20px; -webkit-line-clamp: 1; }
+.sy[data-face="voices"] .sy-play { margin-top: 14px; }
+.sy[data-face="voices"] :is(.sy-bar, [data-sy="top"]) { display: none !important; }
+.sy[data-face="voices"]:not([data-song]) .sy-side > :is(.sy-cover, h1, .sy-sub) { display: none; }
+.sy[data-face="voices"]:not([data-song]) .sy-side h2 { margin-top: 0; }
+
+/* ── the singer ───────────────────────────────────────────────────────
+   Drawn by studio/games/syngart.ts and dressed as in his Syng med (syng.css): the two rooms share
+   the creatures. The mouth is at 146 of 270; synge.ts pours the line out of it. */
+.sy-stand { position: absolute; z-index: 2; left: 631px; top: 150px; width: 444px; height: 600px; transform-origin: 0 0; transition: transform .6s var(--ease); pointer-events: none; }
+.sy[data-face="words"] .sy-stand { transform: translate(871px, 425px) scale(.3167); }
+.sy-singer, .sy-ghost { position: absolute; inset: 0; transform-origin: 50% 100%; transition: transform .5s var(--ease), opacity .4s; }
+.sy-stand svg { width: 100%; height: 100%; overflow: visible; }
+.sy-singer { --gc: var(--c1); }
+.sy-ghost { opacity: 0; }
+.sy-ghost.g1 { --gc: var(--c2); } .sy-ghost.g2 { --gc: var(--c3); }
+.sy-stand .whole { transform-box: view-box; transform-origin: 50% 96%; transition: transform 260ms var(--ease); }
+.sy-stand .bd { fill: var(--gc); transition: fill 400ms; }
+.sy-stand .belly { fill: color-mix(in oklab, var(--gc) 50%, var(--paper)); }
+.sy-stand :is(.foot, .arm) { fill: color-mix(in oklab, var(--gc) 72%, var(--ink)); }
+.sy-stand .arm { transform-box: fill-box; transition: transform 240ms var(--ease); }
+.sy-stand .armL { transform-origin: 100% 50%; } .sy-stand .armR { transform-origin: 0% 50%; }
+.sy-stand .shadow { fill: rgb(0 0 0 / .35); }
+.sy-stand :is(.ey, .sq, .eye3, .lamp) { fill: var(--paper); } .sy-stand :is(.pu, .mouth, .brow, .shades, .pupil) { fill: var(--ink); }
+.sy-stand .pupils { transition: transform 300ms var(--ease); }
+.sy-stand :is(.sq, .acc) { display: none; }
+.sy-stand .lid { fill: var(--gc); animation: sy-blink 5s infinite; }
+@keyframes sy-blink { 0%, 95%, 100% { height: 0; } 97.5% { height: 46px; } }
+.sy-stand .cheek { fill: var(--c2); opacity: .45; }
+.sy-stand .tongue { fill: color-mix(in oklab, var(--c2) 60%, #e5484d); }
+.sy-stand .mouthG { transform-box: fill-box; transform-origin: 50% 30%; transform: scale(calc(1 + var(--open, 0) * .5), calc(.5 + var(--open, 0) * 3.6)); transition: transform 50ms linear; }
+.sy-stand[data-sing] .armL { transform: rotate(-38deg); } .sy-stand[data-sing] .armR { transform: rotate(38deg); }
+/* Her turn: it leans in with a hand at its ear. */
+.sy-stand[data-listen] .sy-singer .whole { transform: rotate(5deg); }
+.sy-stand[data-listen] .sy-singer .armR { transform: rotate(-104deg) scaleX(1.5); }
+.sy-stand[data-listen] .sy-singer .pupils { transform: translateX(4px); }
+.sy-stand .ear { fill: var(--gc); } .sy-stand .earIn { fill: color-mix(in oklab, var(--gc) 45%, var(--paper)); }
+.sy-stand :is(.ant, .bolt) { fill: var(--seam); } .sy-stand .bulb { fill: var(--c1); }
+.sy-stand .ant2 { stroke: var(--gc); stroke-width: 7; stroke-linecap: round; fill: none; }
+.sy-stand :is(.helmet, .phone) { fill: var(--c3); } .sy-stand .cord { fill: none; stroke: var(--c3); stroke-width: 5; stroke-linecap: round; }
+.sy[data-fx="mus"] .sy-singer { transform: scale(.74); } .sy[data-fx="mus"] .acc-mus { display: inline; }
+.sy[data-fx="kjempe"] .sy-singer { transform: scale(1.1); } .sy[data-fx="kjempe"] .acc-kjempe { display: inline; }
+.sy[data-fx="robot"] .sy-singer { --gc: var(--c3); } .sy[data-fx="robot"] .bd { rx: 30px; }
+.sy[data-fx="robot"] :is(.acc-robot, .sq) { display: inline; } .sy[data-fx="robot"] :is(.ey, .pupils) { display: none; }
+.sy[data-fx="romvesen"] .sy-singer { --gc: var(--c2); } .sy[data-fx="romvesen"] .acc-romvesen { display: inline; }
+.sy[data-fx="hule"] .acc-hule, .sy[data-fx="hall"] .acc-hall, .sy[data-fx="telefon"] .acc-telefon { display: inline; }
+.sy[data-fx="wah"] .sy-stand[data-sing] .mouthG { animation: sy-wah .5s ease-in-out infinite alternate; }
+@keyframes sy-wah { from { scale: .7 1; } to { scale: 1.35 1; } }
+.sy[data-face="voices"][data-fx="kor"] .sy-ghost { opacity: 1; }
+.sy[data-fx="kor"] .g1 { transform: translate(-72%, -3%) scale(.7); } .sy[data-fx="kor"] .g2 { transform: translate(72%, -3%) scale(.7); }
+.sy[data-fx="ekko"] .g1 { transform: translate(-30%, -4%) scale(.94); } .sy[data-fx="ekko"] .g2 { transform: translate(-58%, -9%) scale(.88); }
+.sy[data-face="voices"][data-fx="ekko"] .g1 { opacity: .38; } .sy[data-face="voices"][data-fx="ekko"] .g2 { opacity: .16; }
+@media (prefers-reduced-motion: reduce) { .sy-stand, .sy-stand * { animation: none !important; transition: none !important; } }
 
 .sy-deck { position: absolute; left: 40px; right: 40px; bottom: 28px; height: 154px; display: flex; align-items: stretch; gap: 22px; }
 .sy-rec { flex: none; width: 170px; display: grid; grid-template-rows: 1fr auto auto; justify-items: center; align-items: center; gap: 6px; padding: 14px 8px 12px; border-radius: 22px; background: #fff7ea; color: #14121c !important; font-weight: 700 !important; font-size: 20px !important; font-variant-numeric: tabular-nums; }
@@ -67,7 +141,7 @@
 .sy-rec[aria-pressed="true"] { box-shadow: 0 0 0 6px #d3203f; }
 .sy-rec[aria-pressed="true"] i { border-radius: 10px; width: 40px; height: 40px; }
 .sy-rec kbd, .sy-fx kbd { background: rgb(20 18 28 / .12); }
-.sy-fx { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(10, 1fr); gap: 8px; }
+.sy-fx { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(11, 1fr); gap: 8px; }
 .sy-fx button { min-width: 0; display: grid; grid-template-rows: 1fr auto auto; justify-items: center; align-items: center; gap: 5px; padding: 12px 2px 10px; border-radius: 18px; background: rgb(255 255 255 / .1); font-size: 15px; font-weight: 600; }
 .sy-fx svg { width: 58px; height: 58px; }
 .sy-fx kbd { background: rgb(255 255 255 / .14); }

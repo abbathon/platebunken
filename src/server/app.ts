@@ -28,13 +28,13 @@ import { body, json, rawBody, routeOf } from "./http.ts";
 import { pdfText } from "../ukeplan/pdftext.ts";
 import { parseUkeplan } from "../ukeplan/parse.ts";
 import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
-import { bestStars, practiceSummary, recordRound } from "../store/practice.ts";
+import { bestStars, gamesSleep, practiceSummary, recordRound, setGamesSleep } from "../store/practice.ts";
 import { staticServer } from "./static.ts";
 import { cover, wireCrate } from "./crate.ts";
 import { listenHistory, playedOften } from "../store/history.ts";
 import { createLyrics } from "./lyrics.ts";
 import { LEARN_WORDS } from "../ui/src/studio/games/learn/words.ts";
-import { announce, createSpeech, isVoiceName, noteLevel, speakerNumber, type ListedVoice, type SpeechVoice } from "./speech.ts";
+import { announce, createSpeech, noteLevel, type SpeechVoice } from "./speech.ts";
 import { createPinGuard } from "./pinGuard.ts";
 import { handleChat, isChatRoute, wakeFor } from "./chatRoutes.ts";
 import { handleVideos, isVideoChildRoute, type VideoFeature } from "./videoRoutes.ts";
@@ -88,7 +88,7 @@ import { createHaLights } from "./haLights.ts";
 import { createRoomLight, type RoomLight } from "./roomLight.ts";
 import { lightParent, setLightParent } from "../store/light.ts";
 import { isRadioUri, NO_NRK_ART, type NrkArt } from "./nrkArt.ts";
-import { READ_GAP_MS, createReadLimiter, handleHer, isHerRoute } from "./herRoutes.ts";
+import { handleHer, isHerRoute } from "./herRoutes.ts";
 import { createChartSource, type ChartSource } from "./chart.ts";
 import { createAlbumLookup, type AlbumLookup } from "./albumLookup.ts";
 import { useKeptTypes } from "./albumKind.ts";
@@ -173,11 +173,9 @@ export interface AppDeps {
   ma?: () => Promise<MaPick>;
   /** Her weather (weather.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY. */
   weather?: { get(): Promise<Weather | null> };
-  /** Her notes read aloud (speech.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE. */
+  /** A spoken word (speech.ts): his learning games, his premiere and the alarm's greeting. Nothing is read aloud on her wall. The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE. */
   speech?: {
     configured: boolean;
-    standard?: SpeechVoice | null;
-    voices?(): Promise<ListedVoice[] | null>;
     audioUrl(text: string, voice?: SpeechVoice | null): Promise<string | null>;
     /** The audio itself (the learning games' words); absent in tests that do not need it. */
     audio?(text: string, voice?: SpeechVoice | null): Promise<{ type: string; bytes: Uint8Array } | null>;
@@ -189,8 +187,6 @@ export interface AppDeps {
    * alarm loop, so the alarm and the play button cannot disagree; tests may leave it out.
    */
   gate?: PlayGate;
-  /** Les opp's rate limit in ms (herRoutes.ts READ_GAP_MS); the tests shorten it. */
-  sayGapMs?: number;
   /** Her sleep timer's loop (sleepRunner.ts). index.ts makes one and ticks it; tests may leave it out. */
   sleep?: SleepRunner;
   /** The pop chart on her wall (chart.ts), kept between requests; the tests give it a clock. */
@@ -213,7 +209,7 @@ export interface AppDeps {
   /** Her room light (roomLight.ts). index.ts makes one and ticks Fest; the default never runs Fest. */
   light?: RoomLight;
   /** Her chat's adults (telegram.ts). index.ts makes one when TELEGRAM_BOT_TOKEN is set; the default is off. */
-  telegram?: { configured: boolean; link(code: string): string | null };
+  telegram?: { configured: boolean; link(code: string): string | null; nudge?(): Promise<void> };
   /** His music videos (videoRoutes.ts). index.ts makes them when Jellyfin is configured; the default is off. */
   videos?: VideoFeature | null;
   /** The games room's RomM (romm.ts, PROTOTYPE). index.ts makes one when ROMM_URL and ROMM_TOKEN are set; the default is off. */
@@ -235,7 +231,6 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const speech = deps.speech ?? createSpeech(config.haSpeech);
   const alarm = deps.alarm ?? createAlarmRunner(db, speech, gate);
   const sleep = deps.sleep ?? createSleepRunner(db, maSleepRoom(maOrNull));
-  const mayRead = createReadLimiter(deps.sayGapMs ?? READ_GAP_MS);
   const albums = deps.albums ?? createAlbumLookup();
   // Record labels (albumKind.ts) read MA's type from what this lookup already keeps.
   useKeptTypes((uri) => albums.peek(uri)?.album_type);
@@ -278,8 +273,6 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
     const s = load(db, profileId);
     return s.ttsVoice ? { voice: s.ttsVoice, speaker: s.ttsSpeaker } : null;
   };
-  /** What a voice sounds like, for "Prøv" in /admin. */
-  const VOICE_SAMPLE = "Hei! Sånn høres denne stemmen ut.";
   /** "Premiere": what the voice says before his loop plays on. No name: the repo carries none. */
   const PREMIERE_TEXT = "Og nå: en helt ny låt, rett fra studioet!";
 
@@ -450,13 +443,12 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
       if (await handleHer({
         db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, world, albums, cards, albumTracks,
-        speech, voice: voiceOf(profileId), shelves: () => shelfCache.last(profileId), mayRead: () => mayRead(profileId),
         light, pin: (uri, from) => pinRecord(profile, uri, from),
       })) return;
 
       /* Her chat, and the parent's Meldinger (chatRoutes.ts). Her home only. */
       if (await handleChat({
-        db, req, res, route, method, profile, player, ceiling, ma: maOrNull, speech, voice: voiceOf(profileId),
+        db, req, res, route, method, profile,
         telegram: deps.telegram ?? { configured: false, link: () => null },
         incoming: (pid) => { wakeFor(db, pid); },
       })) return;
@@ -796,7 +788,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        */
       if (route === "/api/spill" && method === "GET") {
         if (profile.gate !== "open-with-review") return json(res, 200, { stars: {} });
-        return json(res, 200, { stars: bestStars(db, profile.id) });
+        return json(res, 200, { stars: bestStars(db, profile.id), sleeps: gamesSleep(db, profile.id) });
       }
       if (route === "/api/spill/round" && method === "POST") {
         if (profile.gate !== "open-with-review") return json(res, 409, { ok: false });
@@ -916,7 +908,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const now = nowFrom(client.queue(out), Date.now() / 1000, coverFor);
         // A station of NRK's gets the picture her shelf shows, from what is already kept.
         const brand = now.uri && isRadioUri(now.uri) ? nrk.peek(now.title) : null;
-        return json(res, 200, brand ? { ...now, brand } : now);
+        // The rule /api/pin will use (pinRecord), asked before: her page offers only what will hang.
+        const mayHang = now.album && now.uri && policy.maySelfPin(getAlbum(db, now.uri), blockList(db));
+        return json(res, 200, { ...now, ...(brand ? { brand } : {}), ...(mayHang ? { mayHang: true } : {}) });
       }
 
       /**
@@ -1003,42 +997,6 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, stored);
       }
 
-      /*
-       * Her voice (speech.ts): Piper's voices as HA lists them, the standard one from `.env`, and
-       * the one this profile reads in. Choosing makes no sound, so it takes no PIN; "Prøv" is
-       * spoken in her room, so it takes NOTE_PIN like a note.
-       */
-      if (route === "/api/review/voice" && method === "GET") {
-        const s = load(db, profileId);
-        return json(res, 200, {
-          configured: speech.configured,
-          standard: speech.standard ?? null,
-          chosen: s.ttsVoice ? { voice: s.ttsVoice, speaker: s.ttsSpeaker } : null,
-          voices: speech.voices ? await speech.voices() : null,
-        });
-      }
-      if (route === "/api/review/voice" && method === "POST") {
-        const p = await body(req);
-        const voice = p.voice == null || p.voice === "" ? null : p.voice;
-        if (voice !== null && !isVoiceName(voice)) return json(res, 400, { ok: false, error: "not a Piper voice name" });
-        if (p.speaker != null && p.speaker !== "" && speakerNumber(p.speaker) === null) return json(res, 400, { ok: false, error: "a speaker is a number from 0 to 999" });
-        save(db, { ttsVoice: voice, ttsSpeaker: voice === null ? null : speakerNumber(p.speaker) }, profileId);
-        const s = load(db, profileId);
-        return json(res, 200, { ok: true, chosen: s.ttsVoice ? { voice: s.ttsVoice, speaker: s.ttsSpeaker } : null });
-      }
-      if (route === "/api/review/voice/try" && method === "POST") {
-        if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "this profile has no wall for notes" });
-        const p = await body(req);
-        if (p.voice != null && p.voice !== "" && !isVoiceName(p.voice)) return json(res, 400, { ok: false, error: "not a Piper voice name" });
-        const voice = isVoiceName(p.voice) ? { voice: p.voice, speaker: speakerNumber(p.speaker) } : null;
-        const out = player();
-        const client = out ? await maOrNull() : null;
-        if (!client) return json(res, 200, { ok: false, error: "no speaker to play it on" });
-        const url = await speech.audioUrl(VOICE_SAMPLE, voice);
-        if (!url) return json(res, 200, { ok: false, error: "Piper made no audio for that voice and speaker" });
-        const ok = await announce(client, out, url, noteLevel(null, 7, ceiling()));
-        return json(res, 200, ok ? { ok } : { ok, error: "the speaker did not play it" });
-      }
       /*
        * Her listening shelves from /admin (shelfAdmin.ts): what is on them, MA's search for the
        * shelf's kind, add and remove. Same rule as `pb profile --shelf`: open-with-review only.
@@ -1129,6 +1087,16 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (typeof p.enabled !== "boolean") return json(res, 400, { ok: false, error: "enabled: true or false" });
         setVerdenEnabled(db, profileId, p.enabled);
         return json(res, 200, { ok: true, enabled: verdenEnabled(db, profileId) });
+      }
+      /* The games on her wall sleep from 19 to 7 (store/practice.ts), unless a parent has turned that off. */
+      if (route === "/api/review/spill") {
+        if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "the games are only on her wall" });
+        if (method === "PUT") {
+          const p = await body(req);
+          if (typeof p.sleeps !== "boolean") return json(res, 400, { ok: false, error: "sleeps: true or false" });
+          setGamesSleep(db, profileId, p.sleeps);
+        }
+        return json(res, 200, { ok: true, sleeps: gamesSleep(db, profileId) });
       }
       /* Synge (synge.ts), karaoke on her wall: off until a parent turns it on, and her recordings. */
       if (route === "/api/review/synge") {

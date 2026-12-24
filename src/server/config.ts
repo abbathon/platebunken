@@ -194,7 +194,7 @@ export function listenbrainzTokens(
 export const config = {
   /** Home Assistant, for her weather (weather.ts). null unless HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY are set. */
   haWeather: haWeatherConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN"), HA_WEATHER_ENTITY: str("HA_WEATHER_ENTITY") }),
-  /** Home Assistant's Piper, for reading her notes aloud (speech.ts). null unless HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE are set. */
+  /** Home Assistant's Piper, for his learning games' words, his premiere and the alarm's greeting (speech.ts). null unless HA_URL, PLATEBUNKEN_HA_TOKEN and HA_TTS_VOICE are set. */
   /** Home Assistant's lights, for the studio games' room light (studioLight.ts). null unless HA_URL and PLATEBUNKEN_HA_TOKEN are set. */
   haLight: haLightConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN") }),
   haSpeech: haSpeechConfig({ HA_URL: str("HA_URL"), PLATEBUNKEN_HA_TOKEN: str("PLATEBUNKEN_HA_TOKEN"), HA_TTS_VOICE: str("HA_TTS_VOICE"), HA_TTS_SPEAKER: str("HA_TTS_SPEAKER") }),

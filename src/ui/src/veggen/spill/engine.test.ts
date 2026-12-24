@@ -24,6 +24,8 @@ test("a typed answer forgives case, spaces and a comma for a point; a number mus
   const d: Question = { kind: "type", prompt: "", answer: "2.5" };
   assert.equal(check(d, "2,5"), true);
   assert.equal(check(d, "2,50"), true);
+  const u: Question = { kind: "type", prompt: "", answer: "90", unit: "min" };
+  assert.ok(check(u, "90") && check(u, "90 min") && !check(u, "9 min"), "the unit may be typed too");
   const w: Question = { kind: "type", prompt: "", answer: "katt", accept: ["pusekatt"] };
   assert.equal(check(w, " Katt"), true);
   assert.equal(check(w, "pusekatt"), true);
@@ -36,6 +38,10 @@ test("a choice is right by its index; an order is right only whole", () => {
   const o: Question = { kind: "order", prompt: "", items: ["c", "a", "b"], answer: ["a", "b", "c"] };
   assert.equal(check(o, ["a", "b", "c"]), true);
   assert.equal(check(o, ["a", "c", "b"]), false);
+  // A word that comes twice is two tiles, one with a mark she cannot see: either may go first.
+  const twice: Question = { kind: "order", prompt: "", items: ["as\u200b", "as", "tall"], answer: ["as", "tall", "as\u200b"] };
+  assert.equal(check(twice, ["as\u200b", "tall", "as"]), true);
+  assert.equal(check(twice, ["as", "as\u200b", "tall"]), false);
 });
 
 test("stars and the round's line count what was asked, not what a round usually holds", () => {
@@ -49,8 +55,8 @@ test("stars and the round's line count what was asked, not what a round usually 
   assert.equal(roundLine(6, 6, 20), "6 av 6 riktige · 1 min", "a game with only six different questions says six");
 });
 
-/* ── a round can be made again from its seed (Les opp reads the question from the server) ── */
-import { roundQuestions, ROUND } from "./engine.ts";
+/* ── a round is made from its seed ── */
+import { gist, roundQuestions, ROUND, type Game } from "./engine.ts";
 import { GAMES } from "./games.ts";
 
 test("a round is the same ten questions every time it is made from the same seed", () => {
@@ -60,5 +66,24 @@ test("a round is the same ten questions every time it is made from the same seed
     assert.deepEqual(a, b, g.id);
     assert.ok(a.length >= 1 && a.length <= ROUND);
     assert.notDeepEqual(roundQuestions(g, level, 654321).map((q) => JSON.stringify(q)), a.map((q) => JSON.stringify(q)), `${g.id}: another seed, another round`);
+  }
+});
+
+test("the same question with its choices in another order is the same question", () => {
+  const a: Question = { kind: "choose", prompt: "p", choices: ["x", "y"], answer: 0 }, b: Question = { kind: "choose", prompt: "p", choices: ["y", "x"], answer: 1 };
+  assert.equal(gist(a), gist(b));
+  assert.notEqual(gist(a), gist({ ...a, answer: 1 }), "another answer is another question");
+  assert.notEqual(gist(a), gist({ ...a, visual: "<svg/>" }), "so is another picture");
+  assert.equal(gist({ ...a, about: "mus" }), gist({ ...b, prompt: "q", about: "mus" }), "and about says it outright");
+  const small: Game = { id: "s", subject: "norsk", name: "", about: "", levels: [2], make: (_, r) => ({ kind: "type", prompt: String(r.int(1, 4)), answer: "1" }) };
+  assert.equal(roundQuestions(small, 2, 1).length, 4, "a game with four questions asks four, and stops");
+});
+
+test("no key and no answer is right more than four times in a round", () => {
+  const lopsided: Game = { id: "l", subject: "matte", name: "", about: "", levels: [2], make: (_, r) => ({ kind: "choose", prompt: String(r.int(1, 9999)), choices: ["<", ">", "="], answer: r.next() < 0.8 ? 0 : r.int(1, 2) }) };
+  for (let seed = 1; seed <= 20; seed++) {
+    const qs = roundQuestions(lopsided, 2, seed);
+    assert.equal(qs.length, ROUND);
+    for (const k of [0, 1, 2]) assert.ok(qs.filter((q) => q.answer === k).length <= 4);
   }
 });

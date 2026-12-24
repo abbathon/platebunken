@@ -776,7 +776,7 @@ const ADMIN_HTML = `<!doctype html>
     <div class="note-row">
       <button class="btn yes" type="submit" id="note-send">Send fra Pappa</button>
     </div>
-    <p class="hint">Kommer i tråden hennes med Pappa, og leses høyt på høyttaleren hennes første gang hun vekker veggen (07–19). Hele tråden står under Meldinger.</p>
+    <p class="hint">Kommer i tråden hennes med Pappa og som en boble på veggen, og vekker skjermen hennes mellom 07 og 19. Du ser her når hun har sett den. Hele tråden står under Meldinger.</p>
     <p class="plan-status" id="note-status" role="status"></p>
   </form>
   <div class="note plan-card">
@@ -957,21 +957,6 @@ const ADMIN_HTML = `<!doctype html>
       <p class="plan-status" id="kset-status" role="status"></p>
       <button class="btn" type="button" id="kset-reload" hidden>Last siden på nytt nå</button>
     </div>
-    <div class="note" id="voice-box" hidden>
-      <label for="voice-pick">Stemmen som leser opp</label>
-      <select id="voice-pick"></select>
-      <div class="note-row" style="align-items: end">
-        <div class="spk">
-          <label class="field-label" for="voice-speaker">Taler (for stemmer med flere)</label>
-          <input id="voice-speaker" type="number" min="0" max="999" step="1" inputmode="numeric" placeholder="standard">
-        </div>
-        <button class="btn" type="button" id="voice-try">Prøv</button>
-        <button class="btn yes" type="button" id="voice-save">Bruk</button>
-      </div>
-      <p class="hint">«Prøv» spiller en kort prøve på høyttaleren hennes. «Bruk» lagrer stemmen uten å spille noe.</p>
-      <label class="check"><input type="checkbox" id="voice-all"> Vis alle språk</label>
-      <p class="plan-status" id="voice-status" role="status"></p>
-    </div>
     <div class="note" id="alarm-box" hidden>
       <label class="check"><input type="checkbox" id="alarm-on"> Vekkerklokke på veggen hennes</label>
       <div class="note-row" style="align-items: end">
@@ -1030,6 +1015,11 @@ const ADMIN_HTML = `<!doctype html>
       <label class="check"><input type="checkbox" id="gm-on"> <span id="gm-label">Spillrommet på denne kiosken</span></label>
       <p class="hint">Prototype. Tv-spillene i RomM-samlingen vises som omslag i Platebunken; et trykk åpner RomM sin spiller i fullskjerm. Ut igjen: hold Select+Start på håndkontrollen, eller hold huset øverst i hjørnet. Av: ingenting av det vises på kiosken.</p>
       <p class="plan-status" id="gm-status" role="status"></p>
+    </div>
+    <div class="note" id="sp-box" hidden>
+      <label class="check"><input type="checkbox" id="sp-on"> Spillene på veggen hennes sover fra 19 til 7</label>
+      <p class="hint">Gjelder «Spill og øv» (og Spillrommet, når det er på). På: om kvelden viser døra en måne, og spillene åpner igjen klokka 7. Av: de er åpne hele døgnet. Veggen hennes følger etter innen fem minutter.</p>
+      <p class="plan-status" id="sp-status" role="status"></p>
     </div>
     <div class="note" id="sy-box" hidden>
       <label class="check"><input type="checkbox" id="sy-on"> Synge: karaoke på veggen hennes</label>
@@ -1222,10 +1212,6 @@ const ADMIN_HTML = `<!doctype html>
       say = "Den kiosken har ikke meldt fra til serveren, så den kan ikke få beskjeder ennå.";
     } else if (/no speaker chosen for this kiosk/i.test(raw)) {
       say = "Denne kiosken har ingen høyttaler valgt.";
-    } else if (/Piper made no audio/i.test(raw)) {
-      say = "Stemmen laget ingen lyd. Prøv et annet talernummer, eller la feltet stå tomt.";
-    } else if (/did not play it/i.test(raw)) {
-      say = "Høyttaleren hennes spilte ikke prøven. Er den på?";
     }
     // Norwegian already, from this page or the server: say it as it is.
     if (!say && /[æøåÆØÅ]|^(Plata|Albumet|Ingen|Noe|Kunne)/.test(m)) return { msg: m, detail: null };
@@ -1291,8 +1277,8 @@ const ADMIN_HTML = `<!doctype html>
     if (tab === "setup") { loadKset(); loadArcade(); }
     if (tab === "videos") loadVideos(); else vidPoll(false);
     if (tab === "chat" && herScope()) { weekProfile = scope; loadChat(); }
-    // Her voice and her shelves belong to her wall; his Oppsett is the kiosk card alone.
-    if (!herScope()) { $("voice-box").hidden = true; $("shelf-box").hidden = true; $("light-box").hidden = true; $("alarm-box").hidden = true; }
+    // Her shelves, her light and her alarm belong to her wall; his Oppsett is the kiosk card alone.
+    if (!herScope()) { $("shelf-box").hidden = true; $("light-box").hidden = true; $("alarm-box").hidden = true; }
     nowFollow();
     if (herScope()) { weekProfile = scope; loadWeek(); }
     // Lazily: most visits are for the queue, and this list is every record he owns.
@@ -4213,19 +4199,16 @@ const ADMIN_HTML = `<!doctype html>
 
   /**
    * "Skriv til henne" on I dag: a message from Pappa into his thread with her (chatRoutes.ts),
-   * where the note used to be. Above it, the last thing he wrote and what became of it: read
-   * aloud or not, heard or not. The whole thread is under Meldinger.
+   * where the note used to be. Above it, the last thing he wrote and whether she has seen it.
+   * The whole thread is under Meldinger.
    */
   var noteText = $("note-text"), noteStatus = $("note-status"), noteNow = $("note-now");
   function hm(iso) { var d = new Date(iso); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
   try { noteText.value = sessionStorage.getItem("pb.note.draft") || ""; } catch (e) { /* storage blocked */ }
   noteText.addEventListener("input", function () { try { sessionStorage.setItem("pb.note.draft", noteText.value); } catch (e) { /* storage blocked */ } });
-  function msgChips(m, speechOn) {
+  function msgChips(m) {
     var chips = el("div", "chips");
-    if (!speechOn) chips.appendChild(el("span", "chip", "Opplesing er av"));
-    else if (m.spoken) chips.appendChild(el("span", "chip " + (m.spoken.ok ? "ok" : "explicit"), m.spoken.ok ? "Lest opp kl. " + hm(m.spoken.at) : "Ikke lest opp (kl. " + hm(m.spoken.at) + ")"));
-    else chips.appendChild(el("span", "chip wait", "Leses opp når hun vekker veggen"));
-    chips.appendChild(el("span", "chip " + (m.heardAt ? "ok" : "wait"), m.heardAt ? "Hørt kl. " + hm(m.heardAt) : "Ikke hørt ennå"));
+    chips.appendChild(el("span", "chip " + (m.heardAt ? "ok" : "wait"), m.heardAt ? "Sett kl. " + hm(m.heardAt) : "Ikke sett ennå"));
     return chips;
   }
   function paintNote(out) {
@@ -4236,7 +4219,7 @@ const ADMIN_HTML = `<!doctype html>
     if (!m) return;
     noteNow.appendChild(el("q", null, m.text));
     noteNow.appendChild(el("div", "by", "Sist fra Pappa, " + shortDate(m.at) + " kl. " + hm(m.at)));
-    noteNow.appendChild(msgChips(m, out.speech));
+    noteNow.appendChild(msgChips(m));
   }
   function loadNote() {
     if (!weekProfile) return;
@@ -4332,7 +4315,7 @@ const ADMIN_HTML = `<!doctype html>
             li.appendChild(el("span", null, m.text));
             var bits = [shortDate(m.at) + " " + hm(m.at)];
             if (m.mine) bits.push(m.deliveredAt ? "levert" : m.gaveUpAt ? "ikke levert" : c.telegram ? "ikke levert ennå" : "bare her");
-            else bits.push(m.heardAt ? "hørt" : "ikke hørt ennå");
+            else bits.push(m.heardAt ? "sett" : "ikke sett ennå");
             if (m.via === "note") bits.push("fra lappen");
             li.appendChild(el("small", null, bits.join(" · ")));
             list.appendChild(li);
@@ -4507,73 +4490,6 @@ const ADMIN_HTML = `<!doctype html>
   });
 
   /*
-   * Her voice (server speech.ts): Piper's voices as Home Assistant lists them. HA lists no
-   * speakers inside a voice, so a multi-speaker voice (nvcc) takes a number, found by ear with
-   * Prøv. Prøv is spoken in her room, so it takes the note PIN; Bruk makes no sound.
-   */
-  var voiceBox = $("voice-box"), voicePick = $("voice-pick"), voiceSpeaker = $("voice-speaker"), voiceStatus = $("voice-status");
-  /*
-   * Piper's server offers some 160 voices in 45 languages. Norwegian comes first, then the
-   * neighbours and English (her games); the rest only behind "Vis alle språk", or when the
-   * chosen voice is one of them. One group per language, named in Norwegian.
-   */
-  var VOICE_LANGS = ["no_NO", "nb_NO", "nn_NO", "sv_SE", "da_DK", "en_GB", "en_US"];
-  var voiceAll = $("voice-all"), voiceLast = null;
-  var langNames = null;
-  try { langNames = new Intl.DisplayNames(["nb"], { type: "language" }); } catch (e) { /* codes then */ }
-  /** "Svensk", or "Engelsk (USA)" when the list has the language from more than one country. */
-  function langName(code, many) {
-    if (code === "no_NO") return "Norsk";
-    var n = null;
-    try { n = langNames && langNames.of(many ? code.replace("_", "-") : code.split("_")[0]); } catch (e) { n = null; }
-    n = n || code;
-    return n.charAt(0).toUpperCase() + n.slice(1);
-  }
-  function langRank(code) { var i = VOICE_LANGS.indexOf(code); return i < 0 ? VOICE_LANGS.length : i; }
-  function voiceLabel(v) { return v.name; }
-  function paintVoice(out) {
-    voiceLast = out;
-    voiceBox.hidden = !out.configured;
-    if (!out.configured) return;
-    // Repainting for the toggle keeps what is picked on the page, saved or not.
-    var keep = voicePick.options.length ? voicePick.value : null;
-    voicePick.textContent = "";
-    var std = out.standard;
-    var first = el("option", "", "Standard: " + std.voice + (std.speaker === null ? "" : ", taler " + std.speaker));
-    first.value = "";
-    voicePick.appendChild(first);
-    var list = out.voices || [];
-    var chosen = out.chosen;
-    if (chosen && !list.some(function (v) { return v.id === chosen.voice; })) list = list.concat([{ id: chosen.voice, name: chosen.voice, languages: [chosen.voice.split("-")[0]] }]);
-    var want = keep !== null ? keep : (chosen ? chosen.voice : "");
-    var groups = {};
-    list.forEach(function (v) { var lang = v.languages[0] || "?"; (groups[lang] = groups[lang] || []).push(v); });
-    var langs = Object.keys(groups);
-    var hidden = langs.filter(function (l) { return langRank(l) === VOICE_LANGS.length; });
-    // A voice already picked in a hidden language shows them all, so it is never lost.
-    if (want && list.some(function (v) { return v.id === want && hidden.indexOf(v.languages[0]) >= 0; })) voiceAll.checked = true;
-    voiceAll.parentNode.style.display = hidden.length ? "" : "none";
-    var perBase = {};
-    langs.forEach(function (l) { var base = l.split("_")[0]; perBase[base] = (perBase[base] || 0) + 1; });
-    function name(l) { return langName(l, perBase[l.split("_")[0]] > 1); }
-    langs.filter(function (l) { return voiceAll.checked || langRank(l) < VOICE_LANGS.length; })
-      .sort(function (a, b) { return langRank(a) - langRank(b) || name(a).localeCompare(name(b), "nb"); })
-      .forEach(function (l) {
-        var g = el("optgroup");
-        g.label = name(l);
-        groups[l].forEach(function (v) { var o = el("option", "", voiceLabel(v)); o.value = v.id; g.appendChild(o); });
-        voicePick.appendChild(g);
-      });
-    voicePick.value = want;
-    if (voicePick.value !== want) voicePick.value = "";
-    if (keep === null) voiceSpeaker.value = chosen && chosen.speaker !== null ? String(chosen.speaker) : "";
-    voiceSpeaker.disabled = !voicePick.value;
-    voiceStatus.textContent = out.voices ? (out.voices.length > 1 ? "" : "Bare én stemme er installert i Piper.")
-      : "Fikk ikke stemmelisten fra Home Assistant.";
-  }
-  voiceAll.addEventListener("change", function () { if (voiceLast) paintVoice(voiceLast); });
-
-  /*
    * Her listening shelves (server shelfAdmin.ts): what is on the radio, podcast and audiobook
    * shelves, Music Assistant's search for that kind, and add / remove. Books need MA's
    * Audiobookshelf provider (docs/AUDIOBOOKS.md); until then that search finds nothing.
@@ -4734,6 +4650,7 @@ const ADMIN_HTML = `<!doctype html>
   function loadPlaylists() {
     if (!weekProfile) return Promise.resolve();
     void loadSynge();
+    void loadSpill();
     return getJSON(plPath("/api/review/playlists")).then(function (out) {
       if (!out || !out.list) { plBox.hidden = true; return; }
       plBox.hidden = false;
@@ -4842,6 +4759,21 @@ const ADMIN_HTML = `<!doctype html>
       .then(function (r) { return r.json(); })
       .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); paintArcade(o); toast(box.checked ? "Spillrommet er på" : "Spillrommet er skjult", { ms: 3000 }); })
       .catch(function (e) { box.checked = !box.checked; $("gm-status").textContent = sayError("Ikke lagret. ", e.message); })
+      .then(function () { box.disabled = false; });
+  });
+  /* The games on her wall sleep at night (store/practice.ts): the switch. Only on a profile with a wall. */
+  function askSpill(method, payload) {
+    return fetch(plPath("/api/review/spill"), { method: method, headers: payload ? { "content-type": "application/json" } : {}, body: payload ? JSON.stringify(payload) : undefined })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); $("sp-box").hidden = false; $("sp-on").checked = !!o.sleeps; $("sp-status").textContent = ""; return o; });
+  }
+  function loadSpill() { return askSpill("GET").catch(function () { $("sp-box").hidden = true; }); }
+  $("sp-on").addEventListener("change", function () {
+    var box = $("sp-on");
+    box.disabled = true;
+    askSpill("PUT", { sleeps: box.checked })
+      .then(function (o) { toast(o.sleeps ? "Spillene sover fra 19 til 7" : "Spillene er åpne hele døgnet", { ms: 3000 }); })
+      .catch(function (e) { box.checked = !box.checked; $("sp-status").textContent = sayError("Ikke lagret. ", e.message); })
       .then(function () { box.disabled = false; });
   });
   /* Synge (synge.ts): the switch, and her recordings. Only on a profile with a wall. */
@@ -5084,44 +5016,11 @@ const ADMIN_HTML = `<!doctype html>
     saveLight({ moods: moods });
   });
 
-  function loadVoice() {
-    if (!weekProfile) return;
-    getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(function (out) { voicePick.textContent = ""; voiceAll.checked = false; paintVoice(out); paintSettingsShown(); }).catch(function () { voiceBox.hidden = true; paintSettingsShown(); });
-  }
-  function voiceChoice() {
-    var sp = voiceSpeaker.value.trim();
-    return { voice: voicePick.value, speaker: voicePick.value && sp !== "" ? Number(sp) : null };
-  }
-  voicePick.addEventListener("change", function () { voiceSpeaker.disabled = !voicePick.value; if (!voicePick.value) voiceSpeaker.value = ""; });
-  function postVoice(path, headers, done) {
-    fetch(path + "?profile=" + encodeURIComponent(weekProfile), {
-      method: "POST", headers: Object.assign({ "content-type": "application/json" }, headers), body: JSON.stringify(voiceChoice()),
-    }).then(function (r) {
-      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }).then(function (out) { done(r.status, out); });
-    }).catch(function (e) { voiceStatus.textContent = sayError("", e.message); });
-  }
-  $("voice-save").addEventListener("click", function () {
-    if (!weekProfile) return;
-    voiceStatus.textContent = "Lagrer …";
-    postVoice("/api/review/voice", {}, function (status, out) {
-      voiceStatus.textContent = out.ok ? (out.chosen ? "Meldinger leses nå med " + out.chosen.voice + (out.chosen.speaker === null ? "." : ", taler " + out.chosen.speaker + ".") : "Meldinger leses med standardstemmen.")
-        : sayError("Ikke lagret. ", out.error);
-    });
-  });
-  $("voice-try").addEventListener("click", function () {
-    if (!weekProfile) return;
-    voiceStatus.textContent = "Spiller av på høyttaleren hennes …";
-    postVoice("/api/review/voice/try", {}, function (status, out) {
-      voiceStatus.textContent = out.ok ? "Spilt av på høyttaleren hennes. Trykk Bruk for å beholde stemmen." : sayError("Ikke spilt. ", out.error);
-    });
-  });
-
   function loadWeek() {
     if (!weekProfile) return;
     loadNote();
     loadChat();
     loadPlan();
-    loadVoice();
     loadAlarm();
     loadLight();
     shelfResults.textContent = ""; shelfStatus.textContent = ""; $("shelf-hits-h").hidden = true;

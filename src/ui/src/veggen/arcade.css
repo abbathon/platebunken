@@ -16,8 +16,6 @@
 .ar kbd { display: inline-grid; place-items: center; min-width: 1.8em; height: 1.8em; padding: 0 .4em; border-radius: 7px; background: rgb(255 255 255 / .16); font: 600 13px/1 Lexend, sans-serif; }
 
 .ar-top { position: absolute; left: 40px; right: 40px; top: 22px; height: 60px; display: flex; align-items: center; gap: 28px; }
-.ar-home { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px !important; border-radius: 999px; background: rgb(255 255 255 / .12) !important; font-weight: 600; font-size: 17px; }
-.ar-home svg { width: 22px; height: 22px; fill: currentColor; }
 .ar-title { display: flex; align-items: center; gap: 14px; font-size: 34px; font-weight: 700; letter-spacing: -.01em; }
 .ar-title__mark svg { width: 46px; height: 46px; fill: #ffd23f; }
 .ar-hint { margin-left: auto !important; font-size: 15px; color: rgb(255 247 234 / .72); display: flex; align-items: center; gap: 6px; }

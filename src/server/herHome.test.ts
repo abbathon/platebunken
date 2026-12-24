@@ -370,6 +370,35 @@ test("now playing is idle without a speaker, and reads her own speaker's queue",
   assert.equal(now.sub, "Singer · Record");
   assert.equal(now.uri, "qobuz://album/1");
   assert.equal(now.elapsed, 42, "paused: the snapshot does not advance");
+  // What hangs the record on her wall, and what plays the song again from its start.
+  assert.deepEqual(now.album, { title: "Record", artist: "Singer" });
+  assert.equal(now.song, "qobuz://track/1");
+});
+
+test("the playing record says it may hang only when /api/pin would take it", async (t) => {
+  const { db, ma, call } = await serve(t);
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = herQueue("playing");
+  const mayHang = async () => (await call("/api/speaker/now", { profile: SIS })).json.mayHang;
+  const pinned = async () => (await call("/api/pin", { profile: SIS, method: "POST", body: { uri: "qobuz://album/1" } })).status === 200;
+  assert.equal(await mayHang(), undefined, "a record the store has never seen (Music Assistant's own choice)");
+  assert.equal(await pinned(), false);
+  crateStore.upsertAlbum(db, crateStore.fromMassAlbum(result(1, true)));
+  assert.equal(await mayHang(), undefined, "marked explicit: her filter hides it");
+  assert.equal(await pinned(), false);
+  crateStore.upsertAlbum(db, crateStore.fromMassAlbum(result(1, false)));
+  assert.equal(await mayHang(), true);
+  assert.equal(await pinned(), true);
+});
+
+test("the games sleep at night until a parent says otherwise, and only she has them", async (t) => {
+  const { call } = await serve(t);
+  assert.equal((await call("/api/spill", { profile: SIS })).json.sleeps, true, "from the start");
+  assert.equal((await call("/api/review/spill")).status, 409, "his crate has no games");
+  assert.equal((await call(`/api/review/spill?profile=${SIS}`, { method: "PUT", body: { sleeps: "no" } })).status, 400);
+  assert.deepEqual((await call(`/api/review/spill?profile=${SIS}`, { method: "PUT", body: { sleeps: false } })).json, { ok: true, sleeps: false });
+  assert.equal((await call("/api/spill", { profile: SIS })).json.sleeps, false);
+  assert.deepEqual((await call(`/api/review/spill?profile=${SIS}`)).json, { ok: true, sleeps: false });
 });
 
 /* ── what plays, for the parent: /api/review/now ─────────────────────── */
@@ -659,11 +688,11 @@ test("lyrics: what plays on her speaker, from the queue's track; nothing when id
 const speechOk = (said: string[] = []) => ({ configured: true, audioUrl: async (t: string) => { said.push(t); return "http://ha.example/a.mp3"; } });
 const { newDeviceSecret } = await import("./device.ts");
 const { setChatEnabled, parentContact: dadOf, addContact: addPerson, newEnrolCode: codeFor, redeemEnrol: redeem } = await import("../store/chat.ts");
-/** Chat on and her kiosk's cookie: reading aloud then keeps no hours, so these tests run any time of day. */
+/** Chat on, and her kiosk's cookie. */
 const herKiosk = (db: import("node:sqlite").DatabaseSync) => { const secret = newDeviceSecret(db, SIS); setChatEnabled(db, SIS, true); return `pb_profile=${SIS}; pb_device=${secret}`; };
 
 test("Pappa writes from /admin: it is on her wall, new until heard; his crate has no chat at all", async (t) => {
-  const { call } = await serve(t, {}, { speech: speechOk() });
+  const { call } = await serve(t);
   const set = await call(`/api/review/chat/send?profile=${SIS}`, { body: { text: "Husk gymtøy!" } });
   assert.equal(set.status, 200);
   const c = (await call("/api/chat", { profile: SIS })).json;
@@ -678,7 +707,7 @@ test("Pappa writes from /admin: it is on her wall, new until heard; his crate ha
 });
 
 test("in note mode she can neither send nor read another thread; the switch alone is not enough", async (t) => {
-  const { db, call } = await serve(t, {}, { speech: speechOk() });
+  const { db, call } = await serve(t);
   await call(`/api/review/chat?profile=${SIS}`);
   const dad = dadOf(db, SIS)!;
   assert.equal((await call("/api/chat/send", { profile: SIS, body: { contactId: dad.id, text: "hei" } })).status, 403);
@@ -688,7 +717,7 @@ test("in note mode she can neither send nor read another thread; the switch alon
 });
 
 test("the device secret: set by her launch URL as an HttpOnly cookie, and chat opens only with it", async (t) => {
-  const { db, call } = await serve(t, {}, { speech: speechOk() });
+  const { db, call } = await serve(t);
   const secret = newDeviceSecret(db, SIS);
   setChatEnabled(db, SIS, true);
   assert.equal((await call(`/?profile=${SIS}&device=wrong`)).headers.get("set-cookie")!.includes("pb_device"), false, "a wrong secret sets nothing");
@@ -705,7 +734,7 @@ test("the device secret: set by her launch URL as an HttpOnly cookie, and chat o
 });
 
 test("her chat: she sends a preset (a request makes Pappa's to-do), her words, and reads the thread; no ticks reach her", async (t) => {
-  const { db, call } = await serve(t, {}, { speech: speechOk() });
+  const { db, call } = await serve(t);
   const secret = newDeviceSecret(db, SIS);
   setChatEnabled(db, SIS, true);
   const cookie = `pb_profile=${SIS}; pb_device=${secret}`;
@@ -737,7 +766,7 @@ test("her chat: she sends a preset (a request makes Pappa's to-do), her words, a
 });
 
 test("/admin: add a contact with a join link, presets with 'be om', and a two-step purge", async (t) => {
-  const { db, call } = await serve(t, {}, { speech: speechOk() });
+  const { db, call } = await serve(t);
   const added = (await call(`/api/review/chat/contacts?profile=${SIS}`, { body: { label: "Bestemor" } })).json;
   assert.equal(added.ok, true);
   assert.equal(added.link, null, "no bot configured: no link, the code alone");
@@ -758,42 +787,30 @@ test("/admin: add a contact with a join link, presets with 'be om', and a two-st
   assert.equal(purged.ok, true);
 });
 
-test("Les opp: Piper's audio, played on her own speaker at her step (never below 2/7), and the parent sees it was read", async (t) => {
+test("nothing is read aloud for her: no route makes a word, and a message is seen only when she opens it", async (t) => {
   const said: string[] = [];
   const { db, ma, call } = await serve(t, {}, { speech: speechOk(said) });
   setProfileSettings(db, SIS, { playerId: "her-speaker" });
   const cookie = herKiosk(db);
-  await call(`/api/review/chat/send?profile=${SIS}`, { body: { text: "Middag kl. 17 🍝" } });
+  crateStore.upsertAlbum(db, crateStore.fromMassAlbum(result(1, false)));
+  await call(`/api/review/chat/send?profile=${SIS}`, { body: { text: "Middag kl. 17" } });
   const n = (await call("/api/chat", { cookie })).json.newest;
-  const out = await call("/api/chat/speak", { cookie, body: { id: n.id, step: 0, steps: 7 } });
-  assert.equal(out.json.ok, true);
-  assert.deepEqual(said, ["Melding fra pappa. Middag kl. 17"]);
-  assert.equal(ma.announced!.length, 1);
-  assert.equal(ma.announced![0].player_id, "her-speaker");
-  assert.equal(ma.announced![0].volume_level, Math.round((2 / 7) * config.volume.ceiling));
-  const parent = (await call(`/api/review/chat?profile=${SIS}`)).json;
-  assert.equal(parent.contacts[0].last.spoken.ok, true);
-  assert.ok(parent.contacts[0].last.heardAt, "heard once read aloud");
+  const last = async () => (await call(`/api/review/chat?profile=${SIS}`)).json.contacts[0].last;
+  assert.equal((await last()).heardAt, null, "sent and shown is not seen");
+  // The routes that read aloud until 0.9.62, and the voice that was chosen in /admin.
+  for (const [path, body] of [["/api/speaker/say", undefined], ["/api/speaker/say", { uri: "qobuz://album/1", step: 4, steps: 7 }], ["/api/chat/speak", { id: n.id, step: 4, steps: 7 }]] as const) {
+    assert.ok((await call(path, { cookie, body })).status >= 400, `${path} is gone`);
+  }
+  for (const path of ["/api/review/voice", "/api/review/voice/try"]) assert.equal((await call(`${path}?profile=${SIS}`, { body: {} })).status, 404, path);
+  assert.equal((await call("/api/chat/heard", { cookie, body: { contactId: n.contactId, upTo: n.id } })).json.ok, true);
+  assert.ok((await last()).heardAt, "she opened it: the parent sees when");
   assert.equal((await call("/api/chat", { cookie })).json.newest, null);
-});
-
-test("speech failing: nothing is played, she gets a quiet no, and the parent sees ikke lest opp", async (t) => {
-  const { db, ma, call } = await serve(t, {}, { speech: { configured: true, audioUrl: async () => null } });
-  setProfileSettings(db, SIS, { playerId: "her-speaker" });
-  const cookie = herKiosk(db);
-  await call(`/api/review/chat/send?profile=${SIS}`, { body: { text: "Hei" } });
-  const n = (await call("/api/chat", { cookie })).json.newest;
-  const out = await call("/api/chat/speak", { cookie, body: { id: n.id, step: 4, steps: 7 } });
-  assert.equal(out.status, 200);
-  assert.equal(out.json.ok, false);
+  assert.deepEqual(said, []);
   assert.equal(ma.announced, undefined);
-  assert.equal((await call(`/api/review/chat?profile=${SIS}`)).json.contacts[0].last.spoken.ok, false);
 });
 
-test("in note mode, a message from anyone but Pappa is never shown or spoken", async (t) => {
-  const said: string[] = [];
-  const { db, call } = await serve(t, {}, { speech: speechOk(said) });
-  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+test("in note mode, a message from anyone but Pappa is never shown", async (t) => {
+  const { db, call } = await serve(t);
   await call(`/api/review/chat?profile=${SIS}`);
   const gran = addPerson(db, SIS, { label: "Bestemor" });
   redeem(db, codeFor(db, SIS, gran.id).code, "555");
@@ -802,12 +819,10 @@ test("in note mode, a message from anyone but Pappa is never shown or spoken", a
   assert.ok(m.ok);
   assert.equal((await call("/api/chat", { profile: SIS })).json.newest, null);
   assert.deepEqual((await call("/api/chat/since?after=0", { profile: SIS })).json.messages, []);
-  assert.equal((await call("/api/chat/speak", { profile: SIS, body: { id: m.message.id } })).json.ok, false);
-  assert.deepEqual(said, []);
 });
 
 test("a guest's phone (no device cookie) reads only today's from Pappa: no history", async (t) => {
-  const { db, call } = await serve(t, {}, { speech: speechOk() });
+  const { db, call } = await serve(t);
   await call(`/api/review/chat?profile=${SIS}`);
   const { receive: rcv } = await import("../store/chat.ts");
   const dad = dadOf(db, SIS)!;
@@ -820,11 +835,10 @@ test("a guest's phone (no device cookie) reads only today's from Pappa: no histo
   assert.ok(!(await call("/api/chat/since?after=0", { profile: SIS })).text.includes("Hemmelig"));
   const oldId = (await call(`/api/review/chat/thread?profile=${SIS}&contact=${dad.id}`)).json.messages[0].id;
   assert.equal((await call("/api/chat/heard", { profile: SIS, body: { contactId: dad.id, upTo: oldId } })).json.ok, false);
-  assert.equal((await call("/api/chat/speak", { profile: SIS, body: { id: oldId } })).json.ok, false);
 });
 
-test("with chat on, heard and Les opp need her kiosk's cookie, even for today's from Pappa", async (t) => {
-  const { db, call } = await serve(t, {}, { speech: speechOk() });
+test("with chat on, marking one as seen needs her kiosk's cookie, even for today's from Pappa", async (t) => {
+  const { db, call } = await serve(t);
   setProfileSettings(db, SIS, { playerId: "her-speaker" });
   newDeviceSecret(db, SIS);
   setChatEnabled(db, SIS, true);
@@ -832,12 +846,11 @@ test("with chat on, heard and Les opp need her kiosk's cookie, even for today's 
   const n = (await call("/api/chat", { profile: SIS })).json.newest;
   assert.equal(n.text, "Hei", "she may still see today's, as the note");
   assert.equal((await call("/api/chat/heard", { profile: SIS, body: { contactId: n.contactId, upTo: n.id } })).json.ok, false);
-  assert.equal((await call("/api/chat/speak", { profile: SIS, body: { id: n.id } })).json.ok, false);
   assert.equal((await call(`/api/review/chat?profile=${SIS}`)).json.contacts[0].last.heardAt, null);
 });
 
 test("/admin: Koble fra forgets a contact's Telegram, and only then is a new link made", async (t) => {
-  const { db, call } = await serve(t, {}, { speech: speechOk() });
+  const { db, call } = await serve(t);
   const added = (await call(`/api/review/chat/contacts?profile=${SIS}`, { body: { label: "Bestemor" } })).json;
   redeem(db, added.code, "555");
   assert.equal((await call(`/api/review/chat/enrol?profile=${SIS}`, { body: { id: added.contact.id } })).status, 400, "no new link while linked");
@@ -846,7 +859,7 @@ test("/admin: Koble fra forgets a contact's Telegram, and only then is a new lin
 });
 
 test("writing to her takes the parent's login (or NOTE_PIN); without it nothing is sent", async (t) => {
-  const { call } = await serve(t, {}, { speech: speechOk() });
+  const { call } = await serve(t);
   const url = `/api/review/chat/send?profile=${SIS}`;
   assert.equal((await call(url, { body: { text: "Hei" }, pin: null })).status, 401, "no PIN");
   assert.equal((await call(url, { body: { text: "Hei" }, pin: "000000" })).status, 401, "a wrong PIN");
@@ -855,69 +868,11 @@ test("writing to her takes the parent's login (or NOTE_PIN); without it nothing 
 });
 
 test("five wrong PINs lock writing, even with the right one", async (t) => {
-  const { call } = await serve(t, {}, { speech: speechOk() });
+  const { call } = await serve(t);
   const url = `/api/review/chat/send?profile=${SIS}`;
   for (let i = 0; i < 5; i++) await call(url, { body: { text: "x" }, pin: "111111" });
   const r = await call(url, { body: { text: "Hei" }, pin: "246810" });
   assert.equal(r.status, 429);
-});
-
-/* ── her voice, chosen in /admin (speech.ts, settings ttsVoice) ───────── */
-
-const VOICES = [{ id: "no_NO-nvcc-medium", name: "nvcc", languages: ["no_NO"] }, { id: "no_NO-talesyntese-medium", name: "talesyntese", languages: ["no_NO"] }];
-const speechVoices = (heard: { text: string; voice: unknown }[] = []) => ({
-  configured: true,
-  standard: { voice: "no_NO-talesyntese-medium", speaker: null },
-  voices: async () => VOICES,
-  audioUrl: async (text: string, voice?: unknown) => { heard.push({ text, voice: voice ?? null }); return "http://ha.example/a.mp3"; },
-});
-
-test("/admin lists Piper's voices; a chosen voice and speaker read her notes, and blank goes back to the standard", async (t) => {
-  const heard: { text: string; voice: unknown }[] = [];
-  const { db, call } = await serve(t, {}, { speech: speechVoices(heard) });
-  setProfileSettings(db, SIS, { playerId: "her-speaker" });
-  const cookie = herKiosk(db);
-  const v = (await call(`/api/review/voice?profile=${SIS}`)).json;
-  assert.deepEqual(v.voices.map((x: { id: string }) => x.id), ["no_NO-nvcc-medium", "no_NO-talesyntese-medium"]);
-  assert.deepEqual(v.standard, { voice: "no_NO-talesyntese-medium", speaker: null });
-  assert.equal(v.chosen, null);
-
-  const set = await call(`/api/review/voice?profile=${SIS}`, { body: { voice: "no_NO-nvcc-medium", speaker: 3 } });
-  assert.deepEqual(set.json.chosen, { voice: "no_NO-nvcc-medium", speaker: 3 });
-  assert.equal((await call(`/api/review/voice?profile=${KID}`)).json.chosen, null, "her brother keeps his own");
-
-  await call(`/api/review/chat/send?profile=${SIS}`, { body: { text: "Hei" }, pin: "246810" });
-  const n = (await call("/api/chat", { cookie })).json.newest;
-  await call("/api/chat/speak", { cookie, body: { id: n.id, step: 4, steps: 7 } });
-  assert.deepEqual(heard.at(-1)!.voice, { voice: "no_NO-nvcc-medium", speaker: 3 });
-
-  await call(`/api/review/voice?profile=${SIS}`, { body: { voice: "", speaker: 3 } });
-  assert.equal((await call(`/api/review/voice?profile=${SIS}`)).json.chosen, null);
-  await call("/api/chat/speak", { cookie, body: { id: n.id, step: 4, steps: 7 } });
-  assert.equal(heard.at(-1)!.voice, null, "the standard voice again");
-});
-
-test("a voice that is not a Piper name, or a speaker that is not a number, is refused", async (t) => {
-  const { call } = await serve(t, {}, { speech: speechVoices() });
-  assert.equal((await call(`/api/review/voice?profile=${SIS}`, { body: { voice: "../../etc" } })).status, 400);
-  assert.equal((await call(`/api/review/voice?profile=${SIS}`, { body: { voice: "no_NO-nvcc-medium", speaker: "tre" } })).status, 400);
-  assert.equal((await call(`/api/review/voice?profile=${SIS}`, { body: { voice: "no_NO-nvcc-medium", speaker: -1 } })).status, 400);
-});
-
-test("Prøv takes NOTE_PIN and reads a sample in that voice on her speaker, quietly", async (t) => {
-  const heard: { text: string; voice: unknown }[] = [];
-  const { db, ma, call } = await serve(t, {}, { speech: speechVoices(heard) });
-  setProfileSettings(db, SIS, { playerId: "her-speaker" });
-  const url = `/api/review/voice/try?profile=${SIS}`;
-  assert.equal((await call(url, { body: { voice: "no_NO-nvcc-medium", speaker: 5 }, pin: null })).status, 401);
-  assert.equal(ma.announced, undefined);
-  const r = await call(url, { body: { voice: "no_NO-nvcc-medium", speaker: 5 }, pin: "246810" });
-  assert.equal(r.json.ok, true);
-  assert.deepEqual(heard.at(-1)!.voice, { voice: "no_NO-nvcc-medium", speaker: 5 });
-  assert.equal(ma.announced![0].player_id, "her-speaker");
-  assert.equal(ma.announced![0].volume_level, Math.round((2 / 7) * config.volume.ceiling));
-  assert.equal((await call(`/api/review/voice?profile=${SIS}`)).json.chosen, null, "trying is not choosing");
-  assert.equal((await call(`/api/review/voice/try?profile=${KID}`, { body: {}, pin: "246810" })).status, 409);
 });
 
 /* ── her shelves, chosen in /admin (shelfAdmin.ts, store/shelves.ts) ──── */

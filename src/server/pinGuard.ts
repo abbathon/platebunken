@@ -1,7 +1,7 @@
 /**
  * The parent's PIN for writing her note (docs/plans/2026-11-29-studio-and-sibling.md §7b).
  *
- * A note is read aloud on her speaker, so writing one must take more than reaching the server.
+ * A note is Pappa's words on her wall, so writing one must take more than reaching the server.
  * GATE_PIN cannot do that job: it is a child gate, written into /admin's page and returned by
  * /api/settings to anyone who asks. NOTE_PIN is a real secret: it lives in `.env` (from
  * Bitwarden), is never sent to a browser, and is typed once on the parent's phone, which

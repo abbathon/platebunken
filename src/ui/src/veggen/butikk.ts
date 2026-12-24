@@ -10,7 +10,7 @@
 //
 // Keys in the shop: ← → browse · ↑ ↓ change crate · Enter (a tap) opens the record's page with
 // its songs (0.9.24; Esc comes back to the same place) · P plays it whole · hold F, Enter or
-// Space (or the button) to take the record home · A "Mer av <artist>" · K Samlekort · Esc, H
+// (or the button) to take the record home · A "Mer av <artist>" · K Samlekort · Esc, H
 // or B home. In the binder: arrows (the page turns at the edge), Enter opens a card, B the shop,
 // Esc/K/H home. On a card: Enter on a missing record finds it in the shop, F "Finn flere".
 //
@@ -175,6 +175,8 @@ function baseline(): void {
 }
 
 export const shopOpen = () => view !== null;
+/** Which part of it is up: what the way back says (logic.ts, wayBack). */
+export const shopPlace = () => (view === null ? null : detail ? "card" as const : view);
 export const shopView = () => view;
 const owned = (a: SearchAlbum) => ownedOn(host.wall(), a);
 
@@ -230,7 +232,6 @@ function buildShop(): void {
       <div class="bk-shop__end">
         <span class="bk-count bk-count--shop" data-count></span>
         <button class="bk-btn" type="button" data-bk="cards">${I.cards}<span>Samlekort</span><kbd>K</kbd></button>
-        <button class="bk-btn" type="button" data-bk="home">${I.home}<span>Hjem</span><kbd>Esc</kbd></button>
       </div>
     </header>
     <nav class="bk-rail" aria-label="Kasser"></nav>
@@ -269,8 +270,8 @@ function buildShop(): void {
   take.addEventListener("pointerdown", (e) => { e.preventDefault(); S.wake(); holdStart("pointer"); });
   take.addEventListener("pointerleave", () => { if (hold?.via === "pointer") holdEnd(); });
   take.addEventListener("click", (e) => e.preventDefault());
-  // A focused "Ta med hjem" button that gets Enter or Space: the key handler holds it.
-  take.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") e.preventDefault(); });
+  // A focused "Ta med hjem" button that gets Enter: the key handler holds it.
+  take.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
 
   // Swipe and the wheel on the rack: touch and the mouse work too.
   let sx: number | null = null, moved = false;
@@ -524,7 +525,7 @@ async function moreOf(): Promise<void> {
 const LEARNING_WALL = 5;
 
 // ── holding "Ta med hjem" ─────────────────────────────────────────────
-type Via = "pointer" | "f" | "enter" | "space";
+type Via = "pointer" | "f" | "enter";
 let hold: { via: Via; start: number; stop: (() => void) | null; raf: number } | null = null;
 
 function holdStart(via: Via): void {
@@ -532,7 +533,7 @@ function holdStart(via: Via): void {
   const it = item(); if (!it) return;
   const take = shopEl().querySelector<HTMLElement>(".bk-take")!;
   // Already hers: a tap of Enter still opens its page; anything else says where it is.
-  if (owned(it.album) && via !== "enter" && via !== "space") { alreadyHome(); return; }
+  if (owned(it.album) && via !== "enter") { alreadyHome(); return; }
   hold = { via, start: performance.now(), stop: null, raf: 0 };
   const tick = () => {
     if (!hold) return;
@@ -562,9 +563,8 @@ function holdEnd(done = false): void {
   if (done) { void takeHome(); return; }
   shopEl().querySelector(".bk-sleeve.is-focus")?.classList.remove("is-lifting");
   if (!tapped) return;
-  // A tap: Enter shows the record's songs, Space pauses, as on her wall; F and the button say how it works.
+  // A tap: Enter shows the record's songs, as on her wall; F and the button say how it works.
   if (h0.via === "enter") showNow();
-  else if (h0.via === "space") host.togglePause();
   else nudgeTake();
 }
 
@@ -879,7 +879,6 @@ function redrawBinder(): void {
       <div class="bk-titlebox"><h1 class="vg-title">Samlekort</h1>
         <span class="bk-count">${list.length} kort${full ? ` · ${full} ${full === 1 ? "full" : "fulle"}` : ""}</span></div>
       <div class="vg-top__end">
-        <button class="vg-find" type="button" data-bk-go="wall">${I.home}<span>Veggen</span><kbd>Esc</kbd></button>
         <button class="bk-door" type="button" data-bk-go="shop"><span class="bk-door__mark">${I.shop}</span><span>Platebutikken</span><kbd>B</kbd></button>
       </div>
     </header>
@@ -940,7 +939,6 @@ function openDetail(artist: string): void {
             <span class="bk-slot__t">${kindChip(a)}${esc(a.title)}</span></button>`).join("")}</div></div>` : ""}
         <div class="bk-detail__btns">
           ${c.full ? "" : `<button class="bk-findmore" type="button" data-find-more>${I.shop}<span>Finn flere i butikken</span><kbd>F</kbd></button>`}
-          <button class="vg-find" type="button" data-close-detail>Tilbake <kbd>Esc</kbd></button>
         </div>
       </div>
       <button class="vg-sheet__x" type="button" data-close-detail aria-label="Lukk">${I.x}</button>
@@ -1033,12 +1031,12 @@ export function shopKey(e: KeyboardEvent): void {
   if (view === "shop") {
     if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); setIndex(idx() + (k === "ArrowRight" ? 1 : -1)); return; }
     if (k === "ArrowUp" || k === "ArrowDown") { e.preventDefault(); setCrate(ci + (k === "ArrowDown" ? 1 : -1)); return; }
-    if (k === "Enter" || k === " " || lk === "f") {
+    if (k === "Enter" || lk === "f") {
       e.preventDefault();
       // The other buttons answer Enter as buttons do; the sleeve and "Ta med hjem" hold.
       const on = document.activeElement as HTMLElement | null;
       if (k === "Enter" && on?.matches(".bk-btn, .bk-tab")) { on.click(); return; }
-      if (!e.repeat) holdStart(k === "Enter" ? "enter" : k === " " ? "space" : "f");
+      if (!e.repeat) holdStart(k === "Enter" ? "enter" : "f");
       return;
     }
     if (lk === "p") { e.preventDefault(); playNow(); return; }
@@ -1081,7 +1079,7 @@ export function shopKey(e: KeyboardEvent): void {
 function shopKeyUp(e: KeyboardEvent): void {
   const lk = e.key.toLowerCase();
   if (!hold) return;
-  if ((lk === "f" && hold.via === "f") || (e.key === "Enter" && hold.via === "enter") || (e.key === " " && hold.via === "space")) { e.preventDefault(); holdEnd(); }
+  if ((lk === "f" && hold.via === "f") || (e.key === "Enter" && hold.via === "enter")) { e.preventDefault(); holdEnd(); }
 }
 
 export const shopBusy = () => busy;

@@ -248,7 +248,7 @@ function guideKey(e: KeyboardEvent): boolean {
   if ((k === "ArrowUp" || k === "ArrowDown") && s?.key !== "bla") return false;
   if (k === "+" || k === "-" || k === "=" || k === "_" || k.startsWith("Audio")) return false;
   e.preventDefault();
-  if (s?.key === "ta" && (k === "f" || k === "F" || k === " ")) nudge(".bk-take");
+  if (s?.key === "ta" && (k === "f" || k === "F")) nudge(".bk-take");
   return true;
 }
 function nudge(sel: string): void {
@@ -403,7 +403,7 @@ function packKey(e: KeyboardEvent): void {
   const picks = Array.from(picker!.querySelectorAll<HTMLElement>(".fs-pick"));
   const bar = Array.from(picker!.querySelectorAll<HTMLButtonElement>(".fs-pack__bar button")).filter((b) => !b.disabled);
   const at = on ? picks.indexOf(on) : -1;
-  if (k === "Enter" || k === " ") {
+  if (k === "Enter") {
     e.preventDefault();
     if (e.repeat) return;
     if (at >= 0) toggle(at); else on?.click();

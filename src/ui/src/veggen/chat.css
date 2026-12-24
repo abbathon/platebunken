@@ -16,7 +16,7 @@
   background: var(--c); color: #fff; font: 800 16px/1 Lexend, sans-serif; }
 
 /* the bubble: drops from the chip, holds the new message until she has heard it */
-.vg-chatbubble { position: fixed; z-index: 60; width: min(560px, calc(100vw - 32px)); padding: 18px 22px; border-radius: 24px; border-top-left-radius: 8px;
+.vg-chatbubble { position: relative; width: min(620px, 100%); box-sizing: border-box; margin: 8px 0 34px; padding: 18px 22px; border-radius: 24px; border-top-left-radius: 8px;
   background: var(--pal); color: var(--ink);
   box-shadow: inset 0 0 0 3px color-mix(in oklab, var(--live) 50%, transparent), 0 4px 10px var(--hang), 0 30px 60px -24px var(--hang-far);
   animation: vg-chat-drop .5s cubic-bezier(.2, 1.4, .4, 1); transform-origin: 30px -10px; }
@@ -30,11 +30,13 @@
   max-height: 40vh; overflow-y: auto; }
 .vg-chatbubble__row { display: flex; gap: 12px; }
 .vg-chatbubble__reply { padding: 9px 16px; border-radius: 999px; font: 600 17px/1 Lexend, sans-serif; background: color-mix(in oklab, var(--ink) 8%, transparent); }
-.vg-chatbubble__reply:focus, .vg-chatbubble .vg-note__speak:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.vg-chatbubble__seen { display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px 9px 12px; border-radius: 999px; font: 600 17px/1 Lexend, sans-serif; background: var(--ink); color: var(--pal); }
+.vg-chatbubble__seen svg { width: 20px; height: 20px; fill: currentColor; }
+.vg-chatbubble__reply:focus, .vg-chatbubble__seen:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
 
 /* the drawer */
 .vg-chat__scrim { background: color-mix(in srgb, var(--ink) 22%, transparent); }
-.vg-chat { position: fixed; z-index: 90; top: 0; right: 0; bottom: 0; width: min(860px, 52vw); min-width: min(620px, 100vw);
+.vg-chat { position: fixed; z-index: 90; top: 0; right: 0; bottom: 0; width: min(860px, calc(56vw / var(--room, 1))); min-width: min(620px, calc(100vw / var(--room, 1)));
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
   background: var(--pal); color: var(--ink); border-radius: 28px 0 0 28px; box-shadow: -30px 0 80px -30px rgb(10 18 32 / .55);
   animation: vg-chat-slide .4s cubic-bezier(.16, 1, .3, 1); }
@@ -62,9 +64,6 @@
 .is-new > .vg-chat__text { box-shadow: 0 0 0 3px color-mix(in oklab, var(--live) 55%, transparent); }
 .vg-chat__meta { display: flex; align-items: center; gap: 10px; font: 500 13px/1 Lexend, sans-serif; color: var(--ink-2); }
 .vg-chat__ny { font: 700 13px/1 Lexend, sans-serif; color: #fff; background: var(--live); padding: 4px 8px; border-radius: 999px; }
-.vg-chat__les { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px 6px 9px; border-radius: 999px;
-  background: color-mix(in oklab, var(--ink) 8%, transparent); color: var(--ink); font: 600 15px/1 Lexend, sans-serif; }
-.vg-chat__les svg { width: 17px; height: 17px; fill: currentColor; }
 
 .vg-chat__say { display: grid; gap: 12px; padding: 16px 28px 20px; background: color-mix(in oklab, var(--ink) 4%, var(--pal)); border-top: 1px solid var(--pal-line); border-bottom-left-radius: 28px; }
 .vg-chat__h { margin: 0; font: 700 18px/1 Lexend, sans-serif; color: var(--ink-2); }
@@ -97,3 +96,4 @@
 .vg-chat [data-cn]:focus { outline: none; box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
 .vg-chat .vg-chat__field:focus { box-shadow: inset 0 0 0 3px var(--ring); }
 .vg-chat .vg-chat__recsay:focus, .vg-chat .vg-chat__recstar:focus { box-shadow: inset 0 0 0 3px var(--ring); }
+@media (min-width: 2200px) { .vg-chatbubble__from span:not(.vg-chatav) { font-size: 18px; } :is(.vg-chatbubble__reply, .vg-chatbubble__seen) { font-size: 20px; padding-top: 11px; padding-bottom: 11px; } }

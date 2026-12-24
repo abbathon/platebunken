@@ -221,9 +221,10 @@ kbd {
     radial-gradient(120% 80% at 50% 0%, color-mix(in oklab, var(--tint, #9aa6ad) 20%, transparent), transparent 70%),
     color-mix(in oklab, var(--wall) calc(100% - var(--tint-mix)), var(--tint, #9aa6ad));
   transition: background-color 1.2s ease, color .6s ease;
-  /* The sun crosses the room in four minutes and goes back. Stepped once a second: the
-     shadows it moves are repainted, and a quarter-pixel a second is invisible as steps. */
-  animation: sun 240s steps(240) infinite alternate;
+  /* The sun crosses the room in four minutes and goes back. Paused here: ambient.ts moves it now
+     and then, for the shadows it moves are repainted, and as a running animation it had the whole
+     wall's styles worked out again 60 times a second (every shadow reads --sun). */
+  animation: sun 240s linear infinite alternate paused;
 }
 @keyframes sun { from { --sun: 0; } to { --sun: 1; } }
 /* One column as wide as the screen: a top bar too wide for it can never widen the wall. */
@@ -231,13 +232,15 @@ kbd {
 
 /* ── the light in the room ────────────────────────────────────────── */
 /* Three pools of the theme's light, drifting over the paint on minutes-long loops, never in
-   step. Transform only, so the compositor does it. The first follows the sun. */
+   step. Paused here: one slow clock moves them (ambient.ts), so a wall nobody touches is one
+   picture and not 60 a second. The first follows the sun. */
 .vg-aura { position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
 .vg-aura i {
   position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%;
   background: radial-gradient(closest-side, var(--c), transparent);
   opacity: var(--o, .7); will-change: transform;
 }
+.vg-aura i, .vg-weather i { animation-play-state: paused !important; }
 .vg-aura i:nth-child(1) { --c: var(--aura-1); --o: .9; left: -10vmax; top: -30vmax; animation: pool-a 240s ease-in-out infinite alternate; }
 .vg-aura i:nth-child(2) { --c: color-mix(in oklab, var(--aura-2) 55%, transparent); right: -25vmax; top: 10vh; animation: pool-b 170s ease-in-out infinite alternate; }
 .vg-aura i:nth-child(3) { --c: color-mix(in oklab, var(--tint, var(--aura-3)) 45%, transparent); left: 10vw; bottom: -45vmax; animation: pool-c 130s ease-in-out infinite alternate; }
@@ -262,7 +265,7 @@ kbd {
 .vg-find:focus-visible, .vg-find:focus, .vg-tema-btn:focus { color: var(--ink); background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
 
 .vg-wall {
-  overflow-y: auto; scrollbar-width: none;
+  overflow: hidden auto; scrollbar-width: none;
   padding: 18px clamp(24px, 4vw, 64px) 140px;
   scroll-padding: 28px 0 140px;
 }
@@ -368,6 +371,9 @@ kbd {
 .vg-lower { display: grid; gap: clamp(26px, 3.8vh, 44px); margin-top: clamp(34px, 4.4vh, 56px); }
 .vg-lower__row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(28px, 4vw, 72px); align-items: start; }
 .vg-lower__row:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+/* Her songs are as wide as they need, but what stands beside them keeps its own room: with many
+   hearts they scroll sideways inside themselves (.vg-songs), and never push the wall wider. */
+.vg-lower__row:has(> .vg-sec--songs) { grid-template-columns: minmax(0, max-content) minmax(380px, 1fr); }
 .vg-sec { min-width: 0; }
 .vg-h { margin: 0 0 14px; font: 600 17px/1 Lexend, sans-serif; color: var(--ink-2); }
 .vg-radios, .vg-recents { display: flex; gap: clamp(12px, 1.2vw, 20px); padding: 14px; margin: -14px; overflow-x: auto; scrollbar-width: none; }
@@ -526,6 +532,7 @@ kbd {
   color: var(--dock-ink); background: rgb(255 255 255 / .08); transition: background .2s;
 }
 .vg-dock__btn svg { width: 22px; height: 22px; fill: currentColor; }
+.vg-dock__space { flex: none; margin-left: -6px; }
 .vg-dock__btn--main { width: 52px; height: 52px; background: var(--dock-key); color: var(--dock); }
 .vg-dock__btn--main svg { width: 24px; height: 24px; }
 .vg-dock__btn:hover { background: rgb(255 255 255 / .16); }
@@ -566,7 +573,7 @@ kbd {
 /* The theme picker's: she is choosing how the wall looks, so the wall stays in plain sight. */
 .vg-scrim--clear { background: none; }
 .vg-pal {
-  position: fixed; z-index: 90; left: 50%; top: 9vh; translate: -50% 0; width: min(780px, calc(100vw - 48px)); max-height: 80vh;
+  position: fixed; z-index: 90; left: 50%; top: calc(9vh / var(--room, 1)); translate: -50% 0; width: min(780px, calc(calc(100vw / var(--room, 1)) - 48px)); max-height: calc(80vh / var(--room, 1));
   display: grid; grid-template-rows: auto minmax(0, 1fr) auto; border-radius: 18px; overflow: hidden;
   background: var(--pal); color: var(--ink);
   box-shadow: 0 4px 10px rgb(10 18 32 / .15), 0 40px 80px -20px rgb(10 18 32 / .55);
@@ -631,7 +638,7 @@ kbd {
 
 .vg-tema {
   --pick: var(--ring);
-  position: fixed; z-index: 90; top: 82px; right: clamp(24px, 4vw, 64px);
+  position: fixed; z-index: 90; top: calc(100px / var(--room, 1)); right: calc(clamp(24px, 4vw, 64px) / var(--room, 1));
   padding: 18px 18px 14px; border-radius: 18px; background: var(--pal); color: var(--ink);
   box-shadow: 0 4px 10px rgb(10 18 32 / .15), 0 40px 80px -20px rgb(10 18 32 / .55);
   animation: pal .3s cubic-bezier(.16, 1, .3, 1);
@@ -867,8 +874,8 @@ kbd {
 /* ── sheets: a record's own page, and what is playing now (main.ts) ── */
 .vg-sheet {
   position: fixed; z-index: 90; left: 50%; top: 50%; translate: -50% -50%;
-  width: min(1180px, calc(100vw - 96px)); max-height: calc(100vh - 120px);
-  display: grid; grid-template-columns: min(40vh, 440px) minmax(0, 1fr); gap: 44px; align-items: start;
+  width: min(1180px, calc(calc(100vw / var(--room, 1)) - 96px)); max-height: calc(calc(100vh / var(--room, 1)) - 120px);
+  display: grid; grid-template-columns: min(calc(40vh / var(--room, 1) * 1.1), 440px) minmax(0, 1fr); gap: 44px; align-items: start;
   padding: 40px; border-radius: 22px; background: var(--pal); color: var(--ink); overflow: hidden;
   box-shadow: 0 4px 10px rgb(10 18 32 / .15), 0 40px 80px -20px rgb(10 18 32 / .55);
   animation: sheet .35s cubic-bezier(.16, 1, .3, 1);
@@ -888,7 +895,7 @@ kbd {
 .vg-sheet__art .vg-sleeve--small { font-size: 72px; }
 .vg-sheet__art--round { border-radius: 50%; }
 .vg-sheet__art--book { aspect-ratio: 2 / 3; width: 72%; justify-self: center; border-radius: 3px 8px 8px 3px; }
-.vg-sheet__main { min-width: 0; display: grid; align-content: start; max-height: calc(100vh - 200px); padding-top: 6px; }
+.vg-sheet__main { min-width: 0; display: grid; align-content: start; max-height: calc(calc(100vh / var(--room, 1)) - 200px); padding-top: 6px; }
 .vg-sheet__kind { margin: 0 0 10px; font: 600 14px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
 .vg-sheet__h { margin: 0; padding-right: 90px; font: 800 clamp(30px, 2.4vw, 46px)/1.08 Lexend, sans-serif; letter-spacing: -.025em; text-wrap: balance; }
 .vg-sheet__sub { margin: 10px 0 0; font: 400 clamp(17px, 1.2vw, 22px)/1.3 Lexend, sans-serif; color: var(--ink-2); }
@@ -935,7 +942,7 @@ kbd {
 .vg-act.vg-act--go { background: var(--ink); color: var(--pal); --kbd: rgb(255 255 255 / .16); }
 .vg-act.vg-act--go:hover { background: color-mix(in oklab, var(--ink) 88%, var(--pal)); }
 /* The sheet where a shelf gets its name: one field, large enough to read back what she typed. */
-.vg-sheet--shelf { grid-template-columns: minmax(0, 1fr); width: min(680px, calc(100vw - 96px)); }
+.vg-sheet--shelf { grid-template-columns: minmax(0, 1fr); width: min(680px, calc(calc(100vw / var(--room, 1)) - 96px)); }
 .vg-shelfform { display: grid; gap: 0; min-width: 0; }
 .vg-shelfform__in {
   margin-top: 22px; width: 100%; height: 68px; padding: 0 20px; border: 0; border-radius: 14px; outline: none;
@@ -974,7 +981,7 @@ kbd {
    short lines, two on screen, never hyphenated. */
 .vg-sheet--lyrics {
   grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 0; align-items: stretch;
-  width: min(1560px, calc(100vw - 96px)); height: calc(100vh - 96px); max-height: none; padding: 30px 44px 30px;
+  width: min(1560px, calc(calc(100vw / var(--room, 1)) - 96px)); height: calc(calc(100vh / var(--room, 1)) - 96px); max-height: none; padding: 30px 44px 30px;
 }
 .vg-lyrhead { display: flex; align-items: center; gap: 20px; padding-right: 110px; }
 .vg-lyrhead__art { flex: none; width: 84px; height: 84px; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 16px -8px var(--hang-far); }
@@ -1086,7 +1093,7 @@ kbd {
 .vg-season.is-leaving { opacity: 0; translate: 0 -8px; }
 
 /* ── weather for the seasonal themes (main.ts, paintWeather) ──────── */
-.vg-weather { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
+.vg-weather { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; transition: opacity .8s ease; }
 .vg-weather i {
   position: absolute; top: -6vh; left: var(--x); width: calc(7px * var(--z)); height: calc(7px * var(--z)); border-radius: 50%;
   background: var(--flake, #fff); opacity: .7; will-change: transform;
@@ -1098,6 +1105,8 @@ kbd {
 @keyframes fall { 50% { transform: translate(var(--w), 56vh); } to { transform: translate(0, 112vh); } }
 @keyframes tumble { 50% { transform: translate(var(--w), 56vh) rotate(200deg); } to { transform: translate(calc(var(--w) * -.5), 112vh) rotate(380deg); } }
 .vg[data-rest="lytt"] .vg-weather { opacity: .5; transition: opacity 1.4s; }
+/* Nobody has touched the wall for a while (ambient.ts): it stands still, and the weather is gone. */
+.vg[data-still] .vg-weather { opacity: 0; transition: opacity 2.4s ease; }
 
 
 /* ── her day: the chip in the top bar, "Hva skjer i dag?" and the week (main.ts) ── */
@@ -1120,17 +1129,11 @@ kbd {
 .vg-note { display: grid; gap: 12px; padding: 16px 18px; border-radius: 14px; background: color-mix(in oklab, var(--live) 8%, var(--pal)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--live) 22%, transparent); }
 .vg-note.is-new { box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--live) 55%, transparent); }
 .vg-note__text { margin: 0; font: 600 21px/1.4 Lexend, sans-serif; text-wrap: pretty; }
-.vg-note__speak {
-  justify-self: start; display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px 9px 12px; border-radius: 999px;
-  background: var(--ink); color: var(--pal); font: 600 17px/1 Lexend, sans-serif;
-}
-.vg-note__speak svg { width: 20px; height: 20px; fill: currentColor; }
-.vg-note__speak:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
 @media (max-width: 1700px) { .vg-today kbd { display: none; } }
 
-.vg-sheet--day { grid-template-columns: minmax(0, 1fr); width: min(1320px, calc(100vw - 96px)); }
-.vg-sheet--history { grid-template-columns: minmax(0, 1fr); width: min(760px, calc(100vw - 96px)); }
-.vg-day { display: grid; gap: 22px; min-width: 0; max-height: calc(100vh - 200px); }
+.vg-sheet--day { grid-template-columns: minmax(0, 1fr); width: min(1320px, calc(calc(100vw / var(--room, 1)) - 96px)); }
+.vg-sheet--history { grid-template-columns: minmax(0, 1fr); width: min(760px, calc(calc(100vw / var(--room, 1)) - 96px)); }
+.vg-day { display: grid; gap: 22px; min-width: 0; max-height: calc(calc(100vh / var(--room, 1)) - 200px); }
 .vg-daytabs { display: flex; gap: 6px; padding: 4px; width: max-content; border-radius: 999px; background: color-mix(in oklab, var(--ink) 7%, transparent); }
 .vg-daytabs button { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px 0 20px; border-radius: 999px; font: 600 16px/1 Lexend, sans-serif; color: var(--ink-2); }
 .vg-daytabs button[aria-selected="true"] { background: var(--pal); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
@@ -1204,18 +1207,13 @@ kbd {
 
 .sp {
   position: fixed; inset: 0; z-index: 100; overflow-y: auto; padding: 48px clamp(32px, 6vw, 120px) 64px;
-  display: grid; align-content: start; justify-items: center; gap: 28px;
+  display: grid; align-content: safe center; justify-items: center; gap: 28px;
   background:
     radial-gradient(90% 70% at 15% 0%, var(--aura-1), transparent 70%),
     radial-gradient(70% 60% at 100% 100%, color-mix(in oklab, var(--aura-2) 45%, transparent), transparent 70%),
     var(--wall);
   color: var(--ink); animation: fade .3s ease-out;
 }
-.sp-x {
-  position: fixed; top: 24px; right: 28px; display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 10px 0 18px;
-  border-radius: 999px; background: var(--chip); color: var(--ink-2); font: 600 16px/1 Lexend, sans-serif; box-shadow: inset 0 0 0 1px var(--chip-line);
-}
-.sp-x:hover, .sp-x:focus { color: var(--ink); background: var(--chip-focus); }
 .sp-head { display: grid; justify-items: center; gap: 8px; text-align: center; max-width: 900px; }
 .sp-h { margin: 0; font: 800 clamp(36px, 3vw, 56px)/1.05 Lexend, sans-serif; letter-spacing: -.03em; text-wrap: balance; }
 .sp-sub { margin: 0; font-size: 19px; color: var(--ink-2); }
@@ -1248,31 +1246,29 @@ kbd {
 
 .sp-levels { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
 .sp-level {
-  display: grid; justify-items: center; gap: 4px; width: 132px; padding: 20px 10px 16px; border-radius: 20px; background: var(--pal);
+  display: grid; justify-items: center; gap: 6px; width: 176px; padding: 30px 12px 24px; border-radius: 20px; background: var(--pal);
   box-shadow: 0 1px 2px var(--hang), 0 14px 30px -18px var(--hang-far); transition: transform .25s cubic-bezier(.16, 1, .3, 1);
 }
-.sp-level b { font: 800 44px/1 Lexend, sans-serif; letter-spacing: -.03em; }
-.sp-level small { font-size: 16px; color: var(--ink-2); margin-bottom: 6px; }
+.sp-level b { font: 800 60px/1 Lexend, sans-serif; letter-spacing: -.03em; }
+.sp-level small { font-size: 18px; color: var(--ink-2); margin-bottom: 6px; }
 .sp-level:hover { transform: translateY(-2px); }
 .sp-level:focus { transform: translateY(-3px); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
 
 .sp-head--play { gap: 14px; }
-/* Les opp, under the question: the server reads it in her room (O, or ↑ from the answer field). */
-.sp-say { justify-self: center; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px; border-radius: 999px; font: 600 16px/1 Lexend, sans-serif; color: var(--ink); background: color-mix(in oklab, var(--ink) 6%, transparent); }
-.sp-say svg { width: 20px; height: 20px; fill: currentColor; }
-.sp-say:focus { box-shadow: 0 0 0 3px var(--ring); }
 .sp-progress { display: flex; gap: 8px; }
 .sp-progress i { width: 30px; height: 8px; border-radius: 4px; background: color-mix(in oklab, var(--ink) 14%, transparent); }
 .sp-progress i.done { background: var(--ink-2); }
 .sp-progress i.now { background: var(--live); }
 .sp-q {
-  width: min(1000px, 100%); display: grid; justify-items: center; gap: 26px; padding: 44px 48px 48px; border-radius: 28px; background: var(--pal);
+  width: min(1160px, 100%); min-height: min(640px, 100vh - 230px); align-content: center; display: grid; justify-items: center; gap: 26px; padding: 40px 48px; border-radius: 28px; background: var(--pal);
   box-shadow: 0 2px 4px var(--hang), 0 30px 60px -30px var(--hang-far); text-align: center;
 }
 .sp-q.is-right { box-shadow: 0 0 0 4px #3f9a5b, 0 30px 60px -30px var(--hang-far); }
 .sp-q.is-wrong { box-shadow: 0 0 0 4px #e8a817, 0 30px 60px -30px var(--hang-far); }
 .sp-prompt { margin: 0; font: 700 clamp(30px, 2.6vw, 48px)/1.2 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; font-variant-numeric: tabular-nums; }
-.sp-hint { margin: -10px 0 0; font-size: 18px; color: var(--ink-2); }
+/* Room for the answer's line from the start, so nothing moves under her when it comes. */
+.sp-fb { min-height: 116px; display: grid; place-content: start center; justify-items: center; }
+.sp-hint { margin: 0; font-size: 19px; color: var(--ink-2); }
 .sp-visual { display: grid; place-items: center; }
 .sp-clock { width: 260px; height: 260px; }
 .sp-clock__rim { fill: color-mix(in oklab, var(--pal) 70%, var(--wall)); stroke: color-mix(in oklab, var(--ink) 18%, transparent); stroke-width: 1.2; }
@@ -1322,7 +1318,7 @@ kbd {
 .sp-said p { margin: 0; }
 .sp-said--right { color: #2f7d47; animation: pal .3s cubic-bezier(.16, 1, .3, 1); }
 .sp-said--wrong p { font-weight: 500; }
-.sp-done { display: grid; justify-items: center; gap: 18px; margin-top: 8vh; text-align: center; }
+.sp-done { display: grid; justify-items: center; gap: 18px; text-align: center; }
 .sp-done .sp-stars i { width: 64px; height: 64px; }
 .sp-done__btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 12px; }
 :root[data-lys="kveld"] .sp-said--right { color: #7fd3a8; }
@@ -1491,7 +1487,7 @@ kbd {
 /* ── record pages show their songs (0.9.24) ───────────────────────── */
 /* A record's page and the now sheet: the head, the play row, then the songs, which take the
    room that is left and scroll inside it; what she can do with the record waits under them. */
-.vg-sheet__main--record { display: flex; flex-direction: column; max-height: calc(100vh - 200px); }
+.vg-sheet__main--record { display: flex; flex-direction: column; max-height: calc(calc(100vh / var(--room, 1)) - 200px); }
 .vg-sheet__main--record > * { flex: none; }
 .vg-sheet__main--record > .vg-tracks { flex: 1 1 auto; min-height: 132px; margin-top: 22px; }
 .vg-sheet__main--record > .vg-acts:first-of-type { margin-top: 18px; }
@@ -1523,7 +1519,7 @@ kbd {
 .vg-top10__by > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .vg-top10__by .vg-kind { height: 18px; padding: 0 6px; font-size: 11px; border-radius: 5px; color: var(--ink); }
 /* A record's page: the sleeve, its story and what she can do with it on the left. */
-.vg-sheet__side { min-width: 0; display: flex; flex-direction: column; max-height: calc(100vh - 200px); overflow-y: auto; scrollbar-width: none; padding: 6px; margin: -6px; }
+.vg-sheet__side { min-width: 0; display: flex; flex-direction: column; max-height: calc(calc(100vh / var(--room, 1)) - 200px); overflow-y: auto; scrollbar-width: none; padding: 6px; margin: -6px; }
 .vg-sheet__side > * { flex: none; }
 .vg-sheet__side > .bk-story { margin-top: 22px; }
 .vg-sheet__side > .vg-acts--shelves { margin-top: 18px; }
@@ -1546,7 +1542,7 @@ kbd {
 .vg-lightchip__bulb svg { width: 22px; height: 22px; fill: var(--ink); }
 .vg-lightchip[data-on="false"] .vg-lightchip__bulb svg, .vg-lightset__bulb[data-on="false"] svg { fill: none; stroke: var(--ink-2); stroke-width: 1.4; }
 
-.vg-sheet--light { grid-template-columns: minmax(0, 1fr); width: min(980px, calc(100vw - 96px)); overflow-y: auto; }
+.vg-sheet--light { grid-template-columns: minmax(0, 1fr); width: min(980px, calc(calc(100vw / var(--room, 1)) - 96px)); overflow-y: auto; }
 .vg-lightset { display: grid; gap: 14px; min-width: 0; }
 .vg-lightset__head { display: flex; align-items: center; gap: 18px; padding-right: 72px; }
 .vg-lightset__head .vg-sheet__h { margin: 0; }
@@ -1597,7 +1593,7 @@ kbd {
 .vg-titlebox { flex: none; }
 .vg-top__end { flex: none; }
 .vg-top .bk-count { flex: none; }
-@media (max-width: 1799px) {
+@media (max-width: 2100px) {
   .vg-top { gap: 14px; }
   .vg-top__end { gap: 8px; }
   .vg-titlebox { gap: 12px; }
@@ -1617,6 +1613,8 @@ kbd {
   .vg-top .bk-door { height: 52px; gap: 10px; padding-right: 10px; font-size: 16px; }
   .vg-top .bk-door__mark { width: 40px; height: 40px; }
 }
+/* The games' door keeps its star and its key where the bar is short of room. */
+@media (max-width: 2100px) { .bk-door--games > span:not(.bk-door__mark) { display: none; } }
 
 /* Her day's chip with only the weather to say: its picture and the degrees (main.ts, paintToday). */
 .vg-today[data-wx] { flex: none; }
@@ -1625,6 +1623,7 @@ kbd {
 
 /* An empty Min topp 10 sits beside Mine sanger and Øv og lek, as a card like theirs (renderLower). */
 .vg-lower__row:has(> :nth-child(3)) { grid-template-columns: auto auto minmax(0, 1fr); }
+.vg-lower__row:has(> .vg-sec--songs):has(> :nth-child(3)) { grid-template-columns: minmax(0, max-content) 400px minmax(300px, 1fr); }
 .vg-sec--top10 .vg-top10__empty {
   max-width: 30ch; padding: 14px 18px; border-radius: 14px; font-size: 17px; line-height: 1.45;
   background: var(--chip); box-shadow: inset 0 0 0 1px var(--chip-line);
@@ -1662,5 +1661,82 @@ kbd {
   background: color-mix(in oklab, var(--dock-key) 18%, transparent); color: var(--dock-ink); font: 700 15px/1 Lexend, sans-serif;
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--dock-key) 40%, transparent);
 }
+/* The playing record is not on her wall: one press hangs it there. The dock makes room for the words. */
+.vg-dock:has(.vg-dock__sing) { width: min(900px, calc(100vw - 48px)); }
+.vg-dock[data-state="idle"] { width: auto; }
+.vg-dock[data-hangs] { width: min(1180px, calc(100vw - 48px)); }
+.vg-dock__hang { padding: 0 16px 0 12px; }
+.vg-dock__hang svg { width: 20px; height: 20px; fill: currentColor; }
 .vg-dock__sing:hover { background: color-mix(in oklab, var(--dock-key) 28%, transparent); }
 .vg-dock__sing:focus { box-shadow: 0 0 0 3px var(--dock), 0 0 0 6px var(--dock-key); }
+
+/* ── the way back (main.ts, paintWay) ─────────────────────────────────
+   One button, one place, one look in every view: the same dark pill as Platebutikken's door, so it
+   reads on a pale wall and in a dark room alike. The views leave its corner free: --way-w is how
+   far their own headers step aside. */
+:root { --way-w: 196px; --way-l: clamp(24px, 4vw, 64px); }
+.vg-way {
+  position: fixed; z-index: 140; left: var(--way-l); top: 34px; display: inline-flex; align-items: center; gap: 12px;
+  width: var(--way-w); height: 56px; padding: 0 12px 0 16px; border-radius: 999px; white-space: nowrap;
+  background: #1d1426; color: #fff3e6; font: 700 19px/1 Lexend, sans-serif; --kbd: rgb(255 255 255 / .16);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16), 0 2px 4px rgb(20 10 30 / .25), 0 14px 26px -12px rgb(10 5 20 / .6);
+  transition: opacity .6s ease, background .2s;
+}
+.vg-way[hidden] { display: none; }
+.vg-way svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
+.vg-way span { flex: 1; text-align: left; }
+.vg-way:hover { background: #33243f; }
+.vg-way:focus-visible { outline: none; box-shadow: 0 0 0 4px #1d1426, 0 0 0 8px var(--ring); }
+/* Over a resting wall it is there, but quietly: the scene is what she looks at. */
+.vg-way[data-faint] { opacity: .38; background: none; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .3); }
+:root[data-lys="dag"] .vg[data-rest="lytt"] .vg-way[data-faint] { color: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ink) 40%, transparent); --kbd: color-mix(in oklab, var(--ink) 14%, transparent); }
+/* Under a page over the wall, the wall's name stands where the button is: it steps back. */
+.vg[data-way] .vg-titlebox { visibility: hidden; }
+/* The words' page is nearly as wide as the screen: it keeps under the button. */
+.vg-sheet--lyrics { top: calc(50% + 44px); max-height: calc(calc(100vh / var(--room, 1)) - 128px); height: calc(calc(100vh / var(--room, 1)) - 128px); }
+/* In a room laid out as one scaled stage (Synge, Verden rundt, Spillrommet) the space is counted in its own pixels. */
+.vg-way-room { flex: none; width: calc(var(--way-w) * 1.12); }
+/* The listening scene's time and weather share that corner half the time: under the button there. */
+.vg-corner[data-side="start"] { top: 116px; left: var(--way-l); }
+
+/* Space, where neither the dock nor the now page is in sight (main.ts, sign). */
+.vg-sign {
+  position: fixed; z-index: 480; left: 50%; bottom: 112px; translate: -50% 0; pointer-events: none;
+  display: inline-flex; align-items: center; gap: 14px; height: 64px; padding: 0 28px 0 22px; border-radius: 999px;
+  background: rgb(20 18 28 / .86); color: #fff7ea; font: 700 22px/1 Lexend, sans-serif; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14);
+  animation: fade .16s ease-out; transition: opacity .35s ease;
+}
+.vg-sign svg { width: 26px; height: 26px; fill: currentColor; }
+.vg-sign.is-leaving { opacity: 0; }
+
+/* ── type for the screen it is read on ────────────────────────────────
+   Her page is 2560 wide on a screen she sits back from, and much of its type was made for a
+   laptop. The pages over the wall grow as one (--room, main.ts sizePages); the wall keeps its
+   layout and its covers, and its small words are set larger where there is room for them. */
+:is(.vg-sheet, .vg-pal, .vg-tema, .vg-chat, .bk-detail) { zoom: var(--room, 1); }
+@media (min-width: 2200px) {
+  .vg-home kbd, .vg-dock kbd, .bk-shop kbd, .bk-binder kbd, .vg-way kbd { font-size: 16px; }
+  .vg-cover__cap { font-size: 20px; } .vg-cover__cap small { font-size: 18px; }
+  .vg-h { font-size: 21px; }
+  :is(.vg-find, .vg-tema-btn, .vg-today, .vg-chart, .vg-chart__hint, .vg-listen__txt small, .vg-door__txt small, .vg-song__txt small, .vg-own__empty,
+    .vg-season__txt small, .vg-clock__txt small, .vg-dock__txt small, .vg-dock__time, .vg-dock__live, .vg-lytt__live, .vg-often__cap small, .vg-sec--top10 .vg-top10__empty) { font-size: 18px; }
+  :is(.vg-ghost, .vg-radio, .vg-recent, .vg-dock__sing, .vg-often__cap b, .vg-top .bk-door) { font-size: 19px; }
+  :is(.vg-listen__txt b, .vg-door__txt b, .vg-song__txt b, .vg-dock__txt b, .vg-dock__idle, .vg-songs__hint) { font-size: 20px; }
+  .vg-kind { font-size: 14px; } :is(.vg-kind--small, .vg-top10__by .vg-kind) { font-size: 13px; }
+  .vg-dock { width: min(980px, calc(100vw - 48px)); }
+  .vg-dock:has(.vg-dock__sing) { width: min(1120px, calc(100vw - 48px)); }
+  .vg-dock[data-hangs] { width: min(1380px, calc(100vw - 48px)); }
+  .vg-dock[data-state="idle"] { width: auto; }
+}
+/* Her day keeps at least its first words; the count of her records steps back before it does. */
+.vg-today:not([data-wx]) { min-width: 9.5em; }
+.vg-top:has(.vg-chatchip[data-note]) .bk-count__own, .vg-top:has([data-open-verden]:not([hidden])) .bk-count__own { display: none; }
+/* Verden rundt is one more door: the games' keeps its star and its key, the theme its colours. */
+.vg-top:has([data-open-verden]:not([hidden])) :is(.bk-door--games > span:not(.bk-door__mark), .vg-tema-btn > span:not(.vg-tema-btn__dots)) { display: none; }
+.vg-top:has([data-open-verden]:not([hidden])):has(.vg-chatchip[data-note]) .vg-titlebox .bk-count { display: none; }
+@media (max-width: 2100px) {
+  .vg-today:not([data-wx], .vg-chatchip) { min-width: 6.5em; }
+  .vg-top:has([data-open-verden]:not([hidden])) .bk-cardsbtn > span { display: none; }
+}
+/* A record's page: the sleeve leaves room for every button under it (the last is "Mer fra ..."). */
+.vg-sheet__side > .vg-sheet__art { width: min(100%, calc(34vh / var(--room, 1))); }
