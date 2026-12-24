@@ -83,6 +83,8 @@ export function cameBack(): boolean {
 /**
  * A gamepad in the room: the d-pad or stick and A and B, as the arrow keys, Enter and Escape the
  * page already understands. Polled only while `active()`; nothing is sent while the pad is still.
+ * With the room closed it looks four times a second whether it has opened, and asks for no frames:
+ * a page that asks for one keeps the graphics awake 60 times a second, all day, for nothing.
  */
 export function padKeys(active: () => boolean): void {
   const held = new Map<string, number>();
@@ -93,8 +95,8 @@ export function padKeys(active: () => boolean): void {
   // On the focused element, so it bubbles to whichever of document or window the page listens on.
   const send = (k: string) => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
   const tick = () => {
+    if (!active() || document.hidden) { held.clear(); armed = false; setTimeout(tick, 250); return; }
     requestAnimationFrame(tick);
-    if (!active() || document.hidden) { held.clear(); armed = false; return; }
     let pads: (Gamepad | null)[] = [];
     try { pads = Array.from(navigator.getGamepads?.() ?? []); } catch { return; }
     const now = performance.now();
@@ -118,5 +120,5 @@ export function padKeys(active: () => boolean): void {
       else if (now >= next && k.startsWith("Arrow")) { send(k); held.set(k, now + REPEAT_MS); }
     }
   };
-  requestAnimationFrame(tick);
+  tick();
 }

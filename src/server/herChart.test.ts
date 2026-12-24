@@ -31,7 +31,7 @@ const { createProfile } = await import("../store/profiles.ts");
 const { block } = await import("../store/blocks.ts");
 const { setChartPlaylist } = await import("../store/chart.ts");
 const { createApp } = await import("./app.ts");
-const { forgetSearches, shownTitle } = await import("./openSearch.ts");
+const { forgetSearches } = await import("./openSearch.ts");
 const { createChartSource, CHART_TTL_MS, CHART_RETRY_MS } = await import("./chart.ts");
 const { MassCommandError } = await import("../ma/client.ts");
 const { config } = await import("./config.ts");
@@ -157,7 +157,6 @@ test("she may play and pin exactly what the list showed, and nothing else", asyn
   }
   assert.equal((await call("/api/pin", { profile: SIS, body: { uri: "qobuz://album/4" } })).status, 200);
   assert.equal(items(await call("/api/chart", { profile: SIS }))[1].album.pinned, true, "drawn as on her wall");
-  assert.equal(shownTitle(SIS, "qobuz://album/6"), "Title6x. Artist6x", "Les opp has its words");
   // His kiosk still cannot start what her list showed.
   assert.equal((await call("/api/speaker/play", { profile: KID, body: { uri: "qobuz://album/1", step: 3, steps: 7 } })).status, 403);
 });
@@ -231,7 +230,6 @@ test("a playlist the parent chose is the list: its songs in its order, each thro
   assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "qobuz://album/6", startUri: "qobuz://track/t6", step: 3, steps: 7 } })).status, 503);
   assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "qobuz://album/2", startUri: "qobuz://track/t3", step: 3, steps: 7 } })).status, 403);
   assert.equal((await call("/api/speaker/play", { profile: SIS, body: { uri: "qobuz://playlist/777", step: 3, steps: 7 } })).status, 403, "the playlist itself is not hers to start");
-  assert.equal(shownTitle(SIS, "qobuz://track/t4"), "Song4x. Artist4x");
   // Kept: a second load asks MA nothing more.
   const before = ma.calls.length;
   await call("/api/chart", { profile: SIS });

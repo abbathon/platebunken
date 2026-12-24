@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HOWL_FLOOR, HOWL_FORGIVE_S, HOWL_REST_S, SongClock, TAKE_RATE, howlBin, howlDown, howlForgive, lineView, mixTake, pickMics, resample, songEnding, takeClock } from "./syngeLogic.ts";
+import { comingUp, faceFor, readPlace, spaceHere, HOWL_FLOOR, HOWL_FORGIVE_S, HOWL_REST_S, SongClock, TAKE_RATE, howlBin, howlDown, howlForgive, lineView, mixTake, pickMics, resample, songEnding, takeClock } from "./syngeLogic.ts";
 
 const L = [{ t: 10, text: "One two three" }, { t: 14, text: "Four five six" }, { t: 18, text: "" }, { t: 30, text: "Seven" }, { t: 60, text: "Eight" }];
 
 test("the words: the line being sung with two under it, and in a pause the line that is coming", () => {
-  assert.deepEqual(lineView(L, 0), { now: "One two three", next: "Four five six", after: "Seven", resting: true, count: 0, at: 0 });
+  assert.deepEqual(lineView(L, 0), { now: "One two three", next: "Four five six", after: "Seven", resting: true, count: 0, wait: 10, rest: 10, at: 0 });
   assert.equal(lineView(L, 7.5).count, 3);
   assert.equal(lineView(L, 9.5).count, 1);
-  assert.deepEqual(lineView(L, 11), { now: "One two three", next: "Four five six", after: "Seven", resting: false, count: 0, at: 0 });
+  assert.deepEqual(lineView(L, 11), { now: "One two three", next: "Four five six", after: "Seven", resting: false, count: 0, wait: 0, rest: 0, at: 0 });
   const pause = lineView(L, 19);
   assert.equal(pause.resting, true, "an empty line is a pause");
   assert.equal(pause.now, "Seven");
@@ -78,4 +78,49 @@ test("a recording: as long as she sang, voice moved earlier onto the record, nev
   assert.equal(mixTake(new Float32Array(rate * sec), rate, null, 0), null);
   assert.equal(resample(new Float32Array(44100).fill(0.5), 44100, 24000).length, 24000);
   assert.equal(takeClock(65), "1:05");
+});
+
+test("a long intro says how long is left, and a short rest only counts her in", () => {
+  const long = [{ t: 37.6, text: "First line" }, { t: 41, text: "Second" }];
+  const at = (e: number) => comingUp(lineView(long, e));
+  assert.deepEqual(at(0), { text: "Du synger om 38", left: 1 });
+  assert.equal(at(18.8)!.left, 0.5);
+  assert.equal(at(33.7)!.text, "Du synger om 4");
+  assert.equal(at(35), null, "the three dots take over");
+  assert.equal(at(38), null, "she sings");
+  assert.equal(comingUp(lineView([{ t: 5, text: "Soon" }], 0)), null, "five seconds is no wait");
+  // A solo in the middle: the bar starts full where the last line ended.
+  const solo = lineView([{ t: 0, text: "One" }, { t: 5, text: "" }, { t: 25, text: "Two" }], 5);
+  assert.deepEqual([solo.wait, solo.rest], [20, 20]);
+  assert.equal(comingUp(lineView([], 3)), null);
+  assert.equal(comingUp(lineView([{ t: 0, text: "Only" }, { t: 4, text: "" }], 9)), null, "nothing more is coming");
+});
+
+test("a text without timing drifts with the song, from the top to the end", () => {
+  assert.equal(readPlace(0, 200), 0);
+  assert.equal(readPlace(12, 200), 0);
+  assert.ok(Math.abs(readPlace(98, 200) - 0.5) < 0.001);
+  assert.equal(readPlace(190, 200), 1);
+  assert.equal(readPlace(50, null), 0);
+  for (let e = 0, was = 0; e <= 200; e += 5) { const p = readPlace(e, 200); assert.ok(p >= was); was = p; }
+});
+
+test("a song on: the words; no song, or one that has stood still for ten seconds: the voices", () => {
+  const f = (state: "playing" | "paused" | "idle", stillS = 0, kept = true, asked = false) => faceFor({ state, kept, stillS, asked });
+  assert.equal(f("playing", 99, true, true), "words", "a song is never talked over");
+  assert.equal(f("paused", 3), "words", "a short pause changes nothing");
+  assert.equal(f("paused", 10), "voices");
+  assert.equal(f("paused", 1, true, true), "voices", "she pressed a voice: she is playing with them already");
+  assert.equal(f("idle", 1), "words", "between two songs");
+  assert.equal(f("idle", 3), "voices");
+  assert.equal(f("idle", 0, false), "voices", "opened with no song");
+});
+
+test("Space: what plays is paused, what is paused plays on, and only with no song does the creature speak", () => {
+  const s = { state: "idle" as const, kept: false, take: false };
+  assert.equal(spaceHere(s), "say");
+  assert.equal(spaceHere({ ...s, state: "playing", kept: true }), "pause");
+  assert.equal(spaceHere({ ...s, state: "paused", kept: true }), "resume");
+  assert.equal(spaceHere({ ...s, kept: true }), "resume", "Music Assistant let go of the song: it plays again");
+  assert.equal(spaceHere({ ...s, take: true }), "stop", "one of her recordings");
 });

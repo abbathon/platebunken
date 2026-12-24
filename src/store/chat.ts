@@ -66,7 +66,6 @@ export interface Message {
   createdAt: string;
   deliveredAt: string | null;
   heardAt: string | null;
-  spoken: { at: string; ok: boolean } | null;
   /** Out, to Telegram: when the worker gave up delivering it. The parent's view only. */
   gaveUpAt: string | null;
 }
@@ -109,11 +108,10 @@ interface PresetRow { id: number; contact_id: string | null; grp: PresetGroup; t
 const presetOf = (r: PresetRow): Preset => ({
   id: r.id, contactId: r.contact_id, group: r.grp, text: r.text, request: r.is_request === 1, music: r.is_music === 1,
 });
-interface MessageRow { id: number; contact_id: string; direction: Direction; text: string; preset_id: number | null; via: Via; created_at: string; delivered_at: string | null; heard_at: string | null; spoken_at: string | null; spoken_ok: number | null; gave_up_at: string | null }
+interface MessageRow { id: number; contact_id: string; direction: Direction; text: string; preset_id: number | null; via: Via; created_at: string; delivered_at: string | null; heard_at: string | null; gave_up_at: string | null }
 const messageOf = (r: MessageRow): Message => ({
   id: r.id, contactId: r.contact_id, direction: r.direction, text: r.text, presetId: r.preset_id, via: r.via,
   createdAt: r.created_at, deliveredAt: r.delivered_at, heardAt: r.heard_at,
-  spoken: r.spoken_at ? { at: r.spoken_at, ok: r.spoken_ok === 1 } : null,
   gaveUpAt: r.gave_up_at ?? null,
 });
 
@@ -318,19 +316,17 @@ export function ensureChat(db: DatabaseSync, profileId: string, now: Date = new 
     const dad = addContact(db, profileId, { label: "Pappa", colour: COLOURS[0], parent: true, quiet: true }, now);
     savePresets(db, profileId, STARTING_PRESETS.map((s) => ({ group: s.group, text: s.text, request: !!s.request, music: !!s.music, contactId: s.parentOnly ? dad.id : null })), now);
   }
-  const note = profileSettings(db, profileId)[NOTE_KEY] as { text?: unknown; from?: unknown; setAt?: unknown; heardAt?: unknown; spoken?: { at?: unknown; ok?: unknown } | null } | null | undefined;
+  const note = profileSettings(db, profileId)[NOTE_KEY] as { text?: unknown; from?: unknown; setAt?: unknown; heardAt?: unknown } | null | undefined;
   if (!note) return;
   const live = contacts(db, profileId).filter((c) => c.live);
   const from = typeof note.from === "string" ? note.from.trim().toLocaleLowerCase("nb") : "";
   const who = (from && live.find((c) => c.label.toLocaleLowerCase("nb") === from)) || live.find((c) => c.parent) || null;
   if (typeof note.text === "string" && note.text.trim() && who) {
     const at = typeof note.setAt === "string" ? note.setAt : now.toISOString();
-    db.prepare(`INSERT INTO chat_message (profile_id, contact_id, direction, text, via, created_at, heard_at, spoken_at, spoken_ok)
-                VALUES (?, ?, 'in', ?, 'note', ?, ?, ?, ?)`)
+    db.prepare(`INSERT INTO chat_message (profile_id, contact_id, direction, text, via, created_at, heard_at)
+                VALUES (?, ?, 'in', ?, 'note', ?, ?)`)
       .run(profileId, who.id, tidyText(note.text).slice(0, CHAT_TEXT_MAX), at,
-        typeof note.heardAt === "string" ? note.heardAt : null,
-        typeof note.spoken?.at === "string" ? note.spoken.at : null,
-        note.spoken && typeof note.spoken.ok === "boolean" ? (note.spoken.ok ? 1 : 0) : null);
+        typeof note.heardAt === "string" ? note.heardAt : null);
   }
   setProfileSettings(db, profileId, { [NOTE_KEY]: null });
 }
@@ -434,26 +430,12 @@ export function newestUnheard(db: DatabaseSync, profileId: string, contactId?: s
   return r ? messageOf(r) : null;
 }
 
-/** She opened the thread or heard it read: every message to her from that contact, up to `upTo`. */
+/** She opened the thread, or pressed "Lest" on one: every message to her from that contact, up to `upTo`. */
 export function markHeard(db: DatabaseSync, profileId: string, contactId: string, upTo: number, now: Date = new Date(), only?: number): number {
   // `only`: that one message and nothing older (note mode, where older ones are not hers to touch).
   const r = db.prepare(`UPDATE chat_message SET heard_at = ? WHERE profile_id = ? AND contact_id = ? AND direction = 'in' AND heard_at IS NULL AND id <= ? ${only !== undefined ? "AND id = ?" : ""}`)
     .run(...[now.toISOString(), profileId, contactId, upTo, ...(only !== undefined ? [only] : [])]);
   return Number(r.changes);
-}
-
-export function recordSpoken(db: DatabaseSync, profileId: string, id: number, ok: boolean, now: Date = new Date()): boolean {
-  const r = db.prepare("UPDATE chat_message SET spoken_at = ?, spoken_ok = ? WHERE profile_id = ? AND id = ? AND direction = 'in'")
-    .run(now.toISOString(), ok ? 1 : 0, profileId, id);
-  return Number(r.changes) > 0;
-}
-
-/** What the voice says: "Melding fra pappa." and the words, without emoji (store/note.ts did the same). */
-export function speechFor(m: Pick<Message, "text">, from: string): string {
-  const plain = (s: string) => tidyText(s.replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}\u{1F3FB}-\u{1F3FF}]/gu, "")).replace(/[^\S\n]*\n+[^\S\n]*/g, ". ");
-  const body = plain(m.text);
-  if (!body) return "";
-  return `Melding fra ${plain(from).toLocaleLowerCase("nb")}. ${body}`;
 }
 
 /* ── delivery to Telegram (the worker) ─────────────────────────────────── */

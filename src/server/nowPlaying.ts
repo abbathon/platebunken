@@ -31,6 +31,12 @@ export interface WireNowPlaying {
   seek?: true;
   /** NRK's own picture for an NRK station, added by the route (nrkArt.ts). */
   brand?: Brand;
+  /** The song's own uri, when `uri` is its record's: what plays it again from the top. */
+  song?: string;
+  /** The record the song is from, apart from the song: what hangs on her wall if she wants it there. */
+  album?: { title: string; artist: string };
+  /** Added by the route: her own gate lets her hang this record up (app.ts, pinRecord). */
+  mayHang?: true;
 }
 
 export const IDLE: WireNowPlaying = Object.freeze({
@@ -94,5 +100,7 @@ export function nowFrom(q: PlayerQueue | null | undefined, nowSec: number, cover
     duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null,
     cover: proxy ? { sm: coverPath(proxy, 80, 2), lg: coverPath(proxy, 256, 2) } : null,
     ...(isStory(q) ? { seek: true as const } : {}),
+    ...(albumUri && media?.uri ? { song: media.uri } : {}),
+    ...(albumUri && albumName ? { album: { title: albumName, artist } } : {}),
   };
 }

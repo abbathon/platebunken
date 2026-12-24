@@ -10,7 +10,7 @@
  *   - A stranger gets silence: no answer at all, so the bot reveals nothing. Counted for /admin,
  *     and the parent is told.
  *   - Text only: anything else gets "Bare tekst når fram" back, and nothing reaches her.
- *   - Her messages go out to the contact's chat; notices (a new contact, a stranger) go to the
+ *   - Her messages go out to the contact's chat as she sends them (`nudge`); notices (a new contact, a stranger) go to the
  *     parent's chat, when he has linked one.
  *
  * Off when TELEGRAM_BOT_TOKEN is unset. The token never leaves this file's requests and is never
@@ -60,6 +60,8 @@ export interface Telegram {
   link(code: string): string | null;
   /** One round: send what waits, then one getUpdates. The loop calls it; the tests call it. */
   tick(): Promise<void>;
+  /** She just wrote: send what waits now, beside the open long poll (up to 50 s), not after it. Never throws. */
+  nudge(): Promise<void>;
   start(): void;
   stop(): void;
 }
@@ -93,11 +95,17 @@ export function createTelegram(o: {
   /** After a 429: no sending until then (Telegram's retry_after). The poll goes on. */
   let holdSendsUntil = 0;
   let running = false;
-  let abort: AbortController | null = null;
+  /** The calls in the air: a send and the long poll may run side by side, each with its own timeout. */
+  const inAir = new Set<AbortController>();
+  /** The one round of sending under way. Never two at once, so no message goes out twice. */
+  let sending: Promise<void> | null = null;
+  /** Something new to send came while a round was under way: one more round after it. */
+  let sendAgain = false;
 
   async function call<T>(method: string, params: Record<string, unknown>, timeoutMs = 15_000): Promise<T> {
-    abort = new AbortController();
-    const timer = setTimeout(() => abort?.abort(), timeoutMs);
+    const abort = new AbortController();
+    inAir.add(abort);
+    const timer = setTimeout(() => abort.abort(), timeoutMs);
     try {
       const r = await f(`https://api.telegram.org/bot${token}/${method}`, {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(params), signal: abort.signal,
@@ -115,6 +123,7 @@ export function createTelegram(o: {
       throw new TgError(`${method}: ${msg}`, false);
     } finally {
       clearTimeout(timer);
+      inAir.delete(abort);
     }
   }
 
@@ -207,13 +216,24 @@ export function createTelegram(o: {
     else if (r.reason === "flood") log(`${who.profileId}: flood guard held a message from ${contact(db, who.profileId, who.contact.id)?.label}`);
   }
 
-  /** Send what waits, unless a 429 asked us to hold. A failure that is not a refusal counts nothing. */
-  async function trySending(): Promise<void> {
-    if (Date.now() < holdSendsUntil) return;
-    try { await sendPending(); } catch (e) {
-      if (e instanceof TgError && e.retryAfterS !== null) holdSendsUntil = Date.now() + e.retryAfterS * 1000;
-      log(`sending paused: ${(e as Error).message}`);
-    }
+  /**
+   * Send what waits, unless a 429 asked us to hold. A failure that is not a refusal counts nothing.
+   * The loop and `nudge` both come here: the second joins the round under way and asks for one more.
+   */
+  function trySending(): Promise<void> {
+    if (sending) { sendAgain = true; return sending; }
+    sending = (async () => {
+      do {
+        sendAgain = false;
+        if (Date.now() < holdSendsUntil) return;
+        try { await sendPending(); } catch (e) {
+          if (e instanceof TgError && e.retryAfterS !== null) holdSendsUntil = Date.now() + e.retryAfterS * 1000;
+          log(`sending paused: ${(e as Error).message}`);
+          return; // the loop's next round tries again
+        }
+      } while (sendAgain);
+    })().finally(() => { sending = null; });
+    return sending;
   }
 
   async function tick(): Promise<void> {
@@ -235,6 +255,7 @@ export function createTelegram(o: {
     configured: !!token,
     link: (code) => (username ? `https://t.me/${username}?start=${code}` : null),
     tick,
+    nudge: () => (token ? trySending() : Promise.resolve()),
     start() {
       if (!token || running) return;
       running = true;
@@ -250,6 +271,6 @@ export function createTelegram(o: {
         }
       })();
     },
-    stop() { running = false; abort?.abort(); },
+    stop() { running = false; for (const a of inAir) a.abort(); },
   };
 }

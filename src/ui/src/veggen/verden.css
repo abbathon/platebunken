@@ -36,12 +36,6 @@
 .vd-stage { position: absolute; width: 1707px; height: 960px; transform: scale(var(--vz, 1)); transform-origin: 0 0; }
 
 .vd-top { position: absolute; z-index: 20; left: 0; right: 0; top: 0; height: 96px; display: flex; align-items: center; gap: 28px; padding: 0 40px; }
-.vd-back {
-  display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 12px 0 18px; border-radius: 999px; font-weight: 700; font-size: 19px;
-  background: rgb(255 255 255 / .1); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14);
-}
-.vd-back svg { width: 24px; height: 24px; fill: currentColor; }
-.vd-back:focus-visible, .vd-back:hover { background: rgb(255 255 255 / .18); }
 .vd-title { display: flex; align-items: center; gap: 14px; font: 800 34px/1 Lexend, sans-serif; letter-spacing: -.01em; }
 .vd-title .vd-mark { width: 40px; height: 40px; box-shadow: inset -6px -6px 0 rgb(0 0 0 / .18), 0 0 18px rgb(100 180 255 / .5); }
 .vd .vd-keys { margin-left: auto; display: flex; gap: 22px; font-size: 16px; opacity: .8; }

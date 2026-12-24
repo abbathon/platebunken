@@ -17,7 +17,7 @@ const ASK_MS = 8_000;
 const LOOKUP_MS = 20_000;
 /**
  * A speaker command, which the server may hold behind a hung Music Assistant for up to 60 s (as
- * speaker.ts's COMMAND_MS); Les opp, which makes Piper's voice first; and a recorded song's sound.
+ * speaker.ts's COMMAND_MS), and a recorded song's sound.
  */
 const COMMAND_MS = 75_000;
 const giveUp = (ms = ASK_MS) => AbortSignal.timeout(ms);
@@ -96,6 +96,12 @@ export interface NowPlaying {
   seek?: boolean;
   /** An NRK station's own picture (server/nrkArt.ts), in place of MA's favicon. */
   brand?: Brand;
+  /** The song's own uri, when `uri` is its record's. */
+  song?: string;
+  /** The record the song is from, for hanging it on her wall. */
+  album?: { title: string; artist: string };
+  /** The record is one she may hang up herself (the server's own rule for /api/pin). */
+  mayHang?: true;
 }
 
 /** Her school plan as the server keeps it (store/ukeplan.ts); null until a parent uploads one. */
@@ -110,8 +116,8 @@ export interface Ukeplan {
 }
 export const ukeplan = () => get<Ukeplan | null>("/api/ukeplan", null);
 
-/** Her best stars per "game:level", and a finished round reported (store/practice.ts). null = unreachable. */
-export const spill = async () => (await get<{ stars?: Record<string, number> } | null>("/api/spill", null))?.stars ?? null;
+/** Her best stars per "game:level", whether the games sleep at night (the parent's switch), and a finished round reported (store/practice.ts). null = unreachable. */
+export const spill = () => get<{ stars?: Record<string, number>; sleeps?: boolean } | null>("/api/spill", null);
 export async function spillRound(r: { game: string; subject: string; level: number; right: number; asked: number; seconds: number }): Promise<Record<string, number> | null> {
   try {
     const res = await fetch("/api/spill/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r), signal: giveUp() });
@@ -195,13 +201,7 @@ export async function chatSend(b: { contactId: string; presetId?: number; text?:
     return out.ok && out.message ? { message: out.message, request: !!out.request } : null;
   } catch { return null; }
 }
-/** Les opp: the server has HA's Piper say it on her player. true when it was sent to the speaker. */
-export async function chatSpeak(id: number, step: number): Promise<boolean> {
-  try {
-    const r = await fetch("/api/chat/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, step, steps: VOLUME_STEPS }), signal: giveUp(COMMAND_MS) });
-    return r.ok && !!(await r.json()).ok;
-  } catch { return false; }
-}
+
 
 /** Her alarm (server/alarmRunner.ts). The time, on/off and days are the parent's; `choice` is hers. */
 export type AlarmWake = "lyd" | "lys" | "begge";
@@ -422,16 +422,6 @@ export const shelfRename = (id: number, name: string) => shelfPost("/rename", { 
 export const shelfRemove = (id: number) => shelfPost("/remove", { id });
 export const shelfPlace = (uri: string, shelf: number | null) => shelfPost("/place", { uri, shelf });
 
-/** Whether Les opp can be heard at all (a voice and a speaker are set up). */
-export const canSay = async () => (await get<{ ok?: boolean } | null>("/api/speaker/say", null))?.ok === true;
-/**
- * Les opp: the server says what it holds for this uri (and track), or makes the game question
- * again from its seed. No words are sent from here.
- */
-export const say = (what: { uri: string; track?: number } | { game: string; level: number; seed: number; i: number }, step: number) =>
-  post("/api/speaker/say", { ...what, step, steps: VOLUME_STEPS }, COMMAND_MS);
-
-/** Her heart on a song from her wall. The server refuses a record that is not on it. */
 export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
 /** An album she played, for the parent's weekly digest. Not sent for radio, podcasts or books. */
 export const played = (uri: string) => post("/api/played", { uri, track: 1 });

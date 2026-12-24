@@ -7,7 +7,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { announce, createSpeech, haSpeechConfig, listVoices, noteLevel, type SocketLike } from "./speech.ts";
+import { announce, createSpeech, haSpeechConfig, noteLevel } from "./speech.ts";
 
 const cfg = { url: "https://ha.example", token: "secret", voice: "no_NO-talesyntese-medium", speaker: null };
 
@@ -102,61 +102,6 @@ test("a profile's own voice is read in, instead of the standard one", async () =
   const g = fakeFetch();
   await createSpeech({ ...cfg, speaker: 2 }, { fetch: g.fetch }).audioUrl("Hei", null);
   assert.deepEqual((g.calls[0].body as { options: unknown }).options, { voice: "no_NO-talesyntese-medium", speaker: "2" }, "null is the standard voice");
-});
-
-/** HA's websocket as homeassistant/components/tts/__init__.py answers it. */
-function fakeHa(voices: Record<string, { voice_id: string; name: string }[]>, opts: { token?: string } = {}) {
-  const sent: Record<string, unknown>[] = [];
-  const urls: string[] = [];
-  let closed = 0;
-  const open = (url: string): SocketLike => {
-    urls.push(url);
-    const ws: SocketLike = {
-      onopen: null, onmessage: null, onerror: null, onclose: null,
-      send(data: string) {
-        const m = JSON.parse(data);
-        sent.push(m);
-        const reply = (r: unknown) => queueMicrotask(() => ws.onmessage?.({ data: JSON.stringify(r) }));
-        if (m.type === "auth") reply(m.access_token === (opts.token ?? "secret") ? { type: "auth_ok" } : { type: "auth_invalid", message: "no" });
-        else if (m.type === "tts/engine/get") reply({ id: m.id, type: "result", success: true, result: { provider: { engine_id: "tts.piper", supported_languages: Object.keys(voices) } } });
-        else if (m.type === "tts/engine/voices") reply({ id: m.id, type: "result", success: true, result: { voices: voices[m.language] ?? null } });
-      },
-      close() { closed += 1; },
-    };
-    queueMicrotask(() => ws.onmessage?.({ data: JSON.stringify({ type: "auth_required", ha_version: "2026.11.0" }) }));
-    return ws;
-  };
-  return { open, sent, urls, closed: () => closed };
-}
-
-test("Piper's voices come from HA's websocket, every language, each voice once", async () => {
-  const ha = fakeHa({
-    no_NO: [{ voice_id: "no_NO-talesyntese-medium", name: "talesyntese" }, { voice_id: "no_NO-nvcc-medium", name: "nvcc" }],
-    en_GB: [{ voice_id: "en_GB-alba-medium", name: "alba" }],
-    nb_NO: [{ voice_id: "no_NO-nvcc-medium", name: "nvcc" }],
-  });
-  const list = await listVoices(cfg, ha.open);
-  assert.equal(ha.urls[0], "wss://ha.example/api/websocket");
-  assert.deepEqual(list.map((v) => v.id), ["en_GB-alba-medium", "no_NO-nvcc-medium", "no_NO-talesyntese-medium"]);
-  assert.deepEqual(list.find((v) => v.id === "no_NO-nvcc-medium")!.languages, ["no_NO", "nb_NO"]);
-  assert.equal(ha.closed(), 1, "the socket is closed afterwards");
-  assert.ok(ha.sent.every((m) => m.type === "auth" || m.engine_id === "tts.piper"));
-});
-
-test("voices: a refused token is null and a log line; a good answer is kept 10 minutes", async () => {
-  const logged: string[] = [];
-  const bad = createSpeech(cfg, { socket: fakeHa({ no_NO: [] }, { token: "other" }).open, log: (m) => logged.push(m) });
-  assert.equal(await bad.voices(), null);
-  assert.ok(logged.some((l) => l.includes("refused")) && logged.every((l) => !l.includes("secret")));
-  let t = 0;
-  const ha = fakeHa({ no_NO: [{ voice_id: "no_NO-nvcc-medium", name: "nvcc" }] });
-  const s = createSpeech(cfg, { socket: ha.open, now: () => t });
-  assert.equal((await s.voices())!.length, 1);
-  t = 9 * 60_000; await s.voices();
-  assert.equal(ha.urls.length, 1);
-  t = 11 * 60_000; await s.voices();
-  assert.equal(ha.urls.length, 2);
-  assert.equal(await createSpeech(null).voices(), null, "speech off: no list");
 });
 
 test("the audio itself, for the learning games to play through the studio's own sound", async () => {

@@ -238,3 +238,44 @@ test("a definite refusal (400/403) counts; contact notices are then shown as not
   assert.deepEqual(unnotified(db), [], "no longer sent");
   assert.deepEqual(notNotified(db, HER).map((e) => `${e.kind}:${e.detail}`).sort(), ["added:Bestemor", "linked:Pappa"]);
 });
+
+test("nudge: her message goes while the long poll is open, and only once", async () => {
+  const { db, dad } = setup([]);
+  redeemEnrol(db, newEnrolCode(db, HER, dad.id).code, "42");
+  const sent: string[] = [];
+  let endPoll = () => {}, endSend = () => {};
+  let polling = () => {}, firstSend = () => {};
+  const pollOpen = new Promise<void>((r) => { polling = r; });
+  const sendOpen = new Promise<void>((r) => { firstSend = r; });
+  const f: FetchLike = async (url, init) => {
+    const method = url.split("/").pop()!;
+    const ok = (result: unknown) => ({ ok: true, status: 200, json: async () => ({ ok: true, result }) });
+    if (method === "getMe") return ok({ id: 1, username: "test_bot" });
+    if (method === "getUpdates") { polling(); await new Promise<void>((r) => { endPoll = r; }); return ok([]); }
+    const text = String((JSON.parse(init.body) as { text: string }).text);
+    if (text === "one") { firstSend(); await new Promise<void>((r) => { endSend = r; }); }
+    sent.push(text);
+    return ok({ message_id: 1 });
+  };
+  const tg = createTelegram({ db, token: TOKEN, fetch: f, log: () => {} });
+  const round = tg.tick();
+  await pollOpen;
+  sent.length = 0; // the "linked" notice of the first round
+  sendFromWall(db, HER, { contactId: dad.id, text: "one" });
+  const a = tg.nudge();
+  await sendOpen;
+  sendFromWall(db, HER, { contactId: dad.id, text: "two" });
+  const b = tg.nudge(), c = tg.nudge(); // while "one" is still on its way
+  endSend();
+  await Promise.all([a, b, c]);
+  assert.deepEqual(sent, ["one", "two"], "both went with the poll still open, each once");
+  assert.equal(undelivered(db).length, 0);
+  endPoll();
+  await round;
+  assert.deepEqual(sent, ["one", "two"], "the loop's own round finds nothing left");
+});
+
+test("nudge without a token does nothing", async () => {
+  const { db } = setup([]);
+  await createTelegram({ db, token: null, fetch: async () => { throw new Error("no call"); } }).nudge();
+});

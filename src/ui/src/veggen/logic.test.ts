@@ -373,22 +373,6 @@ test("the line being sung is the last one whose time has come; before the first,
   assert.equal(lyricAt([], 3), -1);
 });
 
-/* ── the parent's note: when it reads itself ─────────────────────────── */
-import { shouldAutoRead } from "./logic.ts";
-
-test("a new note reads itself once, the first time she touches the wall, 07 to 19, never in a game or under the alarm", () => {
-  const n = { id: "a", text: "Hei", from: null, heard: false };
-  const day = new Date(2026, 10, 30, 15, 0);
-  assert.equal(shouldAutoRead(n, null, day, false), true);
-  assert.equal(shouldAutoRead(n, "a", day, false), false, "already read on this kiosk");
-  assert.equal(shouldAutoRead({ ...n, heard: true }, null, day, false), false, "she opened it already");
-  assert.equal(shouldAutoRead(n, null, day, true), false, "not in the middle of a game, nor while the alarm rings");
-  assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 6, 59), false), false);
-  assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 7, 0), false), true);
-  assert.equal(shouldAutoRead(n, null, new Date(2026, 10, 30, 19, 0), false), false, "dusk on the wall: no voice");
-  assert.equal(shouldAutoRead(null, null, day, false), false);
-});
-
 /* ── the alarm chip (alarmWhen) ─────────────────────────────────────── */
 import { alarmWhen } from "./logic.ts";
 
@@ -541,6 +525,7 @@ test("the games are asleep exactly when the wall is in dusk by the clock", () =>
   assert.equal(asleep(7), false);
   assert.equal(asleep(12, 0, "?lys=kveld"), false, "a parent looking at dusk in daytime can still open them");
   assert.equal(gamesAsleep("dag", ""), false, "a morning the alarm lit before seven is day, and they are up");
+  assert.equal(gamesAsleep("kveld", "", false), false, "the parent's switch is off: they never sleep");
 });
 
 test("the door says when they wake, from the same hour the light uses", () => {
@@ -642,7 +627,7 @@ test("J on something that cannot take a heart says what to do, and never asks", 
   const wall = [record("w1")];
   const np = (over: Partial<NowPlaying>): NowPlaying => ({ ...IDLE, state: "playing", uri: "w1", track: 2, ...over });
   assert.equal(heartHint(wall, np({}), false), null, "a song on her wall takes the heart");
-  assert.equal(heartHint(wall, np({ uri: "other" }), false), "Fest plata på veggen først, så kan du gi hjerter");
+  assert.equal(heartHint(wall, np({ uri: "other" }), false), "Hjerter er for platene som kan henge på veggen din");
   assert.equal(heartHint(wall, np({ uri: "radio://1", track: null }), true), "Hjerter er for sanger fra platene dine");
   assert.equal(heartHint(wall, IDLE, false), null, "nothing plays: nothing to say");
   assert.equal(heartHint(wall, np({ track: null }), false), null, "her own record, a moment before the speaker names the song");
@@ -764,7 +749,6 @@ test("Topplista: an album is shown under its place and plays from the top", () =
   assert.deepEqual(t.map((x) => [x.place, x.title, x.sub, x.album.uri, x.from]), [
     [1, "Plate 1", "Artist 1", "q://album/1", undefined], [2, "Plate 2", "Artist 2", "q://album/2", undefined],
   ]);
-  assert.deepEqual(t[0].read, { uri: "q://album/1" }, "O reads the record");
   assert.equal(t[0].key, "top:q://album/1");
 });
 
@@ -772,7 +756,6 @@ test("Topplista: a song is shown by its own name, and Enter plays its album from
   const [a, b] = chartTiles([topSong(1), topSong(2, 9, null)], []);
   assert.deepEqual([a.title, a.sub, a.album.uri], ["Sang 1", "Sanger 1", "q://album/1"]);
   assert.deepEqual(a.from, { n: 3, title: "Sang 1", uri: "q://track/1" });
-  assert.deepEqual(a.read, { uri: "q://track/1" }, "O reads the song, not the album");
   assert.deepEqual(b.from, { n: 0, title: "Sang 2", uri: "q://track/2" }, "no number from MA: the uri still starts it");
   // Two songs from one album are two places with their own keys.
   const two = chartTiles([topSong(1, 5), topSong(2, 5)], []);
@@ -1092,4 +1075,54 @@ test("a poller skips its tick while the last request still waits, and asks again
   await assert.rejects(failing());
   await assert.rejects(failing());
   assert.equal(calls, 4, "a failed request does not leave the poller stuck");
+});
+
+/* ── what is playing, onto her wall ───────────────────────────────────── */
+import { hangable } from "./logic.ts";
+
+test("the playing record can hang: not on the wall yet, a record, and the server says yes", () => {
+  const wall = [{ uri: "r", artist: "A", title: "T", year: null, cover: null }];
+  const np = { ...IDLE, state: "playing" as const, uri: "other", title: "Song", track: 3, album: { title: "B", artist: "C" }, mayHang: true as const };
+  assert.equal(hangable(wall, np), true);
+  assert.equal(hangable(wall, { ...np, uri: "r" }), false, "it hangs there already");
+  assert.equal(hangable(wall, { ...np, mayHang: undefined }), false, "the server would refuse it: no button that does nothing");
+  assert.equal(hangable(wall, { ...np, album: undefined }), false, "a station");
+  assert.equal(hangable(wall, { ...np, state: "idle" }), false);
+});
+
+/* ── the way back ─────────────────────────────────────────────────────── */
+import { wayBack, type WayState } from "./logic.ts";
+
+test("the way back says where Esc leads, everywhere but on the wall itself", () => {
+  const wall: WayState = { none: false, chat: false, spill: null, arcade: false, first: false, sheet: null, shop: null, verden: null, synge: false, search: null, tema: false, resting: false };
+  const to = (s: Partial<WayState>) => wayBack({ ...wall, ...s })?.to ?? null;
+  assert.equal(to({}), null);
+  for (const s of [{ sheet: "page" }, { search: "search" }, { tema: true }, { synge: true }, { arcade: true }, { spill: "hub" }, { shop: "shop" }, { shop: "cards" }, { verden: "globe" }, { chat: true }, { first: true }] as Partial<WayState>[]) {
+    assert.equal(to(s), "Veggen", JSON.stringify(s));
+  }
+  assert.equal(to({ sheet: "page", shop: "shop" }), "Butikken");
+  assert.equal(to({ sheet: "page", shop: "cards" }), "Kortene");
+  assert.equal(to({ shop: "card" }), "Kortene");
+  assert.equal(to({ sheet: "page", verden: "records" }), "Verden");
+  assert.equal(to({ verden: "records" }), "Kloden");
+  assert.equal(to({ search: "artist" }), "Søket");
+  assert.equal(to({ sheet: "named" }), "Plata");
+  assert.deepEqual([to({ spill: "levels" }), to({ spill: "play" }), to({ spill: "done" })], ["Spillene", "Trinnene", "Spillene"]);
+  assert.deepEqual(wayBack({ ...wall, resting: true }), { to: "Veggen", faint: true });
+  assert.equal(to({ none: true, resting: true }), null, "a dark screen, or the morning's own two keys");
+});
+
+/* ── Space ────────────────────────────────────────────────────────────── */
+import { spaceDoes } from "./logic.ts";
+
+test("Space pauses and plays on everywhere, types in a field, and does nothing with nothing on", () => {
+  const s = { typing: false, own: false, resting: false, on: true };
+  assert.equal(spaceDoes(s), "toggle");
+  assert.equal(spaceDoes({ ...s, typing: true }), "type");
+  assert.equal(spaceDoes({ ...s, on: false }), "nothing");
+  assert.equal(spaceDoes({ ...s, resting: true }), "quiet", "the listening scene stays");
+  assert.equal(spaceDoes({ ...s, resting: true, on: false }), "wake", "nothing to pause: it wakes the wall, as any key");
+  assert.equal(spaceDoes({ ...s, own: true }), "own", "the morning scene: Space snoozes");
+  assert.equal(repeatAllowed(" ", false), false, "held down it acts once");
+  assert.equal(repeatAllowed(" ", true), true, "held in a text field it types");
 });

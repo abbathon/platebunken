@@ -2,27 +2,26 @@
  * Chat's routes (docs/plans/2026-12-12-kiosk-chat.md): her wall's, and the parent's /admin →
  * Meldinger. Their own file, called from one line in app.ts, like herRoutes.ts.
  *
+ * She reads her messages herself; nothing here is said aloud (the owner, 2026-12-24).
+ *
  * Her side has two modes:
  *   - **Chat**: the parent's switch is on, her kiosk has its device secret (device.ts), and this
  *     request carries it. She sees her contacts, her threads, her presets, and she writes.
- *   - **Note** (everything else): she sees what Pappa writes to her, read aloud as the note always
- *     was, and nothing else. No contacts, no sending, no other thread.
+ *   - **Note** (everything else): she sees what Pappa writes to her today, and nothing else. No contacts, no sending, no other thread.
  *
  * What she never gets: whether an adult has read anything, a count, "typing". The adult's side
- * (/admin) sees "hørt" and "lest opp", as with the note.
+ * (/admin) sees when she opened it (`heardAt`: "Sett").
  *
  * Every route here is her home only (home.ts); a profile without Veggen gets 403.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
-import type { MassClient } from "../ma/client.ts";
 import type { Profile } from "../store/profiles.ts";
 import {
   CHAT_TEXT_MAX, addContact, chatEnabled, contact, contacts, ensureChat, eventCounts, latestId, markHeard, message,
-  newEnrolCode, newestUnheard, notNotified, oldestAt, parentContact, presets, purgeBefore, receive, recents, recordSpoken, removeContact, savePresets,
-  sendFromWall, setChatEnabled, since, speechFor, starRecent, thread, tickTodo, todos, unlinkTelegram, updateContact, type Message,
+  newEnrolCode, newestUnheard, notNotified, oldestAt, parentContact, presets, purgeBefore, receive, recents, removeContact, savePresets,
+  sendFromWall, setChatEnabled, since, starRecent, thread, tickTodo, todos, unlinkTelegram, updateContact, type Message,
 } from "../store/chat.ts";
-import { announce, noteLevel, type SpeechVoice } from "./speech.ts";
 import { homeFor } from "./home.ts";
 import { body, json } from "./http.ts";
 import { deviceOk, deviceSecretSet } from "./device.ts";
@@ -32,7 +31,7 @@ import { commandState, queueCommand } from "./kioskCommands.ts";
 
 export const isChatRoute = (route: string): boolean => route === "/api/chat" || route.startsWith("/api/chat/");
 
-/** The wall's day: a message may wake her screen from 07 to 19, the note's read-aloud window. */
+/** The wall's day: a message may wake her screen from 07 to 19. */
 export const WAKE_FROM_H = 7;
 export const WAKE_TO_H = 19;
 export const inWakeHours = (d: Date) => d.getHours() >= WAKE_FROM_H && d.getHours() < WAKE_TO_H;
@@ -43,13 +42,11 @@ const localDay = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}
 
 /**
  * Note mode (no chat, or no device cookie): what the note always was, and no more. Pappa's
- * messages to her from today only, so a guest's phone on the Wi-Fi reads no history. Reading
- * one aloud also keeps the note's hours (07–19), checked here and not only on the page.
+ * messages to her from today only, so a guest's phone on the Wi-Fi reads no history.
  */
-export function noteModeShows(m: Pick<Message, "contactId" | "direction" | "createdAt">, parentId: string | null, now: Date, forSpeech = false): boolean {
+export function noteModeShows(m: Pick<Message, "contactId" | "direction" | "createdAt">, parentId: string | null, now: Date): boolean {
   if (!parentId || m.contactId !== parentId || m.direction !== "in") return false;
-  if (localDay(new Date(m.createdAt)) !== localDay(now)) return false;
-  return !forSpeech || inWakeHours(now);
+  return localDay(new Date(m.createdAt)) === localDay(now);
 }
 
 /**
@@ -73,12 +70,7 @@ export interface ChatCtx {
   route: string;
   method: string;
   profile: Profile;
-  player: () => string;
-  ceiling: () => number;
-  ma: () => Promise<Pick<MassClient, "command"> | null>;
-  speech: { configured: boolean; audioUrl(text: string, voice?: SpeechVoice | null): Promise<string | null> };
-  voice: SpeechVoice | null;
-  telegram: { configured: boolean; link(code: string): string | null };
+  telegram: { configured: boolean; link(code: string): string | null; nudge?(): Promise<void> };
   /** A message reached her (wakeFor, in app.ts). */
   incoming: (profileId: string) => void;
 }
@@ -86,7 +78,7 @@ export interface ChatCtx {
 /** What her wall gets of a message: no delivery, no "seen". */
 const wire = (m: Message) => ({ id: m.id, contactId: m.contactId, mine: m.direction === "out", text: m.text, at: m.createdAt, heard: m.direction === "in" ? m.heardAt !== null : true });
 /** What /admin gets: everything, for the parent. */
-const wireParent = (m: Message) => ({ ...wire(m), via: m.via, deliveredAt: m.deliveredAt, gaveUpAt: m.gaveUpAt, heardAt: m.heardAt, spoken: m.spoken });
+const wireParent = (m: Message) => ({ ...wire(m), via: m.via, deliveredAt: m.deliveredAt, gaveUpAt: m.gaveUpAt, heardAt: m.heardAt });
 
 const playingOf = (v: unknown): { artist: string; title: string } | null => {
   if (!v || typeof v !== "object") return null;
@@ -112,8 +104,8 @@ export async function handleChat(c: ChatCtx): Promise<boolean> {
     const now = new Date();
     /** In note mode she sees only what Pappa wrote to her today. */
     const visible = (m: Message) => full || noteModeShows(m, dad?.id ?? null, now);
-    /** Changing anything (heard, read aloud): with chat on, only her kiosk; else today's from Pappa. */
-    const mayTouch = (m: Message, speech: boolean) => full || (!on && noteModeShows(m, dad?.id ?? null, now, speech));
+    /** Marking one as opened: with chat on, only her kiosk; else today's from Pappa. */
+    const mayTouch = (m: Message) => full || (!on && noteModeShows(m, dad?.id ?? null, now));
 
     if (route === "/api/chat" && method === "GET") {
       const list = full ? contacts(db, pid).filter((x) => x.live) : dad ? [dad] : [];
@@ -143,13 +135,15 @@ export async function handleChat(c: ChatCtx): Promise<boolean> {
       if (!full) return json(res, 403, { ok: false, reason: "off" }), true;
       const p = await body(req, 64 * 1024);
       const out = sendFromWall(db, pid, { contactId: p.contactId, presetId: p.presetId, text: p.text, playing: playingOf(p.playing) });
+      // On its way now, not when the long poll ends. Not waited for: her page has its answer at once.
+      if (out.ok) void c.telegram.nudge?.();
       // Her message always shows as sent; delivery is the worker's, and only /admin sees a failure.
       return json(res, out.ok ? 200 : 400, out.ok ? { ok: true, message: wire(out.message), request: out.todo !== null } : out), true;
     }
     if (route === "/api/chat/heard" && method === "POST") {
       const p = await body(req);
       const m = message(db, pid, Number(p.upTo) || 0);
-      if (!m || m.direction !== "in" || !mayTouch(m, false)) return json(res, 200, { ok: false }), true;
+      if (!m || m.direction !== "in" || !mayTouch(m)) return json(res, 200, { ok: false }), true;
       // In note mode only that one message: nothing older is reachable from a guest's phone.
       return json(res, 200, { ok: true, n: markHeard(db, pid, m.contactId, m.id, now, full ? undefined : m.id) }), true;
     }
@@ -157,24 +151,6 @@ export async function handleChat(c: ChatCtx): Promise<boolean> {
       if (!full) return json(res, 403, { ok: false }), true;
       const p = await body(req);
       return json(res, 200, { ok: starRecent(db, pid, p.text, p.on === true) }), true;
-    }
-    /**
-     * Les opp: Piper through HA, played by MA as an announcement on her speaker, at her volume
-     * step and never under 2 of 7 (the note's path, speech.ts). Always a 200; /admin reads `spoken`.
-     */
-    if (route === "/api/chat/speak" && method === "POST") {
-      const p = await body(req);
-      const m = message(db, pid, Number(p.id) || 0);
-      if (!m || m.direction !== "in" || !mayTouch(m, true)) return json(res, 200, { ok: false }), true;
-      const out = c.player();
-      const client = out ? await c.ma() : null;
-      if (!client) return json(res, 200, { ok: false }), true;
-      const from = contact(db, pid, m.contactId)?.label ?? "";
-      const url = await c.speech.audioUrl(speechFor(m, from), c.voice);
-      const ok = url !== null && await announce(client, out, url, noteLevel(p.step, p.steps, c.ceiling()));
-      recordSpoken(db, pid, m.id, ok);
-      if (ok) markHeard(db, pid, m.contactId, m.id, now, full ? undefined : m.id);
-      return json(res, 200, { ok }), true;
     }
     return false;
   }
@@ -192,7 +168,6 @@ export async function handleChat(c: ChatCtx): Promise<boolean> {
       enabled: chatEnabled(db, pid),
       device: deviceSecretSet(db, pid),
       telegram: c.telegram.configured,
-      speech: c.speech.configured,
       contacts: all.map((x) => {
         const last = thread(db, pid, x.id, { limit: 1 })[0];
         return { id: x.id, label: x.label, colour: x.colour, parent: x.parent, telegram: x.telegram, live: x.live, last: last ? wireParent(last) : null };

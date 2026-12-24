@@ -79,10 +79,6 @@ COPY src/server ./src/server
 COPY src/curate ./src/curate
 COPY src/ukeplan ./src/ukeplan
 COPY src/alarm ./src/alarm
-# The games' pure parts (no DOM): the server makes a question again from its seed to read it
-# aloud (src/server/gameQuestion.ts). Two files of the page's source, and nothing else of it.
-COPY src/ui/src/veggen/spill/engine.ts ./src/ui/src/veggen/spill/engine.ts
-COPY src/ui/src/veggen/spill/games.ts ./src/ui/src/veggen/spill/games.ts
 # The learning games' words: the server says these and no others (app.ts /api/studio/word).
 COPY src/ui/src/studio/games/learn/words.ts ./src/ui/src/studio/games/learn/words.ts
 COPY src/cli.ts ./src/cli.ts

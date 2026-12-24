@@ -201,7 +201,7 @@ function announce(): void {
   console.log(`  page     ${config.publicDir}`);
   // Never the address, the token or the entity: the entity id names the household's place.
   console.log(`  notes    ${validPin(config.notePin) ? "writing takes NOTE_PIN" : "cannot be written (NOTE_PIN is not set, or not 6-12 digits)"}`);
-  console.log(`  speech   ${config.haSpeech ? "notes read aloud by Home Assistant's Piper" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_TTS_VOICE)"}`);
+  console.log(`  speech   ${config.haSpeech ? "his words and the alarm's greeting, by Home Assistant's Piper" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_TTS_VOICE)"}`);
   console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_WEATHER_ENTITY)"}`);
   console.log(`  light    ${config.haLights ? "her room light through Home Assistant (lights chosen per wall in /admin)" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN)"}`);
   console.log(`  videos   ${videoConfigSummary(config.videos)}`);

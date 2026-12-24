@@ -25,6 +25,10 @@
   background: radial-gradient(circle at 35% 30%, #ff8fc0, #ff3d8b 60%, #c4155f); color: #fff;
   box-shadow: 0 0 18px rgb(255 80 150 / .55);
 }
+.bk-door__mark:empty { visibility: hidden; }
+.bk-door--games .bk-door__mark { background: radial-gradient(circle at 35% 30%, #ffd98a, #f0a52b 60%, #c97708); box-shadow: 0 0 18px rgb(255 190 80 / .5); }
+.bk-door--games[data-asleep="true"] { color: rgb(255 243 230 / .72); }
+.bk-door--games[data-asleep="true"] .bk-door__mark { background: rgb(255 255 255 / .14); box-shadow: none; }
 .bk-door:hover { transform: translateY(-2px); }
 .bk-door:focus { outline: none; box-shadow: 0 0 0 4px var(--gap-ring, var(--wall)), 0 0 0 8px var(--ring); }
 .bk-cardsbtn { white-space: nowrap; }
@@ -102,7 +106,7 @@
   /* 0.9.27: no blur or blend over the whole stage (slow on kiosk 2); its own layer, like the room's light. */
   will-change: transform;
 }
-.bk-shop__top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 0 56px 0 52px; position: relative; z-index: 2; }
+.bk-shop__top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: 0 56px 0 calc(var(--way-l) + var(--way-w) + 32px); position: relative; z-index: 2; }
 .bk-sign { margin: 0; display: flex; align-items: baseline; font: 800 54px/1 Lexend, sans-serif; letter-spacing: -.03em; }
 .bk-sign__a {
   color: #ffe9f3;
@@ -323,7 +327,7 @@
     var(--wall);
   color: var(--ink);
 }
-.bk-binder__top { display: flex; align-items: center; justify-content: space-between; padding: 22px 64px 10px; }
+.bk-binder__top { display: flex; align-items: center; justify-content: space-between; padding: 22px 64px 10px calc(var(--way-l) + var(--way-w) + 32px); }
 .bk-book { display: grid; place-items: center; padding: 6px 40px 0; min-height: 0; }
 .bk-book__cover {
   display: grid; grid-template-columns: 1fr 64px 1fr; gap: 0; padding: 22px; border-radius: 22px;
@@ -364,7 +368,7 @@
 /* One card, out of the binder: the card large, and its set to fill. */
 .bk-detail {
   --glow: #b79cff;
-  position: fixed; z-index: 95; left: 50%; top: 50%; translate: -50% -50%; width: min(1500px, calc(100vw - 120px));
+  position: fixed; z-index: 95; left: 50%; top: 50%; translate: -50% -50%; width: min(1500px, calc(calc(100vw / var(--room, 1)) - 120px));
   display: grid; grid-template-columns: 420px minmax(0, 1fr); gap: 60px; align-items: center; padding: 48px 56px;
   border-radius: 26px; background: var(--pal); color: var(--ink);
   box-shadow: 0 4px 10px rgb(10 18 32 / .15), 0 40px 80px -20px rgb(10 18 32 / .55);
@@ -489,7 +493,7 @@
 .bk-set--extras .bk-slot__art { width: 64px; }
 .bk-set--extras .bk-slot__t { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .bk-detail:has(.bk-extras) .bk-set:not(.bk-set--extras) { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 14px 14px; margin-top: 22px; }
-.bk-detail__main { max-height: calc(100vh - 140px); overflow-y: auto; scrollbar-width: none; padding: 8px; margin: -8px; }
+.bk-detail__main { max-height: calc(calc(100vh / var(--room, 1)) - 140px); overflow-y: auto; scrollbar-width: none; padding: 8px; margin: -8px; }
 
 /* ── a short screen ───────────────────────────────────────────────────
    The rack is drawn for 1080 lines. On kiosk 2 (1707×960 since 0.9.41, 1280×720 before) the
@@ -557,4 +561,13 @@
 @media (prefers-reduced-motion: no-preference) {
   .bk-tab__ny { animation: ny-tab 2.8s ease-in-out infinite; }
   @keyframes ny-tab { 0%, 85%, 100% { scale: 1; } 90% { scale: 1.15; } }
+}
+
+/* Type for the screen it is read on (style.css): the shop, the binder and the chart on her wall. */
+@media (min-width: 2200px) {
+  :is(.bk-tab__txt small, .bk-count, .bk-toast__txt small, .bk-binder__hint, .vg-top10, .vg-top10__hint) { font-size: 18px; }
+  .bk-tab__txt small:first-child, .bk-rail__h { font-size: 16px; letter-spacing: .04em; }
+  :is(.bk-btn, .bk-tab__txt b, .bk-toast, .bk-binder__foot) { font-size: 19px; }
+  .bk-chip { font-size: 17px; } .bk-tab__ny { font-size: 14px; } .bk-info__a { font-size: 21px; }
+  .bk-hint { font-size: 18px; color: rgb(255 255 255 / .72); }
 }

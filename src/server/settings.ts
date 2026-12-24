@@ -157,8 +157,8 @@ export interface StoredSettings {
   /** That player's display name, cached at the moment it was chosen. See `setTarget`. */
   playerName: string | null;
   /**
-   * The Piper voice her notes are read in (speech.ts), chosen in /admin. Null means the
-   * standard voice from `.env` (HA_TTS_VOICE, with HA_TTS_SPEAKER).
+   * A Piper voice of the profile's own (speech.ts), chosen in /admin before 0.9.63; nothing sets
+   * it now. Null means the standard voice from `.env` (HA_TTS_VOICE, with HA_TTS_SPEAKER).
    */
   ttsVoice: string | null;
   /** A speaker inside a multi-speaker voice; null is the voice's own default. Only with ttsVoice. */

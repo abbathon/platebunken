@@ -60,14 +60,13 @@ test("a chat wake waits two minutes for the kiosk, not ten: 18:59 never lights t
   assert.equal(takeCommand("kiosk-2", at(19, 5).getTime()), null);
 });
 
-test("note mode: today's from Pappa only, and read aloud only 07–19", () => {
+test("note mode: today's from Pappa only, at any hour", () => {
   const m = (d: Date, contactId = "dad", direction: "in" | "out" = "in") => ({ contactId, direction, createdAt: d.toISOString() });
   assert.equal(noteModeShows(m(at(8)), "dad", at(12)), true);
   assert.equal(noteModeShows(m(new Date(2026, 11, 13, 8)), "dad", at(12)), false, "yesterday's is history");
   assert.equal(noteModeShows(m(at(8), "gran"), "dad", at(12)), false);
   assert.equal(noteModeShows(m(at(8), "dad", "out"), "dad", at(12)), false);
-  assert.equal(noteModeShows(m(at(8)), "dad", at(20), true), false, "not read aloud at night");
-  assert.equal(noteModeShows(m(at(8)), "dad", at(20)), true, "still shown");
+  assert.equal(noteModeShows(m(at(8)), "dad", at(20)), true);
 });
 
 test("a chat wake at 18:59:30 lapses at 19:00, not two minutes later", () => {

@@ -70,8 +70,8 @@ const I = {
 /** The door's mark on her wall: a little globe. */
 export const VERDEN_ICON = `<span class="vd-mark" aria-hidden="true"></span>`;
 
-const KEYS_GLOBE = `<span><kbd>←</kbd><kbd>→</kbd> land</span><span><kbd>Enter</kbd> se platene</span><span><kbd>Esc</kbd> hjem</span>`;
-const KEYS_IN = `<span><kbd>←</kbd><kbd>→</kbd> plate</span><span><kbd>Enter</kbd> vis sangene</span><span><kbd>P</kbd> spill</span><span><kbd>Esc</kbd> til kloden</span>`;
+const KEYS_GLOBE = `<span><kbd>←</kbd><kbd>→</kbd> land</span><span><kbd>Enter</kbd> se platene</span>`;
+const KEYS_IN = `<span><kbd>←</kbd><kbd>→</kbd> plate</span><span><kbd>Enter</kbd> vis sangene</span><span><kbd>P</kbd> spill</span>`;
 
 // ── state ─────────────────────────────────────────────────────────────
 let host: VerdenHost;
@@ -85,6 +85,8 @@ let ri = 0;
 let busy = false;
 
 export const verdenOpen = () => open;
+/** Which part of it is up: what the way back says (logic.ts, wayBack). */
+export const verdenPlace = () => (open ? zone : null);
 /** The room has countries to show: her wall draws the door only then (no door to an empty room). */
 export const verdenReady = () => countries.length > 0;
 const country = () => countries[ci];
@@ -99,7 +101,7 @@ export function initVerden(h: VerdenHost, el: HTMLElement): void {
     <div class="vd-stars" aria-hidden="true"></div>
     <div class="vd-stage">
       <header class="vd-top">
-        <button class="vd-back" type="button" data-vd="home">${I.home}<span>Hjem</span><kbd>Esc</kbd></button>
+        <i class="vg-way-room" aria-hidden="true"></i>
         <h1 class="vd-title">${VERDEN_ICON}Verden rundt</h1>
         <p class="vd-keys" data-vd-keys></p>
       </header>
@@ -372,7 +374,6 @@ export function verdenKey(e: KeyboardEvent): void {
   if (busy) { e.preventDefault(); return; }
   if (k === "+" || k === "=" || k === "AudioVolumeUp") { e.preventDefault(); host.volume(1); return; }
   if (k === "-" || k === "_" || k === "AudioVolumeDown") { e.preventDefault(); host.volume(-1); return; }
-  if (k === " ") { e.preventDefault(); host.togglePause(); return; }
   if (lk === "h" || lk === "v") { e.preventDefault(); close(); return; }
   if (zone === "globe") {
     if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); pick(stepCountry(ci, k === "ArrowRight" ? 1 : -1, countries.length)); return; }

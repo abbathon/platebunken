@@ -97,17 +97,3 @@ test("the parent's volume from the phone tops out at each room's own ceiling", a
   assert.equal(his.level, 50);
   assert.deepEqual(sent.at(-1), { player_id: "his-speaker", volume_level: 50 });
 });
-
-test("a message read aloud, and Prøv, are levelled under her room's ceiling", async (t) => {
-  const { db, sent, call } = await serve(t);
-  ensureChat(db, SIS);
-  // Her kiosk, with chat on: reading aloud then keeps no hours, so this runs at any time of day.
-  const secret = newDeviceSecret(db, SIS);
-  setChatEnabled(db, SIS, true);
-  const m = receive(db, SIS, parentContact(db, SIS)!.id, "Hei", "admin");
-  assert.ok(m.ok);
-  assert.equal((await call("/api/chat/speak", { cookie: `pb_profile=${SIS}; pb_device=${secret}`, body: { id: m.message.id, step: 7, steps: 7 } })).json.ok, true);
-  assert.equal(sent.at(-1)!.volume_level, 30, "her top block is her ceiling");
-  assert.equal((await call(`/api/review/voice/try?profile=${SIS}`, { body: {} })).json.ok, true);
-  assert.equal(sent.at(-1)!.volume_level, Math.round((2 / 7) * 30));
-});

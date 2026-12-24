@@ -7,6 +7,14 @@
 import type { DatabaseSync } from "node:sqlite";
 import { profileSettings, setProfileSettings } from "./profiles.ts";
 
+/**
+ * The parent's switch in /admin: do the games on her wall sleep from 19 to 7 with the wall's
+ * light (ui/src/veggen/logic.ts, gamesAsleep)? They do until it is turned off.
+ */
+const SLEEP_KEY = "gamesSleep";
+export const gamesSleep = (db: DatabaseSync, profileId: string): boolean => profileSettings(db, profileId)[SLEEP_KEY] !== false;
+export const setGamesSleep = (db: DatabaseSync, profileId: string, on: boolean): void => setProfileSettings(db, profileId, { [SLEEP_KEY]: on });
+
 const KEY = "practice.rounds";
 const CAP = 2000;
 

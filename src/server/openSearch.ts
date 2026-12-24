@@ -216,15 +216,6 @@ export function shownAlbum(profileId: string, uri: string): AlbumInput | undefin
   return memo.get(profileId)?.get(uri);
 }
 
-/** What this profile was shown under a uri, for Les opp (speech): an album, a song or an artist. */
-export function shownTitle(profileId: string, uri: string): string | null {
-  const a = memo.get(profileId)?.get(uri);
-  if (a) return [a.title, a.artist].filter(Boolean).join(". ");
-  const t = trackMemo.get(profileId)?.get(uri);
-  if (t) return [t.title, t.artist].filter(Boolean).join(". ");
-  return artistMemo.get(profileId)?.get(uri)?.name ?? null;
-}
-
 /**
  * THE gate for a list of songs, whatever asked for them (a search, the chart on her wall).
  * `albums` are the albums already in hand; with no client, an album that is neither there nor
