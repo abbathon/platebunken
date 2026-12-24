@@ -1,13 +1,18 @@
-// Syng med's rules: the pads and keys pick the ten voices, the ribbon's height, the shelf's songs.
+// Syng med's rules: the ten voices and their order, the old ones, the ribbon's height, the shelf's songs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EFFECTS, detectPitch, fxForPad, hzToMidi, mostUsed, pitchHeight, type EffectId } from "./voicefx.ts";
+import { EFFECTS, RETIRED, detectPitch, fxForPad, hzToMidi, isEffect, mostUsed, pitchHeight, type EffectId } from "./voicefx.ts";
 import { keyPad } from "./record.ts";
 
-test("ten voices, each once, in the strip's order", () => {
-  assert.equal(EFFECTS.length, 10);
-  assert.equal(new Set(EFFECTS).size, 10);
-  assert.deepEqual(EFFECTS.slice(0, 3), ["ekko", "hall", "kor"]);
+test("ten voices, each once, in the order both kiosks have: 1-9 and 0", () => {
+  assert.deepEqual([...EFFECTS], ["mus", "kjempe", "robot", "romvesen", "spokelse", "kor", "vann", "ekko", "hule", "synger"]);
+  assert.equal(new Set([...EFFECTS, ...RETIRED]).size, 13);
+});
+
+test("a song made with a voice that has no pad any more still says which it was; anything else is no voice", () => {
+  for (const id of ["hall", "telefon", "wah", "mus", "synger", "plain"]) assert.equal(isEffect(id), true, id);
+  for (const x of ["", "constructor", "Mus", null, undefined, 3]) assert.equal(isEffect(x), false);
+  assert.ok(RETIRED.every((id) => !EFFECTS.includes(id)));
 });
 
 test("pads 1–10 pick the ten pictures in order, from his own voice", () => {
@@ -15,8 +20,8 @@ test("pads 1–10 pick the ten pictures in order, from his own voice", () => {
 });
 
 test("the lit picture's pad goes back to his own voice, as a second tap does; another pad swaps", () => {
-  assert.equal(fxForPad(2, EFFECTS, "kor"), "plain");
-  assert.equal(fxForPad(3, EFFECTS, "kor"), "mus");
+  assert.equal(fxForPad(5, EFFECTS, "kor"), "plain");
+  assert.equal(fxForPad(0, EFFECTS, "kor"), "mus");
 });
 
 test("no pad is dead: pads past the pictures go back to his own voice", () => {
@@ -26,8 +31,8 @@ test("no pad is dead: pads past the pictures go back to his own voice", () => {
 });
 
 test("the keyboard plays the same map: C is the first picture, every key does something", () => {
-  assert.equal(fxForPad(keyPad(60), EFFECTS, "plain"), "ekko");
-  assert.equal(fxForPad(keyPad(69), EFFECTS, "plain"), "hule");
+  assert.equal(fxForPad(keyPad(60), EFFECTS, "plain"), "mus");
+  assert.equal(fxForPad(keyPad(69), EFFECTS, "plain"), "synger");
   for (let n = 36; n < 97; n++) {
     const p = keyPad(n);
     assert.ok(p >= 0 && p < 16);

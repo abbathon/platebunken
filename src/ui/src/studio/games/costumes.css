@@ -1,0 +1,74 @@
+/* The ghost, the diver and the singing robot: how the singer (syngart.ts SINGER) is dressed and how
+   it moves with those three voices. One file for both kiosks: his voice room (.syng, syng.css) and
+   hers (.sy, synge.css) place the same singer, and say which voice it has with data-fx.
+   Each moves as a whole on the box around the drawing, where only the compositor has work to do; the
+   colours are the record's own (--c1..--c3, and --gc, the singer's). */
+:is(.syng, .sy)[data-fx="spokelse"] .acc.acc-spokelse,
+:is(.syng, .sy)[data-fx="vann"] .acc.acc-vann,
+:is(.syng, .sy)[data-fx="synger"] .acc.acc-synger { display: inline; }
+:is(.sg-room, .sy-stand) .glad { display: none; fill: none; stroke: var(--ink); stroke-width: 9; stroke-linecap: round; }
+
+/* The movement, and the little jump a new voice makes in his room (syng.css sg-pop) on top of it. */
+:is(.syng, .sy):is([data-fx="spokelse"], [data-fx="vann"], [data-fx="synger"]) :is(.sg-singer, .sy-singer) { animation: var(--move); }
+:is(.syng, .sy):is([data-fx="spokelse"], [data-fx="vann"], [data-fx="synger"]) .sg-singer[data-pop] { animation: sg-pop 450ms var(--ease), var(--move); }
+
+/* ── the ghost: a sheet over it all, no feet, two dark eyes; it hangs in the air and drifts ── */
+:is(.syng, .sy)[data-fx="spokelse"] :is(.sg-singer, .sy-singer) { --gc: color-mix(in oklab, var(--c2) 38%, var(--paper)); --move: cos-haunt 4.6s ease-in-out infinite; }
+@keyframes cos-haunt {
+  0%, 100% { transform: translate(0, -3%) rotate(-3deg); opacity: 0.94; }
+  25% { transform: translate(4%, -8%) rotate(2deg); opacity: 0.72; }
+  50% { transform: translate(1%, -5%) rotate(4deg); opacity: 0.94; }
+  75% { transform: translate(-4%, -9%) rotate(-1deg); opacity: 0.8; }
+}
+:is(.sg-room, .sy-stand) .sheet { fill: var(--gc); }
+:is(.sg-room, .sy-stand) .fold { fill: none; stroke: color-mix(in oklab, var(--gc) 76%, var(--ink)); stroke-width: 5; stroke-linecap: round; }
+:is(.syng, .sy)[data-fx="spokelse"] :is(.foot, .belly, .bd, .cheek, .tongue) { display: none; }
+:is(.syng, .sy)[data-fx="spokelse"] :is(.sg-singer, .sy-singer) .ey { fill: var(--ink); }
+:is(.syng, .sy)[data-fx="spokelse"] :is(.sg-singer, .sy-singer) .pu { fill: var(--paper); r: 4px; }
+:is(.syng, .sy)[data-fx="spokelse"] :is(.sg-singer, .sy-singer) .arm { fill: var(--gc); }
+
+/* ── the diver: a round glass over its head, and it sways as in water; the bubbles go up. Both it
+   and the singing robot are a little smaller: over them is her line of text ─────────────────── */
+:is(.syng, .sy)[data-fx="vann"] :is(.sg-singer, .sy-singer) { --gc: var(--c2); --move: cos-drift 5.2s ease-in-out infinite; }
+@keyframes cos-drift {
+  0%, 100% { transform: translate(-2%, 0) rotate(-5deg) scale(0.95); }
+  30% { transform: translate(1%, -3%) rotate(1deg) scale(0.95); }
+  55% { transform: translate(3%, -1%) rotate(6deg) scale(0.95); }
+  80% { transform: translate(0, -3.5%) rotate(0deg) scale(0.95); }
+}
+:is(.sg-room, .sy-stand) .glass { fill: color-mix(in oklab, var(--c3) 26%, transparent); }
+:is(.sg-room, .sy-stand) .brim { fill: none; stroke: var(--c3); stroke-width: 9; }
+:is(.sg-room, .sy-stand) .glint { fill: none; stroke: var(--paper); stroke-width: 9; stroke-linecap: round; opacity: 0.75; }
+:is(.sg-room, .sy-stand) :is(.collar, .valve) { fill: var(--c3); }
+:is(.sg-room, .sy-stand) .nut { fill: color-mix(in oklab, var(--c3) 45%, var(--ink)); }
+:is(.sg-room, .sy-stand) .bubbles circle { fill: color-mix(in oklab, var(--paper) 22%, transparent); stroke: var(--paper); stroke-width: 3; transform-box: fill-box; transform-origin: 50% 50%; opacity: 0; }
+:is(.syng, .sy)[data-fx="vann"] :is(.sg-singer, .sy-singer) .bubbles circle { animation: cos-bubble 2.6s linear infinite; }
+:is(.sg-room, .sy-stand) .bubbles circle:nth-child(2) { animation-delay: -0.5s !important; } :is(.sg-room, .sy-stand) .bubbles circle:nth-child(3) { animation-delay: -1.1s !important; }
+:is(.sg-room, .sy-stand) .bubbles circle:nth-child(4) { animation-delay: -1.6s !important; } :is(.sg-room, .sy-stand) .bubbles circle:nth-child(5) { animation-delay: -2.1s !important; }
+@keyframes cos-bubble {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.3); }
+  15% { opacity: 0.95; }
+  50% { transform: translate(9px, -56px) scale(0.85); }
+  85% { opacity: 0.8; }
+  100% { opacity: 0; transform: translate(-6px, -118px) scale(1.1); }
+}
+
+/* ── the singing robot: a tune on its head, a bow tie, glad eyes; it swings and the notes hop ── */
+:is(.syng, .sy)[data-fx="synger"] :is(.sg-singer, .sy-singer) { --gc: var(--c1); --move: cos-swing 1.2s ease-in-out infinite alternate; }
+@keyframes cos-swing { from { transform: rotate(-6deg) scale(0.95); } 50% { transform: translateY(-1.5%) rotate(0deg) scale(0.95); } to { transform: rotate(6deg) scale(0.95); } }
+:is(.syng, .sy)[data-fx="synger"] :is(.sg-singer, .sy-singer) .bd { rx: 30px; }
+:is(.syng, .sy)[data-fx="synger"] :is(.sg-singer, .sy-singer) :is(.ey, .pupils, .sq, .lid, .belly, .cheek) { display: none; }
+:is(.syng, .sy)[data-fx="synger"] :is(.sg-singer, .sy-singer) .glad { display: inline; }
+:is(.sg-room, .sy-stand) .note ellipse { fill: var(--c2); }
+:is(.sg-room, .sy-stand) .note path { fill: none; stroke: var(--c2); stroke-width: 7; stroke-linecap: round; }
+:is(.sg-room, .sy-stand) .beam { stroke: var(--c2); stroke-width: 12; stroke-linecap: round; }
+:is(.sg-room, .sy-stand) .panel { fill: color-mix(in oklab, var(--c1) 45%, var(--ink)); }
+:is(.sg-room, .sy-stand) .slots { stroke: var(--c1); stroke-width: 6; stroke-linecap: round; }
+:is(.sg-room, .sy-stand) .bow { fill: var(--c3); stroke: var(--c3); stroke-width: 8; stroke-linejoin: round; } :is(.sg-room, .sy-stand) .knot { fill: var(--c2); }
+:is(.syng, .sy)[data-fx="synger"] :is(.sg-singer, .sy-singer) .tune { transform-box: fill-box; transform-origin: 50% 100%; animation: cos-tune 0.6s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate; }
+@keyframes cos-tune { from { transform: translateY(5px) rotate(5deg); } to { transform: translateY(-7px) rotate(-5deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.syng, .sy):is([data-fx="spokelse"], [data-fx="vann"], [data-fx="synger"]) :is(.sg-singer, .sy-singer), :is(.syng, .sy) :is(.tune, .bubbles circle) { animation: none !important; }
+  :is(.syng, .sy)[data-fx="vann"] :is(.sg-singer, .sy-singer) .bubbles circle { opacity: 0.8; transform: none; }
+}

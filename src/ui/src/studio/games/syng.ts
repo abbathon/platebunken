@@ -33,6 +33,7 @@
 import "./games.css";
 import { BACK, TO_GAMES, onTap } from "./layer.ts";
 import "./syng.css";
+import "./costumes.css";
 import type { StudioEvent } from "../midi.ts";
 import { GameDeck, loadImg } from "./deck.ts";
 import { padBoard } from "./board.ts";
@@ -45,7 +46,7 @@ import { bindSound, ctx, duck, master, paletteFrom, startRecord, stopRecord, swa
 import { DISC, ICONS, SINGER } from "./syngart.ts";
 import { MAKEUP_BACK, Voice, type Say } from "./voice.ts";
 import { listSongs, songBuffer, type SongMeta } from "../keep.ts";
-import { EFFECTS, SHELF_MAX, pitchHeight, type EffectId } from "./voicefx.ts";
+import { SHELF_MAX, isEffect, pitchHeight, type EffectId } from "./voicefx.ts";
 
 const html = (s: string): HTMLElement => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -73,7 +74,7 @@ function mergeShelf(list: readonly SongMeta[]): void {
   const kept = list.map((m): Take => have.get(m.id) ?? {
     id: m.id, buffer: null,
     cover: typeof m.meta.cover === "string" ? keepCover(m.meta.cover) : null,
-    effect: (typeof m.meta.effect === "string" && (EFFECTS as readonly string[]).includes(m.meta.effect) ? m.meta.effect : "plain") as EffectId,
+    effect: isEffect(m.meta.effect) ? m.meta.effect : "plain",
   });
   takes.splice(0, takes.length, ...[...local, ...kept].slice(0, SHELF_MAX));
 }
@@ -371,6 +372,8 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
         let py = yy + offY;
         if (fx === "romvesen") py += Math.sin(n * 0.18 + now * 7) * 18 * dpr;
         if (fx === "robot") py = Math.round(py / (26 * dpr)) * 26 * dpr;
+        if (fx === "vann") py += (Math.sin(n * 0.055 + now * 2.6) * 30 + Math.sin(n * 0.13 - now * 1.7) * 10) * dpr;
+        if (fx === "spokelse") py += Math.sin(n * 0.04 - now * 1.3 + offY) * 34 * dpr;
         // Near the mouth the ribbon bends to where the sound comes out.
         const near = Math.max(0, 1 - n / 18);
         py = py * (1 - near) + (my + offY * 0.3) * near;
@@ -393,20 +396,23 @@ export async function startSyng(d: TakeoverDeps, from: DOMRect | null | undefine
       g.shadowBlur = 0; g.globalAlpha = 1;
     };
     if (fx === "kor") { draw(-60 * dpr, 0.55, 0, 0.7, 2); draw(60 * dpr, 0.55, 0, 0.7, 3); }
+    // The ghost's voice is a mist: three thin sheets drifting apart. The singing robot's is a chord.
+    if (fx === "spokelse") { draw(-46 * dpr, 0.28, 3, 1.5, 2); draw(38 * dpr, 0.28, 6, 1.5, 3); }
+    if (fx === "synger") { draw(-78 * dpr, 0.9, 0, 0.45, 2); draw(-39 * dpr, 0.9, 0, 0.45, 3); draw(39 * dpr, 0.9, 0, 0.45, 2); }
     if (fx === "ekko") { draw(-40 * dpr, 0.3, 24, 0.9, 2); draw(-20 * dpr, 0.5, 12, 0.95, 3); }
-    draw(0, 1, 0, 1, 1);
+    draw(0, fx === "spokelse" ? 0.45 : 1, 0, fx === "synger" ? 0.45 : 1, 1);
     const last = hist[hist.length - 1];
     if (last?.y != null) lastY = lastY ? lastY + (last.y - lastY) * 0.35 : last.y;
 
-    // Shapes thrown from the mouth drift with the ribbon (in the cave they drip instead).
+    // Shapes thrown from the mouth drift with the ribbon (in the cave they drip, under water they are bubbles).
     for (let k = parts.length - 1; k >= 0; k--) {
       const p = parts[k];
-      p.x += p.vx; p.y += p.vy; p.vy += fx === "hule" ? 0.25 * dpr : 0.02 * dpr; p.life -= 0.012;
+      p.x += p.vx; p.y += p.vy; p.vy += fx === "hule" ? 0.25 * dpr : fx === "vann" ? -0.16 * dpr : 0.02 * dpr; p.life -= 0.012;
       if (p.life <= 0 || p.x < -50) { parts.splice(k, 1); continue; }
       g.globalAlpha = Math.min(1, p.life * 1.5);
       g.fillStyle = col(p.c);
       g.beginPath();
-      if (p.kind === 0) g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      if (p.kind === 0 || fx === "vann") g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       else if (p.kind === 1) g.rect(p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
       else { g.moveTo(p.x, p.y - p.r * 1.2); g.lineTo(p.x + p.r, p.y + p.r * 0.8); g.lineTo(p.x - p.r, p.y + p.r * 0.8); g.closePath(); }
       g.fill();

@@ -3,9 +3,10 @@
  * creatures, the funniest and most different nearest him, and six things to do with what he said.
  * Pads 1-10 are the digits 1-9 and 0 too.
  */
-import type { EffectId } from "./voicefx.ts";
+import { EFFECTS, type Creature, type EffectId } from "./voicefx.ts";
 
-export const CREATURES: readonly Exclude<EffectId, "plain">[] = ["mus", "kjempe", "robot", "romvesen", "kor", "ekko", "hule", "hall", "telefon", "wah"];
+/** His pads 1-10: the ten voices, in the order both kiosks have. */
+export const CREATURES: readonly Creature[] = EFFECTS;
 export type Trick = "back" | "slow" | "fast" | "hick" | "own" | "all";
 const TRICKS: readonly Trick[] = ["back", "slow", "fast", "hick", "own", "all"];
 
@@ -16,13 +17,13 @@ export function onPad(i: number): Press | null {
   const t = TRICKS[i - CREATURES.length];
   return t === "own" ? { voice: "plain" } : t ? { trick: t } : null;
 }
-export const padOfVoice = (v: EffectId): number => (v === "plain" ? CREATURES.length + TRICKS.indexOf("own") : CREATURES.indexOf(v));
+export const padOfVoice = (v: EffectId): number => (v === "plain" ? CREATURES.length + TRICKS.indexOf("own") : CREATURES.indexOf(v as Creature));
 /** The pad of a key on the keyboard: 1-9 and 0, or -1. */
 export const padOfDigit = (k: string): number => (/^[0-9]$/.test(k) ? (Number(k) + 9) % 10 : -1);
 /** The next creature round (N). His own voice is left behind. */
-export const nextCreature = (v: EffectId): EffectId => CREATURES[(CREATURES.indexOf(v as (typeof CREATURES)[number]) + 1) % CREATURES.length];
+export const nextCreature = (v: EffectId): EffectId => CREATURES[(CREATURES.indexOf(v as Creature) + 1) % CREATURES.length];
 /** Who speaks when everyone does, one after the other: the ones that differ most. */
-export const EVERYONE: readonly EffectId[] = ["mus", "kjempe", "robot", "romvesen", "kor"];
+export const EVERYONE: readonly EffectId[] = ["mus", "kjempe", "robot", "romvesen", "spokelse"];
 /** Knob 1, 0..1: from huge (an octave down) to tiny (an octave up); the middle is as it was said. */
 export const sizeRate = (knob: number): number => { const off = Math.abs(knob - 0.5) < 0.06 ? 0 : knob - 0.5; return 2 ** (off * 2); };
 
