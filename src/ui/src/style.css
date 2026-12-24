@@ -1423,7 +1423,7 @@ body[data-vis] .np__art .cover {
 .studio .nogame i { width: 24%; aspect-ratio: 1; border-radius: 50%; background: color-mix(in oklab, var(--k1) 38%, var(--well)); }
 
 /* The box: every kit's sleeve, in the pads' place while it is open, one row for each bank's own.
-   Six sleeves to a row at pad size, so nothing is under the 76 px floor; the key beside the pads
+   Six sleeves to a line at pad size, so nothing is under the 76 px floor; the key beside the pads
    wears the sleeve of the kit on the bank that is up, and is lit while the box is open. */
 .studio .kitcol {
   flex: none; display: flex; flex-direction: column;
@@ -1453,7 +1453,12 @@ body[data-vis] .np__art .cover {
   position: absolute; left: calc(-1 * var(--box-over)); right: calc(-1 * var(--box-over)); top: 0; bottom: 0;
   display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--pg);
 }
-.studio .box__row { display: flex; gap: var(--box-gap); min-height: var(--ks); }
+/* Bank 2 has more than six (with his chop, nine): its sleeves go on under its own first ones, closer
+   to them than the next bank's are. Four lines of sleeves still fit in the well. */
+.studio .box__row {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: var(--box-gap); min-height: var(--ks);
+  max-width: calc(6 * var(--ks) + 5 * var(--box-gap) + 1px);
+}
 .studio .kit {
   position: relative; flex: none; width: var(--ks); aspect-ratio: 1; border: 0; padding: 0;
   border-radius: 10px; overflow: hidden; background: var(--well);

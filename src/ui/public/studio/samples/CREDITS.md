@@ -116,3 +116,63 @@ All public domain (CC0). Fetched by `scripts/studio-samples.ts`, which says wher
 - `glockenspiel/C6.ogg` — VCSL Glockenspiel glock_medium_C6 (CC0)
 - `glockenspiel/G6.ogg` — VCSL Glockenspiel glock_medium_G6 (CC0)
 - `glockenspiel/C7.ogg` — VCSL Glockenspiel glock_medium_C7 (CC0)
+
+## Vehicles, the house, the forest
+
+Made by `scripts/studio-banks.ts` from the ledger `scripts/studio-banks.json` (address, hash and part used of every
+source). Licences read 2026-12-24. Cut, made mono and levelled; nothing else is changed.
+
+- **FSD50K** is a set of sounds from Freesound where each clip keeps its own licence; every clip used here is CC0 1.0. The set
+  as a whole is CC BY 4.0: Eduardo Fonseca, Xavier Favory, Jordi Pons, Frederic Font, Xavier Serra, "FSD50K: an Open Dataset of
+  Human-Labeled Sound Events", https://zenodo.org/records/4060432 (https://creativecommons.org/licenses/by/4.0/).
+- **iNaturalist**: observers' own recordings, each marked CC0.
+- **US National Park Service**: "in the public domain"; they ask to be credited.
+
+- `vehicles/fire-engine.ogg` — FSD50K clip 117120, "siren_med.wav", by UncleSigmund (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/police.ogg` — FSD50K clip 58015, "yelp.wav", by guitarguy1985 (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/ambulance.ogg` — FSD50K clip 203720, "Ambulance.aif", by bwav (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/train.ogg` — FSD50K clip 91558, "rocky_mtns_train_horn.wav", by polymorpheva (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/car-horn.ogg` — FSD50K clip 254678, "Car Horn Beeps.mp3", by hsaunier10 (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/car-start.ogg` — FSD50K clip 138099, "Car Start", by snakebarney (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/race-car.ogg` — FSD50K clip 14830, "MSchFerr.aif", by Heigh-hoo (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/motorcycle.ogg` — FSD50K clip 432804, "Passing motorcycle.wav", by JanIsAGuy (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/bicycle-bell.ogg` — FSD50K clip 206080, "20131112_Bicycle_Bell_1", by Soundscape_Leuphana (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/dustcart.ogg` — FSD50K clip 32653, "sanitation.wav", by UncleSigmund (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/brakes.ogg` — FSD50K clip 178889, "car park skiding corner.wav", by martian (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/tractor.ogg` — FSD50K clip 340652, "Massey_Engine_Slow_Rev_Up.wav", by mickyman5000 (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/ferry.ogg` — FSD50K clip 120832, "Museumship Friesland Horn.wav", by odilonmarcenaro (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/helicopter.ogg` — FSD50K clip 322179, "NH90_flyby.aif", by ikbenraar (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/plane.ogg` — FSD50K clip 51491, "airliner_approach_2.aif", by Heigh-hoo (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `vehicles/rocket.ogg` — FSD50K clip 237974, "Large Rocket Engine", by Zovex (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/fart.ogg` — FSD50K clip 186119, "17 pet.wav", by carlosramon (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/burp.ogg` — FSD50K clip 214451, "Loud Burp", by AquaChannel (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/sneeze.ogg` — FSD50K clip 412535, "Two sneezes", by twilkosta (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/snore.ogg` — FSD50K clip 376316, "Snoring.mp3", by hmsschoolwork2 (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/toilet.ogg` — FSD50K clip 389447, "Bathroom_Flush.wav", by lzmraul (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/gargle.ogg` — FSD50K clip 363150, "Water Bubbling or Gargling", by josepharaoh99 (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/toothbrush.ogg` — FSD50K clip 371820, "H7_brushing-teeth.mp3", by Iamgiorgio (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/vacuum.ogg` — FSD50K clip 154790, "Vacuum Turning Off.wav", by jpkweli (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/doorbell.ogg` — FSD50K clip 361564, "Ding Dong", by MatthewWong (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/knock.ogg` — FSD50K clip 210536, "foley_hardKnocking.wav", by Sclolex (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/creak.ogg` — FSD50K clip 400391, "sfx: door squeaks closed", by chromakei (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/telephone.ogg` — FSD50K clip 431669, "8746.wav", by oldbunny (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/giggle.ogg` — FSD50K clip 184616, "Young Female Child Laughing", by kim.headlee (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/bath-duck.ogg` — FSD50K clip 240015, "Squeeze Toy.mp3", by survivalzombie (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/crisps.ogg` — FSD50K clip 369265, "eating chips", by nettimato (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `house/zip.ogg` — FSD50K clip 175960, "zip2.wav", by Snapper4298 (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `forest/wolf.ogg` — nri-WolfDENA, by NPS (public domain) — https://www.nps.gov/subjects/sound/sounds-wolf.htm
+- `forest/owl.ogg` — FSD50K clip 398734, "owl.wav", by Anthousai (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `forest/cuckoo.ogg` — Cuculus canorus, observation 163277689, sound 709228, by Ina Siebert (iNaturalist) (CC0) — https://www.inaturalist.org/observations/163277689
+- `forest/bear.ogg` — yell-YELLGrizzlyBearVocalizations20160520Android1, by NPS/Dan Bergum (public domain) — https://www.nps.gov/yell/learn/photosmultimedia/grizzlysounds.htm
+- `forest/raven.ogg` — yell-RavenBlackSandBasin, by NPS/David Restivo (public domain) — https://www.nps.gov/yell/learn/photosmultimedia/sounds-raven.htm
+- `forest/crane.ogg` — FSD50K clip 424140, "Cranes 1.wav", by straget (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `forest/woodpecker.ogg` — FSD50K clip 434196, "woodpecker.wav", by goinon (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `forest/bee.ogg` — FSD50K clip 197177, "bee dynamik fly", by Jaturo (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `forest/fox.ogg` — yell-YELLMJ23200837redfox, by NPS / Shan Burson (public domain) — https://www.nps.gov/yell/learn/photosmultimedia/sounds-redfox.htm
+- `forest/deer.ogg` — Cervus elaphus corsicanus, observation 314200383, sound 1637658, by Crebassa Jason (iNaturalist) (CC0) — https://www.inaturalist.org/observations/314200383
+- `forest/mouse.ogg` — FSD50K clip 143125, "ratSqueak.wav", by Zabuhailo (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `forest/cricket.ogg` — FSD50K clip 400663, "Cricket Chirp", by Sojan (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `forest/thunder.ogg` — FSD50K clip 242018, "Thunder Medium (chill)", by Samulis (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `forest/rain.ogg` — nri-RainDEPO, by NPS (public domain) — https://www.nps.gov/subjects/sound/sounds-rain.htm
+- `forest/snow.ogg` — FSD50K clip 231852, "Walk Snow", by alegemaate (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
+- `forest/twigs.ogg` — FSD50K clip 354095, "Seven branches are breaking (short), close up, H6.wav", by Bini_trns (Freesound) (CC0 1.0) — https://zenodo.org/records/4060432
