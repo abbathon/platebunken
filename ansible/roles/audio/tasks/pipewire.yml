@@ -87,7 +87,6 @@
 # (docs: daemon/configuration/features; trixie ships 0.5.8). The sound cards are a different
 # monitor (`monitor.alsa`) and are not touched.
 - name: WirePlumber drop-in directory
-  when: audio_studio_midi
   ansible.builtin.file:
     path: /etc/wireplumber/wireplumber.conf.d
     state: directory
@@ -115,6 +114,33 @@
     path: /etc/wireplumber/wireplumber.conf.d/50-platebunken-studio.conf
     state: absent
   register: audio_wp_midi_off
+
+# ── the synth is a keyboard here, never a sound card ──
+# The FM-1 is also a speaker and a microphone over USB, and as an output it could take the record
+# (files/51-platebunken-synth.conf; docs/research/26-fm1-synth.md §4). Always there, with or
+# without the studio: it matches one USB number, and a kiosk that never sees the synth is the same.
+- name: A command that says whether the synth is kept out
+  ansible.builtin.copy:
+    src: platebunken-synth-check.py
+    dest: /usr/local/bin/platebunken-synth-check
+    mode: "0755"
+
+- name: The sound cards PipeWire has before the rule
+  # Nothing on a machine where PipeWire has not run yet: then there is nothing to lose.
+  when: not ansible_check_mode
+  ansible.builtin.command: >-
+    runuser -u {{ kiosk_user }} -- env XDG_RUNTIME_DIR=/run/user/{{ audio_kiosk_uid }}
+    /usr/local/bin/platebunken-synth-check --cards
+  register: audio_cards_before
+  changed_when: false
+  failed_when: false
+
+- name: PipeWire never uses the synth's sound
+  ansible.builtin.copy:
+    src: 51-platebunken-synth.conf
+    dest: /etc/wireplumber/wireplumber.conf.d/51-platebunken-synth.conf
+    mode: "0644"
+  register: audio_wp_synth
 
 # ── the kiosk user's session exists from boot ──
 - name: Is the kiosk user already lingering?
@@ -192,11 +218,11 @@
   ansible.builtin.command: "{{ audio_user_systemctl }} restart pipewire.service wireplumber.service pipewire-pulse.service"
   changed_when: true
 
-- name: A changed MIDI setting needs WirePlumber restarted
+- name: A changed MIDI setting or synth rule needs WirePlumber restarted
   # Only WirePlumber, and only when the clock change above has not just restarted it. The
   # sound drops out for a moment while it brings the card back.
   when: >-
-    (audio_wp_midi_on.changed or audio_wp_midi_off.changed)
+    (audio_wp_midi_on.changed or audio_wp_midi_off.changed or audio_wp_synth.changed)
     and not audio_pipewire_conf.changed and not ansible_check_mode
   ansible.builtin.command: "{{ audio_user_systemctl }} restart wireplumber.service"
   changed_when: true
@@ -229,3 +255,24 @@
     {{ audio_user_systemctl }} {{ 'restart' if audio_user_unit.changed else 'start' }}
     platebunken-squeezelite.service
   changed_when: audio_user_unit.changed
+
+# ── and the sound cards are all still here ──
+- name: Every sound card from before is in PipeWire, and the synth is not
+  # Reads only. Fails the run when a card it had is gone, or the synth is in there. With the synth
+  # unplugged it says that nothing is proved yet: run the command on the kiosk the day it comes.
+  # Tried again for a while, since WirePlumber may have been restarted a moment ago.
+  when: not ansible_check_mode
+  ansible.builtin.command: >-
+    runuser -u {{ kiosk_user }} -- env XDG_RUNTIME_DIR=/run/user/{{ audio_kiosk_uid }}
+    /usr/local/bin/platebunken-synth-check
+    --had "{{ audio_cards_before.stdout if audio_cards_before.rc == 0 else '' }}"
+  register: audio_synth_check
+  until: audio_synth_check.rc == 0
+  retries: 5
+  delay: 3
+  changed_when: false
+
+- name: What it said
+  when: not ansible_check_mode
+  ansible.builtin.debug:
+    msg: "{{ audio_synth_check.stdout_lines }}"

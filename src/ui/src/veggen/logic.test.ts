@@ -1097,7 +1097,7 @@ test("the way back says where Esc leads, everywhere but on the wall itself", () 
   const wall: WayState = { none: false, chat: false, spill: null, arcade: false, first: false, sheet: null, shop: null, verden: null, synge: false, search: null, tema: false, resting: false };
   const to = (s: Partial<WayState>) => wayBack({ ...wall, ...s })?.to ?? null;
   assert.equal(to({}), null);
-  for (const s of [{ sheet: "page" }, { search: "search" }, { tema: true }, { synge: true }, { arcade: true }, { spill: "hub" }, { shop: "shop" }, { shop: "cards" }, { verden: "globe" }, { chat: true }, { first: true }] as Partial<WayState>[]) {
+  for (const s of [{ sheet: "page" }, { search: "search" }, { tema: true }, { synge: true }, { synthen: true }, { arcade: true }, { spill: "hub" }, { shop: "shop" }, { shop: "cards" }, { verden: "globe" }, { chat: true }, { first: true }] as Partial<WayState>[]) {
     assert.equal(to(s), "Veggen", JSON.stringify(s));
   }
   assert.equal(to({ sheet: "page", shop: "shop" }), "Butikken");

@@ -35,6 +35,19 @@ test("the microphones: the plugged-in ones, two at most, never the laptop's own 
   assert.deepEqual(pickMics(list).map((m) => m.deviceId), ["USB Mic A", "second"]);
 });
 
+test("her synth is never a microphone, and with it or without it Synge finds the same ones", () => {
+  const d = (label: string) => ({ kind: "audioinput", label, deviceId: label });
+  const synth = ["FM-1 Analog Stereo", "FM-1 Mono", "FM1", "USB Composite Device Analog Stereo"].map(d);
+  assert.deepEqual(pickMics(synth), []);
+  // The microphones of today, one or two, whichever way they are named and wherever the synth is in the list.
+  for (const mics of [[], [d("MIC VOX Mono")], [d("MIC VOX Mono"), d("MIC VOX Mono (2)")], [d("streamplify MIC VOX Analog Stereo")], [d("USB Audio Device Mono"), d("USB PnP Sound Device Mono")]]) {
+    const own = d("Built-in Audio Analog Stereo");
+    assert.deepEqual(pickMics([own, ...mics]), mics);
+    assert.deepEqual(pickMics([own, ...synth, ...mics]), mics);
+    assert.deepEqual(pickMics([...mics, ...synth, own]), mics);
+  }
+});
+
 test("a howl is a pure tone; a sung note with overtones is not, and neither is quiet", () => {
   const flat = () => new Float32Array(512).fill(-90);
   const howl = flat(); howl[100] = -12; howl[101] = -20;

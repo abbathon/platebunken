@@ -1035,6 +1035,11 @@ const ADMIN_HTML = `<!doctype html>
       <div class="note-row"><button class="btn" type="button" id="sy-clear" hidden>Slett opptakene</button></div>
       <p class="plan-status" id="sy-status" role="status"></p>
     </div>
+    <div class="note" id="sn-box" hidden>
+      <label class="check"><input type="checkbox" id="sn-on"> Synthen: et rom på veggen hennes der hun spiller</label>
+      <p class="hint">Når synthen (eller et annet keyboard) er koblet til kiosken hennes, står «Synthen» øverst på veggen, og lyden kommer fra kiosken, under volumgrensen. La en kort 3,5 mm stereoplugg stå i hodetelefonutgangen, så er synthens egen høyttaler stille, og bruk en USB-kabel som overfører data, ikke bare strøm. Uten synth kan dere prøve rommet nå: trykk E på veggen hennes, og spill på bokstavene A til Æ.</p>
+      <p class="plan-status" id="sn-status" role="status"></p>
+    </div>
     <form class="note" id="pl-box" autocomplete="off" hidden>
       <label for="pl-q">Spillelistene i butikken hennes</label>
       <p class="hint">Hver spilleliste er en kasse i Platebutikken. Gi raden et navn hun forstår, og en overskrift (f.eks. Nytt, Norsk) for å samle kassene. Filteret hennes tar bort eksplisitte sanger.</p>
@@ -4714,6 +4719,7 @@ const ADMIN_HTML = `<!doctype html>
   function loadPlaylists() {
     if (!weekProfile) return Promise.resolve();
     void loadSynge();
+    void loadSynthen();
     void loadSpill();
     return getJSON(plPath("/api/review/playlists")).then(function (out) {
       if (!out || !out.list) { plBox.hidden = true; return; }
@@ -4873,6 +4879,21 @@ const ADMIN_HTML = `<!doctype html>
       return;
     }
     askSynge("DELETE").then(paintSynge).catch(function (e) { $("sy-status").textContent = sayError("Ikke slettet. ", e.message); });
+  });
+  /* Synthen (synthen.ts): the switch. Only on a profile with a wall. */
+  function askSynthen(method, payload) {
+    return fetch(plPath("/api/review/synthen"), { method: method, headers: payload ? { "content-type": "application/json" } : {}, body: payload ? JSON.stringify(payload) : undefined })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); $("sn-box").hidden = false; $("sn-on").checked = !!o.enabled; $("sn-status").textContent = ""; return o; });
+  }
+  function loadSynthen() { return askSynthen("GET").catch(function () { $("sn-box").hidden = true; }); }
+  $("sn-on").addEventListener("change", function () {
+    var box = $("sn-on");
+    box.disabled = true;
+    askSynthen("PUT", { enabled: box.checked })
+      .then(function (o) { toast(o.enabled ? "Synthen er på hos henne innen fem minutter" : "Synthen er skjult", { ms: 3000 }); })
+      .catch(function (e) { box.checked = !box.checked; $("sn-status").textContent = sayError("Ikke lagret. ", e.message); })
+      .then(function () { box.disabled = false; });
   });
   $("vd-on").addEventListener("change", function () {
     var box = $("vd-on");

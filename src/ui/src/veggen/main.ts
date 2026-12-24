@@ -58,9 +58,12 @@ import "./butikk.css";
 import "./verden.css";
 import "./synge.css";
 import "./arcade.css";
+import "./synthen.css";
 import { arcadeChanged, arcadeKey, arcadeOpen, arcadeReady, closeArcade, initArcade, openArcade } from "./arcade.ts";
 import { PAD_ICON, cameBack, padKeys, watchArcade } from "../games/room.ts";
 import { closeSynge, initSynge, openSynge, refreshSynge, syngeHasSound, syngeKey, syngeLastSung, syngeNow, syngeOpen, syngePause, syngeReady } from "./synge.ts";
+import { SYNTHEN_ICON } from "./synthenArt.ts";
+import { closeSynthen, initSynthen, openSynthen, refreshSynthen, synthenKey, synthenLastPlayed, synthenNow, synthenOn, synthenOpen, synthenReady } from "./synthen.ts";
 import { VERDEN_ICON, closeVerden, focusVerden, initVerden, openVerden, pauseVerden, refreshWorld, takeHomeFromVerden, verdenKey, verdenOpen, verdenReady , verdenPlace } from "./verden.ts";
 import { startChat, type ChatApi } from "./chat.ts";
 import "./forste.css";
@@ -260,6 +263,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
         <button class="bk-door bk-door--games" type="button" data-nav data-key="games" data-door="spill" data-games-door><span class="bk-door__mark" aria-hidden="true"></span><span>Spill og øv</span><kbd>L</kbd></button>
         <button class="bk-door" type="button" data-nav data-key="shop" data-open-shop><span class="bk-door__mark">${SHOP_ICON}</span><span>Platebutikken</span><kbd>B</kbd></button>
         <button class="bk-door vd-door" type="button" data-nav data-key="verden" data-open-verden hidden><span class="bk-door__mark">${VERDEN_ICON}</span><span>Verden rundt</span><kbd>V</kbd></button>
+        <button class="bk-door sn-door" type="button" data-nav data-key="synthen" data-open-synthen hidden><span class="bk-door__mark">${SYNTHEN_ICON}</span><span>Synthen</span><kbd>E</kbd></button>
       </div>
     </header>
     <main class="vg-wall" id="vg-wall">
@@ -282,6 +286,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <div id="vg-verden-host"></div>
   <div id="vg-synge-host"></div>
   <div id="vg-arcade-host"></div>
+  <div id="vg-synthen-host"></div>
   <div class="vg-dusk" id="vg-dusk" aria-hidden="true"><i class="vg-dusk__veil"></i><i class="vg-dusk__moon" id="vg-moon" hidden></i></div>
   <div class="vg-dawn" id="vg-dawn" aria-hidden="true" hidden><i class="vg-dawn__veil"></i><i class="vg-dawn__glow"></i></div>
   <div id="vg-wake-host"></div>
@@ -920,6 +925,7 @@ function renderDock(): void {
     else if (sheet) markTracks();
   }
   syngeNow();
+  synthenNow();
   tick();
 }
 
@@ -1581,11 +1587,12 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-hang],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-pin-top],[data-more-from],[data-open-shop],[data-open-verden],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-hang],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-pin-top],[data-more-from],[data-open-shop],[data-open-verden],[data-open-synthen],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
   if (!t) return;
   if (t.dataset.starter !== undefined) { if (sheet) closeSheet(); return openPack(); }
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
   if (t.dataset.openVerden !== undefined) return goShop(() => openVerden());
+  if (t.dataset.openSynthen !== undefined) return goShop(() => openSynthen());
   if (t.dataset.openCards !== undefined) return goShop(() => openCards());
   if (t.dataset.card) { const a = t.dataset.card; return goShop(() => openCards(a, true)); }
   if (t.dataset.rank) return rank(t.dataset.rank);
@@ -1722,6 +1729,7 @@ document.addEventListener("keydown", (e) => {
   if (shopOpen()) return shopKey(e);
   if (verdenOpen()) return verdenKey(e);
   if (syngeOpen()) return syngeKey(e);
+  if (synthenOpen()) return synthenKey(e);
   if (state.open) return paletteKey(e);
   if (temaOpen) return temaKey(e);
   if (sheet) return sheetKey(e);
@@ -1752,6 +1760,8 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "b" || e.key === "B") { e.preventDefault(); goShop(() => backToShop()); return; }
   // V: Verden rundt, while a parent has it on and it has countries to show; otherwise nothing.
   if ((e.key === "v" || e.key === "V") && verdenReady()) { e.preventDefault(); goShop(() => openVerden()); return; }
+  // E: Synthen, while a parent has it on, synth or no synth: the computer's keyboard plays it too.
+  if ((e.key === "e" || e.key === "E") && synthenOn()) { e.preventDefault(); goShop(() => openSynthen()); return; }
   if (e.key === "r" || e.key === "R") {
     const uri = (document.activeElement as HTMLElement | null)?.dataset.play;
     if (uri && onWall(uri)) { e.preventDefault(); rank(uri); }
@@ -1826,8 +1836,8 @@ function spaceKey(e: KeyboardEvent): boolean {
   if (!sleepV.asleep && !musicInView()) sign(shown().state === "paused");
   return true;
 }
-/** The dock, the now page or Synge's own button shows whether it plays. */
-const musicInView = () => rest === "awake" && (syngeOpen() || sheet?.kind === "now" || (!wallCovered() && !sheet && !state.open && !chat.isOpen()));
+/** The dock, the now page, or Synge's or Synthen's own button shows whether it plays. */
+const musicInView = () => rest === "awake" && (syngeOpen() || synthenOpen() || sheet?.kind === "now" || (!wallCovered() && !sheet && !state.open && !chat.isOpen()));
 let signGone = 0;
 /** "Pause" or "Spiller", in the middle near the bottom, for a moment. */
 function sign(paused: boolean): void {
@@ -1972,6 +1982,7 @@ function setRest(r: Rest): void {
   // Verden rundt too: its globe stops, and the saver or the listening scene shows over her wall.
   if (r !== "awake" && verdenOpen()) closeVerden(true);
   if (r !== "awake" && syngeOpen()) closeSynge(true);
+  if (r !== "awake" && synthenOpen()) closeSynthen(true);
   if (r !== "awake" && arcadeOpen()) closeArcade(true);
   if (r === "drift") startSaver();
   else if (from === "drift") endSaver();
@@ -1990,10 +2001,10 @@ function wake(): void {
 }
 
 /**
- * An opaque layer covers the whole wall: the shop, Verden, Synge, Spill, the starter pack, the
+ * An opaque layer covers the whole wall: the shop, Verden, Synge, Synthen, Spill, the starter pack, the
  * morning scene, or the drift's weather window. Nothing behind it is drawn for nobody.
  */
-const wallCovered = () => inRoom() || syngeOpen() || arcadeOpen() || spillOpen() || packOpen() || sceneOn() || rest === "drift";
+const wallCovered = () => inRoom() || syngeOpen() || synthenOpen() || arcadeOpen() || spillOpen() || packOpen() || sceneOn() || rest === "drift";
 /** The light and the weather move while she is here, and stand still when she is not (ambient.ts). */
 const moveLight = () => setAmbient(vg(), ambientFor({ idleMs: Date.now() - lastInputAt, rest, covered: wallCovered() }));
 
@@ -2010,8 +2021,9 @@ function checkRest(): void {
     // The shop holds the wall awake; Verden rundt only until the saver's usual time (it closes then, setRest).
     // Synge holds the wall awake while she sings, as long after as a touch does.
     const inSynge = syngeOpen() && Date.now() - Math.max(lastInputAt, syngeLastSung()) < SAVER_MS;
+    const inSynthen = synthenOpen() && Date.now() - Math.max(lastInputAt, synthenLastPlayed()) < SAVER_MS;
     const inVerden = verdenOpen() && Date.now() - lastInputAt < SAVER_MS;
-    const busy = restBusy({ palette: state.open || shopOpen() || inVerden || inSynge || chat.isOpen() || giftUp(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
+    const busy = restBusy({ palette: state.open || shopOpen() || inVerden || inSynge || inSynthen || chat.isOpen() || giftUp(), tema: temaOpen, games: spillOpen(), alarm: sceneOn(), sheet: sheet?.kind ?? null, readingLyrics: readingPlainLyrics() });
     setRest(restFor(Date.now() - lastInputAt, shown().state === "playing", busy));
   }
   moveLight();
@@ -3271,11 +3283,14 @@ async function refreshVerden(): Promise<void> {
 // ── Synge (synge.ts) ─────────────────────────────────────────────────
 /** Her room's ceiling, 0..1. Low until the server has said: her voice is never louder than it should be. */
 let ceilingNow = 0.4;
-async function refreshSing(): Promise<void> {
-  await refreshSynge();
-  if (!syngeReady()) return;
+async function readCeiling(): Promise<void> {
   const cfg = await api.speakerConfig();
   if (cfg && cfg.ceiling > 0) ceilingNow = cfg.ceiling / 100;
+}
+const herLevel = () => ({ level: (state.step / api.VOLUME_STEPS) * ceilingNow, ceiling: ceilingNow });
+async function refreshSing(): Promise<void> {
+  await refreshSynge();
+  if (syngeReady()) await readCeiling();
 }
 initSynge({
   now: shown,
@@ -3294,11 +3309,35 @@ initSynge({
     });
   },
   volume: (by) => setStep(by),
-  level: () => ({ level: (state.step / api.VOLUME_STEPS) * ceilingNow, ceiling: ceilingNow }),
+  level: herLevel,
   setInert(on) { home.inert = on; dock.inert = on; },
   backToWall() { (dock.querySelector<HTMLElement>("[data-sing]") ?? firstOnWall())?.focus(); },
   changed() { renderDock(); void refreshSing(); },
 }, document.getElementById("vg-synge-host")!);
+
+// ── Synthen (synthen.ts) ─────────────────────────────────────────────
+async function refreshInstrument(): Promise<void> {
+  await refreshSynthen();
+  if (synthenOn()) await readCeiling();
+}
+const synthenDoor = () => document.querySelector<HTMLElement>("[data-open-synthen]")!;
+initSynthen({
+  now: shown,
+  togglePause,
+  volume: (by) => setStep(by),
+  level: herLevel,
+  step: () => ({ at: state.step, of: api.VOLUME_STEPS }),
+  setInert(on) { home.inert = on; dock.inert = on; },
+  backToWall() { ((state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]:not([hidden])`) : null) ?? firstOnWall())?.focus(); },
+  changed() { synthenDoor().hidden = !synthenReady(); },
+  knock() {
+    if (rest !== "awake" || wallCovered()) return;
+    const d = synthenDoor();
+    d.classList.remove("is-knocked");
+    void d.offsetWidth;
+    d.classList.add("is-knocked");
+  },
+}, document.getElementById("vg-synthen-host")!);
 
 // ── Spillrommet (arcade.ts, PROTOTYPE) ───────────────────────────────
 initArcade({
@@ -3688,7 +3727,7 @@ function wayState(): WayState {
     none: sceneOn() || giftUp() || vg().hasAttribute("data-asleep"),
     first: guideOpen() || packOpen(), chat: chat.isOpen(), spill: spillAt(), arcade: arcadeOpen(),
     sheet: !sheet ? null : sheet.kind === "shelf" && sheet.uri && byUri.has(sheet.uri) ? "named" : "page",
-    shop: shopPlace(), verden: verdenPlace(), synge: syngeOpen(),
+    shop: shopPlace(), verden: verdenPlace(), synge: syngeOpen(), synthen: synthenOpen(),
     search: !state.open ? null : state.artistView && !state.artistView.from ? "artist" : "search",
     tema: temaOpen, resting: rest !== "awake",
   };
@@ -3750,8 +3789,8 @@ void api.parentTema().then((p) => {
   if (next !== tema && !temaOpen) { tema = next; applyTema(tema); }
 });
 setInterval(checkRest, 1000);
-// Synge closes by itself when she has stopped singing (checkRest).
-keepAwake(syngeOpen);
+// Synge and Synthen close by themselves when she has stopped singing or playing (checkRest).
+keepAwake(() => syngeOpen() || synthenOpen());
 startSilk({
   canvas: document.getElementById("vg-silk") as HTMLCanvasElement,
   origin: ringOrigin,
@@ -3830,6 +3869,8 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshVerden(); }, 10 * 60_000);
   void refreshSing();
   setInterval(() => { if (!document.hidden) { void refreshSing(); void refreshStars(); } }, 5 * 60_000);
+  void refreshInstrument();
+  setInterval(() => { if (!document.hidden) void refreshInstrument(); }, 5 * 60_000);
   void refreshPlan();
   void refreshStars();
   void refreshAlarm();
@@ -3850,4 +3891,5 @@ void (async () => {
   if (vis === "butikk") setTimeout(() => openShop(), 600);
   if (vis === "samlekort") setTimeout(() => openCards(), 600);
   if (vis === "verden") void refreshVerden().then(() => openVerden());
+  if (vis === "synthen") void refreshInstrument().then(() => openSynthen());
 })();

@@ -21,8 +21,12 @@
 /** The part of MediaDeviceInfo this reads. */
 export interface InputDevice { kind: string; label: string; deviceId: string }
 
-/** The laptop's own input, by the names PipeWire/PulseAudio and plain ALSA give it. */
-const INTERNAL = /built-?in|internal|innebygd|hda intel|\bpch\b|monitor of/i;
+/**
+ * Not a microphone: the laptop's own input, by the names PipeWire/PulseAudio and plain ALSA give it,
+ * and the FM-1 synth, which is a sound card too and calls itself "FM-1" or "USB Composite Device"
+ * (docs/research/26-fm1-synth.md §4). The audio role hides it from the browser as well.
+ */
+const INTERNAL = /built-?in|internal|innebygd|hda intel|\bpch\b|monitor of|\bfm-?1\b|composite device/i;
 /** Entries that are another name for whatever the system default is, not a device. */
 const ALIAS = new Set(["default", "communications"]);
 

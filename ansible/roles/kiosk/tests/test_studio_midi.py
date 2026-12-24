@@ -191,6 +191,21 @@ class Cables(unittest.TestCase):
         self.assertEqual([x["id"] for x in got], [f"{card}-0-0", f"{card}-0-1", f"{card}-1-0"])
         self.assertEqual(got[1]["port"], "cable 2")
 
+    def test_each_cable_says_which_usb_device_it_is_on(self):
+        # The page knows the synth by this number before its name: it has been seen under two.
+        was = studio.usb_id
+        studio.usb_id = lambda path: {"/dev/snd/midiC2D0": "574b:4450", "/dev/snd/midiC3D0": "4c4a:c755"}.get(path, "")
+        try:
+            alsa, sent = FakeAlsa({"/dev/snd/midiC2D0": 3, "/dev/snd/midiC3D0": 1}), []
+            alsa.devices(sent).scan()
+            self.assertEqual([x["usb"] for x in listing(sent)], ["574b:4450"] * 3 + ["4c4a:c755"])
+        finally:
+            studio.usb_id = was
+
+    def test_a_card_that_is_not_usb_has_no_number(self):
+        self.assertEqual(studio.usb_id("/dev/snd/midiC250D0"), "")
+        self.assertEqual(studio.usb_id("/dev/null"), "")
+
     def test_a_second_scan_opens_nothing_twice(self):
         alsa, sent = FakeAlsa({"/dev/snd/midiC2D0": 3}), []
         d = alsa.devices(sent)

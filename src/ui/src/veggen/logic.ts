@@ -211,6 +211,7 @@ export interface WayState {
   shop: "shop" | "cards" | "card" | null;
   verden: "globe" | "records" | null;
   synge: boolean;
+  synthen?: boolean;
   /** The search, or an artist opened from it. */
   search: "search" | "artist" | null;
   tema: boolean;
@@ -232,7 +233,7 @@ export function wayBack(s: WayState): { to: string; faint: boolean } | null {
   if (s.sheet) return to(s.sheet === "named" ? "Plata" : room);
   if (s.shop) return to(s.shop === "card" ? "Kortene" : "Veggen");
   if (s.verden) return to(s.verden === "records" ? "Kloden" : "Veggen");
-  if (s.synge) return to("Veggen");
+  if (s.synge || s.synthen) return to("Veggen");
   if (s.search) return to(s.search === "artist" ? "Søket" : "Veggen");
   if (s.tema) return to("Veggen");
   return s.resting ? { to: "Veggen", faint: true } : null;

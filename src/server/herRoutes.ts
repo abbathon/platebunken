@@ -32,6 +32,7 @@ import type { AlbumLookup } from "./albumLookup.ts";
 import { CHART_LISTS, chartStates, chartUri } from "./chartLists.ts";
 import { verdenEnabled, worldFor } from "./world.ts";
 import { handleSynge, isSyngeRoute } from "./synge.ts";
+import { synthenEnabled } from "./synthen.ts";
 import { cardsFor, type CardSets } from "./cards.ts";
 import type { AlbumTracks } from "./albumTracks.ts";
 import { kindOf } from "./albumKind.ts";
@@ -50,7 +51,7 @@ import { parseAction, type RoomLight } from "./roomLight.ts";
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
   route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/album-tracks" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/")
-    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light" || route === "/api/world" || isSyngeRoute(route);
+    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light" || route === "/api/world" || route === "/api/synthen" || isSyngeRoute(route);
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -95,7 +96,7 @@ const MINE = new Set([
   "POST /api/wall-shelves/place", "GET /api/search/artist",
   "GET /api/chart", "GET /api/playlists", "GET /api/cards", "GET /api/found", "GET /api/top10", "POST /api/top10", "GET /api/album-tracks",
   "GET /api/onboarding", "POST /api/onboarding", "GET /api/starter", "POST /api/starter", "GET /api/light", "POST /api/light",
-  "GET /api/world",
+  "GET /api/world", "GET /api/synthen",
 ]);
 
 /** How long /api/world waits for lists being read before it answers with what it has. */
@@ -112,6 +113,13 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
   /** Synge, her karaoke (synge.ts): its switch, the song's place, her recordings. */
   if (isSyngeRoute(route)) {
     await handleSynge({ db, req, res, route, method, profileId: profile.id, player: c.player, ma: c.ma });
+    return true;
+  }
+
+  /** Synthen, her instrument room (synthen.ts): whether a parent has it on. The rest is the page's. */
+  if (route === "/api/synthen") {
+    const on = synthenEnabled(db, profile.id);
+    json(res, on ? 200 : 404, on ? { ok: true } : { ok: false, error: "Synthen is off" });
     return true;
   }
 

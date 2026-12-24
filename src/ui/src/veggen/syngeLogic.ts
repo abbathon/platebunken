@@ -136,9 +136,10 @@ export class SongClock {
 }
 
 // ── the microphones ───────────────────────────────────────────────────
-const INTERNAL = /built-?in|internal|innebygd|intern\b|hda intel|\bpch\b|monitor of|webcam|camera|kamera/i;
+/** The last two are the FM-1 synth, a sound card too, by the two names it goes under (docs/research/26-fm1-synth.md §4). */
+const INTERNAL = /built-?in|internal|innebygd|intern\b|hda intel|\bpch\b|monitor of|webcam|camera|kamera|\bfm-?1\b|composite device/i;
 export const MICS_MAX = 2;
-/** The microphones plugged in, two at most: never the laptop's own, never a camera's, never one without a name. */
+/** The microphones plugged in, two at most: never the laptop's own, never a camera's, never her synth, never one without a name. */
 export function pickMics(list: readonly InputDevice[]): InputDevice[] {
   return list.filter((d) => d.kind === "audioinput" && d.deviceId !== "default" && d.deviceId !== "communications" && d.label && !INTERNAL.test(d.label)).slice(0, MICS_MAX);
 }

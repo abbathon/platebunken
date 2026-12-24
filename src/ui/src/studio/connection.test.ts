@@ -70,6 +70,27 @@ test("the backoff doubles from one second and stops at five", () => {
   assert.deepEqual([1, 2, 3, 4, 5, 10, 50].map(backoffMs), [1000, 2000, 4000, 5000, 5000, 5000, 5000]);
 });
 
+test("the synth on his kiosk is a keyboard: the piano comes up, and goes with the cable", () => {
+  // What the studio is told (index.ts, setDevices) is what draws the piano (screen.ts, keyboard).
+  FakeSocket.all = [];
+  const told: unknown[] = [], events: StudioEvent[] = [], c = clock();
+  const conn = studioConnection({ onEvent: (e) => events.push(e), onDevices: (d) => told.push(d), socket: (url) => new FakeSocket(url), setTimeout: c.setTimeout, clearTimeout: c.clearTimeout });
+  conn.start();
+  const s = FakeSocket.all[0];
+  s.open();
+  const pad = { index: 0, id: "Pad-0-0", card: "Pad", name: "JP-1 Pad", usb: "574b:4450" };
+  s.send(JSON.stringify({ devices: [pad] }));
+  for (const name of ["FM-1", "USB Composite Device"]) {
+    s.send(JSON.stringify({ devices: [pad, { index: 1, id: "FM1-0-0", card: "FM1", name, usb: "4c4a:c755" }] }));
+    s.send(new Uint8Array([1, 0x90, 60, 100]).buffer);
+    s.send(JSON.stringify({ devices: [pad] }));
+  }
+  const alone = { pads: true, keys: false }, both = { pads: true, keys: true };
+  assert.deepEqual(told, [alone, both, alone, both, alone]);
+  assert.deepEqual(events.map((e) => e.kind === "key" && [e.note, e.on]), [[60, true], [60, false], [60, true], [60, false]], "pulled out with a key down, it lets go");
+  conn.stop();
+});
+
 test("nothing connects until it is started, and nothing after it is stopped", () => {
   const { c, conn } = setup();
   assert.equal(FakeSocket.all.length, 0);

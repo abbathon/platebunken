@@ -37,6 +37,20 @@ test("a device that says USB is taken before one that does not", () => {
   assert.equal(pickMic([DEFAULT, other, usb], "")?.deviceId, usb.deviceId);
 });
 
+test("the synth is a sound card, never the microphone: the pick is the same with it and without it", () => {
+  // It calls itself one of the two, and the second has "USB" in it, which is what is looked for first.
+  const synth = [input("USB Composite Device Analog Stereo"), input("FM-1 Analog Stereo"), input("FM1")];
+  assert.equal(pickMic([DEFAULT, INTERNAL, ...synth], ""), null);
+  for (const mic of [USB, input("streamplify MIC VOX Analog Stereo"), input("USB Audio Device Mono"), input("Scarlett 2i2 USB Analog Stereo"), input("USB PnP Sound Device Mono")]) {
+    const alone = pickMic([DEFAULT, INTERNAL, mic], "");
+    assert.equal(alone?.deviceId, mic.deviceId);
+    assert.equal(pickMic([DEFAULT, INTERNAL, ...synth, mic], "")?.deviceId, mic.deviceId);
+    assert.equal(pickMic([mic, ...synth, INTERNAL], "")?.deviceId, mic.deviceId);
+  }
+  // A parent who names it in /admin still gets it.
+  assert.equal(pickMic([DEFAULT, INTERNAL, ...synth], "composite")?.deviceId, synth[0].deviceId);
+});
+
 test("a device with no label cannot be told apart, so it is not taken", () => {
   // Labels are empty until the page may use the microphone (the kiosk's policy allows it).
   assert.equal(pickMic([input("", "abc")], ""), null);

@@ -143,6 +143,55 @@ The parser, the cables and the send queue are tested against the template itself
 python3 -I -m unittest discover -s ansible/roles/kiosk/tests -v
 ```
 
+## The synth (M-VAVE FM-1)
+
+To the kiosk the synth is a keyboard, and to any computer it is a sound card as well: a speaker and a
+microphone in one (`docs/research/26-fm1-synth.md` §4). As a sound card it could take the record away from
+the real speaker, past the hearing limit. So under `audio_stack: pipewire` the audio role always writes
+`/etc/wireplumber/wireplumber.conf.d/51-platebunken-synth.conf`, on every kiosk, studio or not. It matches the
+synth's USB number (`4c4a:c755`) and nothing else, and restarts WirePlumber once, when the file is new.
+
+**Before the synth is plugged in anywhere:**
+
+1. *On the kiosk where the pads are:* nothing to set. `--tags audio` writes the rule, and `--tags kiosk` the MIDI
+   helper that also says each device's USB number.
+2. *On the wall's kiosk ("Synthen"):* `kiosk_studio: true` in its `host_vars`. That is the MIDI helper, its address in
+   Chromium's allowlist, and WirePlumber's hands off the MIDI devices. It puts no studio on her wall.
+3. Read what it would do, then do it, for one kiosk at a time and while nobody is listening (the sound drops out for
+   a moment):
+
+   ```
+   ansible-playbook site.yml --tags audio,kiosk --limit <host> --check --diff
+   ansible-playbook site.yml --tags audio,kiosk --limit <host>
+   ```
+
+4. **Listen to a record.** WirePlumber has been restarted, and a laptop that does not notice the plug in its headphone
+   socket may have gone back to its own speakers: set the mixer again as you did the last time.
+5. Restart Chromium on the wall's kiosk, so that it reads the new policy.
+
+The run ends by checking that PipeWire has every sound card it had before, and not the synth, and says what it found. The same check on the kiosk, as the kiosk's user:
+
+```
+platebunken-synth-check
+```
+
+It only reads. With the synth unplugged it says that nothing is proved yet; **run it again with the synth plugged
+in**. "The guard works" means that PipeWire does not have the synth; the lines under it say which sound cards it has. If
+it says NOT kept out, pull the synth out and run `systemctl --user restart wireplumber`, then look once more.
+
+**With the synth:** a USB cable that carries data, and a short 3.5 mm *stereo* plug left in its headphone socket: the
+plug silences the synth's own speaker and leaves no place for headphones. Then switch "Synthen" on in /admin, on her
+profile. The ten things to look at the first day are in `docs/research/26-fm1-synth.md` §8.
+
+Nothing here can send to the synth: the helper opens every device for reading only. Its firmware updates come in as
+SysEx over the same MIDI port, so nothing that writes to it may be added without the rules in §7.4 there.
+
+The rule and the check are tested without a kiosk:
+
+```
+python3 -I -m unittest discover -s ansible/roles/audio/tests -v
+```
+
 ## What this deliberately does not do
 
 - **No static IP on the host.** See above.
