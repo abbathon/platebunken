@@ -1,6 +1,7 @@
 /**
  * What the studio keeps on the server between visits (store/studio.ts, schema v13): his songs
- * with their audio (Syng med 'syng', Bandet's voice takes 'voice') and small named state (his
+ * with their audio (Syng med 'syng', Bandet's voice takes 'voice', his own sounds on the pads 'pad',
+ * one for each pad: `meta.slot`) and small named state (his
  * band 'band', the kit on each bank 'kits').
  *
  * Fail-soft, like every studio call: nothing here throws, and nothing he does waits on it. A save
@@ -41,7 +42,7 @@ export const toS16 = (x: Float32Array): Uint8Array<ArrayBuffer> => {
 };
 export const fromS16 = (b: ArrayBuffer): Float32Array<ArrayBuffer> => Float32Array.from(new Int16Array(b), (v) => v / 32768);
 
-export type SongKind = "syng" | "voice";
+export type SongKind = "syng" | "voice" | "pad";
 /** One of his songs as the server lists it (store/studio.ts SongMeta). */
 export interface SongMeta { id: string; kind: SongKind; madeAt: string; rate: number; meta: Record<string, unknown> }
 

@@ -11,6 +11,7 @@ import {
   CHOPS_KEPT, CLIPS_KEPT, clipAudio, clips, saveClip, TRACKS_KEPT, chopAudio, chopById, clearStudio, currentChop, deleteTrack, saveChop, saveTrack, studioCounts, track, tracks,
   validEvents, validSlices,
   LETTER_MAX_BYTES, STUDIO_LETTERS, deleteLetter, letterAudio, letterSounds, lettersOfName, nameLetters, saveLetter, setNameLetters,
+  PAD_SLOTS, deletePad, padAudio, padSounds, savePad,
   SONGS_KEPT, saveSong, songs, songAudio, setStudioState, studioState, validSongMeta, validState, STATE_MAX_BYTES,
 } from "./studio.ts";
 import { LETTER_NAMES } from "../ui/src/studio/games/learn/words.ts";
@@ -92,14 +93,17 @@ test("the parent clears everything for one child", () => {
   saveClip(db, HIM, { rate: 44100, bpm: null, albumUri: null }, pcm());
   saveSong(db, HIM, { kind: "syng", rate: 24000, meta: {} }, pcm());
   saveSong(db, HIM, { kind: "voice", rate: 24000, meta: { bpm: 100 } }, pcm());
+  savePad(db, HIM, 4, 24000, new Uint8Array(24000));
+  saveLetter(db, HIM, "S", "audio/webm", new Uint8Array(9));
   setStudioState(db, HIM, "band", { style: "pop" });
   setStudioState(db, HIM, "kits", { banks: ["drums", null, null] });
   // Not his work and not the studio page's: a key another part keeps for the parent stays.
   db.prepare("INSERT INTO studio_state (profile_id, key, value, updated_at) VALUES (?, 'name-letters', '[]', '')").run(HIM);
-  assert.deepEqual(studioCounts(db, HIM), { chop: true, tracks: 1, clips: 1, songs: 1, voices: 1, band: true });
-  assert.deepEqual(clearStudio(db, HIM), { chops: 1, tracks: 1, clips: 1, songs: 1, voices: 1, state: 2 });
-  assert.deepEqual(studioCounts(db, HIM), { chop: false, tracks: 0, clips: 0, songs: 0, voices: 0, band: false });
+  assert.deepEqual(studioCounts(db, HIM), { chop: true, tracks: 1, clips: 1, songs: 1, voices: 1, band: true, pads: 1 });
+  assert.deepEqual(clearStudio(db, HIM), { chops: 1, tracks: 1, clips: 1, songs: 1, voices: 1, pads: 1, state: 2 });
+  assert.deepEqual(studioCounts(db, HIM), { chop: false, tracks: 0, clips: 0, songs: 0, voices: 0, band: false, pads: 0 });
   assert.equal(studioState(db, HIM, "kits"), null);
+  assert.deepEqual(letterSounds(db, HIM).map((l) => l.letter), ["S"], "the parent's letters stay");
   assert.ok(db.prepare("SELECT 1 FROM studio_state WHERE profile_id = ? AND key = 'name-letters'").get(HIM));
   assert.ok(currentChop(db, OTHER));
 });
@@ -230,4 +234,49 @@ test("studio state is one JSON object per key and child, replaced on each save",
   assert.equal(validState("null"), null);
   assert.equal(validState("[]"), null);
   assert.equal(validState(JSON.stringify({ x: "y".repeat(STATE_MAX_BYTES) })), null, "too big");
+});
+
+test("his own sounds: one for each pad, replaced by pad and never pruned, and only his", async () => {
+  const db = store();
+  const pcm = (n: number) => new Uint8Array(24000).fill(n);   // half a second at 24 kHz
+  for (let i = 0; i < PAD_SLOTS; i++) savePad(db, HIM, i, 24000, pcm(i));
+  assert.deepEqual(padSounds(db, HIM).map((p) => p.slot), Array.from({ length: PAD_SLOTS }, (_, i) => i), "all sixteen, none pushed out by another");
+  const old = padAudio(db, HIM, 11)!;
+  assert.equal(old.pcm[0], 11);
+  assert.equal(old.rate, 24000);
+  assert.equal(old.seconds, 0.5);
+  await later();
+  const again = savePad(db, HIM, 11, 22050, new Uint8Array(44100).fill(99));
+  assert.equal(padSounds(db, HIM).length, PAD_SLOTS, "still sixteen");
+  assert.notEqual(again.id, old.id, "another recording, another id");
+  assert.deepEqual([padAudio(db, HIM, 11)!.pcm[0], padAudio(db, HIM, 11)!.seconds, padAudio(db, HIM, 10)!.pcm[0]], [99, 1, 10]);
+  assert.deepEqual(padSounds(db, OTHER), []);
+  assert.equal(padAudio(db, OTHER, 11), null);
+  assert.ok(deletePad(db, HIM, 11));
+  assert.equal(deletePad(db, HIM, 11), false);
+  assert.equal(padAudio(db, HIM, 11), null);
+  assert.equal(padSounds(db, HIM).length, PAD_SLOTS - 1);
+});
+
+test("a pad's sound is a pad, whole samples, and at most three seconds", () => {
+  const db = store(), s = (secs: number, rate = 24000) => new Uint8Array(secs * rate * 2);
+  assert.throws(() => savePad(db, HIM, 16, 24000, s(1)));
+  assert.throws(() => savePad(db, HIM, -1, 24000, s(1)));
+  assert.throws(() => savePad(db, HIM, 1.5, 24000, s(1)));
+  assert.throws(() => savePad(db, HIM, 1, 24000, new Uint8Array(24001)));
+  assert.throws(() => savePad(db, HIM, 1, 24000, new Uint8Array(10)));
+  assert.throws(() => savePad(db, HIM, 1, 24000, new Uint8Array(3 * 48000 + 2)));
+  assert.throws(() => savePad(db, HIM, 1, 96000, s(1, 96000)));
+  assert.ok(savePad(db, HIM, 15, 24000, s(3)));
+  assert.deepEqual(padSounds(db, HIM).map((p) => p.slot), [15]);
+});
+
+test("his sounds and the parent's letters lie side by side and never meet", () => {
+  const db = store();
+  saveLetter(db, HIM, "A", "audio/webm", new Uint8Array(3));
+  savePad(db, HIM, 10, 24000, new Uint8Array(24000));   // key "a"
+  assert.deepEqual(letterSounds(db, HIM).map((l) => l.letter), ["A"]);
+  assert.deepEqual(padSounds(db, HIM).map((p) => p.slot), [10]);
+  assert.ok(deletePad(db, HIM, 10));
+  assert.deepEqual(letterSounds(db, HIM).map((l) => l.letter), ["A"]);
 });

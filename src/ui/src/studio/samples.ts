@@ -175,12 +175,13 @@ function pianoKeys(p: Pitched): KeyInstrument {
  * The kits on each bank, in the order › steps through them. Slot 0 is the one a bank starts with.
  * The recorded kits come first; after them the packs made in the browser (packs.ts), each on the
  * bank whose job it shares: drum machines with the drums, effects and voices with the fun
- * sounds, anything with notes on bank 3, where its notes are bank 3's. The three newest banks are
- * recordings too, but stand last on bank 2, so no kit he knows has moved.
+ * sounds, anything with notes on bank 3, where its notes are bank 3's. After them on bank 2, "mine":
+ * the sounds he makes himself (mineKit.ts), which nothing here loads. The three newest sets are
+ * recordings too, but stand last, so no kit he knows moves when the parent switches one on.
  */
 export const KITS = [
   ["drums", "elektro", "tabla", "808", "lofi", "perc"],
-  ["fun", "robots", "fx", "voices", "orchestra", "vehicles", "house", "forest"],
+  ["fun", "robots", "fx", "voices", "orchestra", "mine", "vehicles", "house", "forest"],
   ["marimba", "kalimba", "glockenspiel", "piano", "bass", "stabs"],
 ] as const;
 
@@ -221,7 +222,7 @@ export function loadSamples(ctx: BaseAudioContext, ready: (s: LoadedSounds) => v
     pads(0, 1, ELEKTRO_FILES), pads(0, 2, TABLA_FILES), pads(1, 1, ROBOT_FILES),
     notes(1, "kalimba", KALIMBA_ROOTS), notes(2, "glockenspiel", GLOCK_ROOTS, 12),
   ])).then(() => Promise.all([
-    pads(1, 5, VEHICLE_FILES), pads(1, 6, HOUSE_FILES), pads(1, 7, FOREST_FILES),
+    pads(1, 6, VEHICLE_FILES), pads(1, 7, HOUSE_FILES), pads(1, 8, FOREST_FILES),
   ])).then(() => renderPacks(ctx, kit));
 }
 

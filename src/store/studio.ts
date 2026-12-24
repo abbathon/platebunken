@@ -15,7 +15,8 @@
  *
  * A **song** is what he made in a game, with its audio: a Syng med song or a voice take in
  * Bandet. His newest few of each are kept. His **band** and the **kit on each bank** are kept as
- * small JSON state.
+ * small JSON state. His **own sounds** are what he recorded onto the pads of the kit "Mine", one
+ * for each pad.
  *
  * The parent can clear all of it (`clearStudio`, from /admin).
  */
@@ -173,6 +174,7 @@ export function deleteTrack(db: DatabaseSync, profileId: string, id: string): bo
  * so the parent records the sounds in /admin, one per letter. What the parent's browser recorded
  * is kept as it came (webm/opus, ogg or mp4), with its content type. The parent manages them in
  * their own section of /admin, one delete per letter; `clearStudio` (his own things) leaves them.
+ * (The same table holds his own sounds for the pads, under keys that are no letters: below.)
  *
  * Next to them, the letters of his name ('name-letters' in studio_state), which jump the
  * game's queue. Only the distinct letters are kept, never the name.
@@ -253,6 +255,74 @@ export function setNameLetters(db: DatabaseSync, profileId: string, name: string
     ON CONFLICT (profile_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
   `).run(profileId, NAME_KEY, JSON.stringify(letters), now());
   return letters;
+}
+
+/*
+ * His own sounds: the kit "Mine" (studio/mine.ts). He holds a pad, makes a noise and lets go, and
+ * that pad keeps it. One sound for each of the sixteen pads: a new one replaces the pad's old one,
+ * and none ever goes by age, so nothing he made is gone because he made something else.
+ *
+ * They lie in studio_letter, which already is what this needs: one sound for one key and child,
+ * replaced by its key, with its type beside it. A letter's key is one of the 29 capitals; a pad's
+ * is its number as one hexadecimal digit, 0-9 and a-f. The two never meet: every letter route takes
+ * the capitals only, and these functions the digits only.
+ *
+ * It is his voice. It is served to his own kiosk and to the parent, and to nobody else.
+ */
+export const PAD_SLOTS = 16;
+/** The page stops a recording at three seconds; anything longer is refused. */
+export const PAD_MAX_S = 3;
+export const PAD_MIN_S = 0.05;
+export const PAD_RATE_MAX = 48_000;
+/** Three seconds of mono s16 at the highest rate; the page sends about 24 kHz, 144 KB at most. */
+export const PAD_MAX_BYTES = PAD_MAX_S * PAD_RATE_MAX * 2;
+
+export interface PadSound { id: string; slot: number; madeAt: string; rate: number; seconds: number }
+
+export const isPadSlot = (x: unknown): x is number => Number.isInteger(x) && (x as number) >= 0 && (x as number) < PAD_SLOTS;
+const padKey = (slot: number): string => slot.toString(16);
+const padType = (rate: number): string => `audio/L16;rate=${rate};channels=1`;
+/** Which recording it is, not only which pad: a page that asks for a replaced one gets nothing. */
+const padId = (slot: number, madeAt: string): string => `pad-${slot}-${Date.parse(madeAt).toString(36)}`;
+
+type PadRow = { letter: string; type: string; made_at: string; bytes: number };
+const padSound = (r: PadRow): PadSound => {
+  const slot = parseInt(r.letter, 16), rate = Number(/rate=(\d+)/.exec(r.type)?.[1] ?? 0);
+  return { id: padId(slot, r.made_at), slot, madeAt: r.made_at, rate, seconds: rate ? r.bytes / 2 / rate : 0 };
+};
+
+/** Keep (or replace) a pad's sound: mono s16 at `rate`. Throws on what is not one. */
+export function savePad(db: DatabaseSync, profileId: string, slot: number, rate: number, pcm: Uint8Array): PadSound {
+  if (!isPadSlot(slot)) throw new Error("not a pad");
+  if (!validPadAudio(rate, pcm.length)) throw new Error("audio");
+  const row: PadRow = { letter: padKey(slot), type: padType(rate), made_at: now(), bytes: pcm.length };
+  db.prepare(`
+    INSERT INTO studio_letter (profile_id, letter, type, audio, made_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (profile_id, letter) DO UPDATE SET type = excluded.type, audio = excluded.audio, made_at = excluded.made_at
+  `).run(profileId, row.letter, row.type, pcm, row.made_at);
+  return padSound(row);
+}
+
+/** Whole samples at a rate the pads take, between a click and three seconds. */
+export const validPadAudio = (rate: number, bytes: number): boolean =>
+  Number.isInteger(rate) && rate >= 8000 && rate <= PAD_RATE_MAX && bytes % 2 === 0
+  && bytes >= PAD_MIN_S * rate * 2 && bytes <= PAD_MAX_S * rate * 2;
+
+/** The pads that have a sound of his, in pad order. */
+export function padSounds(db: DatabaseSync, profileId: string): PadSound[] {
+  return (db.prepare("SELECT letter, type, made_at, length(audio) AS bytes FROM studio_letter WHERE profile_id = ? AND letter GLOB '[0-9a-f]' ORDER BY letter")
+    .all(profileId) as PadRow[]).map(padSound);
+}
+
+export function padAudio(db: DatabaseSync, profileId: string, slot: number): (PadSound & { pcm: Uint8Array }) | null {
+  if (!isPadSlot(slot)) return null;
+  const r = db.prepare("SELECT letter, type, made_at, length(audio) AS bytes, audio FROM studio_letter WHERE profile_id = ? AND letter = ?")
+    .get(profileId, padKey(slot)) as (PadRow & { audio: Uint8Array }) | undefined;
+  return r ? { ...padSound(r), pcm: r.audio } : null;
+}
+
+export function deletePad(db: DatabaseSync, profileId: string, slot: number): boolean {
+  return isPadSlot(slot) && Number(db.prepare("DELETE FROM studio_letter WHERE profile_id = ? AND letter = ?").run(profileId, padKey(slot)).changes) > 0;
 }
 
 /** A clip is at most ~12 s of mono s16 at 48 kHz; the page sends two bars, ≤ 10 s. */
@@ -401,7 +471,7 @@ export function setStudioState(db: DatabaseSync, profileId: string, key: StateKe
   `).run(profileId, key, JSON.stringify(value), now());
 }
 
-export interface Cleared { chops: number; tracks: number; clips: number; songs: number; voices: number; state: number }
+export interface Cleared { chops: number; tracks: number; clips: number; songs: number; voices: number; pads: number; state: number }
 
 /**
  * Everything the studio keeps for this child. For /admin. The studio's own state goes too (his
@@ -416,17 +486,18 @@ export function clearStudio(db: DatabaseSync, profileId: string): Cleared {
     const clipsGone = Number(db.prepare("DELETE FROM studio_clip WHERE profile_id = ?").run(profileId).changes);
     const songsGone = Number(db.prepare("DELETE FROM studio_song WHERE profile_id = ? AND kind = 'syng'").run(profileId).changes);
     const voicesGone = Number(db.prepare("DELETE FROM studio_song WHERE profile_id = ? AND kind = 'voice'").run(profileId).changes);
+    const padsGone = Number(db.prepare("DELETE FROM studio_letter WHERE profile_id = ? AND letter GLOB '[0-9a-f]'").run(profileId).changes);
     const stateGone = Number(db.prepare(`DELETE FROM studio_state WHERE profile_id = ? AND key IN (${STATE_KEYS.map(() => "?").join(", ")})`)
       .run(profileId, ...STATE_KEYS).changes);
     db.exec("COMMIT");
-    return { chops: chopsGone, tracks: tracksGone, clips: clipsGone, songs: songsGone, voices: voicesGone, state: stateGone };
+    return { chops: chopsGone, tracks: tracksGone, clips: clipsGone, songs: songsGone, voices: voicesGone, pads: padsGone, state: stateGone };
   } catch (e) {
     db.exec("ROLLBACK");
     throw e;
   }
 }
 
-export interface StudioCounts { chop: boolean; tracks: number; clips: number; songs: number; voices: number; band: boolean }
+export interface StudioCounts { chop: boolean; tracks: number; clips: number; songs: number; voices: number; band: boolean; pads: number }
 
 /** Counts, for /admin. */
 export function studioCounts(db: DatabaseSync, profileId: string): StudioCounts {
@@ -438,5 +509,6 @@ export function studioCounts(db: DatabaseSync, profileId: string): StudioCounts 
     songs: n("SELECT COUNT(*) AS n FROM studio_song WHERE profile_id = ? AND kind = ?", "syng"),
     voices: n("SELECT COUNT(*) AS n FROM studio_song WHERE profile_id = ? AND kind = ?", "voice"),
     band: n("SELECT COUNT(*) AS n FROM studio_state WHERE profile_id = ? AND key = ?", "band") > 0,
+    pads: padSounds(db, profileId).length,
   };
 }

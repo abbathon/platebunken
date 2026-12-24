@@ -473,6 +473,10 @@ const ADMIN_HTML = `<!doctype html>
   .letter-keys button.has { border-color: #5f9a58; }
   .letter-keys button.has::after { content: ""; position: absolute; top: 5px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--yes); }
   .letter-keys button[aria-pressed=true] { background: #3a3128; border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); }
+  .own-list { list-style: none; margin: 0 0 12px; padding: 0; }
+  .own-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .own-list li > span { flex: 1 1 150px; min-width: 0; font-variant-numeric: tabular-nums; }
+  .own-list li > span small { color: var(--dim); }
   .letter-rec { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .letter-rec .btn.rec { border-color: var(--hot); }
   .letter-rec .btn.recording { background: #4a2420; border-color: var(--hot); color: #f6d5cf; }
@@ -968,6 +972,11 @@ const ADMIN_HTML = `<!doctype html>
         </div>
         <div id="kset-made" hidden>
           <p class="kset-fact" id="kset-made-fact"></p>
+          <div id="kset-own" hidden>
+            <div class="field-label" style="margin-top: 12px">Lydene hans på padene</div>
+            <p class="hint">Stemmen hans: korte lyder han har laget selv ved å holde en pad med mikrofonen på, høyst tre sekunder hver. Pad 1 er nederst til venstre, fire i hver rad. De ligger bare på denne serveren og blir med i sikkerhetskopien; en slettet lyd er borte derfra når de siste kopiene er byttet ut (én om dagen, vanligvis sju).</p>
+            <ul class="own-list" id="kset-own-list"></ul>
+          </div>
           <button class="btn" type="button" id="kset-made-clear">Slett alt han har laget i studioet</button>
         </div>
       </div>
@@ -3227,9 +3236,51 @@ const ADMIN_HTML = `<!doctype html>
         " (platens egen lyd, noen sekunder hver, høyst 12). " +
         "Stemmer: " + (c.songs === 1 ? "én sang" : (c.songs || 0) + " sanger") + " (høyst 6, inntil 30 sekunder hver). " +
         "Bandet: " + (c.band ? "bandet hans er lagret" : "ikke noe band lagret") + ", " +
-        (c.voices === 1 ? "ett stemmeopptak" : (c.voices || 0) + " stemmeopptak") + ". Lagret på serveren, aldri delt.";
-      $("kset-made-clear").hidden = !c.chop && !c.tracks && !clips && !c.songs && !c.voices && !c.band;
+        (c.voices === 1 ? "ett stemmeopptak" : (c.voices || 0) + " stemmeopptak") + ". " +
+        "Egne lyder: " + (c.pads || 0) + " av 16 pader. Lagret på serveren, aldri delt.";
+      $("kset-made-clear").hidden = !c.chop && !c.tracks && !clips && !c.songs && !c.voices && !c.band && !c.pads;
+      paintOwn(c.pads || 0);
     }, function () { box.hidden = true; });
+  }
+  // His own sounds on the pads (studioPads.ts): heard and deleted one by one. The delete asks for a
+  // second tap, like the one for all of it.
+  var ownPlay = null;
+  function hushOwn() { if (ownPlay) { ownPlay.a.pause(); ownPlay.b.textContent = "Spill av"; ownPlay = null; } }
+  function paintOwn(n) {
+    hushOwn();
+    $("kset-own").hidden = !n;
+    if (!n) { $("kset-own-list").textContent = ""; return; }
+    getJSON(ksetPath("/api/studio/admin/pads")).then(function (out) {
+      var list = $("kset-own-list");
+      list.textContent = "";
+      (out.pads || []).forEach(function (p) {
+        var li = el("li"), what = el("span", null, "Pad " + (p.slot + 1) + " "), d = new Date(p.madeAt);
+        what.appendChild(el("small", null, p.seconds.toFixed(1).replace(".", ",") + " s, " + d.toLocaleDateString("nb-NO", { day: "numeric", month: "short" }) +
+          " kl. " + d.toLocaleTimeString("nb-NO", { hour: "2-digit", minute: "2-digit" })));
+        var path = "/api/studio/admin/pads/" + p.slot, play = el("button", "btn", "Spill av"), del = el("button", "btn", "Slett"), armed = null;
+        play.type = del.type = "button";
+        play.setAttribute("aria-label", "Spill av pad " + (p.slot + 1)); del.setAttribute("aria-label", "Slett pad " + (p.slot + 1));
+        play.addEventListener("click", function () {
+          var mine = ownPlay && ownPlay.b === play;
+          hushOwn();
+          if (mine) return;
+          var a = new Audio(ksetPath(path));
+          ownPlay = { a: a, b: play }; play.textContent = "Stopp";
+          a.onended = function () { if (ownPlay && ownPlay.a === a) hushOwn(); };
+          a.play().catch(function (e) { if (ownPlay && ownPlay.a === a) { hushOwn(); kset.status.textContent = sayError("Får ikke spilt av. ", e.message); } });
+        });
+        del.addEventListener("click", function () {
+          if (!armed) { del.textContent = "Trykk igjen"; armed = setTimeout(function () { armed = null; del.textContent = "Slett"; }, 4000); return; }
+          clearTimeout(armed); armed = null; hushOwn();
+          fetch(ksetPath(path), { method: "DELETE" }).then(function (r) {
+            kset.status.textContent = r.ok ? "Slettet. Paden sovner igjen neste gang han spiller på lydene sine." : sayError("Ikke slettet. ", "HTTP " + r.status);
+            paintMade(true);
+          }, function (e) { kset.status.textContent = sayError("Ikke slettet. ", e.message); });
+        });
+        li.appendChild(what); li.appendChild(play); li.appendChild(del);
+        list.appendChild(li);
+      });
+    }, function () { $("kset-own").hidden = true; });
   }
   $("kset-made-clear").addEventListener("click", function () {
     var b = $("kset-made-clear");

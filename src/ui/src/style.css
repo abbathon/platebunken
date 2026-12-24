@@ -453,8 +453,12 @@ html[data-keylight] .track[data-focus="1"]:not([aria-current="true"]) { backgrou
 .micmark[data-held] { scale: 0.8; opacity: 0.6; }
 .micmark[data-sleepy] .mm-face { opacity: 0.35; }
 .micmark:active { scale: 0.94; }
+/* He held a pad that could have kept what he said, and it is off (studio/mine.ts): one swell, "me". */
+.micmark[data-ask]:not([data-on]) { animation: mic-ask 1s var(--ease, cubic-bezier(0.16, 1, 0.3, 1)); }
+@keyframes mic-ask-still { 10%, 80% { color: var(--ink); box-shadow: 0 0 0 7px var(--glow); } }
+@keyframes mic-ask { 30%, 55% { scale: 1.45; color: var(--ink); box-shadow: 0 0 0 7px var(--glow), 0 10px 24px -8px rgb(0 0 0 / 0.8); } }
 .micmark .keycap { left: -6px; bottom: -4px; }
-@media (prefers-reduced-motion: reduce) { .micmark, .micmark .mm-ring { transition: none; } .micmark .mm-ring { scale: 1.1; } }
+@media (prefers-reduced-motion: reduce) { .micmark, .micmark .mm-ring { transition: none; } .micmark[data-ask]:not([data-on]) { animation-name: mic-ask-still; } .micmark .mm-ring { scale: 1.1; } }
 
 /* ── the theme picker ─────────────────────────────────────────────
    Three discs, top-left, in every crate variant, forever. No panel, no open state, nothing
@@ -1453,12 +1457,13 @@ body[data-vis] .np__art .cover {
   position: absolute; left: calc(-1 * var(--box-over)); right: calc(-1 * var(--box-over)); top: 0; bottom: 0;
   display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--pg);
 }
-/* Bank 2 has more than six (with his chop, nine): its sleeves go on under its own first ones, closer
-   to them than the next bank's are. Four lines of sleeves still fit in the well. */
-.studio .box__row {
-  display: flex; flex-wrap: wrap; justify-content: center; gap: var(--box-gap); min-height: var(--ks);
-  max-width: calc(6 * var(--ks) + 5 * var(--box-gap) + 1px);
-}
+/* Six sleeves set the size. Seven (his chop first, his own sounds last) are as wide together, and a
+   little smaller. More than that, with the newest sets on (data-many), go on under the bank's own
+   first ones, closer to them than the next bank's are; four lines of sleeves still fit in the well. */
+.studio .box__row { display: flex; align-items: center; gap: var(--box-gap); min-height: var(--ks); }
+.studio .box__row > .kit { width: max(var(--target), calc((6 * var(--ks) + 5 * var(--box-gap) - (max(6, var(--n, 6)) - 1) * var(--box-gap)) / max(6, var(--n, 6)))); }
+.studio .box__row[data-many] { flex-wrap: wrap; justify-content: center; max-width: calc(6 * var(--ks) + 5 * var(--box-gap) + 1px); }
+.studio .box__row[data-many] > .kit { width: var(--ks); }
 .studio .kit {
   position: relative; flex: none; width: var(--ks); aspect-ratio: 1; border: 0; padding: 0;
   border-radius: 10px; overflow: hidden; background: var(--well);
@@ -1495,6 +1500,83 @@ body[data-vis] .np__art .cover {
 .studio .pad__glyph {
   display: block; width: 32%; aspect-ratio: 1;
   background: color-mix(in oklab, var(--on-k) calc(min(1, var(--l) * 1.6) * 100%), var(--bk));
+}
+
+/* ── his own sounds: a creature on each pad (studio/mineFaces.ts) ── */
+.studio[data-mine]:not([data-grid]) .pad__glyph { display: none; }
+.studio:not([data-mine]) .mc, .studio[data-grid] .mc { display: none; }
+.studio[data-mine]:not([data-grid]) .pad { background: color-mix(in oklab, var(--bk) calc(min(1, var(--l) * 1.6) * 34%), var(--plate-c, var(--well))); }
+.studio .mc {
+  --lv: 0; --open: 0; --ex: 0px; --ey: 0px; --cc: var(--k1);
+  --fur: color-mix(in oklab, var(--cc) 46%, var(--well));
+  position: absolute; inset: 0; pointer-events: none; transition: opacity 260ms;
+}
+.studio .mc[data-c="2"] { --cc: var(--k2); } .studio .mc[data-c="3"] { --cc: var(--k3); }
+.studio .mc[data-awake], .studio .mc[data-ear] { --fur: var(--cc); }
+.studio .pad:has(> .mc[data-awake]) { --plate-c: color-mix(in oklab, var(--k2) 13%, var(--well)); }
+.studio .pad:has(> .mc[data-c="1"][data-awake]) { --plate-c: color-mix(in oklab, var(--k1) 24%, var(--well)); }
+.studio .pad:has(> .mc[data-c="2"][data-awake]) { --plate-c: color-mix(in oklab, var(--k2) 26%, var(--well)); }
+.studio .pad:has(> .mc[data-c="3"][data-awake]) { --plate-c: color-mix(in oklab, var(--k3) 24%, var(--well)); }
+/* It lives in the pad: its feet and its blanket end at the pad's edge, its ears may come over the top. */
+.studio .mc-hole { position: absolute; inset: -50% 0 0; overflow: hidden; border-radius: 0 0 calc(var(--ps) * 0.18) calc(var(--ps) * 0.18); }
+.studio .mc-who {
+  position: absolute; left: 14%; width: 72%; bottom: -3%; transform-origin: 50% 100%;
+  transition: transform 420ms var(--ease);
+}
+/* In bed: down until its shut eyes lie just over the blanket, a little to one side. */
+.studio .mc-bunk { position: absolute; left: 0; bottom: 0; width: var(--ps); height: var(--ps); transform-origin: 50% 100%; transform: translateY(var(--sink)) rotate(var(--lean)); transition: transform 420ms var(--ease); }
+.studio .mc[data-awake] .mc-bunk, .studio .mc[data-ear] .mc-bunk { transform: none; }
+.studio .mc-who svg { width: 100%; height: auto; overflow: visible; }
+.studio .mc .bd, .studio .mc-fur { fill: var(--fur); transition: fill 300ms; }
+.studio .mc-in { fill: color-mix(in oklab, var(--fur) 52%, var(--well)); transition: fill 300ms; }
+.studio .mc-hair { fill: color-mix(in oklab, var(--fur) 60%, var(--key-w)); }
+.studio .mc-mark { fill: color-mix(in oklab, var(--fur) 55%, var(--well)); }
+.studio .mc-stripes { fill: none; stroke: color-mix(in oklab, var(--fur) 62%, var(--well)); stroke-width: 5; stroke-linecap: round; }
+.studio .mc .ey { fill: var(--key-w); } .studio .mc .pu { fill: var(--well); translate: var(--ex) var(--ey); transition: translate 260ms var(--ease); }
+.studio .mc-shut, .studio .mc-smile { fill: none; stroke: var(--well); stroke-width: 4.5; stroke-linecap: round; }
+.studio .mc-ear { transform: rotate(-34deg) scale(0.86, 0.7); transition: transform 420ms var(--ease); }
+.studio .mc[data-awake] .mc-ear { transform: none; }
+.studio .mc-lips, .studio .mc-oh { fill: var(--well); } .studio .mc-tongue { fill: var(--rec); }
+/* Which eyes and which mouth. */
+.studio .mc .ey, .studio .mc .pu, .studio .mc-smile, .studio .mc-mouth, .studio .mc-oh { opacity: 0; }
+.studio .mc[data-awake] .ey, .studio .mc[data-awake] .pu, .studio .mc[data-awake] .mc-smile { opacity: 1; }
+.studio .mc[data-awake] .mc-shut { opacity: 0; }
+/* The blanket: up to its chin while it sleeps, gone when it is up. */
+.studio .mc-bed { position: absolute; left: 0; bottom: 0; width: 100%; height: calc(var(--ps) * 0.31); transition: transform 420ms var(--ease); }
+.studio .mc-quilt { fill: color-mix(in oklab, var(--cc) 20%, var(--well)); } .studio .mc-hem { fill: color-mix(in oklab, var(--cc) 40%, var(--well)); }
+.studio .mc[data-awake] .mc-bed, .studio .mc[data-ear] .mc-bed { transform: translateY(104%); }
+.studio .mc:not([data-awake], [data-ear], [data-sings]) .mc-who { animation: mc-nap 4.6s ease-in-out var(--nap) infinite; }
+@keyframes mc-nap { 0%, 100% { transform: scaleY(0.965); } 45% { transform: scale(1.012, 1.01); } }
+/* A tap on an empty pad: one eye, and it sleeps on. */
+.studio .mc[data-sings]:not([data-awake], [data-ear]) .mc-bunk { transform: translateY(calc(var(--sink) - 7%)); transition-duration: 120ms; }
+.studio .mc[data-sings]:not([data-awake], [data-ear]) :is(.mc-r, .mc-oh) { opacity: 1; }
+.studio .mc[data-sings]:not([data-awake], [data-ear]) .mc-shut path:nth-child(2) { opacity: 0; }
+/* It listens: ears up and growing with his voice, eyes wide, and the red line of the three seconds. */
+.studio .mc[data-ear] :is(.ey, .pu, .mc-oh) { opacity: 1; }
+.studio .mc[data-ear] :is(.mc-shut, .mc-smile) { opacity: 0; }
+.studio .mc[data-ear] .mc-who { transform: scale(1.04, 1.07); transition-duration: 160ms; }
+.studio .mc[data-ear] .mc-ear { transform: rotate(8deg) scale(calc(1.18 + var(--lv) * 0.42)); transition-duration: 70ms; }
+.studio .mc[data-ear] :is(.ey, .pu) { transform-box: fill-box; transform-origin: center; scale: 1.18; }
+.studio .mc-line { position: absolute; inset: -5px; width: calc(100% + 10px); height: calc(100% + 10px); overflow: visible; opacity: 0; }
+.studio .mc-line path { fill: none; stroke: var(--rec); stroke-width: 5.5; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; }
+.studio .mc[data-ear] .mc-line { opacity: 1; }
+.studio .mc[data-ear] .mc-line path { animation: mc-line 3s linear forwards; }
+@keyframes mc-line { to { stroke-dashoffset: 0; } }
+.studio .pad:has(> .mc[data-ear]) { --plate-c: color-mix(in oklab, var(--rec) 26%, var(--well)); z-index: 2; }
+/* The others are quiet and look at it. */
+.studio[data-hush] .mc:not([data-ear], [data-sings]) { opacity: 0.45; }
+/* Its three seconds are in: full to the brim until he lets go. */
+.studio .mc[data-brim] .mc-who { transform: scale(1.2, 1.04); }
+/* It says it. */
+.studio .mc[data-sings][data-awake] .mc-who { transform: scale(1.1, 1.15); transition-duration: 140ms; }
+.studio .mc[data-sings][data-awake] .mc-mouth { opacity: 1; transform: scale(calc(0.9 + var(--open) * 0.45), calc(0.3 + var(--open) * 1.25)); }
+.studio .mc[data-sings][data-awake] :is(.mc-smile, .mc-oh) { opacity: 0; }
+.studio .pad:has(> .mc[data-sings][data-awake]) { z-index: 1; }
+.studio .mc[data-woke] .mc-hole { animation: mc-woke 620ms var(--ease); transform-origin: 50% 100%; }
+@keyframes mc-woke { 0% { transform: scale(0.86, 0.78); } 40% { transform: scale(1.04, 1.12); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .studio .mc:not([data-awake], [data-ear], [data-sings]) .mc-who, .studio .mc[data-woke] .mc-hole { animation: none; }
+  .studio .mc-who, .studio .mc-bunk, .studio .mc-bed, .studio .mc-ear { transition: none; }
 }
 
 .studio .sm[data-inert] > * { opacity: 0.4; }

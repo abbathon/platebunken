@@ -50,6 +50,7 @@ import { kioskGift, openGift, unwrapGift, wrapGift } from "./kioskGift.ts";
 import { PARENT_SETTINGS, STUDIO_MIC_GAMES, load, load as loadSettings, save, wireSettings } from "./settings.ts";
 import { createGameHold, createRecordGuard, studioActivity, type Pending } from "./studio.ts";
 import { createStudioMonitor } from "./studioMonitor.ts";
+import { handleStudioPads } from "./studioPads.ts";
 import { policyFor } from "./gate.ts";
 import { bindingCookie, cookie as cookieOf, requestedProfile, type Surface } from "./profile.ts";
 import { wireDigest } from "./digest.ts";
@@ -1449,6 +1450,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           return;
         }
       }
+      // His own sounds on the pads, kept one for each pad, and the parent's list of them (studioPads.ts).
+      if (route.startsWith("/api/studio/") && await handleStudioPads({ db, req, res, route, method, profileId })) return;
       /*
        * His songs (Syng med) and his voice takes (Bandet), with their audio: raw mono s16 like a
        * clip, `?kind=` and `?rate=`, the page's few words about it in `?meta=` (JSON). Kept for

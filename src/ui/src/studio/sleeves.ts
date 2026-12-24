@@ -56,6 +56,9 @@ const SLEEVES: Record<string, Sleeve> = {
     `<ellipse cx="50" cy="56" rx="30" ry="20" fill="{A}"/><ellipse cx="50" cy="58" rx="18" ry="9" fill="{G}"/><path d="M26 30c6-10 14-12 24-6 10-6 18-4 24 6" stroke="{B}" stroke-width="6" fill="none" stroke-linecap="round"/>`) },
   orchestra: { label: "Orkester", ...cover("#201a10", "#ffbe0b", "#fb5607",
     `<path d="${star(10, 18, 40)}" fill="{A}"/><circle cx="50" cy="50" r="13" fill="{B}"/>`) },
+  // His own: the microphone, on the only light ground in the box, so he finds it from across the room.
+  mine: { label: "Lydene mine", ...cover("#ffc83d", "#241a2e", "#ff5d5d",
+    `<circle cx="50" cy="42" r="37" fill="#fff" opacity=".32"/><path d="M24 44a26 26 0 0 0 52 0M50 70v15M33 87h34" fill="none" stroke="{A}" stroke-width="7" stroke-linecap="round"/><rect x="32" y="8" width="36" height="54" rx="18" fill="{A}"/><circle cx="43" cy="30" r="6.5" fill="#fff"/><circle cx="57" cy="30" r="6.5" fill="#fff"/><circle cx="44" cy="31" r="3" fill="{A}"/><circle cx="58" cy="31" r="3" fill="{A}"/><path d="M41 43h18a9 9 0 0 1-18 0z" fill="{B}"/>`) },
   vehicles: { label: "Kjøretøy", ...cover("#122236", "#ef4b3f", "#ffd23f",
     `<rect x="12" y="24" width="50" height="5" rx="2.5" fill="{B}" transform="rotate(-8 37 27)"/><rect x="16" y="32" width="50" height="5" rx="2.5" fill="{B}" transform="rotate(-8 41 35)"/>${[0, 1, 2, 3].map((k) => `<rect x="${20 + k * 11}" y="${29 - k * 1.6}" width="4" height="8" fill="{B}"/>`).join("")}<path d="M8 42h54V34h18l12 18v20H8z" fill="{A}"/><path d="M68 40h9l8 13H68z" fill="{G}"/><rect x="66" y="26" width="9" height="8" rx="3" fill="{B}"/><rect x="8" y="58" width="54" height="5" fill="{B}"/><circle cx="26" cy="74" r="11" fill="{G}"/><circle cx="26" cy="74" r="7" fill="#f0e6d8"/><circle cx="74" cy="74" r="11" fill="{G}"/><circle cx="74" cy="74" r="7" fill="#f0e6d8"/>`) },
   house: { label: "Huset", ...cover("#33203a", "#f08a5d", "#ffe08a",

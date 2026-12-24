@@ -481,6 +481,71 @@ test("his songs and voice takes are kept for him, listed by kind, served back wi
   assert.deepEqual((await call("/api/studio/songs?kind=syng")).json.songs, []);
 });
 
+test("his own sounds: one for each pad, back after a reload, his alone, and the parent hears and deletes them", async (t) => {
+  const { call, base } = await serve(t);
+  const pcm = (n: number, secs = 0.5) => new Uint8Array(secs * 48000).fill(n);
+  const post = (slot: unknown, body: Uint8Array<ArrayBuffer>, o: { profile?: string; rate?: number } = {}) =>
+    fetch(`${base}/api/studio/songs?kind=pad&rate=${o.rate ?? 24000}&meta=${encodeURIComponent(JSON.stringify({ slot }))}`, {
+      method: "POST", body, headers: { "content-type": "application/octet-stream", ...(o.profile ? { "x-platebunken-profile": o.profile } : {}) },
+    });
+  // Off until the parent has the studio on: nothing is kept.
+  assert.equal((await post(3, pcm(1))).status, 404);
+  assert.equal((await call("/api/studio/songs?kind=pad")).status, 404);
+  assert.equal((await call("/api/settings", { method: "PUT", body: { studioEnabled: true } })).status, 200);
+  assert.deepEqual((await call("/api/studio/songs?kind=pad")).json, { songs: [] });
+
+  for (let i = 0; i < 16; i++) assert.equal((await post(i, pcm(i + 1))).status, 200);
+  const first = (await call("/api/studio/songs?kind=pad")).json.songs as { id: string; kind: string; rate: number; meta: { slot: number } }[];
+  assert.deepEqual(first.map((x) => x.meta.slot), Array.from({ length: 16 }, (_, i) => i));
+  assert.ok(first.every((x) => x.kind === "pad" && x.rate === 24000));
+  const audio = await fetch(`${base}/api/studio/songs/${first[3].id}.pcm`);
+  assert.equal(audio.headers.get("x-rate"), "24000");
+  assert.match(audio.headers.get("cache-control") ?? "", /no-store/, "a deleted sound must not live on in the kiosk's cache");
+  assert.equal(new Uint8Array(await audio.arrayBuffer())[0], 4);
+
+  // Another on the same pad replaces it; the old one is gone, the other fifteen are not.
+  await new Promise((r) => setTimeout(r, 3));
+  assert.equal((await post(3, pcm(77, 1))).status, 200);
+  assert.equal((await fetch(`${base}/api/studio/songs/${first[3].id}.pcm`)).status, 404);
+  const now = (await call("/api/studio/songs?kind=pad")).json.songs as typeof first;
+  assert.equal(now.length, 16);
+  assert.equal(new Uint8Array(await (await fetch(`${base}/api/studio/songs/${now[3].id}.pcm`)).arrayBuffer())[0], 77);
+
+  // Not a pad, too long, half a sample, no rate: refused.
+  for (const [slot, body, rate] of [[16, pcm(1), 24000], [-1, pcm(1), 24000], ["3", pcm(1), 24000], [undefined, pcm(1), 24000],
+    [3, pcm(1, 3.1), 24000], [3, new Uint8Array(24001), 24000], [3, new Uint8Array(4), 24000], [3, pcm(1), 7]] as const) {
+    assert.notEqual(await post(slot, body, { rate }).then((x) => x.status, () => "cut off"), 200, JSON.stringify([slot, body.length, rate]));
+  }
+  // Not hers: not to keep, not to list, not to hear.
+  assert.equal((await post(3, pcm(5), { profile: SIS })).status, 404);
+  assert.equal((await call("/api/studio/songs?kind=pad", { profile: SIS })).status, 404);
+  assert.equal((await fetch(`${base}/api/studio/songs/${now[3].id}.pcm`, { headers: { "x-platebunken-profile": SIS } })).status, 404);
+  assert.deepEqual((await call(`/api/studio/admin/pads?profile=${SIS}`)).json.pads, []);
+  // Nor by way of the parent's letters, whose table they lie in.
+  assert.equal((await call("/api/studio/admin/letters/3")).status, 404);
+  assert.deepEqual((await call("/api/studio/admin/letters")).json.letters, []);
+
+  // The parent: which pads, each heard as a file, each deleted by itself.
+  const pads = (await call("/api/studio/admin/pads")).json.pads as { slot: number; seconds: number }[];
+  assert.equal(pads.length, 16);
+  assert.deepEqual([pads[2].seconds, pads[3].seconds], [0.5, 1]);
+  const file = await fetch(`${base}/api/studio/admin/pads/3`, { headers: { "x-platebunken-pin": PIN } });
+  assert.equal(file.headers.get("content-type"), "audio/wav");
+  assert.match(file.headers.get("cache-control") ?? "", /no-store/);
+  const w = Buffer.from(await file.arrayBuffer());
+  assert.deepEqual([w.toString("latin1", 0, 4), w.toString("latin1", 8, 16), w.readUInt32LE(24), w.readUInt32LE(40), w.length, w[44]], ["RIFF", "WAVEfmt ", 24000, 48000, 48044, 77]);
+  assert.equal((await fetch(`${base}/api/studio/admin/pads/3`)).status, 401, "only with the parent's login");
+  assert.equal((await fetch(`${base}/api/studio/admin/pads/3`, { method: "DELETE" })).status, 401);
+  assert.deepEqual((await call("/api/studio/admin/pads/3", { method: "DELETE" })).json, { ok: true, deleted: true });
+  assert.equal((await call("/api/studio/admin/pads/3")).status, 404);
+  assert.equal((await call("/api/studio/songs?kind=pad")).json.songs.length, 15);
+  // Songs and voice takes are another list, and neither prunes the other.
+  assert.deepEqual((await call("/api/studio/songs?kind=voice")).json.songs, []);
+  assert.equal((await call("/api/studio/admin")).json.pads, 15);
+  assert.equal((await call("/api/studio/admin", { method: "DELETE" })).json.cleared.pads, 15);
+  assert.deepEqual((await call("/api/studio/songs?kind=pad")).json.songs, []);
+});
+
 test("the studio remembers his band and kits by name: a small JSON object, two names only, his alone", async (t) => {
   const { call, base } = await serve(t);
   const put = (key: string, body: string, method = "PUT", profile?: string) => fetch(`${base}/api/studio/state?key=${key}`, {
@@ -540,7 +605,7 @@ test("a track is saved and listed; the parent sees counts and clears it", async 
   assert.equal((await call("/api/studio/tracks")).json.tracks.length, 1);
   assert.deepEqual((await call(`/api/studio/tracks/${id}`)).json.track.events, events);
   assert.equal((await call("/api/studio/tracks", { body: { bpm: 100, lengthS: 2, events: [] } })).status, 400, "an empty track is nothing");
-  assert.deepEqual((await call("/api/studio/admin")).json, { chop: false, tracks: 1, clips: 0, songs: 0, voices: 0, band: false });
+  assert.deepEqual((await call("/api/studio/admin")).json, { chop: false, tracks: 1, clips: 0, songs: 0, voices: 0, band: false, pads: 0 });
   assert.equal((await call("/api/studio/admin", { method: "DELETE" })).status, 200);
   assert.equal((await call("/api/studio/tracks")).json.tracks.length, 0);
 });

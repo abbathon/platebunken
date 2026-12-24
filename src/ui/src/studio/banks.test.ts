@@ -32,7 +32,7 @@ function opus(b: Buffer): { channels: number; seconds: number } {
 }
 
 test("the three banks stand last on bank 2: no kit that was there has moved", () => {
-  assert.deepEqual(KITS[1], ["fun", "robots", "fx", "voices", "orchestra", "vehicles", "house", "forest"]);
+  assert.deepEqual(KITS[1], ["fun", "robots", "fx", "voices", "orchestra", "mine", "vehicles", "house", "forest"]);
 });
 
 test("none of the three is even fetched before the parent has said yes, and then only the one that was", async () => {

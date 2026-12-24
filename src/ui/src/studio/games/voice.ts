@@ -287,6 +287,8 @@ export interface VoiceOpts {
   gate?: (rms: number) => boolean;
   /** Keep the last thing said, for `say`. Called when there is a new one. */
   phrase?: () => void;
+  /** The microphone before any effect, piece by piece, whatever it hears (his own sounds, mineKit.ts). */
+  dry?: (x: Float32Array) => void;
 }
 export const MAKEUP_BACK = 0.47;
 
@@ -338,11 +340,13 @@ export class Voice {
     this.#src.connect(hp); hp.connect(this.#an); hp.connect(this.#gate).connect(this.#fxIn);
     this.#after = gain(opts.after ?? 1);
     this.#out.connect(this.#limit).connect(this.#after).connect(opts.dest);
-    if (opts.phrase) {
-      const tape = (this.#tape = new PhraseTape(ctx.sampleRate));
+    if (opts.phrase || opts.dry) {
+      const tape = (this.#tape = opts.phrase ? new PhraseTape(ctx.sampleRate) : null);
       this.#tap = new AudioWorkletNode(ctx, "pb-phrase-tap", { numberOfOutputs: 0 });
       hp.connect(this.#tap);
       this.#tap.port.onmessage = (e: MessageEvent<Float32Array>) => {
+        opts.dry?.(e.data);
+        if (!tape) return;
         if (this.saying || ctx.currentTime < this.#shutUntil) { tape.drop(); return; }
         if (tape.push(e.data, this.open)) opts.phrase!();
       };
