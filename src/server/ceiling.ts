@@ -5,7 +5,7 @@
  * `VOLUME_CEILING__<ID>`). This file only joins it to the profiles in the store, so that every
  * place that sets a level on a child's speaker asks one question: the play route and the volume
  * button (speaker.ts), the parent's volume from the phone, the alarm's fade
- * and greeting, the studio's restore, and the number the page is shown.
+ * and chime, the studio's restore, and the number the page is shown.
  *
  * Asked per use, not kept: a profile can be added with `pb profile` while the server runs, and
  * the answer for an existing room can then change (two ids that map to one variable).

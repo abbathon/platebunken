@@ -273,7 +273,7 @@ async function wire(t: { after: (fn: () => void) => void }) {
   const rec = recorder();
   rec.room.now = () => playing.now;
   const alarmRoom = { ready: () => true, playerNow: async () => ({ state: "idle", volume: 20 }), setVolume: async () => {}, play: async () => {}, pause: async () => {}, announce: async () => true };
-  const alarm = createAlarmRunner(db, { audioUrl: async () => null } as never, createPlayGate(db, async () => null), { room: alarmRoom as never });
+  const alarm = createAlarmRunner(db, { url: async () => null, asked: async () => false }, createPlayGate(db, async () => null), { room: alarmRoom as never });
   const sleep = { start: async () => false, cancel: async () => {}, view: () => ({ on: false, mode: null, progress: 0, fading: false, asleep: false }), endsAt: () => null, tick: async () => {} };
   forgetMachines();
   const b = await broker(t);

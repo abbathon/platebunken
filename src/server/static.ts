@@ -24,6 +24,7 @@ const TYPES: Record<string, string> = {
   ".woff": "font/woff",
   ".ttf": "font/ttf",
   ".txt": "text/plain; charset=utf-8",
+  ".wav": "audio/wav",
 };
 
 /**

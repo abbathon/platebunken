@@ -3402,7 +3402,7 @@ function paintWeather(): void {
 // The parent sets the time; she chooses what wakes her, in the clock sheet (K). Ten minutes
 // before, the screen wakes and the wall rises from dusk to day (the dawn); at the time, her
 // station fades up under the morning scene, where Space snoozes and Enter stops. Something
-// already playing gets only a "God morgen!" over it.
+// already playing gets only the chime over it.
 const ALARM_POLL_MS = 5_000;
 const LIGHT_LEAD_MS = 10 * 60_000;
 const wakeHost = document.getElementById("vg-wake-host")!;
@@ -3659,7 +3659,7 @@ function wakeBlock(): string {
       <span class="vg-wakeset__art">${pic}</span><span class="vg-wakeset__name">${esc(title)}</span></button>`;
   // Her stations, the records Mine sanger come from and the last six she played: not the whole wall.
   const sources = [
-    src("", "God morgen", `<span class="vg-wakeset__hello">${I.bell}</span>`, true),
+    src("", "Klokkespill", `<span class="vg-wakeset__hello">${I.bell}</span>`, true),
     ...wakeSources(state.shelves.radio, wallAlbums(), historyItems, c.source).map((s) => src(s.uri, s.title, art(s.cover, s.title, s.round ? "round" : "small"), s.round)),
   ].join("");
   return `<section class="vg-wakeset" aria-labelledby="vg-wakeset-h">

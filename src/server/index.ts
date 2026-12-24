@@ -24,7 +24,7 @@ import type { VideoFeature } from "./videoRoutes.ts";
 import { wakeFor } from "./chatRoutes.ts";
 import { createAlarmRunner, TICK_MS as ALARM_TICK_MS } from "./alarmRunner.ts";
 import { createSleepRunner, maSleepRoom, SLEEP_TICK_MS } from "./sleepRunner.ts";
-import { createSpeech } from "./speech.ts";
+import { createChime } from "./chime.ts";
 import { startHaBridge } from "./haBridge.ts";
 import { createHaLights } from "./haLights.ts";
 import { createRoomLight } from "./roomLight.ts";
@@ -87,7 +87,8 @@ routeListensWith({
 /** The alarm clock (plan §6): one loop for every profile, ticking every few seconds. */
 /** What a profile may start (playGate.ts): one, shared by the routes and the alarm. */
 const gate = createPlayGate(db, async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } });
-const alarm = createAlarmRunner(db, createSpeech(config.haSpeech), gate);
+const chime = createChime(config.serverUrl);
+const alarm = createAlarmRunner(db, chime, gate);
 /** Her sleep timer (sleepRunner.ts): one loop, like the alarm's, so a reloaded page changes nothing. */
 const sleep = createSleepRunner(db, maSleepRoom(async () => { try { return maConfigured() ? await ma() : null; } catch { return null; } }));
 /** The last silent check of Music Assistant (maContract.ts), for /metrics and HA. */
@@ -144,7 +145,7 @@ const videos: VideoFeature | null = (() => {
 /** The games room (romm.ts, PROTOTYPE): one RomM collection. Off without ROMM_URL and ROMM_TOKEN. */
 const romm = config.romm ? createRomm(config.romm) : null;
 const server = createServer(createApp(db, {
-  alarm, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract, telegram, videos, romm,
+  alarm, chime, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract, telegram, videos, romm,
 }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 /**
@@ -201,7 +202,10 @@ function announce(): void {
   console.log(`  page     ${config.publicDir}`);
   // Never the address, the token or the entity: the entity id names the household's place.
   console.log(`  notes    ${validPin(config.notePin) ? "writing takes NOTE_PIN" : "cannot be written (NOTE_PIN is not set, or not 6-12 digits)"}`);
-  console.log(`  speech   ${config.haSpeech ? "his words and the alarm's greeting, by Home Assistant's Piper" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_TTS_VOICE)"}`);
+  console.log(`  speech   ${config.haSpeech ? "his words, by Home Assistant's Piper" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_TTS_VOICE)"}`);
+  // The address itself is never printed: the log may be shared.
+  if (config.serverUrl) console.log("  alarm    its chime is fetched by Music Assistant from SERVER_URL");
+  else console.warn("  ! SERVER_URL is not set (or not http://host:port): the alarm's chime cannot be played.");
   console.log(`  weather  ${config.haWeather ? "from Home Assistant" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN, HA_WEATHER_ENTITY)"}`);
   console.log(`  light    ${config.haLights ? "her room light through Home Assistant (lights chosen per wall in /admin)" : "off (HA_URL, PLATEBUNKEN_HA_TOKEN)"}`);
   console.log(`  videos   ${videoConfigSummary(config.videos)}`);
@@ -465,6 +469,9 @@ async function checkContract(): Promise<void> {
   } catch (e) {
     r = { at: Date.now(), maVersion: null, ok: false, problems: [`MA unreachable: ${(e as Error).message}`], checked: { players: 0, albums: 0 } };
   }
+  // The alarm's chime, and a ring that went wrong, on the same way to the parent's phone.
+  const alarms = await alarm.problems();
+  if (alarms.length) r = { ...r, ok: false, problems: [...r.problems, ...alarms] };
   const was = contract;
   contract = r;
   if (!r.ok) for (const p of r.problems) console.warn(`[ma-check] PROBLEM ${p}`);
@@ -479,6 +486,8 @@ server.listen(config.port, config.host, () => {
   wake();
   setInterval(wake, CHECK_INTERVAL_MS).unref();
   setInterval(() => void alarm.tick().then(() => ha?.sync()), ALARM_TICK_MS).unref();
+  // A ring that went wrong is told now, not at the next half hour.
+  alarm.onEvent((pid, name) => { if (name === "ringing" && alarm.view(pid).fault) void checkContract(); });
   setInterval(() => void sleep.tick(), SLEEP_TICK_MS).unref();
   setInterval(() => void light.tick(), 1000).unref();
   setTimeout(() => void checkContract(), CONTRACT_FIRST_MS).unref();

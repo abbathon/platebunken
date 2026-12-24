@@ -983,7 +983,7 @@ const ADMIN_HTML = `<!doctype html>
         <button type="button" data-v="alle">Alle dager</button>
         <button type="button" data-v="helg">Helg</button>
       </div>
-      <p class="hint">Hun velger selv på veggen om lyd, lys eller begge vekker henne, og hvilken kanal eller plate. Lyset starter ti minutter før. Slumre gir ni minutter til.</p>
+      <p class="hint">Hun velger selv på veggen om lyd, lys eller begge vekker henne, og hvilken kanal eller plate. Har hun ikke valgt noen, spilles et mykt klokkespill som vokser sakte. Vekkerklokka snakker aldri. Lyset starter ti minutter før. Slumre gir ni minutter til.</p>
       <p class="plan-status" id="alarm-status" role="status"></p>
     </div>
     <div class="note" id="light-box" hidden>
@@ -4943,6 +4943,14 @@ const ADMIN_HTML = `<!doctype html>
     alarmStatus.textContent = ALARM_PHASE[a.phase] || (a.enabled && next
       ? "Neste: " + ALARM_DAY[next.getDay()] + " " + String(next.getHours()).padStart(2, "0") + ":" + String(next.getMinutes()).padStart(2, "0") + "."
       : "Av.");
+    // The last ring's chime failed, or nothing was heard (alarmRunner.ts, fault).
+    if (a.fault) {
+      var f = new Date(a.fault.at);
+      alarmStatus.textContent += " " + ALARM_DAY[f.getDay()] + " " + String(f.getHours()).padStart(2, "0") + ":" + String(f.getMinutes()).padStart(2, "0") + ": "
+        + (a.fault.heard === "station" ? "klokkespillet kunne ikke spilles, så en kanal fra hylla hennes ringte i stedet."
+          : a.fault.heard === "music" ? "klokkespillet kunne ikke spilles over musikken som alt sto på."
+          : "VEKKERKLOKKA GA INGEN LYD. Sjekk høyttaleren, og SERVER_URL på serveren.");
+    }
   }
   function loadAlarm() {
     if (!weekProfile) return;
