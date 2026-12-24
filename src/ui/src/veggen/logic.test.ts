@@ -1107,7 +1107,7 @@ test("the way back says where Esc leads, everywhere but on the wall itself", () 
   assert.equal(to({ verden: "records" }), "Kloden");
   assert.equal(to({ search: "artist" }), "Søket");
   assert.equal(to({ sheet: "named" }), "Plata");
-  assert.deepEqual([to({ spill: "levels" }), to({ spill: "play" }), to({ spill: "done" })], ["Spillene", "Trinnene", "Spillene"]);
+  assert.deepEqual([to({ spill: "levels" }), to({ spill: "play" }), to({ spill: "week" }), to({ spill: "done" })], ["Spillene", "Trinnene", "Spillene", "Spillene"]);
   assert.deepEqual(wayBack({ ...wall, resting: true }), { to: "Veggen", faint: true });
   assert.equal(to({ none: true, resting: true }), null, "a dark screen, or the morning's own two keys");
 });

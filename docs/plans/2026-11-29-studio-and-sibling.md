@@ -657,6 +657,20 @@ and ENG01-06 (after 2., 4. and 7.), from data.udir.no (kompetansemaalsett KV1021
 KV1107–KV1109, KV1030–KV1032). Every level in spill/games.ts names the aim set it serves.
 The old codes (MAT01-05, NOR01-07, ENG01-04) are expired.
 
+Decided with the owner on 2026-12-24, after the games were reviewed:
+
+- **Stars** (`store/stars.ts`): ★ Øvd, a finished round; ★★ Kan det, 8 of 10 right at the first
+  try; ★★★ Kan det godt, 9 of 10 in two rounds on two different days. Never down, never for speed,
+  no streaks. The rounds before that day keep what the old rule gave them (6, 8 and 10 of 10).
+- **What she misses** comes once more at the end of the round, uncounted, and among the questions
+  of another day (three a round at most) until it is right at the first try.
+- **The answer moment**: her own answer beside the right one, and the finished fact whole.
+- **Ukas øving** (`ukeplan/ukas.ts`, `store/ukas.ts`): the week's times table and practice words
+  (se, skjul, skriv) at the top of the games. The school plan only proposes; the parent confirms
+  the week in /admin → Uke, and until then it is not on her wall. No stars: it goes with its week.
+- **Level**: one says "Passer nå" (norsk from 3., the others from 2., then by her last two rounds at
+  a level). Advice only: every level stays open, and what she chose last has the light.
+
 Next, not built: naturfag and samfunnsfag (NAT01-05, SAF01-05 aims fetched; e.g. kroppen,
 dyr og planter, årstider, kart og verdensdeler), listening games once a Norwegian/English voice
 is chosen (the same question as TTS notes, §7a), and programming/algorithms (MAT KV1023–KV1026),

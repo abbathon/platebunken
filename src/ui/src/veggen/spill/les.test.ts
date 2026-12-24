@@ -6,8 +6,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { check, gist, ROUND, roundQuestions, type Question } from "./engine.ts";
 import { GAMES } from "./games.ts";
+import { factText } from "./fact.ts";
 import { les, parts } from "./les.ts";
 import { TEKSTER, type Ask } from "./lesetekster.ts";
+import { buildRound, onceMore } from "./round.ts";
 
 const LENGTH = { 2: [40, 60], 3: [60, 100], 4: [100, 160], 5: [140, 220] } as const;
 const words = (s: string) => s.match(/[\p{L}\d][\p{L}\d.:–-]*/gu) ?? [];
@@ -117,4 +119,24 @@ test("the next round at a level has none of the texts of the last one", () => {
       }
     }
   } finally { if (was) Object.defineProperty(g, "localStorage", was); else delete g.localStorage; }
+});
+
+test("in the parent's week a missed question reads as one: the question with its answer, or the steps in order", () => {
+  for (const level of les.levels) for (let seed = 1; seed <= 40; seed++) for (const q of roundQuestions(les, level, seed)) {
+    const said = factText(q);
+    if (q.kind === "order") assert.equal(said, q.answer.join(" → "));
+    else if (q.kind === "choose") assert.equal(said, `${q.prompt} ${q.choices[q.answer]}`);
+  }
+});
+
+test("asked once more, a drawing still belongs to its words", () => {
+  let drawn = 0;
+  for (const level of les.levels) for (let seed = 1; seed <= 20; seed++) {
+    for (const { q } of onceMore(buildRound(les, level, seed).qs, seed + 1)) {
+      if (q.kind !== "choose" || !q.pics) continue;
+      drawn++;
+      assert.deepEqual(Object.keys(q.pics).sort(), [...q.choices].sort());
+    }
+  }
+  assert.ok(drawn > 10);
 });

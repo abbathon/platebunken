@@ -28,7 +28,8 @@ import { body, json, rawBody, routeOf } from "./http.ts";
 import { pdfText } from "../ukeplan/pdftext.ts";
 import { parseUkeplan } from "../ukeplan/parse.ts";
 import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
-import { bestStars, gamesSleep, practiceSummary, recordRound, setGamesSleep } from "../store/practice.ts";
+import { gamesSleep, playedAt, practiceState, practiceSummary, recordLeft, recordRound, setGamesSleep, type Round } from "../store/practice.ts";
+import { confirmWeek, ukasNow, weeksToConfirm } from "../store/ukas.ts";
 import { staticServer } from "./static.ts";
 import { cover, wireCrate } from "./crate.ts";
 import { listenHistory, playedOften } from "../store/history.ts";
@@ -788,21 +789,29 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       }
 
       /**
-       * The games on her wall (plan §8): a finished round, and her best stars back. Only a
-       * profile with a wall plays; the crate has no games and is not asked.
+       * The games on her wall (plan §8): her stars and what the next round is made from
+       * (store/practice.ts), the week's practice once a parent has confirmed it (store/ukas.ts),
+       * a finished round, and the minutes of one she left. Only a profile with a wall plays; the
+       * crate has no games and is not asked.
        */
       if (route === "/api/spill" && method === "GET") {
         if (profile.gate !== "open-with-review") return json(res, 200, { stars: {} });
-        return json(res, 200, { stars: bestStars(db, profile.id), sleeps: gamesSleep(db, profile.id) });
+        return json(res, 200, { ...practiceState(db, profile.id), sleeps: gamesSleep(db, profile.id), ukas: ukasNow(db, profile.id) });
       }
-      if (route === "/api/spill/round" && method === "POST") {
+      if ((route === "/api/spill/round" || route === "/api/spill/left") && method === "POST") {
         if (profile.gate !== "open-with-review") return json(res, 409, { ok: false });
         const p = await body(req);
+        const at = playedAt(p.ago), base = { game: String(p.game ?? ""), subject: String(p.subject ?? ""), level: Number(p.level), seconds: Number(p.seconds) };
+        if (route === "/api/spill/left") {
+          const kept = recordLeft(db, profile.id, base, at);
+          return json(res, kept ? 200 : 400, { ok: kept });
+        }
         const ok = recordRound(db, profile.id, {
-          game: String(p.game ?? ""), subject: String(p.subject ?? ""), level: Number(p.level),
-          right: Number(p.right), asked: Number(p.asked), seconds: Number(p.seconds),
-        });
-        return json(res, ok ? 200 : 400, { ok, stars: ok ? bestStars(db, profile.id) : undefined });
+          ...base, right: Number(p.right), asked: Number(p.asked), top: p.top === true,
+          id: typeof p.id === "string" ? p.id : undefined,
+          missed: Array.isArray(p.missed) ? (p.missed as Round["missed"]) : [], known: Array.isArray(p.known) ? (p.known as string[]) : [],
+        }, at);
+        return json(res, ok ? 200 : 400, ok ? { ok, ...practiceState(db, profile.id) } : { ok });
       }
 
       if (route === "/api/ukeplan" && method === "GET") {
@@ -1103,6 +1112,16 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           setGamesSleep(db, profileId, p.sleeps);
         }
         return json(res, 200, { ok: true, sleeps: gamesSleep(db, profileId) });
+      }
+      /* "Ukas øving" (store/ukas.ts): what the school plan proposes for the week, and the parent's yes to it. */
+      if (route === "/api/review/ukas" && (method === "GET" || method === "PUT")) {
+        if (profile.gate !== "open-with-review") return json(res, 409, { ok: false, error: "the games are only on her wall" });
+        if (method === "PUT") {
+          const p = await body(req);
+          const said = confirmWeek(db, profileId, { monday: String(p.monday ?? ""), tables: p.tables, words: p.words });
+          if (!said.ok) return json(res, 400, said);
+        }
+        return json(res, 200, { ok: true, weeks: weeksToConfirm(db, profileId) });
       }
       /* Synge (synge.ts), karaoke on her wall: off until a parent turns it on, and her recordings. */
       if (route === "/api/review/synge") {

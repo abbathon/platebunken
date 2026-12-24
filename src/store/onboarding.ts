@@ -17,6 +17,7 @@
  *                    written only by `pb profile <id> --starter` (starterCommand below).
  */
 import type { DatabaseSync } from "node:sqlite";
+import { PRACTICE_KEYS } from "./practice.ts";
 import { profileSettings, setProfileSettings, type Profile } from "./profiles.ts";
 
 export const ONBOARDING_KEY = "wall.onboarding";
@@ -143,7 +144,7 @@ export function starterCommand(
  * parent set up stays: her playlists, the starter shortlist, light, alarm, school plan,
  * radio, voice, chat contacts and every switch.
  */
-const FRESH_KEYS = ["wall.found", "wall.top10", "ha.week", "practice.rounds"];
+const FRESH_KEYS = ["wall.found", "wall.top10", "ha.week", ...PRACTICE_KEYS];
 export interface FreshStart { records: number; plays: number; listens: number; hearts: number; shelves: number }
 
 export function freshStart(db: DatabaseSync, profileId: string, at = new Date()): FreshStart {
