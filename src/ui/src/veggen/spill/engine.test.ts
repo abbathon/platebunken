@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { check, rng, roundLine, shuffle, starsFor, type Question } from "./engine.ts";
+import { check, rng, roundLine, shuffle, type Question } from "./engine.ts";
 
 test("the generator is seeded: the same seed, the same numbers", () => {
   const a = rng(42), b = rng(42);
@@ -44,15 +44,9 @@ test("a choice is right by its index; an order is right only whole", () => {
   assert.equal(check(twice, ["as", "as\u200b", "tall"]), false);
 });
 
-test("stars and the round's line count what was asked, not what a round usually holds", () => {
-  assert.equal(starsFor(10, 10), 3);
-  assert.equal(starsFor(8, 10), 2);
-  assert.equal(starsFor(6, 10), 1);
-  assert.equal(starsFor(5, 10), 0);
-  assert.equal(starsFor(6, 6), 3, "a short round, all right");
-  assert.equal(starsFor(0, 0), 0);
-  assert.equal(roundLine(7, 10, 130), "7 av 10 riktige · 2 min");
-  assert.equal(roundLine(6, 6, 20), "6 av 6 riktige · 1 min", "a game with only six different questions says six");
+test("the round's line counts what was asked, not what a round usually holds, and says nothing of time", () => {
+  assert.equal(roundLine(7, 10), "7 av 10 riktige på første forsøk");
+  assert.equal(roundLine(6, 6), "6 av 6 riktige på første forsøk", "a round of only six says six");
 });
 
 /* ── a round is made from its seed ── */

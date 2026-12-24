@@ -113,13 +113,68 @@ export interface Ukeplan {
 }
 export const ukeplan = () => get<Ukeplan | null>("/api/ukeplan", null);
 
-/** Her best stars per "game:level", whether the games sleep at night (the parent's switch), and a finished round reported (store/practice.ts). null = unreachable. */
-export const spill = () => get<{ stars?: Record<string, number>; sleeps?: boolean } | null>("/api/spill", null);
-export async function spillRound(r: { game: string; subject: string; level: number; right: number; asked: number; seconds: number }): Promise<Record<string, number> | null> {
-  try {
-    const res = await fetch("/api/spill/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r), signal: giveUp() });
-    return res.ok ? ((await res.json()).stars ?? null) : null;
-  } catch { return null; }
+/** What her games are drawn and made from (store/practice.ts, practiceState), and the week a parent has confirmed (store/ukas.ts). */
+export interface Practice {
+  /** "game:level" → 1..3. */
+  stars: Record<string, number>;
+  /** At two stars: the day she had nine of ten there. */
+  nine: Record<string, string>;
+  /** The level that fits her, per game her rounds say something about. */
+  fits: Record<string, number>;
+  /** What she missed another day, per "game:level", the longest ago first. */
+  again: Record<string, { seed: number; i: number; key: string }[]>;
+  ukas: { week: number; tables: number[]; words: string[] } | null;
+}
+export const NO_PRACTICE: Practice = { stars: {}, nine: {}, fits: {}, again: {}, ukas: null };
+/** A finished round, as the server takes it (store/practice.ts, Round). */
+export interface SpillRound {
+  game: string; subject: string; level: number; right: number; asked: number; seconds: number; top: boolean;
+  missed: { seed: number; i: number; key: string; text: string }[]; known: string[];
+}
+
+/** Her games, and whether they sleep at night (the parent's switch). null = unreachable. */
+export const spill = () => get<(Partial<Practice> & { sleeps?: boolean }) | null>("/api/spill", null);
+
+/**
+ * A round is kept here until the server has it: a star she earned while the server was away is
+ * still a star. Each has its own number, so one sent twice is kept once, and says how long ago it
+ * was, so a late one counts on its own day. One the server will not take is let go.
+ */
+const UNSENT = "veggen.spill.unsent";
+type Unsent = SpillRound & { id: string; ended: number };
+const unsent = (): Unsent[] => { try { const v = JSON.parse(localStorage.getItem(UNSENT) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+const keepUnsent = (xs: Unsent[]) => { try { localStorage.setItem(UNSENT, JSON.stringify(xs.slice(-50))); } catch { /* storage blocked: sent at once or not at all */ } };
+
+let sending: Promise<Partial<Practice> | null> = Promise.resolve(null);
+/** Sends what waits, one after the other. Her practice after the last of them; null when nothing was sent. */
+export function sendRounds(now?: Unsent): Promise<Partial<Practice> | null> {
+  if (now) keepUnsent([...unsent(), now]);
+  return (sending = sending.then(async () => {
+    let last: Partial<Practice> | null = null;
+    const waiting = unsent();
+    // With the storage blocked the round of this moment is still sent, once.
+    for (const r of now && !waiting.some((x) => x.id === now.id) && !sentIds.has(now.id) ? [...waiting, now] : waiting) {
+      try {
+        const { ended, ...round } = r;
+        const res = await fetch("/api/spill/round", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...round, ago: Math.max(0, Math.round((Date.now() - ended) / 1000)) }), signal: giveUp() });
+        const said = await res.json().catch(() => null);
+        if (res.ok) last = said;
+        else if (res.status !== 400 && res.status !== 409) return last;
+        sentIds.add(r.id);
+        keepUnsent(unsent().filter((x) => x.id !== r.id));
+      } catch { return last; }
+    }
+    return last;
+  }));
+}
+const sentIds = new Set<string>();
+export const roundsWait = (): boolean => unsent().length > 0;
+export const spillRound = (r: SpillRound): Promise<Partial<Practice> | null> =>
+  sendRounds({ ...r, id: `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`, ended: Date.now() });
+
+/** The minutes of a round she left, for the parent. Lost if the server is away. */
+export async function spillLeft(r: { game: string; subject: string; level: number; seconds: number }): Promise<void> {
+  try { await (await fetch("/api/spill/left", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(r), signal: giveUp() })).text(); } catch { /* minutes only */ }
 }
 
 /** Her weather from Home Assistant's met.no entity (server/weather.ts); null when there is none. */

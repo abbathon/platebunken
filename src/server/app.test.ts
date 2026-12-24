@@ -387,14 +387,46 @@ test("her wall reads her plan; his crate gets none", async (t) => {
 /* ── her games (plan §8) ─────────────────────────────────────────────── */
 test("she records a round and gets her stars; the digest shows the practice; his crate has none", async (t) => {
   const { call } = await serve(t);
-  const r = await call("/api/spill/round", { profile: SIS, body: { game: "regn", subject: "matte", level: 2, right: 10, asked: 10, seconds: 120 } });
+  const round = { id: "r-1", game: "regn", subject: "matte", level: 2, right: 9, asked: 10, seconds: 120, missed: [{ seed: 7, i: 3, key: "k3", text: "7 · 8 = 56" }], known: [] };
+  const post = (body: object, profile: string | undefined = SIS) => call("/api/spill/round", { profile, body });
+  const r = await post(round);
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json.stars, { "regn:2": 3 });
-  assert.equal((await call("/api/spill/round", { profile: SIS, body: { game: "regn", subject: "matte", level: 2, right: 11, asked: 10, seconds: 1 } })).status, 400);
+  assert.deepEqual(r.json.stars, { "regn:2": 2 });
+  assert.equal(Object.keys(r.json.nine)[0], "regn:2", "and the page is told one day of nine is there");
+  assert.deepEqual(r.json.again, {}, "what she missed waits for another day");
+  await post(round);
+  assert.equal((await post({ ...round, id: "r-2", right: 11 })).status, 400);
+  // Yesterday's, delivered now: two days with nine of ten.
+  assert.deepEqual((await post({ ...round, id: "r-3", ago: 86_400 })).json.stars, { "regn:2": 3 });
   assert.deepEqual((await call("/api/spill", { profile: SIS })).json.stars, { "regn:2": 3 });
+  assert.equal((await call("/api/spill/left", { profile: SIS, body: { game: "klokke", subject: "matte", level: 2, seconds: 60 } })).status, 200);
+  assert.equal((await call("/api/spill/left", { profile: SIS, body: { game: "klokke", subject: "gym", level: 2, seconds: 60 } })).status, 400);
   const d = (await call(`/api/review/digest?profile=${SIS}&days=7`)).json;
-  assert.deepEqual(d.practice.minutes, { matte: 2 });
-  assert.equal((await call("/api/spill/round", { body: { game: "regn", subject: "matte", level: 2, right: 1, asked: 1, seconds: 1 } })).status, 409);
+  assert.deepEqual(d.practice.minutes, { matte: 5 }, "two rounds and the one she left");
+  assert.deepEqual(d.practice.games.find((g: { game: string }) => g.game === "regn"), {
+    game: "regn", subject: "matte", level: 2, rounds: 2, right: 18, asked: 20, minutes: 4, missed: [{ text: "7 · 8 = 56", times: 2 }], stars: 3, newStars: 3, advice: { way: "up", rounds: 2 },
+  });
+  for (const path of ["/api/spill/round", "/api/spill/left"]) assert.equal((await call(path, { body: round })).status, 409);
+  assert.deepEqual((await call("/api/spill")).json, { stars: {} });
+});
+
+test("Ukas øving: the plan proposes to the parent, and her page hears of it when the parent has said yes", async (t) => {
+  const { db, call } = await serve(t);
+  const now = new Date(), iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  saveUkeplan(db, SIS, { weeks: [7], days: [{ date: iso(now), week: 7, ends: "13:00", lessons: [] }], homework: [{ week: 7, due: null, weekly: true, text: "Øv på 7-gangen. Øveord: hjul, hjem.", optional: null }], reading: [], topics: [], goals: [], messages: [] }, now);
+  const ukas = async () => (await call("/api/spill", { profile: SIS })).json.ukas;
+  assert.equal(await ukas(), null, "a plan is not a yes");
+  const path = `/api/review/ukas?profile=${SIS}`, [week] = (await call(path)).json.weeks;
+  assert.deepEqual([week.week, week.planned, week.confirmed, week.proposal.tables, week.proposal.words], [7, true, null, [7], ["hjul", "hjem"]]);
+  assert.equal((await call(path, { pin: null })).status, 401, "behind the parent's login");
+  assert.equal((await call("/api/review/ukas")).status, 409, "his crate has no games");
+  assert.equal((await call(path, { method: "PUT", body: { monday: week.monday, tables: [77], words: [] } })).status, 400);
+  assert.equal(await ukas(), null);
+  const said = await call(path, { method: "PUT", body: { monday: week.monday, tables: [7], words: ["hjul", "hjem", "hjerte"] } });
+  assert.deepEqual([said.status, said.json.weeks[0].confirmed.words], [200, ["hjul", "hjem", "hjerte"]]);
+  assert.deepEqual([(await ukas()).tables, (await ukas()).words], [[7], ["hjul", "hjem", "hjerte"]]);
+  await call(path, { method: "PUT", body: { monday: week.monday, tables: [], words: [] } });
+  assert.equal(await ukas(), null, "and the parent can take it away again");
 });
 
 

@@ -3117,7 +3117,7 @@ async function refreshPlan(): Promise<void> {
 }
 
 // ── Øv og lek: the games (spill/, plan §8) ───────────────────────────
-let spillStars: Record<string, number> = {};
+let practice: api.Practice = api.NO_PRACTICE;
 
 /**
  * The games sleep when the wall goes to dusk: after 19:00 the door is drawn asleep (doorTile),
@@ -3136,25 +3136,42 @@ function openGames(): void {
   dock.inert = true;
   openSpill({
     root: spillHost,
-    stars: () => spillStars,
-    report: async (round) => {
-      const s = await api.spillRound(round);
-      if (s) spillStars = s;
-      return s;
+    practice: () => practice,
+    // Hers at once, by the same rule the server uses; the server's word when it comes, now or later.
+    report: (round, now) => {
+      const k = `${round.game}:${round.level}`, { [k]: _, ...nine } = practice.nine;
+      if (now.stars) practice = { ...practice, stars: { ...practice.stars, [k]: now.stars }, nine: now.nine && now.stars === 2 ? { ...nine, [k]: now.nine } : nine };
+      void api.spillRound(round).then(takePractice);
     },
+    left: (r) => void api.spillLeft(r),
     close: closeGames,
     nearest: (d, scope, from) => nearest(d, scope, from, "[data-sp-nav]"),
   });
   void refreshStars();
 }
 
-/** Her stars and the parent's switch for the night, asked at boot, every few minutes and each time the games open; a failed fetch keeps the old ones. */
-async function refreshStars(): Promise<void> {
-  const got = await api.spill(), s = got?.stars;
-  if (got && gamesSleep !== (got.sleeps !== false)) { gamesSleep = !gamesSleep; applyLight(); }
-  if (!s || JSON.stringify(s) === JSON.stringify(spillStars)) return;
-  spillStars = s;
+/** Her games as the server has them; null, or a part left out (an older server), keeps what was there. */
+function takePractice(got: Partial<api.Practice> | null): void {
+  if (!got?.stars) return;
+  const { nine = {}, fits = {}, again = {}, ukas = practice.ukas } = got, stars = { ...got.stars };
+  // A round still on its way: the server does not know the star it gave.
+  if (api.roundsWait()) for (const [k, n] of Object.entries(practice.stars)) stars[k] = Math.max(n, stars[k] ?? 0);
+  const now: api.Practice = { stars, nine, fits, again, ukas };
+  if (JSON.stringify(now) === JSON.stringify(practice)) return;
+  practice = now;
   spillStarsChanged();
+}
+
+/**
+ * Her stars, her week and the parent's switch for the night, asked at boot, every few minutes and
+ * each time the games open; a failed fetch keeps the old ones. A round that is still waiting to be
+ * sent goes first.
+ */
+async function refreshStars(): Promise<void> {
+  await api.sendRounds();
+  const got = await api.spill();
+  if (got && gamesSleep !== (got.sleeps !== false)) { gamesSleep = !gamesSleep; applyLight(); }
+  takePractice(got);
 }
 
 function closeGames(): void {

@@ -9,7 +9,8 @@
  * in digits, the same riddle with its letters mixed anew (see gist).
  */
 export type Question = { about?: string } & (
-  | { kind: "type"; prompt: string; answer: string; accept?: string[]; visual?: string; hint?: string; unit?: string }
+  // `look`: shown first, for as long as she likes, and hidden before she writes it (ukas.ts: se, skjul, skriv).
+  | { kind: "type"; prompt: string; answer: string; accept?: string[]; visual?: string; hint?: string; unit?: string; look?: string }
   | { kind: "choose"; prompt: string; choices: string[]; answer: number; visual?: string; hint?: string }
   | { kind: "order"; prompt: string; items: string[]; answer: string[]; visual?: string; hint?: string }
 );
@@ -70,6 +71,8 @@ export interface Game {
   /** One line, what she practises. */
   about: string;
   levels: readonly number[];
+  /** Made from her school plan (ukas.ts): it goes with its week, so it has no trinn and no stars. */
+  week?: true;
   make(level: number, r: Rng): Question;
 }
 
@@ -103,15 +106,9 @@ export function roundQuestions(game: Game, level: number, seed: number): Questio
   return qs;
 }
 
-/** Three stars for all right, two from 80 %, one from 60 %; of what was asked. */
-export function starsFor(right: number, asked: number): number {
-  const ratio = asked > 0 ? right / asked : 0;
-  return ratio >= 1 ? 3 : ratio >= 0.8 ? 2 : ratio >= 0.6 ? 1 : 0;
-}
-
-/** "7 av 10 riktige · 2 min". `asked` is the round as it was, which a small game can make short. */
-export function roundLine(right: number, asked: number, seconds: number): string {
-  return `${right} av ${asked} riktige · ${Math.max(1, Math.round(seconds / 60))} min`;
+/** "7 av 10 riktige på første forsøk". `asked` is the round as it was, which a small game can make short. Never how long it took. */
+export function roundLine(right: number, asked: number): string {
+  return `${right} av ${asked} riktige på første forsøk`;
 }
 
 /**

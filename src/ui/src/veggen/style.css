@@ -1244,6 +1244,13 @@ kbd {
   clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
 .sp-stars i.on { background: #e8a817; }
 
+/* A card's stars say which trinn they are from. */
+.sp-card__stars { display: inline-flex; align-items: center; gap: 12px; font: 600 16px/1 Lexend, sans-serif; color: var(--ink-2); }
+
+/* Ukas øving: the week a parent has confirmed, over the games and as wide as them. */
+.sp-ukas { width: min(1500px, 100%); display: grid; gap: 14px; --c: #e8a817; }
+.sp-ukas__cards { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 28px; }
+
 .sp-levels { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
 .sp-level {
   display: grid; justify-items: center; gap: 6px; width: 176px; padding: 30px 12px 24px; border-radius: 20px; background: var(--pal);
@@ -1251,6 +1258,11 @@ kbd {
 }
 .sp-level b { font: 800 60px/1 Lexend, sans-serif; letter-spacing: -.03em; }
 .sp-level small { font-size: 18px; color: var(--ink-2); margin-bottom: 6px; }
+.sp-level { position: relative; }
+/* Advice, not a door: the level that fits, said on its top edge. */
+.sp-fits { position: absolute; top: -15px; left: 50%; translate: -50% 0; padding: 7px 14px 8px; border-radius: 999px; background: var(--ink); color: var(--pal); font: 600 16px/1 Lexend, sans-serif; white-space: nowrap; }
+.sp-nextstar { margin: 0; min-height: 1.4em; font: 500 21px/1.4 Lexend, sans-serif; color: var(--ink-2); text-align: center; }
+.sp-nextstar b { font-weight: 700; color: var(--ink); }
 .sp-level:hover { transform: translateY(-2px); }
 .sp-level:focus { transform: translateY(-3px); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
 
@@ -1267,7 +1279,7 @@ kbd {
 .sp-q.is-wrong { box-shadow: 0 0 0 4px #e8a817, 0 30px 60px -30px var(--hang-far); }
 .sp-prompt { margin: 0; font: 700 clamp(30px, 2.6vw, 48px)/1.2 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; font-variant-numeric: tabular-nums; }
 /* Room for the answer's line from the start, so nothing moves under her when it comes. */
-.sp-fb { min-height: 116px; display: grid; place-content: start center; justify-items: center; }
+.sp-fb { min-height: 122px; display: grid; place-content: start center; justify-items: center; }
 .sp-hint { margin: 0; font-size: 19px; color: var(--ink-2); }
 .sp-visual { display: grid; place-items: center; }
 .sp-clock { width: 260px; height: 260px; }
@@ -1308,18 +1320,38 @@ kbd {
 .sp-choice:hover:not(:disabled), .sp-item:hover:not(:disabled) { transform: translateY(-2px); }
 .sp-choice:focus, .sp-item:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
 .sp-choice:disabled, .sp-item:disabled { opacity: .45; }
-.sp-choice.is-answer { opacity: 1; background: #3f9a5b; color: #fff; }
+.sp-choice { position: relative; }
+.sp-choice.is-answer { opacity: 1; background: #2f7d47; color: #fff; }
+/* Hers stays as she left it, with a ring and a name; the right one is green and has a name too. */
+.sp-choice.is-mine { opacity: 1; box-shadow: inset 0 0 0 4px #e8a817; }
+.sp-choice em, .sp-picked em { position: absolute; top: -14px; left: 50%; translate: -50% 0; padding: 6px 14px 7px; border-radius: 999px; background: #e8a817; color: #1c1503; font: 600 16px/1 Lexend, sans-serif; white-space: nowrap; }
+.sp-choice.is-answer em, .sp-picked.is-right em { background: #2f7d47; color: #fff; box-shadow: 0 0 0 3px var(--pal); }
+.sp-box { position: relative; margin: 0; min-width: 260px; min-height: 84px; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 28px; border-radius: 18px; background: var(--wall); box-shadow: inset 0 0 0 4px #e8a817; }
+.sp-box b { font: 700 40px/1.1 Lexend, sans-serif; overflow-wrap: anywhere; }
+.sp-box em { position: absolute; top: -14px; left: 50%; translate: -50% 0; padding: 6px 14px 7px; border-radius: 999px; background: #e8a817; color: #1c1503; font: 600 16px/1 Lexend, sans-serif; white-space: nowrap; }
+.sp-box--right { box-shadow: inset 0 0 0 4px #2f7d47; }
+.sp-box--right em { background: #2f7d47; color: #fff; }
+/* The finished fact, whole, with the answer in it. */
+.sp-fact { font: 500 32px/1.25 Lexend, sans-serif; text-wrap: balance; }
+.sp-fact b { font-weight: 800; }
+/* The word she is to learn, as large as it fits (--n letters), before she hides it. */
+.sp-look { margin: 0; font: 800 min(104px, calc(1500px / var(--n)))/1.15 Lexend, sans-serif; letter-spacing: 0; }
+.sp-ask--second { margin: 0; }
 .sp-order { width: 100%; display: grid; gap: 20px; }
 .sp-picked { min-height: 76px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; padding: 10px; border-radius: 18px; border: 2px dashed color-mix(in oklab, var(--ink) 22%, transparent); }
 .sp-picked span { padding: 12px 18px; border-radius: 12px; background: var(--ink); color: var(--pal); font: 700 24px/1 Lexend, sans-serif; }
+.sp-picked { position: relative; }
+.sp-picked.is-mine { border: 4px solid #e8a817; padding: 24px 10px 14px; }
+.sp-picked.is-right { border: 4px solid #2f7d47; }
+.sp-picked.is-mine + .is-right { padding: 24px 10px 14px; }
 .sp-picked .sp-picked__empty { background: none; color: var(--ink-2); font-weight: 500; font-size: 18px; }
 .sp-items { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .sp-said { margin: 0; display: grid; justify-items: center; gap: 16px; font: 700 26px/1.3 Lexend, sans-serif; }
 .sp-said p { margin: 0; }
 .sp-said--right { color: #2f7d47; animation: pal .3s cubic-bezier(.16, 1, .3, 1); }
-.sp-said--wrong p { font-weight: 500; }
 .sp-done { display: grid; justify-items: center; gap: 18px; text-align: center; }
 .sp-done .sp-stars i { width: 64px; height: 64px; }
+.sp-starname { margin: 0; font: 700 24px/1 Lexend, sans-serif; }
 .sp-done__btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 12px; }
 :root[data-lys="kveld"] .sp-said--right { color: #7fd3a8; }
 

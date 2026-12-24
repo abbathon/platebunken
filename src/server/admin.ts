@@ -480,6 +480,13 @@ const ADMIN_HTML = `<!doctype html>
     border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0 0; max-height: 320px;
     overflow: auto; white-space: pre; font-variant-numeric: tabular-nums; box-sizing: border-box; max-width: 100%; }
   .week-row { flex-wrap: wrap; }
+  /* Øvd: per game and trinn, the lines wrap (what she missed is words). */
+  .pr-line { color: var(--dim); font-size: 13.5px; line-height: 1.45; margin-top: 3px; overflow-wrap: anywhere; }
+  .pr-line b { color: var(--ink); font-weight: 600; }
+  .pr-line.say { color: var(--ink); }
+  .pr-stars { color: #e8a817; letter-spacing: .1em; margin-left: 8px; font-size: 14px; }
+  .ukas-tables { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ukas-tables .fchip { min-width: 44px; min-height: 44px; font-size: 15px; font-variant-numeric: tabular-nums; }
   .week-row .meta { flex: 1 1 140px; }
   .week-btns { display: flex; gap: 6px; flex: none; }
   .week-btns .btn { min-height: 44px; padding: 0 12px; font-size: 13px; }
@@ -817,7 +824,8 @@ const ADMIN_HTML = `<!doctype html>
 
 <section id="view-week" role="tabpanel" aria-labelledby="tab-week" hidden>
   <div id="week-todos"></div>
-  <p class="week-help">Det som er satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
+  <div id="ukas-box"></div>
+  <p class="week-help">Det hun har øvd på, satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
   <div id="week-body"><p class="empty">Laster…</p></div>
 
 </section>
@@ -4170,7 +4178,7 @@ const ADMIN_HTML = `<!doctype html>
         loadPlan();
         var ev = (out.events || []).map(function (e) { return e.title + " " + e.date.slice(8) + "." + e.date.slice(5, 7) + (e.time ? " kl. " + e.time : ""); });
         status.textContent = "Uke " + out.weeks.join(" og ") + ": " + out.days + " skoledager, " + out.homework + " lekser" +
-          (ev.length ? ", og " + ev.join(", ") : "") + ". Den er på veggen.";
+          (ev.length ? ", og " + ev.join(", ") : "") + ". Den er på veggen. Ukas øving venter på deg under Uke.";
       }).catch(function (e) { status.style.display = ""; status.textContent = sayError("Kunne ikke sende planen. ", e.message); });
   });
 
@@ -5021,6 +5029,7 @@ const ADMIN_HTML = `<!doctype html>
     loadNote();
     loadChat();
     loadPlan();
+    loadUkas();
     loadAlarm();
     loadLight();
     shelfResults.textContent = ""; shelfStatus.textContent = ""; $("shelf-hits-h").hidden = true;
@@ -5035,6 +5044,91 @@ const ADMIN_HTML = `<!doctype html>
       weekBody.textContent = "";
       weekBody.appendChild(el("p", "empty", "Kunne ikke hente uka: " + e.message));
     });
+  }
+
+  /**
+   * "Ukas øving" (store/ukas.ts): the times table and the practice words of the week, as the school
+   * plan has them and the parent corrects them. Nothing of it is on her wall before the button is
+   * pressed. This week, and the next one when the plan has it or it is Friday.
+   */
+  var ukasBox = $("ukas-box"), ukasFor = null;
+  function ukasTouched() { return !!ukasBox.querySelector("[data-touched]"); }
+  function askUkas(payload) {
+    return fetch(plPath("/api/review/ukas"), {
+      method: payload ? "PUT" : "GET", headers: payload ? { "content-type": "application/json" } : { accept: "application/json" }, body: payload ? JSON.stringify(payload) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; });
+    }).then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); return o.weeks || []; });
+  }
+  function loadUkas() {
+    // What the parent is in the middle of writing is not painted over.
+    if (ukasTouched() && ukasFor === weekProfile) return;
+    var who = weekProfile;
+    askUkas().then(function (weeks) { if (who === weekProfile) paintUkas(weeks); })
+      .catch(function () { if (ukasFor !== who) ukasBox.textContent = ""; });
+  }
+  function paintUkas(weeks) {
+    ukasBox.textContent = ""; ukasFor = weekProfile;
+    weeks.forEach(function (w, i) { ukasBox.appendChild(ukasCard(w, i === 0)); });
+  }
+  function ukasCard(w, first) {
+    var has = w.confirmed, from = has || w.proposal, tables = from.tables.slice();
+    var card = el("div", "note ukas"), when = first ? "denne uka" : "neste uke";
+    card.appendChild(el("b", null, "Ukas øving · uke " + w.week + (first ? "" : " (neste uke)")));
+    card.appendChild(el("p", "hint", !w.planned ? "Ukeplanen dekker ikke denne uka. Fyll inn selv, eller la det være."
+      : w.proposal.lines.length ? "Fra ukeplanen: " + w.proposal.lines.map(function (l) { return "«" + l + "»"; }).join(" ")
+      : "Ukeplanen nevner verken gangetabell eller øveord. Fyll inn selv, eller la det være."));
+    card.appendChild(el("div", "field-label", "Gangetabell"));
+    var row = el("div", "ukas-tables");
+    row.setAttribute("role", "group"); row.setAttribute("aria-label", "Gangetabell, uke " + w.week);
+    for (var n = 1; n <= 10; n++) (function (n) {
+      var b = button("fchip", n);
+      b.setAttribute("aria-label", n + "-gangen");
+      b.setAttribute("aria-pressed", tables.indexOf(n) >= 0 ? "true" : "false");
+      b.addEventListener("click", function () {
+        var at = tables.indexOf(n);
+        if (at >= 0) tables.splice(at, 1); else tables.push(n);
+        b.setAttribute("aria-pressed", at >= 0 ? "false" : "true");
+        card.setAttribute("data-touched", "");
+      });
+      row.appendChild(b);
+    })(n);
+    card.appendChild(row);
+    var label = el("label", null, "Øveord"), words = el("textarea");
+    label.htmlFor = words.id = "ukas-words-" + w.monday;
+    words.rows = 2; words.placeholder = "Ordene med komma mellom"; words.spellcheck = true; words.lang = "nb"; words.autocapitalize = "off";
+    words.value = from.words.join(", ");
+    words.addEventListener("input", function () { card.setAttribute("data-touched", ""); });
+    card.appendChild(label); card.appendChild(words);
+    card.appendChild(el("p", "hint", "Hun ser ordet, skjuler det og skriver det. Se over at de er skrevet riktig: hun øver på dem slik de står her."));
+    var btns = el("div", "note-row"), status = el("p", "plan-status", has
+      ? "Bekreftet " + shortDate(has.at) + ". Ligger øverst i spillene hennes " + when + "."
+      : "Ikke bekreftet. Hun ser ingenting av dette.");
+    status.setAttribute("role", "status"); status.style.margin = "0";
+    function save(payload, said) {
+      status.textContent = "Lagrer …";
+      // Only this card is painted anew: the other week may be half written.
+      askUkas(payload).then(function (weeks) {
+        var now = weeks.filter(function (x) { return x.monday === w.monday; })[0];
+        if (now && card.parentNode) card.parentNode.replaceChild(ukasCard(now, first), card);
+        toast(said, { ms: 3500 });
+      })
+        .catch(function (e) { status.textContent = sayError("Ikke lagret. ", e.message); });
+    }
+    var yes = button("btn yes", has ? "Lagre endringen" : "Bekreft og vis henne");
+    yes.addEventListener("click", function () {
+      var list = words.value.split(/[,;\\n]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+      if (!tables.length && !list.length && !has) { status.textContent = "Velg en gangetabell eller skriv inn øveord først."; return; }
+      save({ monday: w.monday, tables: tables, words: list }, tables.length || list.length ? "Ukas øving er klar for uke " + w.week : "Ukas øving er tatt bort for uke " + w.week);
+    });
+    btns.appendChild(yes);
+    if (has) {
+      var no = button("btn", "Ta bort");
+      no.addEventListener("click", function () { save({ monday: w.monday, tables: [], words: [] }, "Ukas øving er tatt bort for uke " + w.week); });
+      btns.appendChild(no);
+    }
+    card.appendChild(btns); card.appendChild(status);
+    return card;
   }
 
   /**
@@ -5116,22 +5210,48 @@ const ADMIN_HTML = `<!doctype html>
   }
 
   var GAME_NAME = { regn: "Regnestjerner", klokke: "Klokka", tall: "Tallmønster", kalender: "Kalender", stav: "Stav ordet", rim: "Rim og stavelser",
-    ordklasse: "Ordklasser", tegn: "Skilletegn", ordbok: "Ordbok", ord: "Words", spell: "Spell it", setning: "Sentence builder" };
+    ordklasse: "Ordklasser", tegn: "Skilletegn", ordbok: "Ordbok", ord: "Words", spell: "Spell it", setning: "Sentence builder",
+    "ukas-gange": "Ukas øving: gangetabellen", "ukas-ord": "Ukas øving: øveord" };
   var SUBJECT = { matte: "Matte", norsk: "Norsk", engelsk: "Engelsk", naturfag: "Naturfag", samfunnsfag: "Samfunnsfag" };
 
-  /** Øv og lek (plan §8): minutes per subject, and per game how often, how well, at which grades. */
+  /**
+   * Øv og lek (plan §8): minutes per subject, and per game and trinn the rounds, how many were right
+   * at the first try, what she missed most, the stars new this week, and one line of advice when two
+   * rounds in a row say the level is too easy or too hard (store/practice.ts, practiceSummary).
+   */
   function renderPractice(pr) {
     if (!pr || !pr.games || !pr.games.length) return;
     var box = el("div", "practice");
     var mins = Object.keys(pr.minutes).map(function (k) { return (SUBJECT[k] || k) + " " + pr.minutes[k] + " min"; }).join(" · ");
     box.appendChild(el("h2", null, "Øvd (" + mins + ")"));
     pr.games.forEach(function (g) {
-      var pct = g.asked ? Math.round((g.right / g.asked) * 100) : 0;
-      var row = el("div", "mini week-row");
-      var meta = el("div", "meta");
-      meta.appendChild(el("div", "artist", GAME_NAME[g.game] || g.game));
-      meta.appendChild(el("div", "sub", (SUBJECT[g.subject] || g.subject) + " · " + g.rounds + (g.rounds === 1 ? " runde" : " runder") +
-        " · " + pct + " % riktig · " + g.levels.map(function (l) { return l + "."; }).join(", ") + " trinn"));
+      var week = g.game.indexOf("ukas-") === 0;
+      var row = el("div", "mini week-row"), meta = el("div", "meta");
+      var name = el("div", "artist", (GAME_NAME[g.game] || g.game) + (week ? "" : " · " + g.level + ". trinn"));
+      if (g.stars) {
+        var st = el("span", "pr-stars", "★★★".slice(0, g.stars) + "☆☆☆".slice(g.stars));
+        st.setAttribute("aria-label", g.stars + " av 3 stjerner");
+        name.appendChild(st);
+      }
+      meta.appendChild(name);
+      meta.appendChild(el("div", "pr-line", [
+        SUBJECT[g.subject] || g.subject,
+        !g.rounds ? "ingen hel runde" : g.rounds + (g.rounds === 1 ? " runde" : " runder"),
+        g.minutes ? g.minutes + " min" : "under ett minutt"
+      ].concat(g.asked ? [g.right + " av " + g.asked + " riktige på første forsøk"] : [])
+        .concat(g.newStars > 0 ? [g.newStars === 1 ? "1 ny stjerne" : g.newStars + " nye stjerner"] : []).join(" · ")));
+      if (g.missed && g.missed.length) {
+        var miss = el("div", "pr-line", "Bommet mest på: ");
+        g.missed.forEach(function (m, i) {
+          if (i) miss.appendChild(document.createTextNode(" · "));
+          miss.appendChild(el("b", null, m.text));
+          if (m.times > 1) miss.appendChild(document.createTextNode(" (" + m.times + " ganger)"));
+        });
+        meta.appendChild(miss);
+      }
+      if (g.advice) meta.appendChild(el("div", "pr-line say", g.advice.way === "up"
+        ? g.advice.rounds + " runder på rad med 9–10 riktige på " + g.level + ". trinn: klar for " + (g.level + 1) + "."
+        : g.advice.rounds + " runder på rad med 3 eller færre riktige på " + g.level + ". trinn: for vanskelig nå."));
       row.appendChild(meta);
       box.appendChild(row);
     });

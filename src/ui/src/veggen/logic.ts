@@ -201,7 +201,8 @@ export interface WayState {
   /** Something with its own keys and no Esc, or a dark screen: the morning scene, the present, a sleeping wall. */
   none: boolean;
   chat: boolean;
-  spill: "hub" | "levels" | "play" | "done" | null;
+  /** `week`: a round of Ukas øving, which has no levels to go back to. */
+  spill: "hub" | "levels" | "play" | "week" | "done" | null;
   arcade: boolean;
   /** The round of the shop on her first visit, and the starter pack: both lie over what is under them. */
   first: boolean;
