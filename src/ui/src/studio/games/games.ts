@@ -35,9 +35,11 @@ import { SYNG_ICON } from "./syngart.ts";
 import { startBand } from "./band/band.ts";
 import { telle } from "./learn/telle.ts";
 import { bokstav } from "./learn/bokstav.ts";
+import { startLoype } from "./learn/loype.ts";
+import { LOYPE_ICON } from "./learn/loypeArt.ts";
 import { WINDOWS, afterCall, afterRound, letterQueue, lettersFrom, showsWhere, store, swapOne, telleFrom } from "./learn/progress.ts";
 
-export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band" | "telle" | "bokstav";
+export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band" | "telle" | "bokstav" | "loype";
 
 /** Bokstavbandet's call ("rop"): a switch of its own in /admin, read every bar, so it works at once. */
 export const BOKSTAV_CALL = "bokstavrop";
@@ -151,6 +153,8 @@ export const GAMES: readonly GameDef[] = [
     icon: crew(0, 2, 30, 0.26, "--k1") + crew(2, 36, 30, 0.26, "--k2")
       + `<rect x="2" y="2" width="26" height="26" rx="8"/>${glyph(15, 23, 21, "A", "ft")}<rect x="36" y="2" width="26" height="26" rx="8"/>${glyph(49, 23, 21, "B", "ft")}`,
   },
+  // He learns a tune by following the lights; a screen of its own (learn/loype.ts).
+  { id: "loype", label: "Lysløypa", needs: anyHands, start: startLoype, icon: LOYPE_ICON },
 ];
 
 let warmed = false;
@@ -194,6 +198,12 @@ export interface Running {
   input(e: StudioEvent): boolean;
   /** A key on the keyboard that is this game's own (a digit, Space, N); true when it took it. */
   key?(k: string): boolean;
+  /** One step back inside the game (‹, Esc); false when there is none, and the game ends. */
+  back?(): boolean;
+  /** Enter, when the game knows better than the light which pad it is for; true when it took it. */
+  enter?(): boolean;
+  /** An arrow was pressed: the pad the light starts from, if it is not where he left it. */
+  light?(): HTMLElement | null;
   /** ‹, Esc, or the studio leaving: the game is over now. */
   leave(): void;
 }

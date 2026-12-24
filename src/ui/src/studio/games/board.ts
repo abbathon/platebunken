@@ -25,6 +25,14 @@ export interface BoardPlan {
   first?: number;
 }
 
+/** What a pad says in a game whose pads change while it runs (learn/loype.ts), and what it wears. */
+export interface PadShow {
+  /** Nothing here; one of the song's; this one, now; and being played by somebody else. */
+  look: "dark" | "here" | "now" | "play";
+  /** An SVG, or nothing. */
+  face: string;
+}
+
 export interface Board {
   readonly el: HTMLElement;
   /** Light pad i, 0..1. */
@@ -37,6 +45,19 @@ export interface Board {
   pick(i: number): void;
   /** One glyph a column (Bokstavbandet's letters). */
   labels(glyphs: readonly string[]): void;
+  /**
+   * Pad i means something else from now on.
+   *
+   * HERE the lights under his real pads connect, and nowhere else (feat/pad-lights, not merged when
+   * this was written). There, `tell()` reads each pad off its element: let it read `data-look` first,
+   * and call it at the end of `show`:
+   *     look: p.dataset.look === "play" ? "on" : p.dataset.look ?? (…as today), colour: "var(--kc)" of that pad
+   * (in loype.css: --warm for `now` and `play`, --cool for the rest), and give padLights.ts the look
+   * `now`: bright from the first moment, breathing DOWN to about 0.7 and up again. Its `try` begins
+   * dim, which would be a second lost on every note (research note 25 §8.4). While the creature plays,
+   * the picture may go out 120 ms early.
+   */
+  show(i: number, s: PadShow): void;
 }
 
 const html = (s: string): HTMLElement => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
@@ -54,6 +75,7 @@ export function padBoard(plan: BoardPlan, hit: (i: number, v: number) => void): 
     pads[i] = p;
     el.append(p);
   }
+  const faces: string[] = [];
   const group = (k: number) => (plan.columns ? pads.filter((_, i) => i % 4 === k) : pads[k] ? [pads[k]] : []);
   return {
     el,
@@ -62,5 +84,10 @@ export function padBoard(plan: BoardPlan, hit: (i: number, v: number) => void): 
     choose(k) { pads.forEach((p, i) => p.toggleAttribute("data-on", i % 4 === k)); },
     pick(i) { pads.forEach((p, k) => p.toggleAttribute("data-on", k === i)); },
     labels(glyphs) { pads.forEach((p, i) => { const g = p.querySelector(".g"); if (g) g.textContent = glyphs[i % 4] ?? ""; }); },
+    show(i, s) {
+      const p = pads[i];
+      if (p.dataset.look !== s.look) p.dataset.look = s.look;
+      if (faces[i] !== s.face) p.innerHTML = faces[i] = s.face;
+    },
   };
 }

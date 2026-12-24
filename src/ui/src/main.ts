@@ -19,7 +19,7 @@ import { createPress } from "./press";
 import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setGameSwitches, setPremiere,
-  gameIsUp, gameKey, micRoomChanged, micState, nextMicVoice, onMic, onStudioChoice, setRoomPlays, stopMic, toggleGamePause, toggleMic, studioHasKeys, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
+  backInGame, gameEnter, gameIsUp, gameKey, gameLight, micRoomChanged, micState, nextMicVoice, onMic, onStudioChoice, setRoomPlays, stopMic, toggleGamePause, toggleMic, studioHasKeys, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
   onStudioKits, putStudioKit, studioKits, studioChop, centreStudioPitch,
 } from "./studio/index.ts";
 import type { GameId } from "./studio/games/games.ts";
@@ -1864,7 +1864,7 @@ function openStudio(quietMs: number, panel: Panel = "pads"): void {
 function studioBack(): void {
   lastStudioAt = Date.now();
   const to = stepBackTo({ game: activeGame() !== null, panel: studioScreen?.panel ?? "pads" });
-  if (to === "games") stopGame();
+  if (to === "games") backInGame();
   else if (to === "crate") goHome();
   else studioScreen?.show("pads");
 }
@@ -2114,6 +2114,8 @@ const studioStart = (): HTMLElement | null => {
 /** One arrow, on any of his screens. */
 function arrow(dir: Dir): void {
   const dx = dir === "right" ? 1 : dir === "left" ? -1 : 0, dy = dir === "down" ? 1 : dir === "up" ? -1 : 0;
+  const here = gameLight();
+  if (here) light.light(here);
   const lit = light.element();
   if (lit) {
     // The hearts beside the tracks: up and down walk the list, and the heart goes with it.
@@ -2357,7 +2359,7 @@ function onKey(e: KeyboardEvent): void {
       // CHOICES in the store). Enter and Space act once per press. Arrows and volume still
       // repeat — holding one to travel or turn it up is the point of holding it.
       if (e.repeat) return;
-      if (!pressLit()) enterKey();
+      if (!gameEnter() && !pressLit()) enterKey();
       return;
     case " ":
       e.preventDefault();
