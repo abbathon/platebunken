@@ -2153,10 +2153,13 @@ function nextPart(back: boolean): void {
   if (to) light.light(to); else light.off();
 }
 
+/** What Enter is held on now: let go of that, wherever the light has gone since. */
+let enterOn: HTMLElement | null = null;
 /** Enter on the lit control: the same as a press on it. False when nothing is lit. */
 function pressLit(): boolean {
   const e = light.element();
   if (!e) return false;
+  enterOn = e;
   const leaves = e.matches(".shelf-btn, .home, .studio__back, .nowbar__art");   // to another screen, or to the covers
   if (leaves) light.off();
   // What opens over the pads takes the light with it (`onPanel`), and so does a game (`onStudioGames`).
@@ -2250,8 +2253,10 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) stopM
 addEventListener("pointerdown", () => light.off(), { capture: true });
 /** Enter held on a lit pad is that pad held: letting go of the key lets go of it. */
 addEventListener("keyup", (e) => {
-  if (e.key !== "Enter" || state.view.name !== "studio") return;
-  const pad = light.element()?.closest<HTMLElement>(".board .p, .studio .pad");
+  if (e.key !== "Enter") return;
+  const pad = enterOn?.closest<HTMLElement>(".board .p, .studio .pad");
+  enterOn = null;
+  if (state.view.name !== "studio") return;
   const i = pad ? Number(pad.dataset.i ?? Number(/\d+/.exec(pad.getAttribute("aria-label") ?? "")?.[0]) - 1) : NaN;
   if (Number.isInteger(i)) studioInput({ kind: "release", bank: studioState.bank, index: i });
 });

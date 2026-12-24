@@ -339,7 +339,7 @@ function hush(e: StudioEngine): void {
 /** Two notes for each game, up or down its own way, so the pad that starts it never falls silent. */
 const STINGS: Record<GameId, readonly [number, number]> = {
   kjempe: [110, 82.4], bokstav: [523.3, 659.3], telle: [392, 523.3], konsert: [329.6, 493.9],
-  papegoye: [880, 698.5], syng: [440, 587.3], remiks: [293.7, 440], band: [261.6, 392],
+  papegoye: [880, 698.5], syng: [440, 587.3], remiks: [293.7, 440], band: [261.6, 392], snurr: [349.2, 233.1],
 };
 function sting(e: StudioEngine, id: GameId): void {
   STINGS[id].forEach((hz, k) => {

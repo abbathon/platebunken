@@ -207,9 +207,12 @@ test("KNOB BANK 2's first knob is the mix: five steps across its turn", async ()
   assert.deepEqual([0, 0.2, 0.5, 0.8, 1].map(mixFromKnob), [-2, -1, 0, 1, 2]);
 });
 
-test("the chooser: every game has a pad of its own, on the two rows nearest him", () => {
-  assert.equal(new Set(GAME_PADS).size, 8);
-  assert.deepEqual(GAME_PADS.map(padOfGame), [0, 1, 2, 3, 4, 5, 6, 7]);
+test("the chooser: every game has a pad of its own, eight on the two rows nearest him and the ninth above", () => {
+  assert.equal(new Set(GAME_PADS).size, 9);
+  assert.deepEqual(GAME_PADS.map(padOfGame), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  // The eight stay where he learned them; the ninth is the first pad of the third row.
+  assert.equal(GAME_PADS[8], "snurr");
+  assert.equal(padAt(1, 0), padOfGame("snurr"));
   assert.equal(padOfGame("nothing we have"), -1);
   // Pads 0-7 are the two bottom rows on screen and on the JP-1.
   const bottom = [2, 3].flatMap((r) => [0, 1, 2, 3].map((c) => padAt(r, c))).sort((a, b) => a - b);

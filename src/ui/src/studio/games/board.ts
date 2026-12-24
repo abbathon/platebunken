@@ -41,7 +41,7 @@ export interface Board {
 
 const html = (s: string): HTMLElement => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild as HTMLElement; };
 
-export function padBoard(plan: BoardPlan, hit: (i: number, v: number) => void): Board {
+export function padBoard(plan: BoardPlan, hit: (i: number, v: number) => void, letGo: (i: number) => void = () => {}): Board {
   const el = html(`<div class="board" role="group" aria-label="Padene"${plan.columns ? " data-columns" : ""}></div>`);
   const pads: HTMLElement[] = new Array(16);
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
@@ -50,6 +50,11 @@ export function padBoard(plan: BoardPlan, hit: (i: number, v: number) => void): 
     const p = html(`<button type="button" class="p" data-i="${i}" data-c="${f.tone}" aria-label="Pad ${i + 1}">${plan.columns && !f.face ? `<span class="g"></span>` : pic}</button>`);
     // A key has no strength of its own: a firm hit.
     onTap(p, () => hit(i, 0.92));
+    // Held with the pointer, it is let go wherever the pointer is by then. Enter's own end is main.ts's.
+    p.addEventListener("pointerdown", () => {
+      const up = () => { removeEventListener("pointerup", up); removeEventListener("pointercancel", up); letGo(i); };
+      addEventListener("pointerup", up); addEventListener("pointercancel", up);
+    });
     if (i === (plan.first ?? 5)) p.setAttribute("data-first", "");
     pads[i] = p;
     el.append(p);

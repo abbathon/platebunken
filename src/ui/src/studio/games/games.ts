@@ -1,5 +1,5 @@
 /**
- * The studio games: four full-screen scenes (scenes.ts), karaoke (syng.ts), the band studio
+ * The studio games: five full-screen scenes (scenes.ts, snurr.ts), karaoke (syng.ts), the band studio
  * (band/band.ts) and two learning games (learn/: Telletromma counts, Bokstavbandet sings
  * letters), each the parent's to switch on (`studioGames`, off by default). The direction is
  * .impeccable/decision/games-brief.md:
@@ -31,13 +31,14 @@ import { creature, kjempe, konsert, papegoye, remiks, type Scene, type World } f
 import { Clock, STYLES, bindSound, ctx, demoSong, retimeAt, startRecord, stopRecord, swapRecordAt } from "./sound.ts";
 import { homeButton, takeoverLayer } from "./layer.ts";
 import { startSyng } from "./syng.ts";
+import { SNURR_ICON, snurr } from "./snurr.ts";
 import { SYNG_ICON } from "./syngart.ts";
 import { startBand } from "./band/band.ts";
 import { telle } from "./learn/telle.ts";
 import { bokstav } from "./learn/bokstav.ts";
 import { WINDOWS, afterCall, afterRound, letterQueue, lettersFrom, showsWhere, store, swapOne, telleFrom } from "./learn/progress.ts";
 
-export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band" | "telle" | "bokstav";
+export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band" | "telle" | "bokstav" | "snurr";
 
 /** Bokstavbandet's call ("rop"): a switch of its own in /admin, read every bar, so it works at once. */
 export const BOKSTAV_CALL = "bokstavrop";
@@ -151,6 +152,8 @@ export const GAMES: readonly GameDef[] = [
     icon: crew(0, 2, 30, 0.26, "--k1") + crew(2, 36, 30, 0.26, "--k2")
       + `<rect x="2" y="2" width="26" height="26" rx="8"/>${glyph(15, 23, 21, "A", "ft")}<rect x="36" y="2" width="26" height="26" rx="8"/>${glyph(49, 23, 21, "B", "ft")}`,
   },
+  // His record, bent for as long as he holds a pad (snurr.ts).
+  { id: "snurr", label: "Snurr", needs: anyHands, start: scene(snurr), icon: SNURR_ICON },
 ];
 
 let warmed = false;
@@ -231,6 +234,8 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
   let glyphs: readonly string[] = [];
   const mics: MediaStream[] = [];
   const lights: number[] = [];
+  /** Pads whose sound goes on while he holds them. */
+  const kept = new Set<number>();
   /** The pads an invitation asked for, and whether one is being given right now. */
   const invited = new Set<number>();
   let inviting = false;
@@ -240,7 +245,12 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
     lit(i, v) {
       board?.light(i, v);
       clearTimeout(lights[i]);
-      lights[i] = window.setTimeout(() => board?.light(i, 0), 320);
+      lights[i] = window.setTimeout(() => board?.light(i, kept.has(i) ? 1 : 0), 320);
+    },
+    hold(i, on) {
+      if (on === kept.has(i)) return;
+      if (on) kept.add(i); else kept.delete(i);
+      board?.light(i, on ? 1 : 0);
     },
     call(k, on) {
       // Pads an invitation lit go on breathing until his first hit.
@@ -310,7 +320,8 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
     sc.pad(i, v);
   };
 
-  board = padBoard(sc.board, hit);
+  const letGo = (i: number) => { if (!done) { lastTouch = performance.now(); sc?.up?.(i); } };
+  board = padBoard(sc.board, hit, letGo);
   board.labels(glyphs);
   const home = homeButton(() => leave());
   const fx = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -354,9 +365,11 @@ export async function startTakeover(make: (w: World) => Scene, d: TakeoverDeps, 
         return true;
       }
       if (e.kind === "key") {
-        if (e.on) hit(keyPad(e.note), e.velocity);
+        if (e.on) hit(keyPad(e.note), e.velocity); else letGo(keyPad(e.note));
         return true;
       }
+      if (e.kind === "release") { letGo(e.index); return true; }
+      if (e.kind === "pressure" && sc?.press) { lastTouch = performance.now(); sc.press(e.index, e.value); return true; }
       return false;
     },
     leave,
