@@ -76,7 +76,10 @@ function fakeJellyfin(items: JfItem[]) {
   return { jf, streams, setFail: (v: boolean) => { fail = v; }, items };
 }
 
-function setup(items: JfItem[], ffmpeg?: (args: readonly string[]) => Partial<ProcResult>) {
+/** The end of ffmpeg's log after ebur128. */
+const SUMMARY = (lufs: number) => `[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         ${lufs.toFixed(1)} LUFS\n    Threshold: -20.0 LUFS\n`;
+
+function setup(items: JfItem[], ffmpeg?: (args: readonly string[]) => Partial<ProcResult>, importing?: () => boolean) {
   const root = mkdtempSync(join(tmpdir(), "pb-videos-"));
   const videoDir = join(root, "videos"), cacheDir = join(root, "cache");
   mkdirSync(videoDir);
@@ -88,15 +91,18 @@ function setup(items: JfItem[], ffmpeg?: (args: readonly string[]) => Partial<Pr
     await new Promise((r) => setTimeout(r, 5));
     concurrent--;
     const r = ffmpeg?.(args) ?? {};
-    if ((r.code ?? 0) === 0) writeFileSync(args.at(-1)!, "converted");
-    return { code: 0, stdout: "", stderr: "", timedOut: false, spawnError: null, ...r };
+    const heard = args.at(-1) === "-";   // a measurement of the loudness: it writes nothing
+    if ((r.code ?? 0) === 0 && !heard) writeFileSync(args.at(-1)!, "converted");
+    return { code: 0, stdout: "", stderr: heard ? SUMMARY(-9.4) : "", timedOut: false, spawnError: null, ...r };
   };
   const db = openStore(":memory:");
   const fake = fakeJellyfin(items);
-  const lib = createVideoLibrary({ db, jellyfin: fake.jf, cacheDir, videoDir, ffmpegBin: "ffmpeg", run, log: () => {} });
+  const lib = createVideoLibrary({ db, jellyfin: fake.jf, cacheDir, videoDir, ffmpegBin: "ffmpeg", importing, run, log: () => {} });
   /** Conversions only: the ffmpeg calls with sound (frames and preview clips have none). */
   const convs = () => runs.filter((a) => a.includes("-c:a"));
-  return { root, videoDir, cacheDir, db, lib, fake, runs, convs, max: () => maxConcurrent, done: () => rmSync(root, { recursive: true, force: true }) };
+  /** What each measurement of the loudness read. */
+  const heard = () => runs.filter((a) => a.at(-1) === "-").map((a) => a[a.indexOf("-i") + 1]);
+  return { root, videoDir, cacheDir, db, lib, fake, run, runs, convs, heard, max: () => maxConcurrent, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 test("sync keeps the playlist in order; what needs it is converted once, one at a time", async (t) => {
@@ -126,6 +132,63 @@ test("sync keeps the playlist in order; what needs it is converted once, one at 
   await s.lib.idle();
   assert.equal(s.convs().length, 3);
   assert.deepEqual(readdirSync(join(s.cacheDir, "converted")).sort(), [convertedName("b", "etag-b"), convertedName("c", "etag-c2")]);
+});
+
+test("loudness: every video already here is measured by itself, once, last, one at a time, from the copy he hears", async (t) => {
+  const s = setup([item("a"), item("b", { container: "mkv" }), item("c")]);
+  t.after(s.done);
+  writeFileSync(join(s.videoDir, "a.mp4"), "the local file");
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.deepEqual(s.heard(), [
+    join(s.videoDir, "a.mp4"),
+    join(s.cacheDir, "converted", convertedName("b", "etag-b")),
+    "http://jf.example/Videos/c/stream?static=true",
+  ], "in playlist order: the folder's file, the converted copy, else the stream");
+  const first = s.runs.findIndex((a) => a.at(-1) === "-");
+  assert.ok(s.runs.slice(first).every((a) => a.at(-1) === "-"), "after every conversion and every frame");
+  assert.equal(s.max(), 1, "one ffmpeg at a time");
+  assert.deepEqual(s.lib.list().map((v) => v.lufs), [-9.4, -9.4, -9.4]);
+  // The next sync, and a restart, read nothing again.
+  await s.lib.sync();
+  await s.lib.idle();
+  const again = createVideoLibrary({ db: s.db, jellyfin: s.fake.jf, cacheDir: s.cacheDir, videoDir: s.videoDir, ffmpegBin: "ffmpeg", run: s.run, log: () => {} });
+  await again.sync();
+  await again.idle();
+  assert.equal(s.heard().length, 3);
+  assert.deepEqual(again.list().map((v) => v.lufs), [-9.4, -9.4, -9.4]);
+});
+
+test("loudness: nothing is measured beside an import, and the next sync goes on with what is left", async (t) => {
+  let importing = true;
+  const s = setup([item("a"), item("b"), item("c")], (args) => {
+    if (args.at(-1) === "-") importing = true;   // an import starts while the first is measured
+    return {};
+  }, () => importing);
+  t.after(s.done);
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.equal(s.heard().length, 0);
+  assert.deepEqual(s.lib.list().map((v) => v.lufs), [null, null, null]);
+  importing = false;
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.equal(s.heard().length, 1, "the one running ends, and no other starts");
+  for (let i = 0; i < 2; i++) { importing = false; await s.lib.sync(); await s.lib.idle(); }
+  assert.deepEqual(s.lib.list().map((v) => v.lufs), [-9.4, -9.4, -9.4]);
+  await s.lib.measured();
+});
+
+test("loudness: one that cannot be measured is left until a restart, and holds up nothing; one that does not play is not read", async (t) => {
+  const s = setup([item("a"), item("x", { container: "avi" }), item("c")], (args) => {
+    if (args.at(-1) === "-" && args.some((v) => v.includes("/a/"))) return { code: 1, stderr: "Stream map '0:a:0' matches no streams.\n" };
+    if (args.includes("-c:a")) return { code: 1, stderr: "Invalid data\n" };
+    return {};
+  });
+  t.after(s.done);
+  for (let i = 0; i < 2; i++) { await s.lib.sync(); await s.lib.idle(); }
+  assert.deepEqual(s.heard().map((u) => u.split("/")[4]), ["a", "c"]);
+  assert.deepEqual(s.lib.list().map((v) => v.lufs), [null, null, -9.4]);
 });
 
 test("a failed conversion keeps its reason, is not retried by itself, and is retried by hand", async (t) => {

@@ -17,6 +17,10 @@
  *   - **Frames and preview clip** (videoAssets.ts): an import brings its own; a video placed by hand
  *     gets them here, one at a time after the conversions, from the folder's copy when it can.
  *     `/video/<id>/frame/<n>` and `/video/<id>/preview` serve them.
+ *   - **Loudness** (videoLoudness.ts): an import brings its own too. Any other video that plays is
+ *     measured here once, after the conversions and the frames, one at a time, at low priority, and
+ *     never while an import runs (`importing`); the next sync goes on with what is left. So the
+ *     videos that were here before measuring was are done by themselves.
  *   - **First seen:** every sync stamps a video's first day on his list (`video_choice`), for "Nytt!".
  *
  * Never throws at a caller: Jellyfin down means the last list, and /admin says why.
@@ -31,6 +35,7 @@ import { setSettings, settings } from "../store/crate.ts";
 import type { Jellyfin, JfItem } from "./jellyfin.ts";
 import { runProc, whyFailed, type RunProc } from "./proc.ts";
 import { type Assets, assetsDir, frameName, importKey, isAssetKey, itemKey, makeAssets, pruneAssets, readAssets } from "./videoAssets.ts";
+import { measureLoudness, readLoudness } from "./videoLoudness.ts";
 import { byJellyfinId, imports } from "../store/videoImport.ts";
 import { markSeen } from "../store/videoChoice.ts";
 
@@ -61,6 +66,8 @@ export interface VideoEntry {
   key: string;
   /** What is made of them so far, or null. */
   assets: Assets | null;
+  /** How loud it is (LUFS), or null while it has not been measured. */
+  lufs: number | null;
 }
 
 /** Whether Chromium on the kiosk plays the file as it is (research 22 §4, §8). */
@@ -141,6 +148,8 @@ export interface VideoLibraryDeps {
   cacheDir: string;
   videoDir: string;
   ffmpegBin: string;
+  /** An import is running (videoImport.ts): measuring waits until it is done. */
+  importing?: () => boolean;
   run?: RunProc;
   log?: (m: string) => void;
 }
@@ -174,12 +183,12 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
   function entry(it: JfItem, fails: Failures): VideoEntry {
     const c = classify(it);
     const ready = c.kind === "playable" || existsSync(convertedPath(it));
-    const key = assetKey(it.id);
+    const key = assetKey(it.id), dir = assetsDir(d.cacheDir, key);
     return {
       id: it.id, entryId: it.entryId, title: it.title, artist: it.artist, durationSec: it.durationSec, imageTag: it.imageTag,
       path: it.path, kind: c.kind, why: c.why, ready, converting: converting === it.id,
       failed: c.kind === "convert" && !ready ? fails[keyOf(it)]?.reason ?? null : null,
-      key, assets: readAssets(assetsDir(d.cacheDir, key)),
+      key, assets: readAssets(dir), lufs: readLoudness(dir),
     };
   }
 
@@ -206,6 +215,22 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
     if (!input) { const src = await d.jellyfin.streamSource(it.id); input = src.url; auth = src.authorization; }
     await makeAssets({ run, ffmpegBin: d.ffmpegBin, input, auth, durationSec: it.durationSec ?? 0, dir: assetsDir(d.cacheDir, key) });
     log(`frames made for ${it.id}`);
+  }
+
+  /** Loudness that could not be measured, by key: not tried again until a restart. */
+  const loudnessFailed = new Set<string>();
+  /** The measurement running now, if any. */
+  let measuring: Promise<unknown> | null = null;
+
+  /** From the copy he hears: the converted one (it is on local disk), else the file, else the stream. */
+  async function loudnessOne(it: JfItem, key: string): Promise<void> {
+    const conv = convertedPath(it);
+    let input = existsSync(conv) ? conv : it.path ? findInDir(d.videoDir, basename(it.path)) : null, auth: string | null = null;
+    if (!input) { const src = await d.jellyfin.streamSource(it.id); input = src.url; auth = src.authorization; }
+    // Asked again: an import may have started while Jellyfin answered. The next sync measures it.
+    if (d.importing?.()) return;
+    const lufs = await measureLoudness({ run, ffmpegBin: d.ffmpegBin, input, auth, dir: assetsDir(d.cacheDir, key) });
+    log(`${it.id} measured: ${lufs} LUFS`);
   }
 
   async function convertOne(it: JfItem): Promise<void> {
@@ -236,7 +261,7 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
     log(`conversion of ${it.id} failed: ${reason}`);
   }
 
-  /** Convert what needs it, one at a time, in playlist order. One loop at a time. */
+  /** Convert what needs it, then frames, then loudness: one at a time, in playlist order. One loop at a time. */
   function convertAll(): Promise<void> {
     if (converter) return converter;
     converter = (async () => {
@@ -250,9 +275,26 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
             const k = assetKey(it.id);
             return !!it.durationSec && !assetFailed.has(k) && !readAssets(assetsDir(d.cacheDir, k));
           });
-          if (!bare) return;
-          const k = assetKey(bare.id);
-          try { await assetsOne(bare, k); } catch (e) { assetFailed.add(k); log(`frames for ${bare.id} failed: ${(e as Error).message}`); }
+          if (bare) {
+            const k = assetKey(bare.id);
+            try { await assetsOne(bare, k); } catch (e) { assetFailed.add(k); log(`frames for ${bare.id} failed: ${(e as Error).message}`); }
+            continue;
+          }
+          // Last, how loud each one that plays is: never beside an import.
+          if (d.importing?.()) return;
+          const unheard = list.items.find((it) => {
+            const k = assetKey(it.id);
+            return (classify(it).kind === "playable" || existsSync(convertedPath(it)))
+              && !loudnessFailed.has(k) && readLoudness(assetsDir(d.cacheDir, k)) === null;
+          });
+          if (!unheard) return;
+          const k = assetKey(unheard.id);
+          measuring = loudnessOne(unheard, k).catch((e: Error) => {
+            loudnessFailed.add(k);
+            log(`${unheard.id} could not be measured, and plays as if it were loud: ${e.message}`);
+          });
+          await measuring;
+          measuring = null;
           continue;
         }
         try { await convertOne(next); } catch (e) {
@@ -373,6 +415,8 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
     serveVideo,
     serveCover,
     serveAsset,
+    /** Resolves when no measurement is running: an import waits for this, a few seconds at most. */
+    measured: async (): Promise<void> => { await measuring; },
     /** The asset key of a video on the list (its frames and clip), or null. */
     keyOf: (id: string) => (find(id) ? assetKey(id) : null),
     start(): void {

@@ -17,6 +17,7 @@ import { openStore } from "../store/db.ts";
 import { byYoutubeId, imports } from "../store/videoImport.ts";
 import { choiceOf } from "../store/videoChoice.ts";
 import type { Jellyfin, JfItem } from "./jellyfin.ts";
+import { readLoudness } from "./videoLoudness.ts";
 import { artistTitle, createVideoImporter, fileBase, nfo, parseLinks, refusal, safePart } from "./videoImport.ts";
 
 const A = "aaaaaaaaaaa";
@@ -97,6 +98,12 @@ const FAKE_FFMPEG = `#!/usr/bin/env node
 const fs = require("fs");
 const a = process.argv.slice(2);
 fs.appendFileSync(process.env.PB_FAKE_LOG, JSON.stringify({ bin: "ffmpeg", args: a }) + "\\n");
+if (a[a.length - 1] === "-") {
+  // A measurement of the loudness: nothing is written, and the log says how loud.
+  if (process.env.PB_FAKE_DEAF) { console.error("Stream map '0:a:0' matches no streams."); process.exit(1); }
+  console.error("[Parsed_ebur128_0 @ 0x1] Summary:\\n\\n  Integrated loudness:\\n    I:          -8.5 LUFS\\n    Threshold: -18.6 LUFS\\n\\n  Loudness range:\\n    LRA:         4.1 LU");
+  process.exit(0);
+}
 fs.writeFileSync(a[a.length - 1], "converted " + fs.readFileSync(a[a.indexOf("-i") + 1], "utf8"));
 `;
 
@@ -133,12 +140,14 @@ function setup(t: import("node:test").TestContext, o: { findAfter?: number } = {
     async streamSource() { return { url: "", authorization: "" }; },
   };
   let syncs = 0;
+  let measured: Promise<void> = Promise.resolve();
   const items = new Map<string, JfItem>();
   const library = {
     sync: async () => { syncs++; },
     has: (id: string) => playlist.some((p) => p.id === id),
     item: (id: string) => playlist.find((p) => p.id === id) ?? items.get(id) ?? null,
     dropConverted: () => {},
+    measured: () => measured,
   };
   const db = openStore(":memory:");
   const imp = createVideoImporter({ db, jellyfin, library, videoDir, cacheDir, ytdlpBin: ytdlp, ffmpegBin: ffmpeg, log: () => {} });
@@ -146,11 +155,12 @@ function setup(t: import("node:test").TestContext, o: { findAfter?: number } = {
   const approveAll = async () => {
     for (const r of imports(db)) if (r.state === "til_godkjenning") await imp.approve(r.id);
   };
-  return { db, imp, videoDir, cacheDir, calls, added, removed, playlist, syncs: () => syncs, looks: () => looks, findNow: () => { findAfter = 0; }, approveAll };
+  return { db, imp, videoDir, cacheDir, calls, added, removed, playlist, syncs: () => syncs, looks: () => looks, findNow: () => { findAfter = 0; }, approveAll, setMeasuring: (p: Promise<void>) => { measured = p; } };
 }
 
 /** A conversion is the ffmpeg call with sound; frames and preview clips have none. */
 const isConvert = (c: { bin: string; args: string[] }) => c.bin === "ffmpeg" && c.args.includes("-c:a");
+const isMeasure = (c: { bin: string; args: string[] }) => c.bin === "ffmpeg" && c.args.includes("-af");
 
 test("a ready H.264/AAC video goes to the folder with its NFO, poster and frames, into Jellyfin, and waits for the parent", async (t) => {
   const s = setup(t, { findAfter: 2 });
@@ -166,11 +176,15 @@ test("a ready H.264/AAC video goes to the folder with its NFO, poster and frames
   assert.equal(row.state, "til_godkjenning", row.error ?? "");
   assert.deepEqual(s.added, [], "not on his list before the parent approves");
   const frames = readdirSync(join(s.cacheDir, "assets", `yt_${A}`)).sort();
-  assert.deepEqual(frames, ["f00.jpg", "f01.jpg", "f02.jpg", "f03.jpg", "f04.jpg", "f05.jpg", "f06.jpg", "f07.jpg", "f08.jpg", "f09.jpg", "ok.json", "preview.mp4"]);
+  assert.deepEqual(frames, ["f00.jpg", "f01.jpg", "f02.jpg", "f03.jpg", "f04.jpg", "f05.jpg", "f06.jpg", "f07.jpg", "f08.jpg", "f09.jpg", "loudness.json", "ok.json", "preview.mp4"]);
   const shots = s.calls().filter((c) => c.bin === "ffmpeg" && c.args.includes("-frames:v"));
   assert.equal(shots.length, 10);
   assert.equal(shots[0].args[shots[0].args.indexOf("-ss") + 1], "10", "5 % into 200 s");
   assert.ok(shots.every((c) => c.args[c.args.indexOf("-i") + 1].startsWith(join(s.cacheDir, "import"))), "from the local copy, not the NAS");
+  const heard = s.calls().filter(isMeasure);
+  assert.equal(heard.length, 1, "its loudness is measured once");
+  assert.ok(heard[0].args[heard[0].args.indexOf("-i") + 1].startsWith(join(s.cacheDir, "import")), "from the local copy too");
+  assert.equal(readLoudness(join(s.cacheDir, "assets", `yt_${A}`)), -8.5);
   await s.imp.approve(row.id, { picture: 3 });
   row = byYoutubeId(s.db, A)!;
   assert.equal(row.state, "på_lista");
@@ -209,6 +223,31 @@ test("a video YouTube has only as VP9/Opus is converted with ffmpeg first", asyn
   const ff = s.calls().find(isConvert)!;
   assert.ok(ff.args.includes("+faststart") && ff.args.includes("libx264"), "VP9 is encoded");
   assert.equal(ff.args[ff.args.indexOf("-c:a") + 1], "aac", "Opus is encoded");
+});
+
+test("a video whose loudness cannot be measured is imported all the same", async (t) => {
+  process.env.PB_FAKE_DEAF = "1";
+  t.after(() => { delete process.env.PB_FAKE_DEAF; });
+  const s = setup(t);
+  await s.imp.add(`https://youtu.be/${A}`);
+  await s.imp.idle();
+  assert.equal(byYoutubeId(s.db, A)!.state, "til_godkjenning");
+  assert.equal(byYoutubeId(s.db, A)!.error, null);
+  assert.equal(readLoudness(join(s.cacheDir, "assets", `yt_${A}`)), null);
+  assert.ok(existsSync(join(s.cacheDir, "assets", `yt_${A}`, "ok.json")), "its frames are there");
+});
+
+test("an import waits for a measurement the library has running", async (t) => {
+  const s = setup(t);
+  let done = () => {};
+  s.setMeasuring(new Promise<void>((r) => { done = r; }));
+  await s.imp.add(`https://youtu.be/${A}`);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(s.imp.busy(), true, "the library sees it, and starts no other");
+  assert.deepEqual(s.calls(), [], "nothing runs beside the measurement");
+  done();
+  await s.imp.idle();
+  assert.equal(byYoutubeId(s.db, A)!.state, "til_godkjenning");
 });
 
 test("refused and failed videos say why; the queue goes on; one at a time", async (t) => {

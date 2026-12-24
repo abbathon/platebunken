@@ -1163,10 +1163,12 @@ function playVideo(v: Video): void {
     // the pads and further still above the record, so turning the speaker down for a video made
     // the next record too quiet to hear (kiosk-1, Christmas Eve, 2026).
     volume: () => { const top = (SPEAKER?.ceiling ?? 50) / 100; return micDuck * volumeGain((state.volume / VOL_STEPS) * top, 0, top); },
+    volume: () => { const top = (SPEAKER?.ceiling ?? 50) / 100; return volumeGain((state.volume / VOL_STEPS) * top, 0, top); },
     touch: () => { lastInputAt = Date.now(); },
     onAgain: () => playVideo(v),
     onNext: (n) => { const i = vids().findIndex((x) => x.id === n.id); if (i >= 0) state.cursor = i; playVideo(n); },
     onRecord: (r) => playRecordOf(r),
+    loudest: () => { const top = (SPEAKER?.ceiling ?? 50) / 100; return volumeGain(top, 0, top); },
     onClose: () => closeVideo(),
   });
   const i = vids().findIndex((x) => x.id === v.id);

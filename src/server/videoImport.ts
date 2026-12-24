@@ -13,7 +13,8 @@
  *   3. i_jellyfin  `<Artist> - <Title> [<id>].mp4` with a `.nfo` (<musicvideo>) and a `-poster.jpg`
  *                  is written into VIDEO_DIR (the NAS folder Jellyfin reads), the video last and
  *                  by rename, so Jellyfin never sees half a file. Its frames and preview clip are
- *                  made from the local copy meanwhile (videoAssets.ts). The job ends here: Jellyfin
+ *                  made from the local copy meanwhile (videoAssets.ts), and its loudness measured
+ *                  (videoLoudness.ts). The job ends here: Jellyfin
  *                  does not notice files written to the NAS by another host, only at its scheduled
  *                  scan or one the parent starts, so waiting for it would hold up the queue. A
  *                  check every FIND_EVERY_MS (`findPending`) moves each one on when Jellyfin has it.
@@ -42,6 +43,7 @@ import { convertArgs, findInDir, type Keep } from "./videoLibrary.ts";
 import { copyFile } from "node:fs/promises";
 import { runProc, whyFailed, type RunProc } from "./proc.ts";
 import { assetsDir, importKey, makeAssets, readAssets } from "./videoAssets.ts";
+import { measureLoudness, readLoudness } from "./videoLoudness.ts";
 import { forgetChoice, setChoice } from "../store/videoChoice.ts";
 
 export const MAX_DURATION_S = 15 * 60;
@@ -194,7 +196,7 @@ const isAac = (c: string) => /^(mp4a|aac)/i.test(c) || c === "none" || c === "";
 export interface ImporterDeps {
   db: DatabaseSync;
   jellyfin: Jellyfin;
-  library: Pick<VideoLibrary, "sync" | "item" | "has" | "dropConverted">;
+  library: Pick<VideoLibrary, "sync" | "item" | "has" | "dropConverted" | "measured">;
   videoDir: string;
   cacheDir: string;
   ytdlpBin: string;
@@ -346,8 +348,9 @@ export function createVideoImporter(d: ImporterDeps) {
       writeFileSync(join(d.videoDir, `${name}.nfo`), nfo({ title, artist, year: yearOf(info), youtubeId: job.youtubeId }));
       const target = join(d.videoDir, `${name}.mp4`);
       // The frames from the local copy while the video goes to the NAS: neither waits for the other.
+      // Then its loudness: after them, for making the frames empties the folder first.
       await Promise.all([
-        assets(job, video, typeof info.duration === "number" ? info.duration : job.durationS ?? 0),
+        assets(job, video, typeof info.duration === "number" ? info.duration : job.durationS ?? 0).then(() => loudness(job, video)),
         (async () => { if (got.thumb) await place(got.thumb, join(d.videoDir, `${name}-poster.jpg`)); await place(video, target); })(),
       ]);
       filePath = target;
@@ -355,7 +358,9 @@ export function createVideoImporter(d: ImporterDeps) {
       updateImport(d.db, job.id, { filePath });
     }
     // A retry of a video fetched before the frames existed: make them from the folder's copy.
-    if (!readAssets(assetsDir(d.cacheDir, importKey(job.youtubeId)))) await assets(job, filePath, job.durationS ?? 0);
+    const made = assetsDir(d.cacheDir, importKey(job.youtubeId));
+    if (!readAssets(made)) await assets(job, filePath, job.durationS ?? 0);
+    if (readLoudness(made) === null) await loudness(job, filePath);
     updateImport(d.db, job.id, { state: "i_jellyfin", error: null });
     if (job.jellyfinId) { found(job, job.jellyfinId); return; }
     // One look now (Jellyfin may have it already); else the check every FIND_EVERY_MS finds it.
@@ -373,6 +378,15 @@ export function createVideoImporter(d: ImporterDeps) {
     }
   }
 
+  /** How loud it is. Never fails the import either: the library measures it again once it is on his list. */
+  async function loudness(job: VideoImport, input: string): Promise<void> {
+    try {
+      await measureLoudness({ run, ffmpegBin: d.ffmpegBin, input, dir: assetsDir(d.cacheDir, importKey(job.youtubeId)) });
+    } catch (e) {
+      log(`${job.youtubeId}: not measured (${(e as Error).message})`);
+    }
+  }
+
   function kick(): Promise<void> {
     if (loop) return loop;
     loop = (async () => {
@@ -380,6 +394,8 @@ export function createVideoImporter(d: ImporterDeps) {
         if (stopped) return;
         const job = nextWaiting(d.db);
         if (!job) return;
+        // The library starts no measurement while this loop runs; one it had started ends first.
+        await d.library.measured();
         try {
           await runJob(job);
         } catch (e) {

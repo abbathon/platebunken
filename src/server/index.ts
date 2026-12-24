@@ -15,7 +15,7 @@
 import { createChartLists } from "./chartLists.ts";
 import { createTelegram } from "./telegram.ts";
 import { createJellyfin } from "./jellyfin.ts";
-import { createVideoLibrary } from "./videoLibrary.ts";
+import { createVideoLibrary, type VideoLibrary } from "./videoLibrary.ts";
 import { createVideoImporter } from "./videoImport.ts";
 import { createVideoSuggester } from "./videoSuggest.ts";
 import { videoConfigSummary } from "./videoConfig.ts";
@@ -132,7 +132,9 @@ const videos: VideoFeature | null = (() => {
   const c = config.videos;
   if (!c) return null;
   const jellyfin = createJellyfin({ ...c.jellyfin, version: VERSION });
-  const library = createVideoLibrary({ db, jellyfin, cacheDir: c.cacheDir, videoDir: c.videoDir, ffmpegBin: c.ffmpegBin });
+  const library: VideoLibrary = createVideoLibrary({
+    db, jellyfin, cacheDir: c.cacheDir, videoDir: c.videoDir, ffmpegBin: c.ffmpegBin, importing: () => importer.busy(),
+  });
   const importer = createVideoImporter({
     db, jellyfin, library, videoDir: c.videoDir, cacheDir: c.cacheDir, ytdlpBin: c.ytdlpBin, ffmpegBin: c.ffmpegBin,
   });

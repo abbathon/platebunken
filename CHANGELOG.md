@@ -5,6 +5,17 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Fixed
+- **His videos are as loud as his records.** They were far louder at the same volume step, for two
+  reasons. The volume of a video was a plain fraction where the speaker's is in decibels: it now
+  follows the curve the pads use, so a video moves with the record. And a video played as loud as
+  it was mastered, while Music Assistant brings every record to -14 LUFS: the server now measures
+  each video once (ffmpeg, EBU R128) and the page turns it by the difference. A quiet video is
+  raised by 6 dB at most, and never above his ceiling.
+- The videos already on his list are measured by themselves after the update, one at a time, at low
+  priority and never beside an import. Until then, and when one cannot be measured, a video plays
+  as if it were loud (5 dB down).
+
 ## [0.9.62] — 2026-12-22
 
 ### Fixed

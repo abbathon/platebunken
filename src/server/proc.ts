@@ -7,6 +7,7 @@
  * Never throws: a program that is missing, crashes or runs too long is an answer with a reason.
  */
 import { spawn } from "node:child_process";
+import { constants, setPriority } from "node:os";
 
 export interface ProcResult {
   /** The exit code; null when it was killed (a timeout) or never started. */
@@ -24,6 +25,8 @@ export interface ProcOptions {
   maxStdout?: number;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
+  /** Work nobody waits for: it gets only the processor time everything else leaves. */
+  lowPriority?: boolean;
 }
 
 export type RunProc = (bin: string, args: readonly string[], o: ProcOptions) => Promise<ProcResult>;
@@ -44,6 +47,9 @@ export const runProc: RunProc = (bin, args, o) => new Promise((resolve) => {
   } catch (e) {
     resolve({ code: null, stdout: "", stderr: "", timedOut: false, spawnError: (e as Error).message });
     return;
+  }
+  if (o.lowPriority && child.pid !== undefined) {
+    try { setPriority(child.pid, constants.priority.PRIORITY_LOW); } catch { /* gone already, or not allowed: it runs as it is */ }
   }
   const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, o.timeoutMs);
   child.stdout!.setEncoding("utf8");
