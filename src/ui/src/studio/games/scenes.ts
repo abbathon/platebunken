@@ -18,6 +18,8 @@ export interface World {
   clock: Clock;
   /** Light pad i on the board (0..1), or ask for pad k: column k where the board's columns are the choice. */
   lit(i: number, v: number): void;
+  /** Pad i stays lit for as long as what he holds on it lasts (Snurr). */
+  hold(i: number, on: boolean): void;
   call(k: number, on: boolean): void;
   /** The column that is chosen now (Papegøye's voice). */
   choose(k: number): void;
@@ -48,6 +50,9 @@ export interface Scene {
    */
   board: BoardPlan;
   pad(i: number, v: number): void;
+  /** He let go of pad i, or bears down on it (0..1): for a game that lasts as long as he holds. */
+  up?(i: number): void;
+  press?(i: number, v: number): void;
   stop(): void;
   /** Nobody has touched anything for a while: invite him back, without words. */
   nudge?(): void;

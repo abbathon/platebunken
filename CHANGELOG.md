@@ -6,6 +6,11 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 ## [Unreleased]
 
 ### Added
+- **Snurr: he bends his own record (pad 9).** His record fills the screen, with its cover on the label and a
+  flamingo's beak for a needle. While he holds a pad something happens to it: the first column chops a beat
+  in pieces, the second scratches, drags, pulls the plug or turns it round, the third takes it under
+  water, the fourth gives it echoes; further up is more. He lets go, and the song is where it would have
+  been. Off until ticked in /admin.
 - **"Synthen", an instrument room on her wall** (off until a parent turns it on in /admin). With a synth or a
   keyboard plugged into her kiosk, "Synthen" stands in the top bar, and E opens it. She plays, the kiosk makes the
   sound, under her volume ceiling and together with the record if one is on. Eight sounds, each a picture and a world of

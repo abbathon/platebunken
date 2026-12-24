@@ -269,6 +269,77 @@
 .takeover .crowd .h[data-hey] .arm, .takeover .crowd[data-clap] .arm { opacity: 1; }
 .takeover .crowd[data-clap] .h { transform: translateY(-8%); }
 
+/* ── Snurr: the disc, and what he does to it (snurr.ts moves every part of it) ── */
+.takeover .snurr { --D: 100vh; --u: 1; --sea: oklch(0.60 0.125 238); --bird: var(--c2); overflow: hidden; }
+.takeover .snurr .room { position: absolute; width: var(--board-room); height: 0; visibility: hidden; }
+.takeover .snurr .disc, .takeover .snurr .neck, .takeover .snurr .bird, .takeover .snurr .telephone, .takeover .snurr .ghosts canvas, .takeover .snurr .hallway i { position: absolute; left: 0; top: 0; will-change: transform; }
+.takeover .snurr svg { overflow: visible; }
+.takeover .snurr .disc { width: 0; height: 0; }
+.takeover .snurr .platter, .takeover .snurr .shine, .takeover .snurr .waxes, .takeover .snurr .cut, .takeover .snurr .back { position: absolute; border-radius: 50%; }
+.takeover .snurr .platter { left: calc(var(--D) / -2); top: calc(var(--D) / -2); width: var(--D); height: var(--D); will-change: transform; }
+.takeover .snurr .disc::before { content: ""; position: absolute; left: calc(var(--D) / -2); top: calc(var(--D) / -2 + 14px); width: var(--D); height: var(--D); border-radius: 50%; background: radial-gradient(closest-side, rgb(0 0 0 / 0.4) 96%, transparent); }
+.takeover .snurr .waxes, .takeover .snurr .cut, .takeover .snurr .back { inset: 0; width: 100%; height: 100%; }
+.takeover .snurr .waxes canvas { display: block; width: 100%; height: 100%; }
+.takeover .snurr .label { position: absolute; left: 30%; top: 30%; width: 40%; height: 40%; will-change: transform; }
+.takeover .snurr .label canvas { display: block; width: 100%; height: 100%; }
+/* The bit Hakk repeats. */
+.takeover .snurr .cut { background: conic-gradient(from var(--from, 0deg), color-mix(in oklab, var(--paper) 62%, transparent) 0 var(--wide, 0deg), transparent 0); mask: radial-gradient(closest-side, transparent 43.5%, #000 44% 97.5%, transparent 98%); opacity: 0; }
+/* The light stands still on a record that turns: that is how one sees it turn. */
+.takeover .snurr .shine { left: calc(var(--D) / -2); top: calc(var(--D) / -2); width: var(--D); height: var(--D); background: conic-gradient(from 20deg, transparent 0 4%, rgb(255 255 255 / 0.20) 9%, transparent 15% 52%, rgb(255 255 255 / 0.15) 59%, transparent 66%); mask: radial-gradient(closest-side, transparent 42%, #000 43% 97%, transparent 98%); }
+.takeover .snurr .back path { fill: none; stroke: var(--paper); stroke-width: 4.4; stroke-linecap: round; } .takeover .snurr .back .tip { fill: var(--paper); stroke: none; }
+.takeover .snurr .back { opacity: 0; }
+.takeover .snurr .eyes, .takeover .snurr .snail { will-change: transform; }
+.takeover .snurr .eyes { position: absolute; left: 0; top: calc(var(--D) * -0.44); width: calc(var(--D) * 0.42); opacity: 0; }
+.takeover .snurr .eyes circle { fill: var(--paper); } .takeover .snurr .eyes .pu { fill: var(--ink); }
+.takeover .snurr .snail { position: absolute; left: 0; top: 0; width: calc(var(--D) * 0.23); opacity: 0; }
+.takeover .snurr .snail path { fill: none; stroke: var(--paper); stroke-width: 20; stroke-linecap: round; stroke-linejoin: round; } .takeover .snurr .snail .shell { fill: var(--c3); }
+.takeover .snurr .snail .whorl { stroke: var(--ink); stroke-width: 7; opacity: 0.6; } .takeover .snurr .snail .horn { stroke-width: 7; } .takeover .snurr .snail .tipp { fill: var(--ink); }
+.takeover .snurr .ghosts canvas { left: calc(var(--D) / -2); top: calc(var(--D) / -2); width: var(--D); height: var(--D); opacity: 0; }
+.takeover .snurr .ghosts canvas:nth-child(1) { z-index: 4; } .takeover .snurr .ghosts canvas:nth-child(2) { z-index: 3; } .takeover .snurr .ghosts canvas:nth-child(3) { z-index: 2; }
+.takeover .snurr .ghosts { position: absolute; inset: 0; isolation: isolate; }
+.takeover .snurr .hallway i { left: calc(var(--D) / -2); top: calc(var(--D) / -2); width: var(--D); height: var(--D); border-radius: 50%; border: calc(var(--D) * 0.022) solid color-mix(in oklab, var(--c3) 55%, var(--paper)); opacity: 0; }
+
+/* The needle is a flamingo's beak; it stands between the disc and his pads. */
+.takeover .snurr .bird { width: 420px; height: 1080px; transform-origin: 0 0; }
+.takeover .snurr .bird svg { position: absolute; left: 0; top: 0; width: 420px; height: 1080px; }
+.takeover .snurr .bird .egg, .takeover .snurr .neck .egg, .takeover .snurr .bird .tail { fill: var(--bird); }
+.takeover .snurr .bird .tail, .takeover .snurr .bird .wing { fill: color-mix(in oklab, var(--bird) 72%, var(--ink)); }
+.takeover .snurr .bird .leg { fill: none; stroke: color-mix(in oklab, var(--bird) 72%, var(--ink)); stroke-width: 15; stroke-linecap: round; }
+.takeover .snurr .bird .toe { fill: color-mix(in oklab, var(--bird) 72%, var(--ink)); }
+.takeover .snurr .bird .body { will-change: transform; }
+.takeover .snurr .neck { width: 0; height: 0; }
+.takeover .snurr .neck svg { position: absolute; left: -120px; top: -40px; width: 240px; height: 860px; }
+.takeover .snurr .neck .throat { fill: none; stroke: var(--bird); stroke-width: 50; stroke-linecap: round; }
+.takeover .snurr .neck .billU { fill: var(--paper); } .takeover .snurr .neck .billL { fill: color-mix(in oklab, var(--paper) 72%, var(--ink)); transform-box: view-box; transform-origin: 120px 720px; } .takeover .snurr .neck .tip { fill: var(--ink); }
+.takeover .snurr .neck .ey { fill: var(--paper); } .takeover .snurr .neck .pu { fill: var(--ink); }
+.takeover .snurr .neck .lid { fill: color-mix(in oklab, var(--bird) 78%, var(--ink)); transform-box: fill-box; transform-origin: 50% 0; transform: scaleY(0); }
+.takeover .snurr .kick { position: absolute; left: 0; top: 0; visibility: hidden; }
+.takeover .snurr .kick i { position: absolute; left: -8px; top: 0; width: 16px; height: 100px; background: color-mix(in oklab, var(--bird) 72%, var(--ink)); transform-origin: 8px 0; }
+.takeover .snurr .kick svg { position: absolute; left: 0; top: 0; width: calc(var(--D) * 0.13); } .takeover .snurr .kick path { fill: color-mix(in oklab, var(--bird) 72%, var(--ink)); }
+
+/* The plug, in the wall at the bottom left. */
+.takeover .snurr .cord { position: absolute; left: 0; bottom: 0; width: calc(520px * var(--u)); height: calc(300px * var(--u)); }
+.takeover .snurr .cord svg { width: 100%; height: 100%; }
+.takeover .snurr .cord .line { fill: none; stroke: var(--ink); stroke-width: 15; stroke-linecap: round; }
+.takeover .snurr .cord .socket { fill: var(--paper); } .takeover .snurr .cord .pin { fill: var(--ink); }
+.takeover .snurr .cord .grip { fill: var(--c3); } .takeover .snurr .cord .pins { fill: var(--ink); }
+.takeover .snurr .cord .plug { transform-box: view-box; transform-origin: 80px 158px; } .takeover .snurr .cord .pins { transform-box: fill-box; transform-origin: 100% 50%; }
+.takeover .snurr .cord .plug .line { stroke: color-mix(in oklab, var(--c3) 60%, var(--ink)); stroke-width: 8; }
+
+/* The telephone he hears it in. */
+.takeover .snurr .telephone { width: 0; height: 0; visibility: hidden; }
+.takeover .snurr .telephone svg { position: absolute; left: -450px; top: -512px; width: 900px; height: 860px; }
+.takeover .snurr .telephone .base { fill: var(--c3); } .takeover .snurr .telephone .set, .takeover .snurr .telephone .fork { fill: color-mix(in oklab, var(--c3) 72%, var(--ink)); }
+.takeover .snurr .telephone .set { transform-box: fill-box; transform-origin: 50% 50%; }
+
+/* Water is blue on every record. It lies over the disc and lets it be seen. */
+.takeover .snurr .sea { position: absolute; left: 0; right: 0; top: 0; height: 100%; visibility: hidden; will-change: transform; }
+/* One picture, waves and all: only its place and how clear it is ever change. */
+.takeover .snurr .sea .water { position: absolute; left: 0; top: -38px; width: 3000px; height: 1400px; will-change: transform, opacity; }
+.takeover .snurr .sea .near { stop-color: var(--sea); } .takeover .snurr .sea .far { stop-color: color-mix(in oklab, var(--sea) 62%, var(--ink)); }
+.takeover .snurr .sea > i { will-change: transform; position: absolute; left: 0; top: 0; width: 46px; height: 46px; border-radius: 50%; border: 6px solid var(--paper); }
+.takeover .board .p .holeline { stroke: color-mix(in oklab, var(--kc) 30%, var(--well)); }
+
 @media (prefers-reduced-motion: reduce) {
   .takeover .scene { transition-duration: 1ms; }
   .takeover .conductor svg, .takeover .conductor .ring, .takeover .ears i, .takeover .cr[data-call]::before, .takeover .cr[data-wave] svg, .takeover .board .p[data-call] { animation: none; }

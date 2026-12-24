@@ -34,6 +34,7 @@ export function bindSound(context: AudioContext, out: AudioNode): void {
   recordBus = ctx.createGain();
   recordBus.connect(master);
   recordSource = null;
+  sources.clear();
 }
 
 const BASE = "/studio/samples/";
@@ -172,18 +173,32 @@ export function chopRecord(r: Song, from: number): AudioBuffer[] {
 
 let recordSource: AudioBufferSourceNode | null = null;
 let recordStart = 0;
-/** Start the record looping from its downbeat; returns the context time beat 0 lands on. */
-export function startRecord(r: Song): number {
-  stopRecord();
-  const s = ctx.createBufferSource();
+/** Every source of the record there is, each with a gain of its own: stopping one and handing over never clicks. */
+const sources = new Set<{ s: AudioBufferSourceNode; g: GainNode }>();
+function recordFrom(r: Song, at: number): void {
+  const s = ctx.createBufferSource(), g = ctx.createGain(), v = { s, g };
   s.buffer = r.buffer;
   s.loop = true;
   s.loopStart = r.downbeat;
   s.loopEnd = r.buffer.duration;
-  s.connect(recordBus);
-  recordStart = ctx.currentTime + 0.08;
-  s.start(recordStart, r.downbeat);
+  s.connect(g).connect(recordBus);
+  s.onended = () => { sources.delete(v); g.disconnect(); };
+  s.start(at, r.downbeat);
+  sources.add(v);
   recordSource = s;
+  recordStart = at;
+}
+/** Silent at `at`, after `fade` seconds down, whatever was planned for it before. */
+function endSource(v: { s: AudioBufferSourceNode; g: GainNode }, at: number, fade: number): void {
+  v.g.gain.cancelScheduledValues(0);
+  v.g.gain.setValueAtTime(1, at - fade);
+  v.g.gain.linearRampToValueAtTime(0, at);
+  v.s.stop(at + 0.005);
+}
+/** Start the record looping from its downbeat; returns the context time beat 0 lands on. */
+export function startRecord(r: Song): number {
+  stopRecord();
+  recordFrom(r, ctx.currentTime + 0.08);
   return recordStart;
 }
 /**
@@ -191,18 +206,9 @@ export function startRecord(r: Song): number {
  * downbeat, the old one stops there, so the beat never drops. Returns the time.
  */
 export function swapRecordAt(r: Song, at: number): number {
-  const old = recordSource;
-  const s = ctx.createBufferSource();
-  s.buffer = r.buffer;
-  s.loop = true;
-  s.loopStart = r.downbeat;
-  s.loopEnd = r.buffer.duration;
-  s.connect(recordBus);
-  const when = Math.max(ctx.currentTime + 0.02, at);
-  s.start(when, r.downbeat);
-  try { old?.stop(when); } catch { /* already */ }
-  recordSource = s;
-  recordStart = when;
+  const when = Math.max(ctx.currentTime + 0.02, at), old = [...sources];
+  recordFrom(r, when);
+  for (const v of old) endSource(v, when, 0.004);
   return when;
 }
 
@@ -215,11 +221,22 @@ export function retimeAt(clock: { bpm: number; t0: number }, at: number, bpm: nu
 }
 
 export function stopRecord(): void {
-  try { recordSource?.stop(); } catch { /* already */ }
+  for (const v of sources) endSource(v, ctx.currentTime + 0.025, 0.012);
   recordSource = null;
 }
 export const recordPlaying = () => recordSource !== null;
 export const recordT0 = () => recordStart;
+
+/**
+ * Put a game's own chain between the record and the master (Snurr, bend.ts). Returns how to take
+ * it out again; after the game has faded, for the record goes straight through from then on.
+ */
+export function bendRecord<T>(make: (c: AudioContext, record: AudioNode, out: AudioNode) => T): { chain: T; undo(): void } {
+  const bus = recordBus, to = master;
+  bus.disconnect();
+  const chain = make(ctx, bus, to);
+  return { chain, undo() { bus.disconnect(); bus.connect(to); } };
+}
 
 export function duck(level: number, over = 0.3): void {
   recordBus.gain.setTargetAtTime(level, ctx.currentTime, over / 3);
