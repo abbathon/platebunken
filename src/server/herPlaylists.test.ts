@@ -38,7 +38,7 @@ const { forgetSearches } = await import("./openSearch.ts");
 const { createChartSource, CHART_TTL_MS } = await import("./chart.ts");
 const { createPlaylistSource, PLAYLIST_TTL_MS, PLAYLIST_RETRY_MS, ROW_ALBUMS } = await import("./playlists.ts");
 const { createAlbumLookup } = await import("./albumLookup.ts");
-const { MaTimeout } = await import("../ma/client.ts");
+const { MassCommandError, MaTimeout } = await import("../ma/client.ts");
 const { config } = await import("./config.ts");
 
 const KID = config.profile.id;
@@ -68,7 +68,7 @@ const LISTS: Record<string, { name: string; tracks: Track[] }> = {
   "202": { name: "Lista Tox", tracks: [maTrack("3c", 3), maTrack("8", 8)] },
 };
 
-interface FakeMa { calls: { cmd: string; args: Record<string, unknown> }[]; away: boolean; broken: Set<string>; hang: boolean }
+interface FakeMa { calls: { cmd: string; args: Record<string, unknown> }[]; away: boolean; broken: Set<string>; hang: boolean; busy: boolean }
 
 async function serve(t: { after: (fn: () => void) => void }) {
   forgetSearches();
@@ -76,7 +76,7 @@ async function serve(t: { after: (fn: () => void) => void }) {
   crateStore.ensureProfile(db, KID, "child A");
   createProfile(db, { id: SIS, label: "child B", gate: "open-with-review", text: true, search: true });
   block(db, { kind: "artist", artist: "Artist5x", title: null, uri: null });
-  const ma: FakeMa = { calls: [], away: false, broken: new Set(), hang: false };
+  const ma: FakeMa = { calls: [], away: false, broken: new Set(), hang: false, busy: false };
   const client = {
     async command<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       ma.calls.push({ cmd, args });
@@ -88,7 +88,8 @@ async function serve(t: { after: (fn: () => void) => void }) {
           return { uri: args.uri, name: LISTS[id].name } as T;
         }
         const n = Number(id);
-        if (n === 9) throw new Error("not found");
+        if (n === 9) throw new MassCommandError("not found", "2");
+        if (ma.busy) throw new MassCommandError("Too many requests", "17");
         return maAlbum(n, n === 2 ? true : n === 4 ? null : false) as T;
       }
       if (cmd === "music/playlists/playlist_tracks") {
@@ -130,6 +131,8 @@ async function serve(t: { after: (fn: () => void) => void }) {
 
 type Row = { uri: string; name: string; items: { uri: string; title: string; artist: string; pinned: boolean; cover: { sm: string } | null }[] };
 const rows = (r: { json: { rows: Row[] } }) => r.json.rows;
+/** The list as /admin sends it back: what it was given, however much more came with it. */
+const given = (r: { json: { list: { uri: string; label: string | null; group: string | null }[] } }) => r.json.list;
 const shape = (r: { json: { rows: Row[] } }) => rows(r).map((x) => [x.name, x.items.map((a) => a.uri.split("/").pop()).join(",")]);
 
 test("her brother's kiosk has no playlists: 403, and Music Assistant is not asked", async (t) => {
@@ -249,6 +252,20 @@ test("kept three hours; an album is asked for once whichever list needs it; the 
   assert.ok(ma.calls.length - hungFrom > 1, "asked again at the retry");
 });
 
+test("a catalogue that answers errors for the records leaves the row as it was, and it is asked again soon", async (t) => {
+  const { db, ma, call, clock } = await serve(t);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/202"]);
+  assert.deepEqual(shape(await call("/api/playlists", { profile: SIS })), [["Lista Tox", "3,8"]]);
+  clock.now += 24 * 3600_000 + 1;   // the records are due as well
+  ma.busy = true;
+  assert.deepEqual(shape(await call("/api/playlists", { profile: SIS })), [["Lista Tox", "3,8"]], "not an empty row");
+  ma.busy = false;
+  const from = ma.calls.length;
+  clock.now += PLAYLIST_RETRY_MS + 1;
+  assert.deepEqual(shape(await call("/api/playlists", { profile: SIS })), [["Lista Tox", "3,8"]]);
+  assert.ok(ma.calls.length > from, "asked again at the retry, not three hours on");
+});
+
 test("at most 24 sleeves on a row", async (t) => {
   const { db, call } = await serve(t);
   LISTS["404"] = { name: "Mange", tracks: Array.from({ length: 40 }, (_, i) => maTrack(`m${i}`, 100 + i)) };
@@ -334,15 +351,30 @@ test("/admin previews a playlist: its songs, the explicit ones her filter takes 
 test("/admin saves the whole list at once: order, row names and headings; a bad list changes nothing", async (t) => {
   const { db, call } = await serve(t);
   setWallPlaylists(db, SIS, ["qobuz://playlist/101"]);
-  const ok = await call(`/api/review/playlists?profile=${SIS}`, { method: "PUT", body: { list: [
+  const base = [{ uri: "qobuz://playlist/101", label: "", group: "" }];
+  const ok = await call(`/api/review/playlists?profile=${SIS}`, { method: "PUT", body: { base, list: [
     { uri: "qobuz://playlist/202", label: "Tox", group: "Nytt" }, { uri: "qobuz://playlist/101", label: "", group: "" },
   ] } });
   assert.equal(ok.status, 200);
   assert.deepEqual(ok.json.list, [{ uri: "qobuz://playlist/202", label: "Tox", group: "Nytt" }, { uri: "qobuz://playlist/101", label: null, group: null }]);
-  const bad = await call(`/api/review/playlists?profile=${SIS}`, { method: "PUT", body: { list: [{ uri: "qobuz://album/1" }] } });
+  const bad = await call(`/api/review/playlists?profile=${SIS}`, { method: "PUT", body: { base: ok.json.list, list: [{ uri: "qobuz://album/1" }] } });
   assert.equal(bad.status, 400);
   const rowsNow = (await call("/api/playlists", { profile: SIS })).json.rows;
   assert.deepEqual(rowsNow.map((r: { name: string; group: string | null }) => [r.name, r.group]), [["Tox", "Nytt"], ["Lista Enx", null]], "her shop gets the headings");
+});
+
+test("an old /admin tab cannot undo newer playlists: a save made from another list is refused, and gets the list as it is", async (t) => {
+  const { db, call } = await serve(t);
+  setWallPlaylists(db, SIS, ["qobuz://playlist/101", "qobuz://playlist/202"]);
+  const old = [{ uri: "qobuz://playlist/101", label: "", group: "" }];
+  for (const body of [{ base: old, list: [] }, { list: [] }]) {     // from an old list, and from a page older than this rule
+    const r = await call(`/api/review/playlists?profile=${SIS}`, { method: "PUT", body });
+    assert.equal(r.status, 409);
+    assert.equal(r.json.stale, true);
+    assert.deepEqual(r.json.list.map((e: { uri: string }) => e.uri), ["qobuz://playlist/101", "qobuz://playlist/202"]);
+  }
+  const again = await call(`/api/review/playlists?profile=${SIS}`, { method: "PUT", body: { base: given(await call(`/api/review/playlists?profile=${SIS}`)), list: old } });
+  assert.equal(again.status, 200, "the same change, made to the list as it is");
 });
 
 test("/admin sets the playlist behind her Topplista (one of our own lists), and refuses what is not a playlist", async (t) => {

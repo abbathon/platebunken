@@ -54,9 +54,25 @@ export function isStory(q: PlayerQueue | null | undefined): boolean {
   return (type === "podcast_episode" || type === "audiobook") && Number.isFinite(duration) && duration > 0;
 }
 
+/** How long a stopped queue still counts as paused: an evening's pause carries on next morning, yesterday's does not. */
+export const PARKED_SEC = 12 * 3600;
+
+/**
+ * Playing, paused or idle, as a person in the room would say it. Music Assistant sends stop to a
+ * queue paused for 30 s and calls it idle from then on (player_queues `_watch_pause`), but it
+ * keeps the item, and its play carries the song on from where it was. That is still a pause. A
+ * queue that played to its end (`ended`) is not: play starts that one over.
+ */
+export function queueState(q: PlayerQueue | null | undefined, nowSec: number): WireNowPlaying["state"] {
+  if (!q?.current_item) return "idle";
+  if (q.state === "playing" || q.state === "paused") return q.state;
+  return !q.ended && nowSec - q.elapsed_time_last_updated < PARKED_SEC ? "paused" : "idle";
+}
+
 export function nowFrom(q: PlayerQueue | null | undefined, nowSec: number, coverFor: CoverFor = () => null): WireNowPlaying {
   const item = q?.current_item;
-  if (!q || !item || (q.state !== "playing" && q.state !== "paused")) return IDLE;
+  const state = queueState(q, nowSec);
+  if (!q || !item || state === "idle") return IDLE;
   const media = item.media_item ?? null;
   const albumUri = media?.album?.uri ?? null;
   const artist = media?.artists?.[0]?.name ?? "";
@@ -69,7 +85,7 @@ export function nowFrom(q: PlayerQueue | null | undefined, nowSec: number, cover
     elapsed += Math.max(0, nowSec - q.elapsed_time_last_updated);
   }
   return {
-    state: q.state,
+    state,
     uri: albumUri ?? media?.uri ?? null,
     title,
     sub: [artist, albumName].filter(Boolean).join(" · "),

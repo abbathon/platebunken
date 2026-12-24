@@ -82,9 +82,14 @@ export const byJellyfinId = (db: DatabaseSync, jfId: string): VideoImport | null
   return r ? row(r) : null;
 };
 
-/** Every import, newest first: /admin's queue. */
+/**
+ * /admin's queue, newest first: every import that is not on the list yet, and the last `limit` that
+ * are. Only the finished ones are a window: a video that waits for a parent must not fall out of it.
+ */
 export function imports(db: DatabaseSync, limit = 200): VideoImport[] {
-  return (db.prepare(`SELECT * FROM video_import ORDER BY id DESC LIMIT ?`).all(limit) as Record<string, unknown>[]).map(row);
+  return (db.prepare(`SELECT * FROM video_import
+      WHERE state <> 'på_lista' OR id IN (SELECT id FROM video_import WHERE state = 'på_lista' ORDER BY id DESC LIMIT ?)
+      ORDER BY id DESC`).all(limit) as Record<string, unknown>[]).map(row);
 }
 
 /** The next job: the oldest waiting row. */

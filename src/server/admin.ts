@@ -4259,21 +4259,27 @@ const ADMIN_HTML = `<!doctype html>
   // The old per-phone copies, from before the login and before chat: never needed again.
   try { localStorage.removeItem("pb.note.pin"); localStorage.removeItem("pb.note.from"); } catch (e) { /* storage blocked */ }
   function sendToHer(text, done) {
+    // One tap is one message: a second one before the server has answered sent it again.
+    if ($("note-send").disabled) return;
+    $("note-send").disabled = true;
     noteStatus.textContent = "Sender …";
     post("/api/review/chat/send?profile=" + encodeURIComponent(weekProfile), { text: text }).then(function () {
       noteStatus.textContent = "";
       if (done) done();
       loadNote();
       if (current === "chat") loadChat();
-    }).catch(function (e) { noteStatus.textContent = sayError("Ikke sendt. ", e.message); });
+    }).catch(function (e) { noteStatus.textContent = sayError("Ikke sendt. ", e.message); })
+      .then(function () { $("note-send").disabled = false; });
   }
   $("note-form").addEventListener("submit", function (e) {
     e.preventDefault();
     if (!weekProfile || !noteText.value.trim()) return;
-    sendToHer(noteText.value, function () {
+    var sent = noteText.value;
+    sendToHer(sent, function () {
+      toast("Sendt til henne.", { ms: 3000 });
+      if (noteText.value !== sent) return;   // something more was written meanwhile: it stays
       noteText.value = "";
       try { sessionStorage.removeItem("pb.note.draft"); } catch (e2) { /* storage blocked */ }
-      toast("Sendt til henne.", { ms: 3000 });
     });
   });
 
@@ -4282,7 +4288,7 @@ const ADMIN_HTML = `<!doctype html>
    * ready-made messages, and the purge. Built with createElement and textContent like the rest
    * of this page: her words and the adults' are never markup.
    */
-  var chatData = null, chatPresetsDraft = null;
+  var chatData = null, chatPresetsDraft = null, presetsOf = null;
   function chatPath(path) { return path + (path.indexOf("?") < 0 ? "?" : "&") + "profile=" + encodeURIComponent(weekProfile); }
   function contactById(id) { return ((chatData && chatData.contacts) || []).filter(function (c) { return c.id === id; })[0] || null; }
   function avatar(c) {
@@ -4294,7 +4300,12 @@ const ADMIN_HTML = `<!doctype html>
     if (!weekProfile) return Promise.resolve();
     return getJSON(chatPath("/api/review/chat")).then(function (d) {
       chatData = d;
-      chatPresetsDraft = null;
+      // What is changed and not saved stays: this runs again every time the parent comes back to the tab.
+      if ($("chat-preset-save").hidden || presetsOf !== weekProfile) {
+        chatPresetsDraft = null;
+        presetsOf = weekProfile;
+        $("chat-preset-save").hidden = true;
+      }
       paintChat();
       paintWeekTodos();
     }).catch(function (e) { $("chat-threads").textContent = ""; $("chat-threads").appendChild(el("p", "empty", "Kunne ikke hente meldingene: " + e.message)); });
@@ -4397,7 +4408,7 @@ const ADMIN_HTML = `<!doctype html>
     var ev = d.events || {};
     var miss = (d.notNotified || []).map(function (e) { return (e.kind === "added" ? "ny kontakt " : e.kind === "linked" ? "koblet til " : "koblet fra ") + e.detail + " (" + shortDate(e.at) + ")"; });
     $("chat-events").textContent = (miss.length ? "Ikke varslet på Telegram ennå: " + miss.join(", ") + ". " : "") + "Siste 7 dager: " + (ev.stranger || 0) + " ukjente avvist (de fikk ikke svar), " + (ev.not_text || 0) + " ikke-tekst stoppet. Du får beskjed på Telegram om hver ny kontakt og hver ukjent, når din egen Telegram er koblet.";
-    paintPresets();
+    if (!chatPresetsDraft) paintPresets();
     var ph = $("chat-purge-hint");
     ph.textContent = d.oldest ? "Eldste melding nå: " + new Date(d.oldest).toLocaleDateString("nb", { day: "numeric", month: "long", year: "numeric" }) + ". Slettingen gjelder alle samtalene hennes, her og på veggen. Gamle sikkerhetskopier beholder sine." : "Ingen meldinger å slette.";
   }
@@ -4492,14 +4503,15 @@ const ADMIN_HTML = `<!doctype html>
     if (inputs.length) inputs[inputs.length - 1].focus();
   });
   $("chat-preset-save").addEventListener("click", function () {
+    var sent = JSON.stringify(chatPresetsDraft);
     fetch(chatPath("/api/review/chat/presets"), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ presets: chatPresetsDraft }) })
       .then(function (r) { return r.json(); })
       .then(function (out) {
         if (!out.ok) { toast(sayError("Ikke lagret. ", out.error), { bad: true }); return; }
-        $("chat-preset-save").hidden = true;
+        $("chat-preset-save").hidden = JSON.stringify(chatPresetsDraft) === sent;
         toast("Lagret. Veggen hennes har dem om et minutt.", { ms: 3000 });
         loadChat();
-      });
+      }).catch(function (e) { toast(sayError("Ikke lagret. ", e.message), { bad: true }); });
   });
   /** Two steps, like every button here that cannot be undone. */
   var purgeGo = $("chat-purge-go");
@@ -4672,31 +4684,66 @@ const ADMIN_HTML = `<!doctype html>
    * Every change saves the whole list at once (PUT), as the CLI would one step at a time.
    */
   var plBox = $("pl-box"), plList = $("pl-list"), plResults = $("pl-results"), plStatus = $("pl-status");
-  var plNow = [], plBusy = false;
+  var plNow = [], plLine = Promise.resolve();
   function plPath(path) { return path + (path.indexOf("?") < 0 ? "?" : "&") + "profile=" + encodeURIComponent(weekProfile); }
-  function plSave(list, said) {
-    if (plBusy) return Promise.resolve();
-    plBusy = true;
-    plStatus.textContent = "Lagrer …";
-    return fetch(plPath("/api/review/playlists"), {
-      method: "PUT", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ list: list.map(function (e) { return { uri: e.uri, label: e.label || "", group: e.group || "" }; }) })
-    }).then(function (r) {
-      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; });
-    }).then(function (out) {
-      if (!out.ok) throw new Error(out.error || "Ikke lagret.");
+  /*
+   * One change to the list: "change" takes the list and gives the new one. The server refuses a
+   * change made to a list that is no longer hers (another tab, the other phone) and answers with
+   * the one that is, and the same change is made to that: an old tab never puts an old list back.
+   * Changes wait for each other. Resolves true only when the server has it.
+   */
+  function plSave(change, said) {
+    var path = plPath("/api/review/playlists");
+    function bare(list) { return list.map(function (e) { return { uri: e.uri, label: e.label || "", group: e.group || "" }; }); }
+    function put(list, tries) {
+      return fetch(path, {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ base: bare(list), list: bare(change(list.slice())) })
+      }).then(function (r) {
+        return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; });
+      }).then(function (out) {
+        if (out.stale && tries > 0) return put(out.list, tries - 1);
+        if (!out.ok) throw new Error(out.error || "Ikke lagret.");
+      });
+    }
+    var saved = plLine.then(function () {
+      plStatus.textContent = "Lagrer …";
+      return put(plNow, 2);
+    }).then(function () {
       plStatus.textContent = "";
       if (said) toast(said, { ms: 3000 });
-      plBusy = false;
-      return loadPlaylists();
-    }).catch(function (e) { plBusy = false; plStatus.textContent = sayError("Ikke lagret. ", e.message); });
+      return true;
+    }, function (e) { plStatus.textContent = sayError("Ikke lagret. ", e.message); return false; });
+    plLine = saved;
+    return saved.then(function (ok) { return ok ? loadPlaylists().then(function () { return true; }) : false; });
   }
+  function plAdd(entry, at) {
+    return function (l) {
+      if (!l.some(function (x) { return x.uri === entry.uri; })) l.splice(at === undefined ? l.length : at, 0, entry);
+      return l;
+    };
+  }
+  function plMove(uri, by) {
+    return function (l) {
+      var i = l.map(function (x) { return x.uri; }).indexOf(uri), to = i + by;
+      if (i >= 0 && to >= 0 && to < l.length) l.splice(to, 0, l.splice(i, 1)[0]);
+      return l;
+    };
+  }
+  /** Somebody is writing in a row: it is not drawn again under them, but when they leave the field. */
+  function plWriting() {
+    return Array.prototype.some.call(plList.querySelectorAll("input"), function (f) { return f === document.activeElement || f.value !== f.defaultValue; });
+  }
+  var plOld = false;
+  plList.addEventListener("focusout", function () { setTimeout(function () { if (plOld && !plWriting()) paintPlaylists(); }, 0); });
   function plWhat(e) {
     if (e.status === "unknown") return el("div", "sub pl-warn", "Finnes ikke i Music Assistant nå (borte fra Qobuz, eller Music Assistant er nede). Kassa vises ikke.");
     if (e.status === "empty") return el("div", "sub pl-warn", "Tom nå: ingen plater kommer gjennom filteret hennes. Kassa vises ikke.");
     return el("div", "sub", e.records + " plater i kassa" + (e.songs !== null ? " · " + e.songs + " sanger" : ""));
   }
   function paintPlaylists() {
+    plOld = plWriting();
+    if (plOld) return;
     plList.textContent = "";
     var groups = [];
     plNow.forEach(function (e) { if (e.group && groups.indexOf(e.group) < 0) groups.push(e.group); });
@@ -4716,12 +4763,11 @@ const ADMIN_HTML = `<!doctype html>
       var up = button("btn", "↑"), down = button("btn", "↓"), rm = button("btn danger", "Fjern");
       up.setAttribute("aria-label", "Flytt opp"); down.setAttribute("aria-label", "Flytt ned");
       up.disabled = i === 0; down.disabled = i === plNow.length - 1;
-      up.addEventListener("click", function () { var l = plNow.slice(); l.splice(i - 1, 0, l.splice(i, 1)[0]); plSave(l); });
-      down.addEventListener("click", function () { var l = plNow.slice(); l.splice(i + 1, 0, l.splice(i, 1)[0]); plSave(l); });
+      up.addEventListener("click", function () { plSave(plMove(e.uri, -1)); });
+      down.addEventListener("click", function () { plSave(plMove(e.uri, 1)); });
       rm.addEventListener("click", function () {
-        var was = plNow.slice();
-        plSave(plNow.filter(function (x) { return x.uri !== e.uri; })).then(function () {
-          toast("Tatt ut av butikken: " + (e.label || e.name || e.uri), { action: "Angre", ms: 6000, onAction: function () { plSave(was); } });
+        plSave(function (l) { return l.filter(function (x) { return x.uri !== e.uri; }); }).then(function (ok) {
+          if (ok) toast("Tatt ut av butikken: " + (e.label || e.name || e.uri), { action: "Angre", ms: 6000, onAction: function () { plSave(plAdd(e, i)); } });
         });
       });
       btns.appendChild(up); btns.appendChild(down); btns.appendChild(rm);
@@ -4729,14 +4775,18 @@ const ADMIN_HTML = `<!doctype html>
       row.appendChild(head);
       var fields = el("div", "pl-fields");
       var name = document.createElement("input");
-      name.type = "text"; name.maxLength = 40; name.value = e.label || ""; name.placeholder = e.name || "Navn på raden";
+      name.type = "text"; name.maxLength = 40; name.defaultValue = e.label || ""; name.placeholder = e.name || "Navn på raden";
       name.setAttribute("aria-label", "Navn på kassa");
       var group = document.createElement("input");
-      group.type = "text"; group.maxLength = 40; group.value = e.group || ""; group.placeholder = "Overskrift";
+      group.type = "text"; group.maxLength = 40; group.defaultValue = e.group || ""; group.placeholder = "Overskrift";
       group.setAttribute("list", "pl-groups"); group.setAttribute("aria-label", "Overskrift i butikken");
       function changed() {
         if ((name.value.trim() || null) === (e.label || null) && (group.value.trim() || null) === (e.group || null)) return;
-        plSave(plNow.map(function (x) { return x.uri === e.uri ? { uri: x.uri, label: name.value.trim(), group: group.value.trim() } : x; }), "Lagret");
+        var label = name.value.trim(), under = group.value.trim(), was = [name.defaultValue, group.defaultValue];
+        name.defaultValue = name.value; group.defaultValue = group.value;   // on its way: no longer only here
+        plSave(function (l) { return l.map(function (x) { return x.uri === e.uri ? { uri: x.uri, label: label, group: under } : x; }); }, "Lagret").then(function (ok) {
+          if (!ok) { name.defaultValue = was[0]; group.defaultValue = was[1]; }
+        });
       }
       name.addEventListener("change", changed); group.addEventListener("change", changed);
       fields.appendChild(name); fields.appendChild(group);
@@ -4797,7 +4847,7 @@ const ADMIN_HTML = `<!doctype html>
           add.disabled = mine;
           add.addEventListener("click", function () {
             add.disabled = true;
-            plSave(plNow.concat([{ uri: l.uri, label: l.name, group: "Lister" }]), "Lagt i butikken hennes: " + l.name);
+            plSave(plAdd({ uri: l.uri, label: l.name, group: "Lister" }), "Lagt i butikken hennes: " + l.name).then(function (ok) { if (!ok) add.disabled = false; });
           });
           var top = button("btn", plTop === l.uri ? "Er Topplista" : "Bruk som Topplista");
           top.disabled = plTop === l.uri;
@@ -4923,7 +4973,7 @@ const ADMIN_HTML = `<!doctype html>
     });
     add.addEventListener("click", function () {
       add.disabled = true;
-      plSave(plNow.concat([{ uri: h.uri, label: "", group: "" }]), "Lagt i butikken hennes: " + h.name).then(function () { row.remove(); });
+      plSave(plAdd({ uri: h.uri, label: "", group: "" }), "Lagt i butikken hennes: " + h.name).then(function (ok) { if (ok) row.remove(); else add.disabled = false; });
     });
     btns.appendChild(look); btns.appendChild(add);
     row.appendChild(btns);
@@ -4953,8 +5003,9 @@ const ADMIN_HTML = `<!doctype html>
   function paintAlarm(a) {
     alarmBox.hidden = false;
     $("alarm-on").checked = a.enabled;
-    $("alarm-time").value = a.time;
-    $("alarm-len").value = a.maxRingMinutes;
+    // Not under a finger that is writing in it.
+    if (document.activeElement !== $("alarm-time")) $("alarm-time").value = a.time;
+    if (document.activeElement !== $("alarm-len")) $("alarm-len").value = a.maxRingMinutes;
     segPaint($("alarm-days"), a.days);
     var next = a.nextRing ? new Date(a.nextRing) : null;
     alarmStatus.textContent = ALARM_PHASE[a.phase] || (a.enabled && next
@@ -4989,6 +5040,9 @@ const ADMIN_HTML = `<!doctype html>
 
   /* ── her room light (plan §10; roomLight.ts, store/light.ts) ── */
   var lightBox = $("light-box"), lightStatus = $("light-status"), lightNow = null;
+  /** Edits to the moods, and how many of them the server has: they differ while something is not saved. */
+  var moodEdits = 0, moodsSaved = 0, moodsOf = null;
+  ["input", "change"].forEach(function (t) { $("light-moods").addEventListener(t, function () { moodEdits++; }); });
   function lightKind(modes) {
     var c = modes.some(function (m) { return ["rgb", "rgbw", "rgbww", "hs", "xy"].indexOf(m) >= 0; });
     if (c) return "farge";
@@ -5045,7 +5099,7 @@ const ADMIN_HTML = `<!doctype html>
     }
     kind.addEventListener("change", show); show();
     var del = document.createElement("button"); del.type = "button"; del.className = "btn"; del.textContent = "Fjern";
-    del.addEventListener("click", function () { row.remove(); });
+    del.addEventListener("click", function () { row.remove(); moodEdits++; });
     [label, level, pct, kind, scene, colour, kelvin, del].forEach(function (x) { row.appendChild(x); });
     row.read = function () {
       var f = kind.value === "farge";
@@ -5059,10 +5113,15 @@ const ADMIN_HTML = `<!doctype html>
     lightBox.hidden = false;
     $("light-control").checked = lightNow.control;
     $("light-fest").checked = lightNow.fest;
-    var moods = $("light-moods"); moods.textContent = "";
-    lightNow.moods.forEach(function (m) { moods.appendChild(moodRow(m)); });
+    // Moods changed and not saved stay, whatever else on this card is read again or saved.
+    if (moodsOf !== weekProfile) { moodsOf = weekProfile; moodsSaved = moodEdits; }
+    if (moodsSaved === moodEdits) {
+      var moods = $("light-moods"); moods.textContent = "";
+      lightNow.moods.forEach(function (m) { moods.appendChild(moodRow(m)); });
+    }
     paintLightList();
-    lightStatus.textContent = lightNow.lights.length ? lightNow.lights.length + " lys valgt." : "Ingen lys valgt: veggen viser ikke lyset.";
+    lightStatus.textContent = (lightNow.lights.length ? lightNow.lights.length + " lys valgt." : "Ingen lys valgt: veggen viser ikke lyset.")
+      + (moodsSaved === moodEdits ? "" : " Stemningene er endret, men ikke lagret.");
   }
   function loadLight() {
     if (!weekProfile) return;
@@ -5071,12 +5130,14 @@ const ADMIN_HTML = `<!doctype html>
   }
   function saveLight(patch) {
     if (!weekProfile) return;
+    var edits = moodEdits;
     lightStatus.textContent = "Lagrer …";
     fetch("/api/review/light?profile=" + encodeURIComponent(weekProfile), {
       method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch),
     }).then(function (r) {
       return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (out) {
         if (!r.ok) throw new Error(out.error || "HTTP " + r.status);
+        if (patch.moods) moodsSaved = edits;
         paintLight(out);
       });
     }).catch(function (e) { lightStatus.textContent = sayError("Ikke lagret. ", e.message); });
@@ -5087,6 +5148,7 @@ const ADMIN_HTML = `<!doctype html>
   $("light-mood-add").addEventListener("click", function () {
     if ($("light-moods").children.length >= 8) { lightStatus.textContent = "Høyst åtte stemninger."; return; }
     $("light-moods").appendChild(moodRow({ label: "", level: 50, rgb: [255, 160, 80], kelvin: null }));
+    moodEdits++;
   });
   $("light-moods-save").addEventListener("click", function () {
     var moods = Array.prototype.map.call($("light-moods").children, function (r) { return r.read(); });
@@ -5098,9 +5160,15 @@ const ADMIN_HTML = `<!doctype html>
     saveLight({ moods: moods });
   });
 
+  var voicePicked = false, voiceOf = null;
+  [voicePick, voiceSpeaker].forEach(function (f) { f.addEventListener("input", function () { voicePicked = true; }); });
   function loadVoice() {
     if (!weekProfile) return;
-    getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(function (out) { voicePick.textContent = ""; voiceAll.checked = false; paintVoice(out); paintSettingsShown(); }).catch(function () { voiceBox.hidden = true; paintSettingsShown(); });
+    getJSON("/api/review/voice?profile=" + encodeURIComponent(weekProfile)).then(function (out) {
+      // A voice picked and not saved stays, as the ready-made messages do.
+      if (!voicePicked || voiceOf !== weekProfile) { voicePick.textContent = ""; voiceAll.checked = false; voicePicked = false; voiceOf = weekProfile; }
+      paintVoice(out); paintSettingsShown();
+    }).catch(function () { voiceBox.hidden = true; paintSettingsShown(); });
   }
   function voiceChoice() {
     var sp = voiceSpeaker.value.trim();
@@ -5117,7 +5185,9 @@ const ADMIN_HTML = `<!doctype html>
   $("voice-save").addEventListener("click", function () {
     if (!weekProfile) return;
     voiceStatus.textContent = "Lagrer …";
+    voicePicked = false;
     postVoice("/api/review/voice", {}, function (status, out) {
+      if (!out.ok) voicePicked = true;
       voiceStatus.textContent = out.ok ? (out.chosen ? "Meldinger leses nå med " + out.chosen.voice + (out.chosen.speaker === null ? "." : ", taler " + out.chosen.speaker + ".") : "Meldinger leses med standardstemmen.")
         : sayError("Ikke lagret. ", out.error);
     });

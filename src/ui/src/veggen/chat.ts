@@ -221,10 +221,13 @@ export function startChat(host: ChatHost) {
   }
 
   function paintDrawer(keep = true): void {
-    if (!data) return;
+    // Closed while an answer was on its way (Esc right after Enter): nothing to draw, and nobody to close it.
+    if (!data || !open) return;
     const c = byId(who);
     if (!c) return;
     const was = keep ? focusKey() : null;
+    const typing = was === "[data-chat-field]" ? document.activeElement as HTMLTextAreaElement : null;
+    const caret = typing && [typing.selectionStart, typing.selectionEnd] as const;
     const t0 = drawerHost.querySelector<HTMLElement>("[data-chat-thread]");
     const atBottom = !t0 || t0.scrollTop + t0.clientHeight > t0.scrollHeight - 40;
     const rec = host.playing();
@@ -257,6 +260,8 @@ export function startChat(host: ChatHost) {
     if (atBottom) t.scrollTop = t.scrollHeight; else t.scrollTop = t0!.scrollTop;
     grow();
     if (was) drawerHost.querySelector<HTMLElement>(was)?.focus({ preventScroll: true });
+    // A new field starts with the cursor at its front: she types on where she was.
+    if (caret) drawerHost.querySelector<HTMLTextAreaElement>("[data-chat-field]")?.setSelectionRange(...caret);
   }
 
   function focusKey(): string | null {

@@ -31,6 +31,9 @@ import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { kindLabel, recordLine, trackToFocus } from "./logic.ts";
 import { ALARM_DAYS_WORDS, alarmWhen } from "./logic.ts";
+import { stepFromSpeaker } from "./logic.ts";
+import { GRACE_MS } from "../playback.ts";
+import { keepAwake } from "../awake.ts";
 import { dayRange, degrees, favouriteSongs, historyDays, isHearted, shouldAutoRead, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { GAMES_WAKE_LINE, gamesAsleep, ghostAsTile, gridColumns, heartHint, homeworkDue, recentRecords, sectionJump, wakeSources, weeklyHomework, type Light } from "./logic.ts";
@@ -777,8 +780,10 @@ async function refreshTop10(): Promise<void> {
     tiles.forEach((t) => t.classList.remove("is-drop-before"));
     const from = state.top10.indexOf(d.uri);
     const to = i > from ? i - 1 : i;
-    // The click that ends a drag does not also play the record.
-    addEventListener("click", (c) => { c.stopPropagation(); c.preventDefault(); }, { capture: true, once: true });
+    // The click that ends a drag does not also play the record. It comes at once or not at all, so the next one is hers.
+    const eat = (c: Event) => { c.stopPropagation(); c.preventDefault(); };
+    addEventListener("click", eat, { capture: true, once: true });
+    setTimeout(() => removeEventListener("click", eat, true), 50);
     if (to !== from) moveTop(d.uri, to - from);
   };
   lower.addEventListener("pointerup", end);
@@ -927,7 +932,10 @@ async function poll(): Promise<void> {
   state.np = nowAfterPoll(state.np, np, state.answeredAt, now);
   if (np) {
     state.polledAt = state.answeredAt = now;
-    if (state.hope && np.uri === state.hope.np.uri && np.state !== "idle") state.hope = null;
+    // Until it does what she asked: a record being fetched is not a paused one.
+    if (state.hope && np.uri === state.hope.np.uri && np.state === state.hope.np.state) state.hope = null;
+    const step = stepFromSpeaker(state.step, np, api.VOLUME_STEPS, now - volumeAt > GRACE_MS);
+    if (step !== state.step) { state.step = step; paintVolume(); }
   }
   renderDock();
   void lightTick();
@@ -947,8 +955,10 @@ function play(uri: string, from?: api.WallTrack): void {
     : { ...api.IDLE, state: "playing", uri, title: it.item.title, sub: lineFor(it.item), cover: it.item.cover, brand: it.item.brand,
         elapsed: it.item.position, duration: it.item.duration };
   state.hope = { np, until: Date.now() + 5000 };
+  volumeAt = Infinity;
   renderDock();
   void api.play(uri, state.step, from).then((ok) => {
+    volumeAt = Date.now();
     if (ok && it.kind === "album") void api.played(uri);
     if (!ok) state.hope = null;
     setTimeout(() => void poll(), 700);
@@ -957,11 +967,13 @@ function play(uri: string, from?: api.WallTrack): void {
 
 function togglePause(): void {
   if (shown().state === "idle") return;
-  if (state.hope) state.hope.np = { ...state.hope.np, state: state.hope.np.state === "paused" ? "playing" : "paused" };
-  else state.np = { ...state.np, state: state.np.state === "paused" ? "playing" : "paused", elapsed: elapsedNow(state.np, state.polledAt, Date.now()) };
+  if (state.hope && Date.now() < state.hope.until) state.hope.np = { ...state.hope.np, state: state.hope.np.state === "paused" ? "playing" : "paused" };
+  // After a long pause the speaker fetches the song again, which takes a moment: the button must not flip back.
+  else if (state.np.state === "paused") state.hope = { np: { ...state.np, state: "playing" }, until: Date.now() + 8000 };
+  else state.np = { ...state.np, state: "paused", elapsed: elapsedNow(state.np, state.polledAt, Date.now()) };
   state.polledAt = Date.now();
   renderDock();
-  void api.playPause().then(() => setTimeout(() => void poll(), 500));
+  void api.playPause().then((ok) => { if (!ok) state.hope = null; setTimeout(() => void poll(), 500); });
 }
 
 /** , and . — the clock moves at once, and the speaker follows. Nothing happens on a song or a station. */
@@ -986,6 +998,8 @@ function previous(): void {
 }
 
 const STEP_KEY = "veggen.volume";
+/** When a level of hers last reached the server, Infinity while one is on its way: for GRACE_MS after, the speaker may not have it yet. */
+let volumeAt = 0;
 function setStep(d: number): void { setStepTo(state.step + d); }
 
 function setStepTo(to: number): void {
@@ -994,7 +1008,9 @@ function setStepTo(to: number): void {
   state.step = s;
   try { localStorage.setItem(STEP_KEY, String(s)); } catch { /* a private window: the server's start level next time */ }
   paintVolume();
-  if (shown().state !== "idle") void api.volume(s);
+  volumeAt = Infinity;
+  // Also when nothing plays: the bar shows the speaker's level, so a press must reach the speaker.
+  void api.volume(s).then(() => { volumeAt = Date.now(); });
 }
 
 // Pressing or dragging along the bar. Captured, so a drag that leaves the bar keeps working.
@@ -1070,7 +1086,8 @@ async function refreshWall(): Promise<void> {
   // A record's page and the now sheet read byUri: give them the store's copy, which has the
   // track list a search result or a fresh pin did not.
   for (const a of albums) byUri.set(a.uri, { kind: "album", album: a });
-  if (wallShape(albums) === before && grid.childElementCount === albums.length + 1) return;
+  // Her sleeves only: the "Spilt N dager" tiles and the starter pack hang there too.
+  if (wallShape(albums) === before && grid.querySelectorAll(".vg-cover").length === albums.length) return;
   renderWall();
   renderLower();
   // The number line of the record she is looking at just arrived: draw it under her.
@@ -3590,6 +3607,8 @@ void api.parentTema().then((p) => {
   if (next !== tema && !temaOpen) { tema = next; applyTema(tema); }
 });
 setInterval(checkRest, 1000);
+// Synge closes by itself when she has stopped singing (checkRest).
+keepAwake(syngeOpen);
 startSilk({
   canvas: document.getElementById("vg-silk") as HTMLCanvasElement,
   origin: ringOrigin,

@@ -59,3 +59,13 @@ test("a job cut off by a restart waits again; a forgotten row can be imported an
   forgetImport(db, added[1].id);
   assert.equal(enqueue(db, [{ youtubeId: B, url: url(B) }]).added.length, 1);
 });
+
+test("an import that waits for the parent is listed however many came after it", () => {
+  const db = openStore(":memory:");
+  const id = (n: number) => `vid${String(n).padStart(8, "0")}`;
+  const { added } = enqueue(db, Array.from({ length: 260 }, (_, n) => ({ youtubeId: id(n), url: `https://youtu.be/${id(n)}` })));
+  for (const r of added) updateImport(db, r.id, { state: r.youtubeId === id(3) ? "til_godkjenning" : r.youtubeId === id(5) ? "feilet" : "på_lista" });
+  const list = imports(db);
+  assert.deepEqual(list.filter((r) => r.state !== "på_lista").map((r) => r.youtubeId), [id(5), id(3)], "newest first, none lost");
+  assert.equal(list.length, 202, "the finished ones are still a window");
+});

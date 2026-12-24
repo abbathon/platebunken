@@ -13,7 +13,7 @@
  */
 import type { MassClient } from "../ma/client.ts";
 import type { PlayerQueue } from "../ma/types.ts";
-import { isStory } from "./nowPlaying.ts";
+import { isStory, queueState } from "./nowPlaying.ts";
 
 /** One step: `,` and `.` on her keyboard. */
 export const SEEK_STEP_SEC = 10;
@@ -26,7 +26,7 @@ const END_MARGIN_SEC = 2;
  * its start or past its end. null when nothing that can be stepped in is on.
  */
 export function seekPosition(q: PlayerQueue | null | undefined, nowSec: number, by: number): number | null {
-  if (!q || !isStory(q) || (q.state !== "playing" && q.state !== "paused")) return null;
+  if (!q || !isStory(q) || queueState(q, nowSec) === "idle") return null;
   const duration = Number(q.current_item!.media_item!.duration ?? q.current_item!.duration);
   let at = Number(q.elapsed_time) || 0;
   if (q.state === "playing" && Number.isFinite(q.elapsed_time_last_updated)) at += Math.max(0, nowSec - q.elapsed_time_last_updated);

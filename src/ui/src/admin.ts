@@ -316,7 +316,14 @@ function gate(ctx: AdminContext): HTMLElement {
     }
   };
   const pad = root.querySelector(".gate__pad")!;
-  for (const d of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", ""]) {
+  for (const d of ["1", "2", "3", "4", "5", "6", "7", "8", "9", "home", "0", ""]) {
+    // The way out for whoever cannot read what this asks: his own house, in the pad so arrows reach it.
+    if (d === "home") {
+      const h = el(`<button class="btn gate__key" aria-label="${esc(t("close", lang))}"><svg viewBox="0 0 24 24"><path d="M4 9.5 12 3l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg></button>`);
+      h.addEventListener("click", ctx.onClose);
+      pad.append(h);
+      continue;
+    }
     if (!d) { pad.append(el(`<span></span>`)); continue; }
     // The digit is wrapped in its own span, not a bare text node: `.btn::after` is an
     // absolutely-positioned face layer that otherwise paints over in-flow text with no

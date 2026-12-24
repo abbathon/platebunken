@@ -4,6 +4,7 @@
  */
 import type { Card, CardAlbum, Found, ChartItem, PlaylistRow, SearchAlbum, Cover, ListenItem, NowPlaying, PlanDay, PlanEvent, PlanHomework, ShelfKind, Ukeplan, Weather, WallAlbum, WallTrack, HistoryItem, RecordKind } from "./api.ts";
 import { IDLE } from "./api.ts";
+import { blocksFor } from "../playback.ts";
 
 /**
  * The wall dims from 19:00 to 07:00.
@@ -255,6 +256,16 @@ export const seasonTema = (s: Season): TemaId => s;
 /** A press or drag along the volume bar, 0..1 across it, to the nearest of `steps` steps. */
 export function stepAt(fraction: number, steps: number): number {
   return Math.max(0, Math.min(steps, Math.round(Math.max(0, Math.min(1, fraction)) * steps)));
+}
+
+/**
+ * Her volume bar after a poll: what the speaker is at now, whoever set it (a parent's phone, the
+ * alarm). With only her own last press to go by, "−" could be louder than what she heard.
+ * `settled` false: a press of hers is still landing, and the answer may be from before it.
+ */
+export function stepFromSpeaker(step: number, np: NowPlaying, steps: number, settled: boolean): number {
+  if (!settled || typeof np.volume !== "number" || !np.ceiling) return step;
+  return blocksFor(np.volume, np.ceiling, steps);
 }
 
 /**

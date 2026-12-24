@@ -81,6 +81,9 @@ export interface Brand {
 export interface Shelves { radio: ListenItem[]; podcast: ListenItem[]; audiobook: ListenItem[] }
 
 export interface NowPlaying {
+  /** The speaker's own level and her room's ceiling (MA's 0-100). null or absent: not known. */
+  volume?: number | null;
+  ceiling?: number;
   state: "playing" | "paused" | "idle";
   uri: string | null;
   title: string;

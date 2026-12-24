@@ -31,6 +31,7 @@ import { DIR_OF, KeyLight, pressable, type Dir } from "./keynav.ts";
 import { volumeGain } from "./studio/engine.ts";
 import { micMark } from "./studio/openMic.ts";
 import { giftKey, initGift } from "./gave.ts";
+import { keepAwake } from "./awake.ts";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
 const ICON = {
@@ -755,7 +756,7 @@ function loadStatsFor(days: number): void {
   void loadStats(days).then((s) => {
     if (state.statsDays !== days) return;   // a newer window was picked while this was in flight
     state.stats = s;
-    if (state.view.name === "admin") render();
+    if (state.view.name === "admin" && state.admin.unlocked) render();
   });
 }
 
@@ -766,15 +767,27 @@ function openAdmin(): void {
   // Asked for once the screen is open, never at boot: this is the one call that asks Music
   // Assistant what it has got, and it belongs to the parent's surface, not the child's.
   loadParentData();
+  leaveIdleGate();
 }
 
+/** A keypad nobody types on goes back to the covers: whoever opened it by accident cannot read it. */
+const GATE_MS = 30_000;
+let gateTimer = 0;
+function leaveIdleGate(): void {
+  clearTimeout(gateTimer);
+  if (state.view.name !== "admin" || state.admin.unlocked) return;
+  const left = GATE_MS - idleFor();
+  if (left <= 0) goHome(); else gateTimer = window.setTimeout(leaveIdleGate, left);
+}
+
+// Drawn again only when unlocked: the keypad shows none of this, and a new one forgets the digits typed.
 function loadParentData(): void {
   state.players = null;
   loadStatsFor(state.statsDays);
   void Promise.all([speakerPlayers(), deviceInfo()]).then(([players, device]) => {
     state.players = players;
     state.device = device;
-    if (state.view.name === "admin") render();
+    if (state.view.name === "admin" && state.admin.unlocked) render();
   });
 }
 
@@ -2381,6 +2394,7 @@ const VOL_DOWN = new Set(["-", "_", "NumpadSubtract", "AudioVolumeDown", "PageDo
 function handleAdminKey(e: KeyboardEvent): void {
   const navKeys = new Set(["Tab", "Enter", " ", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
+  if (e.key === "Escape") { e.preventDefault(); goHome(); return; }
   if (!state.admin.unlocked) {
     if (/^[0-9]$/.test(e.key)) {
       e.preventDefault();
@@ -2705,6 +2719,8 @@ initGift({
   },
   done: () => {},
 });
+// The studio is left by itself a while after he stops playing, so the screen is never held for long.
+keepAwake(() => state.view.name === "studio");
 // His music videos: asked now and every minute, so the parent's switch needs no reload.
 watchVideos(() => { if (state.view.name !== "admin") render(); });
 // The games room (games/room.ts, PROTOTYPE): asked now and every minute. Back from a game

@@ -5,6 +5,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { MassCommandError } from "../ma/client.ts";
 import { openStore } from "../store/db.ts";
 import { bareTitle, CHART_EVERY_MS, CHART_LISTS, CHART_RETRY_MS, chartStates, createChartLists, emptyState, fetchFeed, fold, pickTrack, planFirstDates } from "./chartLists.ts";
 
@@ -49,15 +50,19 @@ function fakeMa() {
   const playlists = new Map<string, { name: string; uris: string[] }>();
   let next = 100;
   const calls: string[] = [];
+  /** `timeout`: the next look for a playlist gets no answer. `search`: the catalogue fails, or finds next to nothing. */
+  const trouble: { timeout: boolean; search: "" | "error" | "empty" } = { timeout: false, search: "" };
   const client = {
     async command<T>(cmd: string, a: Record<string, unknown> = {}): Promise<T> {
       calls.push(cmd);
       if (cmd === "music/search") {
         const q = fold(String(a.search_query));
+        if (trouble.search === "error") throw new MassCommandError("Too many requests", "17");
+        if (trouble.search === "empty" && !q.includes("sia")) return { tracks: [] } as T;
         return { tracks: CATALOGUE.filter((t) => q.includes(fold(t.name)) && q.includes(fold(t.artists[0].name))) } as T;
       }
       if (cmd === "music/playlists/create_playlist") { const id = String(next++); playlists.set(id, { name: String(a.name), uris: [] }); return { item_id: id, uri: `library://playlist/${id}` } as T; }
-      if (cmd === "music/item_by_uri") { const id = String(a.uri).split("/").pop()!; const p = playlists.get(id); if (!p) throw new Error("not found"); return { name: p.name } as T; }
+      if (cmd === "music/item_by_uri") { const id = String(a.uri).split("/").pop()!; const p = playlists.get(id); if (trouble.timeout) { trouble.timeout = false; throw new Error("Timed out: music/item_by_uri"); } if (!p) throw new MassCommandError("not found", "2"); return { name: p.name } as T; }
       if (cmd === "music/playlists/playlist_tracks") return (playlists.get(String(a.item_id))?.uris ?? []).map((uri, i) => ({ uri, position: i + 1 })) as T;
       if (cmd === "music/playlists/remove_playlist_tracks") {
         const p = playlists.get(String(a.db_playlist_id))!; const pos = new Set(a.positions_to_remove as number[]);
@@ -71,7 +76,7 @@ function fakeMa() {
       throw new Error(`unexpected ${cmd}`);
     },
   };
-  return { client, playlists, calls };
+  return { client, playlists, calls, trouble };
 }
 
 test("a list is made in MA's library, kept, and made again a week later with this week's songs", async () => {
@@ -116,6 +121,44 @@ test("a list is made in MA's library, kept, and made again a week later with thi
   assert.equal(lists.status()[0].uri, `library://playlist/${again}`);
 });
 
+test("a timeout never splits a list in two: the playlist is only made again when MA says it is gone", async () => {
+  const db = openStore(":memory:");
+  const ma = fakeMa();
+  const get = (async () => ok(feed([["Sia", "Snowman"], ["Wham!", "Last Christmas"]]))) as unknown as typeof fetch;
+  const lists = createChartLists(db, { ma: async () => ma.client, get, log: () => {}, waitMs: 0, pollMs: 0 });
+  await lists.now(["no"]);
+  const id = chartStates(db).no.playlistId;
+  ma.trouble.timeout = true;
+  await lists.now(["no"]);
+  assert.equal(chartStates(db).no.playlistId, id);
+  assert.equal(ma.playlists.size, 1);
+  assert.match(chartStates(db).no.error ?? "", /Timed out/, "tried again in an hour");
+});
+
+test("a nearly empty list does not replace a good one; what is left of it is taken after a day of trying", async () => {
+  const db = openStore(":memory:");
+  const ma = fakeMa();
+  const clock = { now: Date.UTC(2026, 11, 12) };
+  const get = (async () => ok(feed([["Sia", "Snowman"], ["Wham!", "Last Christmas"], ["HUNTR/X", "Golden"]]))) as unknown as typeof fetch;
+  const lists = createChartLists(db, { ma: async () => ma.client, get, clock: () => clock.now, log: () => {}, waitMs: 0, pollMs: 0 });
+  await lists.now(["no"]);
+  const good = chartStates(db).no;
+  const songs = () => ma.playlists.get(good.playlistId!)!.uris.length;
+  assert.equal(songs(), 3);
+  clock.now += CHART_EVERY_MS;
+  for (const search of ["error", "empty"] as const) {
+    ma.trouble.search = search;
+    await lists.now(["no"]);
+    assert.equal(songs(), 3, `${search}: last week's list stands`);
+    assert.equal(chartStates(db).no.at, good.at, "and is not counted as made");
+    assert.ok(chartStates(db).no.error, "so it is tried again in an hour");
+  }
+  clock.now += 25 * 3600_000;
+  await lists.now(["no"]);
+  assert.equal(songs(), 1, "a day on, the catalogue really has no more");
+  assert.equal(chartStates(db).no.error, null);
+});
+
 test("MA away: nothing is tried and nothing is marked", async () => {
   const db = openStore(":memory:");
   const lists = createChartLists(db, { ma: async () => null, get: (async () => ok(feed([]))) as typeof fetch, log: () => {} });
@@ -144,7 +187,7 @@ test("a song named in another script is looked up in Apple's US store and found 
       return { tracks: [] } as T;
     },
   };
-  assert.deepEqual(await matchSongs(client, songs, latin), { uris: ["qobuz://track/9", "qobuz://track/1"], missing: [] });
+  assert.deepEqual(await matchSongs(client, songs, latin), { uris: ["qobuz://track/9", "qobuz://track/1"], missing: [], unasked: 0 });
 });
 
 test("about forty lists are not all made on one day: each new list gets the least busy day of the week", () => {

@@ -15,7 +15,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openStore } from "../store/db.ts";
 import {
-  approve, ensureProfile, reject, release, reviewQueue, setTracks, suggest, upsertAlbum, type AlbumInput,
+  approve, ensureProfile, reject, release, reviewQueue, setTracks, suggest, upsertAlbum, withdraw, type AlbumInput,
 } from "../store/crate.ts";
 import type { MassClient } from "../ma/client.ts";
 import type { Album, Track } from "../ma/types.ts";
@@ -203,6 +203,37 @@ test("a request is refused for a release already in the crate, even under a diff
     assert.match(out.error ?? "", /allerede/);
     assert.equal(reviewQueue(db).length, 0, "must not have queued a second copy of it");
   });
+});
+
+test("\"Legg til igjen\" on a record turned down puts it in the queue again", async () => {
+  const db = store(), client = fakeMa([]);
+  await requestAlbum(db, client, KID, album(1), undefined, true);
+  reject(db, album(1).uri);
+  assert.equal(reviewQueue(db).length, 0);
+  assert.equal((await requestAlbum(db, client, KID, album(1), undefined, true)).ok, true);
+  assert.deepEqual(reviewQueue(db).map((q) => q.album.uri), [album(1).uri]);
+  approve(db, KID, album(1).uri);                                   // and it can be said yes to
+});
+
+test("a record a child sends again after a parent said no stays turned down", async () => {
+  const db = store(), client = fakeMa([]);
+  await requestAlbum(db, client, KID, album(1), "Sendt fra B");
+  reject(db, album(1).uri);
+  assert.equal((await requestAlbum(db, client, KID, album(1), "Sendt fra B")).ok, true, "and nobody tells the child so");
+  assert.equal(reviewQueue(db).length, 0);
+});
+
+test("a record taken out of the crate is not said to be queued: its place is kept, and it goes back from there", async () => {
+  const db = store(), client = fakeMa([]);
+  await requestAlbum(db, client, KID, album(1), undefined, true);
+  approve(db, KID, album(1).uri);
+  setTracks(db, album(1).uri, [{ n: 1, title: "One", uri: null }]);
+  release(db, KID, 1);
+  withdraw(db, KID, album(1).uri);
+  const out = await requestAlbum(db, client, KID, album(1), undefined, true);
+  assert.equal(out.ok, false);
+  assert.match(out.error ?? "", /Bunken/);
+  assert.equal(reviewQueue(db).length, 0);
 });
 
 test("a request for a blocked record is refused, and says to unblock it first", async () => {

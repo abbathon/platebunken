@@ -17,7 +17,7 @@
  * (Samlekort: `music/artists/artist_albums`).
  */
 import type { MassClient } from "../ma/client.ts";
-import { MaTimeout } from "../ma/client.ts";
+import { MaTimeout, MassCommandError } from "../ma/client.ts";
 import { sameUri } from "../ma/position.ts";
 import type { Album } from "../ma/types.ts";
 
@@ -30,15 +30,24 @@ export const ALBUM_MISS_MS = 3 * 3600_000;
 /** Albums kept at most; the oldest go first. */
 const KEPT_MAX = 2000;
 
-/** Music Assistant could not be asked (away, hung). Not "no such album": nothing is kept for it. */
+/** Music Assistant could not be asked (away, hung), or its catalogue would not answer. Not "no such album": nothing is kept for it. */
 export class MaTrouble extends Error {}
+
+/**
+ * MA's own "there is no such thing": not found, or an id or uri it cannot read (the codes in
+ * music_assistant_models/errors.py; it sends them as numbers). Every other error, "too many
+ * requests" among them, says nothing about the album.
+ */
+export const notThere = (e: unknown): boolean => e instanceof MassCommandError && [2, 3, 14, 15].includes(Number(e.code));
+/** An album that fails this many times in a row counts as unknown, or one bad record would hold its row back for good. */
+const TRIES = 3;
 
 const trouble = (e: unknown): boolean =>
   e instanceof MaTimeout || /not connected|connection closed|timed out/i.test((e as Error)?.message ?? "");
 
 export interface AlbumLookup {
   /**
-   * The album, or null when MA does not know it. Throws MaTrouble when MA could not be asked;
+   * The album, or null when MA does not know it. Throws MaTrouble when it could not be asked;
    * the caller then stops asking for more.
    */
   get(client: Client, uri: string): Promise<Album | null>;
@@ -58,6 +67,7 @@ export function createAlbumLookup(opts: { ttlMs?: number; missMs?: number; clock
   const ttl = opts.ttlMs ?? ALBUM_TTL_MS, miss = opts.missMs ?? ALBUM_MISS_MS, clock = opts.clock ?? Date.now;
   const kept = new Map<string, { album: Album | null; at: number }>();
   const asking = new Map<string, Promise<Album | null>>();
+  const failed = new Map<string, number>();
   let lane: Promise<unknown> = Promise.resolve();
   let asked = 0;
 
@@ -98,12 +108,16 @@ export function createAlbumLookup(opts: { ttlMs?: number; missMs?: number; clock
             // MA answers with its instance in the uri (qobuz--x://album/1) for a uri the store keeps
             // by domain (qobuz://album/1, pinned before 0.9.x): the same record, not a miss.
             const album = a && sameUri(a.uri, uri) ? a : null;
+            failed.delete(uri);
             kept.delete(uri);
             kept.set(uri, { album, at: clock() });
             while (kept.size > KEPT_MAX) kept.delete(kept.keys().next().value!);
             resolve(album);
           } catch (e) {
-            if (!trouble(e)) {
+            const times = trouble(e) ? 0 : (failed.get(uri) ?? 0) + 1;
+            if (times) failed.set(uri, times);
+            if (times >= TRIES || notThere(e)) {
+              failed.delete(uri);
               kept.set(uri, { album: null, at: clock() });
               return resolve(null);
             }

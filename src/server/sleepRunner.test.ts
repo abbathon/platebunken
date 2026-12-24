@@ -111,3 +111,13 @@ test("Music Assistant answers and the player has no queue at all: that record is
   assert.equal(runner.view(SIS).asleep, true);
   assert.deepEqual(s.calls.filter((c) => c === "players/cmd/pause"), [], "nothing plays, so nothing to stop");
 });
+
+test("the moon on a record paused so long that Music Assistant stopped it: the wall goes dark, nothing starts", async () => {
+  const { s, make } = fixture();
+  s.queue = queue(1, 100, { state: "idle" });
+  const r = make();
+  assert.equal(await r.start(SIS), true, "she is shown a paused song and its moon, so the moon must work");
+  await r.tick();
+  assert.equal(r.view(SIS).asleep, true);
+  assert.equal(s.calls.some((c) => c.startsWith("players/cmd/play")), false);
+});

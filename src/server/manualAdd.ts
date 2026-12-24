@@ -20,7 +20,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import type { Album } from "../ma/types.ts";
 import {
-  approvedReleases, fromMassAlbum, knownReleases, releaseStatuses, setTracks, suggest, upsertAlbum,
+  approvedReleases, askAgain, crateEntries, fromMassAlbum, knownReleases, releaseStatuses, setTracks, suggest, upsertAlbum,
   type AlbumInput, type ReleaseStatus,
 } from "../store/crate.ts";
 import { releaseKey } from "../curate/worker.ts";
@@ -151,6 +151,10 @@ export interface RequestResult {
  * permanent, so spending a second one on the same record is never the parent's actual intent.
  * Anything short of that (pending, rejected, or genuinely new) is let through: `suggest()` is
  * idempotent and a person is about to look at this card regardless.
+ *
+ * `again`: a parent asked, so a request they once turned down is opened again; `suggest()` alone
+ * does nothing then. A child's request never does that. A record that was taken out of the crate
+ * keeps its place there, and approving it anew would not bring it back: that is Bunken's button.
  */
 export async function requestAlbum(
   db: DatabaseSync,
@@ -159,6 +163,7 @@ export async function requestAlbum(
   input: AlbumInput,
   /** What the queue says about where the card came from. */
   reason = "Lagt til manuelt fra /admin",
+  again = false,
 ): Promise<RequestResult> {
   const key = releaseKey(input.artist, input.title);
   if (approvedReleases(db, profileId).some((r) => releaseKey(r.artist, r.title) === key)) {
@@ -168,6 +173,10 @@ export async function requestAlbum(
   // instead, and let the parent unblock it on purpose first.
   if (blockList(db).isBlocked(input)) {
     return { ok: false, error: "Albumet er blokkert. Opphev blokkeringen først." };
+  }
+
+  if (again && crateEntries(db, profileId).some((e) => e.uri === input.uri && e.withdrawnAt)) {
+    return { ok: false, error: "Plata er tatt ut av bunken. Trykk «Sett tilbake» på den under Bunken." };
   }
 
   upsertAlbum(db, input);
@@ -181,5 +190,6 @@ export async function requestAlbum(
     console.warn(`[request] no track list for ${input.artist} — ${input.title}: ${(e as Error).message}`);
   }
   suggest(db, input.uri, "request", reason);
+  if (again) askAgain(db, input.uri, reason);
   return { ok: true };
 }
