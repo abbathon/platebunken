@@ -54,6 +54,8 @@ let waiting = false;
 let items: Item[] = [];
 let hits = 0;
 let conn: StudioConnection | null = null;
+/** The JP-1 is plugged in, as the helper last said. */
+let padsIn = false;
 let offStudio: (() => void) | null = null;
 
 /** The present is on his screen: his page's keys are its. */
@@ -85,13 +87,16 @@ async function ask(): Promise<void> {
   if (preview) return;
   try {
     const r = await fetch("/api/gift", { cache: "no-store" });
-    if (!r.ok) { drop(r); waiting = false; return; }
+    if (!r.ok) { drop(r); return; } /* an error is no answer: keep what we had */
     const d = await r.json() as { gift?: boolean; items?: Item[] };
     waiting = d.gift === true;
     items = Array.isArray(d.items) ? d.items : [];
   } catch { return; /* the server is away: keep what we had */ }
-  if (waiting && !host.studioOn()) listen();
-  else {
+  if (waiting && !host.studioOn()) {
+    listen();
+    // The pad was plugged in before the server said that a present waits.
+    if (padsIn && stage === "none") show();
+  } else {
     hush();
     // The parent took the present away before he saw it opened: it simply goes.
     if (!waiting && stage === "wrapped") close();
@@ -101,7 +106,7 @@ async function ask(): Promise<void> {
 function listen(): void {
   if (conn) return;
   conn = studioConnection({
-    onDevices: (d) => { if (d.pads && waiting && stage === "none") show(); },
+    onDevices: (d) => { padsIn = d.pads; if (padsIn && waiting && stage === "none") show(); },
     onEvent: (e) => { if (e.kind === "pad" && e.velocity > 0) hit(e.velocity); },
   });
   conn.start();
@@ -110,6 +115,7 @@ function listen(): void {
 function hush(): void {
   conn?.stop();
   conn = null;
+  padsIn = false;
 }
 
 export function initGift(h0: GiftHost): void {
@@ -173,6 +179,8 @@ function size(): void {
 
 /** A pad hit on the wrapped box: it jumps, harder for a harder hit, and one more dot lights. */
 function hit(velocity: number): void {
+  // It has burst and the server has not answered yet: the pads are not dead, they knock.
+  if (stage === "opening") { S.knock(); return; }
   if (stage !== "wrapped" || !root) return;
   S.wake();
   hits++;
@@ -197,7 +205,7 @@ async function tellOpened(): Promise<Record<string, unknown> | null> {
   if (preview) return null;
   for (let i = 0; i < 30; i++) {
     try {
-      const r = await fetch("/api/gift", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ opened: true }) });
+      const r = await fetch("/api/gift", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ opened: true }), signal: AbortSignal.timeout(8000) });
       if (r.ok) return ((await r.json()) as { settings?: Record<string, unknown> }).settings ?? null;
       drop(r);
     } catch { /* try again */ }
@@ -210,16 +218,27 @@ function open(): void {
   if (stage !== "wrapped" || !root) return;
   stage = "opening";
   waiting = false;
-  // The pad is the studio's from now on: this connection goes before the studio's comes up.
-  hush();
   S.wake();
   S.unwrap();
   const el = root;
   el.classList.add("is-opening");
+  // "Slå på padene!" is said when the pads play, not before: it has burst, and the studio is on.
+  let burst = false, on = false;
+  const ready = () => {
+    if (!root || !burst || !on) return;
+    stage = "open";
+    el.classList.add("is-open");
+    el.querySelector("[data-gv-h]")!.textContent = "Slå på padene!";
+    S.crown();
+  };
   void tellOpened().then((settings) => {
+    // The pad is the studio's from now on: this connection goes before the studio's comes up.
+    hush();
     host.opened(settings);
     // From here a pad hit (the studio's now) closes the present and is already playing.
     offStudio = onStudioEvent((e) => { if (e.kind === "pad" && stage === "open") close(); });
+    on = true;
+    ready();
   });
   const still = rm();
   if (!still) {
@@ -236,13 +255,7 @@ function open(): void {
       ], { duration: rnd(2200, 3600), delay: 560 + rnd(0, 260), easing: "cubic-bezier(.1,.8,.3,1)", fill: "both" });
     });
   }
-  setTimeout(() => {
-    if (!root) return;
-    stage = "open";
-    el.classList.add("is-open");
-    el.querySelector("[data-gv-h]")!.textContent = "Slå på padene!";
-    S.crown();
-  }, still ? 0 : 1900);
+  setTimeout(() => { burst = true; ready(); }, still ? 0 : 1900);
 }
 
 function close(): void {

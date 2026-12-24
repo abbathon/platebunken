@@ -331,18 +331,18 @@ export const playPause = async (player: string = target()) => { await (await ma(
  * switched output in between. State and volume come from MA's PLAYER_UPDATED events, which
  * the client keeps, so reading them costs no round trip.
  */
-export async function playerNow(id: string): Promise<{ state: PlaybackState; volume: number | null } | null> {
-  const p = (await ma()).player(id);
+export async function playerNow(id: string): Promise<{ state: PlaybackState; volume: number | null; item: string | null } | null> {
+  const c = await ma();
+  const p = c.player(id);
   if (!p) return null;
-  return { state: p.playback_state, volume: p.volume_level };
+  // `item`: what play would carry on, also after MA has stopped a long pause. Not a queue that ended.
+  const q = c.queue(id);
+  return { state: p.playback_state, volume: p.volume_level, item: q && !q.ended ? q.current_item?.queue_item_id ?? null : null };
 }
 export const setPlayerVolume = async (id: string, level: number) => { await (await ma()).setVolume(id, level); };
 export const pausePlayer = async (id: string) => { await (await ma()).pause(id); };
-/**
- * A toggle, not a play: `players/cmd/play_pause` is the command this project already uses and
- * has watched work. The caller checks that the player is paused first, so the toggle resumes.
- */
-export const resumePlayer = async (id: string) => { await (await ma()).playPause(id); };
+/** Play, never the toggle: a record somebody started in the meantime plays on (client.ts `play`). */
+export const resumePlayer = async (id: string) => { await (await ma()).play(id); };
 /**
  * Forward, and whether that was the end of the record (transport.ts): on the last track MA's
  * own `next` does nothing, so the speaker is stopped instead.

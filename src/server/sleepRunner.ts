@@ -26,6 +26,7 @@ import type { PlayerQueue } from "../ma/types.ts";
 import { listProfiles, profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { ceilingFor, startFor } from "./ceiling.ts";
 import { config } from "./config.ts";
+import { queueState } from "./nowPlaying.ts";
 import { load } from "./settings.ts";
 import * as speaker from "./speaker.ts";
 
@@ -218,7 +219,8 @@ export function createSleepRunner(
     async start(pid, now = Date.now()) {
       const player = playerOf(pid);
       const q = player ? await room.queue(player).catch(() => null) : null;
-      if (!q || !q.current_item || (q.state !== "playing" && q.state !== "paused")) return false;
+      // A record MA stopped after a long pause is still hers to end: the wall then goes dark at the next tick.
+      if (!q || !q.current_item || queueState(q, now / 1000) === "idle") return false;
       const had = read(pid);
       if (had && had.asleepAt === null) return true; // already running: pressing twice in a row is not a restart
       const album = q.current_item.media_item?.album?.uri ?? null;

@@ -288,6 +288,18 @@ export function reopenRejected(db: DatabaseSync, uri: string): boolean {
   return Number(out.changes) > 0;
 }
 
+/**
+ * The parent asks for a record by name again: their own earlier request is open once more, as new.
+ * Like `reopenRejected` a verb of its own, never called for a worker or a child. False when there
+ * was no decided request to open.
+ */
+export function askAgain(db: DatabaseSync, uri: string, detail: string): boolean {
+  return Number(db.prepare(
+    `UPDATE candidate SET decision = NULL, decided_at = NULL, source_detail = ?, suggested_at = ?
+      WHERE uri = ? AND source = 'request' AND decision IS NOT NULL`,
+  ).run(detail, now(), uri).changes) > 0;
+}
+
 /** Rejection closes the queue entries. It never touches an already-approved album. */
 export function reject(db: DatabaseSync, uri: string): void {
   db.prepare(`UPDATE candidate SET decision = 'rejected', decided_at = ? WHERE uri = ? AND decision IS NULL`)

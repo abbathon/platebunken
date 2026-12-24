@@ -474,6 +474,12 @@ test("/api/review/now: pause and resume go to her speaker only, and resume never
   ma.queue = herQueue("paused");
   assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "resume" } })).json.ok, true);
   assert.deepEqual(ma.playerCmds![1], { cmd: "players/cmd/play_pause", args: { player_id: "her-speaker" } });
+
+  // Paused for more than 30 s: Music Assistant has stopped the queue but kept the song.
+  ma.queue = { ...herQueue("paused"), state: "idle", elapsed_time_last_updated: Date.now() / 1000 - 60 };
+  assert.equal((await call(`/api/review/now?profile=${SIS}`)).json.now.state, "paused", "Fortsett is offered");
+  assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "resume" } })).json.unchanged, undefined);
+  assert.equal(ma.playerCmds!.length, 3, "and it is sent");
 });
 
 test("/api/review/now: volume is a step out of steps, under the ceiling, and nonsense is refused", async (t) => {
@@ -487,6 +493,18 @@ test("/api/review/now: volume is a step out of steps, under the ceiling, and non
   assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "volume", step: 3 } })).status, 400);
   assert.equal((await call(`/api/review/now?profile=${SIS}`, { body: { action: "stop" } })).status, 400);
   assert.equal(ma.playerCmds!.length, 1, "refused: nothing sent");
+});
+
+test("now playing carries the speaker's own level and her ceiling, which her volume bar is drawn from", async (t) => {
+  const { db, ma, call } = await serve(t);
+  setProfileSettings(db, SIS, { playerId: "her-speaker" });
+  ma.queue = herQueue("playing");
+  ma.volume = 12;
+  const loud = (await call("/api/speaker/now", { profile: SIS })).json;
+  assert.deepEqual([loud.state, loud.volume, loud.ceiling], ["playing", 12, config.volume.ceiling]);
+  ma.queue = { ...herQueue("playing"), current_item: null };
+  const quiet = (await call("/api/speaker/now", { profile: SIS })).json;
+  assert.deepEqual([quiet.state, quiet.volume], ["idle", 12], "also with nothing on");
 });
 
 /* ── commands for a kiosk laptop: /api/review/kiosk-command → /api/device/command ── */

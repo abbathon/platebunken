@@ -76,7 +76,7 @@ import { playlistRowsFor } from "./playlists.ts";
 import { WORLD_MIN, setVerdenEnabled, verdenEnabled, worldRows } from "./world.ts";
 import { setSyngeEnabled, syngeEnabled } from "./synge.ts";
 import { clearSongs } from "../store/studio.ts";
-import { IDLE, nowFrom } from "./nowPlaying.ts";
+import { IDLE, nowFrom, queueState } from "./nowPlaying.ts";
 import { metricsText } from "./metrics.ts";
 import type { ContractReport } from "./maContract.ts";
 import { ADMIN_COOKIE, createAdminSessions, newSecret } from "./adminSession.ts";
@@ -858,7 +858,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         try {
           const out = await requestAlbum(db, await speaker.ma(), profileId, {
             uri, provider, itemId, artist: String(payload.artist ?? ""), title, year, explicit, coverProxyId,
-          });
+          }, undefined, true);
           return json(res, 200, out);
         } catch (e) {
           return json(res, 502, { ok: false, error: (e as Error).message });
@@ -913,7 +913,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const client = out ? await maOrNull() : null;
         if (!client) return json(res, 200, IDLE);
         const coverFor = (uri: string) => getAlbum(db, uri)?.coverProxyId ?? null;
-        const now = nowFrom(client.queue(out), Date.now() / 1000, coverFor);
+        // With the speaker's own level, also when nothing is on: her volume bar follows it (a parent's phone, the alarm).
+        const now = { ...nowFrom(client.queue(out), Date.now() / 1000, coverFor), volume: client.player?.(out)?.volume_level ?? null, ceiling: ceiling() };
         // A station of NRK's gets the picture her shelf shows, from what is already kept.
         const brand = now.uri && isRadioUri(now.uri) ? nrk.peek(now.title) : null;
         return json(res, 200, brand ? { ...now, brand } : now);
@@ -960,7 +961,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           else if (p.action === "resume") {
             // play_pause is the command this project has watched work (speaker.resumePlayer); it
             // is a toggle, so it is sent only to a paused queue — a second tap never pauses.
-            if (client.queue(out)?.state !== "paused") return json(res, 200, { ok: true, unchanged: true });
+            if (queueState(client.queue(out), Date.now() / 1000) !== "paused") return json(res, 200, { ok: true, unchanged: true });
             await client.command("players/cmd/play_pause", { player_id: out });
           }
           else if (p.action === "volume") {
@@ -1170,6 +1171,13 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (refused) return json(res, 409, { ok: false, error: refused });
         const p = await body(req);
         if (!Array.isArray(p.list)) return json(res, 400, { ok: false, error: "list must be an array" });
+        // `base` is the list the change was made to. An old tab would otherwise put its old list
+        // back over newer choices; it gets the list as it is, and makes its change to that.
+        const plain = (l: unknown) => JSON.stringify((Array.isArray(l) ? l : [null]).map((e) => [e?.uri, e?.label || null, e?.group || null]));
+        const entries = wallPlaylistEntries(db, profileId);
+        if (plain(p.base) !== plain(entries)) {
+          return json(res, 409, { ok: false, stale: true, error: "Lista er endret et annet sted. Last siden på nytt.", list: entries });
+        }
         try {
           const list = (p.list as unknown[]).map((e) => {
             const o = (e ?? {}) as Record<string, unknown>;

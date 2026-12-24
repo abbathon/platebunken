@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createShelfCache, nextEpisode, resolveShelves, shelfUris } from "./listenShelves.ts";
 import { homeFor } from "./home.ts";
-import { nowFrom } from "./nowPlaying.ts";
+import { PARKED_SEC, nowFrom } from "./nowPlaying.ts";
 import type { PlayerQueue } from "../ma/types.ts";
 
 const ep = (id: string, extra: Record<string, unknown> = {}) =>
@@ -82,13 +82,21 @@ const queue = (over: Partial<PlayerQueue>): PlayerQueue => ({
   next_item: null, flow_mode: false, shuffle_enabled: false, repeat_mode: "off", ...over,
 });
 
-test("now playing: a playing snapshot advances with the clock; idle and stopped are idle", () => {
+test("now playing: a playing snapshot advances with the clock; nothing on is idle", () => {
   const n = nowFrom(queue({}), 1005);
   assert.equal(n.state, "playing");
   assert.equal(n.elapsed, 15);
   assert.equal(n.title, "Live");
   assert.equal(n.duration, null, "a station has no length");
-  assert.equal(nowFrom(queue({ state: "idle" }), 1005).state, "idle");
   assert.equal(nowFrom(queue({ current_item: null }), 1005).state, "idle");
   assert.equal(nowFrom(null, 0).state, "idle");
+});
+
+test("now playing: a song Music Assistant stopped after a long pause is still paused, until it is old or it ended", () => {
+  const parked = nowFrom(queue({ state: "idle" }), 1000 + 3600);
+  assert.equal(parked.state, "paused", "play carries it on, so the page must offer it");
+  assert.equal(parked.title, "Live");
+  assert.equal(parked.elapsed, 10, "and its clock stands");
+  assert.equal(nowFrom(queue({ state: "idle", ended: true }), 1005).state, "idle", "played to its end is over");
+  assert.equal(nowFrom(queue({ state: "idle" }), 1000 + PARKED_SEC + 1).state, "idle", "yesterday's is not a pause");
 });

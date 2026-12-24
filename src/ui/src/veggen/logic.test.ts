@@ -101,6 +101,7 @@ test("never at rest while she is in the middle of something: the palette or the 
 });
 
 // ── her name, the clock, the seasons, the volume (2026-11-30) ────────
+import { stepFromSpeaker } from "./logic.ts";
 import { SEASONS, clockHands, dateLine, digital, isoWeek, seasonAt, seasonTema, stepAt, wallTitle, weekOf } from "./logic.ts";
 
 test("the wall is titled with her name, in Norwegian genitive, and falls back to Veggen min", () => {
@@ -158,6 +159,16 @@ test("a press along the volume bar lands on the nearest step, never past the end
   assert.equal(stepAt(0.08, 7), 1);
   assert.equal(stepAt(-2, 7), 0);
   assert.equal(stepAt(9, 7), 7);
+});
+
+test("the volume bar follows the speaker, but never while her own press is landing", () => {
+  const np = (volume: number | null, ceiling = 50) => ({ ...IDLE, volume, ceiling });
+  assert.equal(stepFromSpeaker(2, np(43), 7, true), 6, "somebody else turned it up: the bar says so, and − goes down from there");
+  assert.equal(stepFromSpeaker(5, np(15), 7, true), 2, "or down, with nothing playing too");
+  assert.equal(stepFromSpeaker(5, np(15), 7, false), 5, "her press is on its way: the old level is not the answer");
+  assert.equal(stepFromSpeaker(5, np(90), 7, true), 7, "over the ceiling is full");
+  assert.equal(stepFromSpeaker(5, np(null), 7, true), 5, "the speaker does not say");
+  assert.equal(stepFromSpeaker(5, IDLE, 7, true), 5, "an older server");
 });
 
 // ── clock faces and the time in words (2026-11-30) ───────────────────

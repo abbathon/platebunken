@@ -31,6 +31,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import { setSettings, settings } from "../store/crate.ts";
+import { notThere } from "./albumLookup.ts";
 
 type Client = Pick<MassClient, "command">;
 
@@ -241,31 +242,37 @@ export function pickTrack(song: FeedSong, tracks: readonly MaTrack[]): string | 
 }
 
 /** Find each of Apple's songs in MA, in order, once each; by its Latin name first when it has one (`latin`). */
-export async function matchSongs(client: Client, songs: readonly FeedSong[], latin: ReadonlyMap<string, { artist: string; title: string }> = new Map()): Promise<{ uris: string[]; missing: string[] }> {
+export async function matchSongs(client: Client, songs: readonly FeedSong[], latin: ReadonlyMap<string, { artist: string; title: string }> = new Map()): Promise<{ uris: string[]; missing: string[]; unasked: number }> {
   const uris: string[] = [], missing: string[] = [];
+  /** Songs whose search failed: not found is an answer, this is none. */
+  let unasked = 0;
   for (const s of songs) {
-    let uri: string | null = null;
+    let uri: string | null = null, failed = false;
     const alt = s.id ? latin.get(s.id) : undefined;
     for (const v of alt ? [{ ...s, ...alt }, s] : [s]) {
       try {
         const r = await client.command<{ tracks?: MaTrack[] }>("music/search", { search_query: `${v.artist} ${v.title}`, media_types: ["track"], limit: 8 });
         uri = pickTrack(v, r?.tracks ?? []);
-      } catch { uri = null; }
+      } catch { uri = null; failed = true; }
       if (uri) break;
     }
+    if (!uri && failed) unasked++;
     if (uri && !uris.includes(uri)) uris.push(uri);
     else if (!uri) missing.push(`${s.artist} – ${s.title}`);
   }
-  return { uris, missing };
+  return { uris, missing, unasked };
 }
 
-/** The playlist in MA, made if it is not there (or was deleted there). Its id. */
+/**
+ * The playlist in MA, made if it is not there (or was deleted there). Its id. Only MA's own "not
+ * found" is gone: after a timeout a second one was made, and her row stayed on the first.
+ */
 async function ensurePlaylist(client: Client, list: ChartList, id: string | null): Promise<string> {
   if (id) {
     try {
       const pl = await client.command<{ name?: string } | null>("music/item_by_uri", { uri: `library://playlist/${id}` });
       if (pl?.name) return id;
-    } catch { /* gone: make it again */ }
+    } catch (e) { if (!notThere(e)) throw e; /* gone: make it again */ }
   }
   const made = await client.command<{ item_id?: string | number }>("music/playlists/create_playlist", { name: list.name });
   if (made?.item_id === undefined || made.item_id === null) throw new Error("MA made no playlist");
@@ -325,8 +332,12 @@ export function createChartLists(db: DatabaseSync, deps: ChartListsDeps) {
     try {
       const songs = await fetchFeed(list.cc, deps.get ?? fetch, 3, deps.waitMs ?? 5000);
       if (!songs) throw new Error("Apple's list did not answer");
-      const { uris, missing } = await matchSongs(client, songs, await latinNames(songs, deps.get ?? fetch));
+      const { uris, missing, unasked } = await matchSongs(client, songs, await latinNames(songs, deps.get ?? fetch));
       if (!uris.length) throw new Error("no song was found in Qobuz");
+      // Half of last time's songs gone, or a tenth never answered for, is a catalogue having a bad
+      // hour: last week's list stands and the next try comes in an hour. After a day it is the truth.
+      const thin = uris.length < was.found / 2 || unasked > songs.length / 10;
+      if (thin && was.at && now < dueAt(was) + DAY_MS) throw new Error(`only ${uris.length} of ${songs.length} songs were found in Qobuz; the last list stands`);
       const id = await ensurePlaylist(client, list, was.playlistId);
       await fill(client, id, uris, deps.pollMs ?? 1000);
       saveState(db, list.cc, { playlistId: id, at: t, triedAt: t, found: uris.length, songs: songs.length, missing: missing.slice(0, 50), error: null, nextAt });

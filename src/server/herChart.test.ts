@@ -33,6 +33,7 @@ const { setChartPlaylist } = await import("../store/chart.ts");
 const { createApp } = await import("./app.ts");
 const { forgetSearches, shownTitle } = await import("./openSearch.ts");
 const { createChartSource, CHART_TTL_MS, CHART_RETRY_MS } = await import("./chart.ts");
+const { MassCommandError } = await import("../ma/client.ts");
 const { config } = await import("./config.ts");
 
 const KID = config.profile.id;
@@ -209,7 +210,7 @@ function withPlaylist(ma: FakeMa): void {
   ma.answers["music/playlists/playlist_tracks"] = PLAYLIST;
   ma.answers["music/item_by_uri"] = (a: Record<string, unknown>) => {
     const n = Number(String(a.uri).split("/").pop());
-    if (n === 8) throw new Error("not found");
+    if (n === 8) throw new MassCommandError("not found", "2");
     return maAlbum(n, n === 2 ? true : n === 4 ? null : false, "Rock"); // a chosen playlist is not sorted by genre
   };
 }

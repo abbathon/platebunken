@@ -12,13 +12,14 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GAME_HOLD_MS, IDLE_TIMEOUT_MS, createGameHold, createRecordGuard, duckedLevel, studioActivity, type GuardDeps, type Pending } from "./studio.ts";
+import { GAME_HOLD_MS, IDLE_TIMEOUT_MS, PARKED_RESUME_MS, RETRY_MS, createGameHold, createRecordGuard, duckedLevel, studioActivity, type GuardDeps, type Pending } from "./studio.ts";
 import type { StudioRecordMode } from "./settings.ts";
 
 function clock() {
   let now = 0, seq = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
   return {
+    now: () => now,
     setTimeout: (fn: () => void, ms: number) => { const id = ++seq; timers.set(id, { at: now + ms, fn }); return id; },
     clearTimeout: (id: unknown) => { timers.delete(id as number); },
     async advance(ms: number) {
@@ -39,7 +40,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 
 function rig(opts: { mode?: StudioRecordMode; enabled?: boolean; state?: "playing" | "paused" | "idle"; volume?: number; pending?: Pending | null } = {}) {
   const c = clock();
-  const player = { id: "laptop", state: opts.state ?? "playing", volume: opts.volume ?? 40 };
+  const player: { id: string; state: "playing" | "paused" | "idle"; volume: number; item: string | null } = { id: "laptop", state: opts.state ?? "playing", volume: opts.volume ?? 40, item: "song" };
   const calls: string[] = [];
   let stored: Pending | null = opts.pending ?? null;
   let fail = false;
@@ -56,6 +57,7 @@ function rig(opts: { mode?: StudioRecordMode; enabled?: boolean; state?: "playin
     resume: async () => { if (fail) throw new Error("MA is down"); calls.push("resume"); player.state = "playing"; },
     ceiling: () => 50,
     persist: (p) => { stored = p; },
+    now: c.now,
     setTimeout: c.setTimeout,
     clearTimeout: c.clearTimeout,
     log: () => {},
@@ -366,4 +368,45 @@ test("a bit of the record looping (again, his clips) pauses the record for the r
   assert.equal(r.mode(), "pause");
   r.send({ playing: false, game: "none", run: "c" });
   assert.equal(r.mode(), "mix");
+});
+
+/* ── a pause longer than Music Assistant holds one ─────────────────────── */
+
+test("pause: a record Music Assistant stopped after 30 s comes back when he stops playing", async () => {
+  const r = rig({ mode: "pause" });
+  await r.report(true);
+  assert.equal(r.stored()?.item, "song", "which song it was is remembered");
+  r.player.state = "idle";                     // MA's own stop, after 30 s of pause
+  await r.report(false);
+  assert.deepEqual(r.calls, ["pause", "resume"]);
+  assert.equal(r.stored(), null);
+});
+
+test("pause: a stopped speaker is left alone when its song is another one, or gone", async () => {
+  for (const item of ["other", null]) {
+    const r = rig({ mode: "pause" });
+    await r.report(true);
+    Object.assign(r.player, { state: "idle", item });
+    await r.report(false);
+    assert.deepEqual(r.calls, ["pause"]);
+    assert.equal(r.stored(), null);
+  }
+});
+
+test("pause: a stopped record never starts by itself long after he left, or after a restart", async () => {
+  const r = rig({ mode: "pause" });
+  await r.report(true);
+  r.player.state = "idle";
+  r.failMa(true);
+  await r.report(false);
+  await r.c.advance(PARKED_RESUME_MS + RETRY_MS);
+  r.failMa(false);
+  await r.c.advance(RETRY_MS);
+  assert.deepEqual(r.calls, ["pause"], "MA was away too long: the room stays quiet");
+  assert.equal(r.stored(), null);
+
+  const boot = rig({ mode: "pause", state: "idle" });
+  boot.guard.recover({ player: "laptop", volume: null, duckedTo: null, paused: true, item: "song" });
+  await boot.guard.idle();
+  assert.deepEqual(boot.calls, [], "nobody knows how long ago that was");
 });

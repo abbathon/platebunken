@@ -27,8 +27,11 @@
  *   - A settings change (studio off, another mode) undoes it at once (`reset`).
  * And the counterweight: never undo what a person did in the meantime. A volume that is no
  * longer the ducked level was set by someone — the child's own volume blocks, or the parent —
- * and is left alone; a record that is no longer paused was restarted by someone, and the
- * resume (a play/pause toggle) would pause it again.
+ * and is left alone; a record that is no longer paused was restarted by someone, and stays as
+ * it is. One stop is nobody's: Music Assistant stops a queue that has been paused for 30 s, and
+ * he plays for longer than that. So a stopped speaker that still holds the song paused here is
+ * carried on, for PARKED_RESUME_MS after he stopped. Later than that, or after a restart,
+ * nobody knows how old the pause is, and a record must not start in an empty room.
  *
  * Commands are serialised, so a report that arrives while the last command is still on its
  * way to MA queues behind it instead of reading a half-changed player.
@@ -39,6 +42,8 @@ import type { StudioRecordMode } from "./settings.ts";
 /** Longer than the page's heartbeat (2 s) and its report interval (0.5 s), with room for a slow network. */
 export const IDLE_TIMEOUT_MS = 8000;
 export const RETRY_MS = 15_000;
+/** How long after he stopped playing a record that MA has stopped may still be carried on. */
+export const PARKED_RESUME_MS = 5 * 60_000;
 
 /** What has been done to the record and must be undone. Stored, so it outlives a restart. */
 export interface Pending {
@@ -48,6 +53,8 @@ export interface Pending {
   /** The volume the duck set, so a later change by someone else can be told apart. */
   duckedTo: number | null;
   paused: boolean;
+  /** The song that was paused: only that one is carried on after MA has stopped it. */
+  item?: string | null;
 }
 
 
@@ -55,14 +62,15 @@ export interface GuardDeps {
   settings(): { enabled: boolean; mode: StudioRecordMode; duckPercent: number };
   target(): string;
   /** null when MA does not know the player (it was removed): there is nothing left to undo. */
-  player(id: string): Promise<{ state: PlaybackState; volume: number | null } | null>;
+  player(id: string): Promise<{ state: PlaybackState; volume: number | null; item?: string | null } | null>;
   setVolume(id: string, level: number): Promise<void>;
   pause(id: string): Promise<void>;
-  /** Carry on a PAUSED record. Only called after checking that it is paused. */
+  /** Carry on a PAUSED record. Only called after checking that it is paused, or stopped by MA as above. */
   resume(id: string): Promise<void>;
   /** The room's volume ceiling (ceiling.ts), asked when it is used. A restored volume is never above it. */
   ceiling: () => number;
   persist(p: Pending | null): void;
+  now?: () => number;
   setTimeout?: (fn: () => void, ms: number) => unknown;
   clearTimeout?: (id: unknown) => void;
   log?: (msg: string) => void;
@@ -176,18 +184,21 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
   const later = d.setTimeout ?? ((fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; });
   const cancel = d.clearTimeout ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
   const log = d.log ?? ((m: string) => console.log(`[studio] ${m}`));
+  const now = d.now ?? Date.now;
 
   let active = false;
   let pending: Pending | null = null;
   let timeout: unknown = null;
   let retry: unknown = null;
+  /** When he stopped playing, while something waits to be undone. After a restart: long ago, for nobody knows. */
+  let stoppedAt: number | null = null;
   let chain: Promise<void> = Promise.resolve();
 
   const enqueue = (step: () => Promise<void>) => {
     chain = chain.then(step).catch((e) => log(`unexpected: ${(e as Error).message}`));
   };
 
-  const remember = (p: Pending | null) => { pending = p; d.persist(p); };
+  const remember = (p: Pending | null) => { pending = p; stoppedAt = null; d.persist(p); };
 
   async function enter(): Promise<void> {
     const s = d.settings();
@@ -205,7 +216,7 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
       remember({ player: id, volume: p.volume, duckedTo: to, paused: false });
       try { await d.setVolume(id, to); } catch (e) { log(`duck failed: ${(e as Error).message}`); }
     } else {
-      remember({ player: id, volume: null, duckedTo: null, paused: true });
+      remember({ player: id, volume: null, duckedTo: null, paused: true, item: p.item ?? null });
       try { await d.pause(id); } catch (e) { log(`pause failed: ${(e as Error).message}`); }
     }
   }
@@ -221,7 +232,9 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
         log(`player ${was.player} is gone; nothing to put back`);
         return remember(null);
       }
-      if (was.paused && p.state === "paused") await d.resume(was.player);
+      const parked = p.state === "idle" && !!was.item && p.item === was.item
+        && stoppedAt !== null && now() - stoppedAt < PARKED_RESUME_MS;
+      if (was.paused && (p.state === "paused" || parked)) await d.resume(was.player);
       if (was.duckedTo !== null && was.volume !== null && p.volume === was.duckedTo) {
         await d.setVolume(was.player, Math.min(was.volume, d.ceiling()));
       }
@@ -232,12 +245,14 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
     }
   }
 
+  const leave = (): Promise<void> => { if (pending) stoppedAt ??= now(); return release(); };
+
   function goIdle(): void {
     cancel(timeout);
     timeout = null;
     const was = active;
     active = false;
-    if (was) enqueue(release);
+    if (was) enqueue(leave);
   }
 
   return {
@@ -252,7 +267,7 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
     },
     reevaluate() {
       enqueue(async () => {
-        await release();
+        await leave();
         if (pending) return;          // could not put it back: release retries; act after that
         if (active) await enter();
       });
@@ -261,11 +276,12 @@ export function createRecordGuard(d: GuardDeps): RecordGuard {
       cancel(timeout);
       timeout = null;
       active = false;
-      enqueue(release);
+      enqueue(leave);
     },
     recover(p) {
       if (!p || typeof p.player !== "string" || !p.player) return;
       pending = p;
+      stoppedAt = -Infinity;
       enqueue(release);
     },
     idle: () => chain,
