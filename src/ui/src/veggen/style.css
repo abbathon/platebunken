@@ -1407,7 +1407,7 @@ kbd {
 .sp-q:has(.sp-read) .sp-said { justify-items: start; gap: 12px; font-size: 21px; }
 .sp-q .sp-why { font-size: 19px; font-weight: 500; line-height: 1.4; color: var(--ink-2); }
 /* The line over the second time round takes its height from the page, so nothing scrolls. */
-.sp-head:has(.sp-ask--second) + .sp-q:has(.sp-read) { min-height: 800px; }
+.sp-head:has(.sp-ask--second) + .sp-q:has(.sp-read) { min-height: 810px; }
 /* Norsk has six cards now: the stars stand beside the name, so a column with stars in every one still fits. */
 .sp-card { position: relative; }
 .sp-card > .sp-card__stars { position: absolute; right: 22px; top: 22px; margin: 0; }
