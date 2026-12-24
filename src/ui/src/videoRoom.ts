@@ -32,6 +32,8 @@ export type Video = {
   frames: string[];
   preview: string | null;
   record: VideoRecord | null;
+  /** Makes it as loud as his records: a factor on the volume (src/server/videoLoudness.ts). */
+  gain: number;
   plays: number;
   isNew: boolean;
 };
@@ -164,6 +166,8 @@ export interface PlayerDeps {
   icons: { home: string; play: string; pause: string; again: string; next: string; tv: string };
   /** The level he chose, inside the room's ceiling: 0 … 1. */
   volume: () => number;
+  /** The level at the room's ceiling: a quiet video is raised no further. */
+  loudest: () => number;
   /** He is using the screen: keeps the idle timers (theme rotation, screen) from acting. */
   touch: () => void;
   /** The end screen's choices. */
@@ -219,6 +223,19 @@ export function frameAt(share: number, frames: number): number {
   return Math.max(0, Math.min(frames - 1, Math.round(((share - 0.05) / 0.9) * (frames - 1))));
 }
 
+/** For a video that came without its gain (an older server, after a rollback): taken as a loud one. */
+const NO_GAIN = 0.56;
+
+/**
+ * What the <video> element is set to: the level he chose times the video's own gain. A loud video
+ * goes down by all of its gain. A quiet one goes up only as far as `loudest`, the level at his
+ * ceiling, so at his top step it stays as it is, and nothing of his is ever set above that.
+ */
+export function playerVolume(level: number, gain: number, loudest: number): number {
+  const g = Number.isFinite(gain) && gain > 0 ? gain : NO_GAIN;
+  return Math.max(0, Math.min(1, loudest, level * g));
+}
+
 export function createPlayer(v: Video, d: PlayerDeps): Player {
   const el = d.el(`<section class="vplayer" aria-label="${escAttr(v.artist)} – ${escAttr(v.title)}" data-chrome="1">
     <video class="vplayer__video" playsinline preload="auto"></video>
@@ -259,7 +276,7 @@ export function createPlayer(v: Video, d: PlayerDeps): Player {
       if (video.paused) void video.play().catch(() => {});
       else video.pause();
     },
-    setVolume() { video.volume = Math.max(0, Math.min(1, d.volume())); },
+    setVolume() { video.volume = playerVolume(d.volume(), v.gain, d.loudest()); },
     seek(deltaSec: number) {
       if (p.ended || !Number.isFinite(video.duration)) return;
       video.currentTime = Math.max(0, Math.min(video.duration - 0.25, video.currentTime + deltaSec));

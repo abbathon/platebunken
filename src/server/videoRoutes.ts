@@ -6,7 +6,8 @@
  * (`videosEnabled`, default off: 404 for everything below until then):
  *   GET  /api/videos                 { open, videos }: his list, his order (new, then most watched,
  *                                    then the playlist's), each with its picture, frames, preview
- *                                    clip, record and plays. Outside the video hours: open false,
+ *                                    clip, record, plays and gain (the factor that makes it as loud
+ *                                    as his records, videoLoudness.ts). Outside the video hours: open false,
  *                                    no videos.
  *   POST /api/videos/watched { id }  he watched it (the page says so once per viewing)
  *   GET  /video/<id>                 the video, with Range (videoLibrary.ts); only ids now on the list
@@ -45,6 +46,7 @@ import { wireCrate } from "./crate.ts";
 import { load, save, videoHours, videosOpen } from "./settings.ts";
 import { artistTitle } from "./videoImport.ts";
 import { importKey, readAssets, assetsDir, FRAME_COUNT } from "./videoAssets.ts";
+import { gainFor } from "./videoLoudness.ts";
 import type { VideoEntry, VideoLibrary } from "./videoLibrary.ts";
 import type { VideoImporter } from "./videoImport.ts";
 import type { VideoSuggester } from "./videoSuggest.ts";
@@ -110,7 +112,7 @@ export function childList(db: DatabaseSync, f: Pick<VideoFeature, "profileId" | 
       frames: Array.from({ length: v.assets?.frames ?? 0 }, (_, i) => `/video/${v.id}/frame/${i}`),
       preview: v.assets?.preview ? `/video/${v.id}/preview` : null,
       record: record ? wireRecord(record) : null,
-      plays: n, isNew, order, seen: Number.isFinite(seen) ? seen : 0,
+      gain: gainFor(v.lufs), plays: n, isNew, order, seen: Number.isFinite(seen) ? seen : 0,
     };
   });
   rows.sort((a, b) => (Number(b.isNew) - Number(a.isNew)) || (a.isNew ? b.seen - a.seen : 0) || (b.plays - a.plays) || (a.order - b.order));

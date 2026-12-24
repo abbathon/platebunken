@@ -27,6 +27,7 @@ import { ScreenState, entersStudio, mixFromKnob, recordDisplay, studioKey } from
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
 import { PAD_ICON, arcade, cameBack, consoleArt, padKeys, playHref, watchArcade, type ArcadeGame } from "./games/room.ts";
 import { JUMP_SEC, createPlayer, refreshVideos, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
+import { volumeGain } from "./studio/engine.ts";
 import { giftKey, initGift } from "./gave.ts";
 
 // ── icons: drawn, one weight, never glyphs or emoji ──────────────
@@ -1129,11 +1130,15 @@ function playVideo(v: Video): void {
   player = createPlayer(v, {
     el, onPress,
     icons: { home: ICON.home, play: ICON.play, pause: ICON.pause, again: ICON.again, next: ICON.next, tv: ICON.tv },
-    volume: () => (state.volume / VOL_STEPS) * ((SPEAKER?.ceiling ?? 50) / 100),
+    // The pads' curve, not the plain fraction: at half volume a video was some 10 dB louder than
+    // the pads and further still above the record, so turning the speaker down for a video made
+    // the next record too quiet to hear (kiosk-1, Christmas Eve, 2026).
+    volume: () => { const top = (SPEAKER?.ceiling ?? 50) / 100; return volumeGain((state.volume / VOL_STEPS) * top, 0, top); },
     touch: () => { lastInputAt = Date.now(); },
     onAgain: () => playVideo(v),
     onNext: (n) => { const i = vids().findIndex((x) => x.id === n.id); if (i >= 0) state.cursor = i; playVideo(n); },
     onRecord: (r) => playRecordOf(r),
+    loudest: () => { const top = (SPEAKER?.ceiling ?? 50) / 100; return volumeGain(top, 0, top); },
     onClose: () => closeVideo(),
   });
   const i = vids().findIndex((x) => x.id === v.id);

@@ -98,7 +98,7 @@ test("his kiosk gets his list in playlist order; her kiosk gets 404", async (t) 
   assert.equal(his.json.open, true);
   assert.deepEqual(his.json.videos[0], {
     id: "v1", title: "Song v1", artist: "Band", durationSec: 180, ready: true, picture: "/video/v1/cover?t=imgv1",
-    frames: [], preview: null, record: null, plays: 0, isNew: true,
+    frames: [], preview: null, record: null, gain: 0.5623, plays: 0, isNew: true,
   });
   assert.equal((await call("/api/videos", { profile: SIS })).status, 404);
   assert.equal((await call("/video/v1", { profile: SIS })).status, 404);
