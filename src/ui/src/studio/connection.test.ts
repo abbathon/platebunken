@@ -10,7 +10,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { backoffMs, studioConnection, type SocketLike } from "./connection.ts";
+import { backoffMs, decodeBank, studioConnection, type SocketLike } from "./connection.ts";
 import { ActivityReporter, IDLE_MS, REPORT_MS } from "./activity.ts";
 import type { StudioEvent } from "./midi.ts";
 
@@ -220,4 +220,58 @@ test("stop sends idle if he was playing, so turning the studio off never leaves 
   assert.equal(c.pending(), 0);
   r.stop();
   assert.equal(sent.length, 2, "a second stop says nothing");
+});
+
+// ── the lights under his pads ──
+
+/** A helper's socket that writes down what the page says. */
+function lit(send?: (text: string) => void) {
+  const said: string[] = [], banks: number[] = [], lists: number[] = [], c = clock(), sockets: SocketLike[] = [];
+  const conn = studioConnection({
+    onEvent: () => {}, onBank: (b) => banks.push(b), onDeviceList: (l) => lists.push(l.length),
+    socket: () => { const s: SocketLike = { binaryType: "", onopen: null, onmessage: null, onclose: null, onerror: null, close() {}, send: send ?? ((t) => { said.push(t); }) }; sockets.push(s); return s; },
+    setTimeout: c.setTimeout, clearTimeout: c.clearTimeout,
+  });
+  return { said, banks, lists, c, conn, last: () => sockets[sockets.length - 1] };
+}
+const SIXTEEN = Array<string>(16).fill("ff6a00");
+
+test("with the lights off the page never says a word to the helper", () => {
+  const r = lit();
+  r.conn.start(); r.last().onopen!();
+  r.conn.pads(null);
+  assert.deepEqual(r.said, []);
+});
+
+test("the pads' colours go as one frame, and again to a helper that comes back", () => {
+  const r = lit();
+  r.conn.pads(SIXTEEN);   // nobody there yet: silence, not an error
+  r.conn.start();
+  assert.deepEqual(r.said, []);
+  r.last().onopen!();
+  assert.deepEqual(r.said.map((t) => JSON.parse(t)), [{ pads: SIXTEEN }]);
+  r.last().onclose!();
+  r.conn.pads(["000000", ...SIXTEEN.slice(1)]);
+  assert.equal(r.said.length, 1);
+  r.c.advance(1000); r.last().onopen!();
+  assert.equal(JSON.parse(r.said[1]).pads[0], "000000", "the newest");
+  r.conn.pads(null);
+  assert.equal(r.said[2], '{"pads":null}');
+  r.last().onclose!(); r.c.advance(1000); r.last().onopen!();
+  assert.equal(r.said.length, 3, "given back once, they are the pad's own");
+});
+
+test("a socket that will not take it is no error", () => {
+  const r = lit(() => { throw new Error("closing"); });
+  r.conn.start(); r.last().onopen!();
+  assert.doesNotThrow(() => r.conn.pads(SIXTEEN));
+});
+
+test("the pad's own bank is not taken for a device list, nor the other way", () => {
+  assert.deepEqual(['{"bank":2}', '{"bank":3}', '{"devices":[]}', "x", "null"].map(decodeBank), [2, null, null, null, null]);
+  const r = lit();
+  r.conn.start(); r.last().onopen!();
+  r.last().onmessage!({ data: '{"devices": [{"index": 0, "id": "a-0-0", "name": "JP-1 Pad"}]}' });
+  r.last().onmessage!({ data: '{"bank": 1}' });
+  assert.deepEqual([r.lists, r.banks], [[1], [1]], "the pad is still plugged in");
 });

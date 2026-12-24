@@ -946,6 +946,13 @@ const ADMIN_HTML = `<!doctype html>
           <label for="kset-mic">Mikrofon</label>
           <select id="kset-mic"></select>
           <p class="hint" id="kset-mic-hint"></p>
+          <label class="check" style="margin-top: 10px"><input type="checkbox" id="kset-padlights"> Lys i padene</label>
+          <p class="hint">Padene på JP-1 lyser som på skjermen: svakt der det er noe, sterkt når han slår, sakte pust der han kan prøve. Mye svakere fra kl. 19 til 7. Fargene han har fra før kommer tilbake når studioet er av; ingenting lagres på paden. Slå på først når lystesten er bestått (scripts/pad-light-test.py).</p>
+          <div class="seg" id="kset-padlevel" role="group" aria-label="Hvor sterkt lys i padene" hidden>
+            <button type="button" data-v="1">Svakt</button>
+            <button type="button" data-v="2">Middels</button>
+            <button type="button" data-v="3">Sterkt</button>
+          </div>
           <div class="field-label" style="margin-top: 10px">Knottene på pad-kontrolleren</div>
           <p class="hint">Hvordan hver knott melder en vridning. «Absolutt» er standard og riktig for de fleste. Er du usikker: åpne MIDI-monitoren og vri knotten sakte hver vei. Verdier som 1 og 127 er «1 opp, 127 ned», 65 og 63 er «65 opp, 63 ned», 1 og 65 er «1 opp, 65 ned». Jevnt stigende tall er absolutt.</p>
           <div class="knobs" id="kset-knobs"></div>
@@ -3106,6 +3113,9 @@ const ADMIN_HTML = `<!doctype html>
       ? "Kiosken har ikke meldt fra ennå. Listen fylles når studioet er på og siden på kiosken er lastet."
       : gearSeen.mic ? "Kiosken bruker nå: " + gearSeen.mic + ". Mikrofonspill vises bare mens den er koblet til."
       : "Kiosken finner ikke denne mikrofonen nå, så mikrofonspill vises ikke.";
+    $("kset-padlights").checked = !!s.studioPadLights;
+    $("kset-padlevel").hidden = !s.studioPadLights;
+    segPaint($("kset-padlevel"), String(s.studioPadLightLevel || 2));
     var knobs = $("kset-knobs");
     if (!knobs.contains(document.activeElement)) {
       knobs.textContent = "";
@@ -3123,6 +3133,13 @@ const ADMIN_HTML = `<!doctype html>
   $("kset-mic").addEventListener("change", function () {
     var v = $("kset-mic").value;
     putKset({ studioMic: v }, v ? "Mikrofonen er valgt." : "Mikrofonen velges automatisk.", true);
+  });
+  $("kset-padlights").addEventListener("change", function (ev) {
+    putKset({ studioPadLights: ev.target.checked }, ev.target.checked ? "Lyset i padene er på." : "Lyset i padene er av.", true);
+  });
+  $("kset-padlevel").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button"); if (!b) return;
+    putKset({ studioPadLightLevel: Number(b.getAttribute("data-v")) }, "Lagret.", true);
   });
   $("kset-knobs").addEventListener("change", function () {
     var picked = Array.prototype.map.call($("kset-knobs").querySelectorAll("select"), function (x) { return x.value; });

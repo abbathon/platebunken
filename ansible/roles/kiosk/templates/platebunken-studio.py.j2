@@ -34,14 +34,21 @@
 #     {"devices": [{"index": 0, "id": "<card id>-<device>-<subdevice>", "card": "<card id>",
 #                   "device": 0, "subdevice": 0, "name": "<card name>", "port": "<cable name>"}, ...]}
 #
+#   text, JSON, only to a page that has asked for lights: {"bank": 0} — the pad bank that shows on
+#     the pad itself, 0-2, when it is first known and whenever PAD BANK moves it.
+#
 # SysEx, system common and real-time bytes (clock, start/stop, active sensing) are dropped.
+#
+# One kind of frame comes FROM the page, and only when the parent has the lights on:
+#   text, JSON: {"pads": ["ff6a00", ... sixteen, pad 1 (bottom left) first]}, the colours his pads
+#   are to have now, or {"pads": null}: give the pads their own colours back. See PadLights.
 #
 # A page that has stopped reading gets no backlog of hits (a drum that sounds seconds late is
 # worse than one that does not sound), but it never loses a note-off: see Outbox.
 #
 # Standard library only. tests/test_studio_midi.py loads this file, so it must stay free of
 # template tags other than plain {{ '{{ variable }}' }} substitutions, and do nothing on import.
-import asyncio, base64, errno, fcntl, glob, hashlib, json, os, re, struct, sys
+import asyncio, base64, collections, errno, fcntl, glob, hashlib, json, os, re, signal, struct, sys, time
 
 PORT = {{ kiosk_studio_port }}
 ORIGIN = "{{ kiosk_origin }}"
@@ -116,6 +123,124 @@ class MidiParser:
 # ── end of the parser ──────────────────────────────────────────────────────────────────────
 
 
+# ── the pad's own language ─────────────────────────────────────────────────────────────────
+# What may be said to the JP-1, and nothing else. Pure. scripts/pad-light-test.py carries this
+# block word for word (a test compares them), so the test by hand proves the code that runs.
+#
+# Written here from two people's notes on the protocol, with no code of theirs:
+#   JP-Pwned contributors, docs/protocol.md    https://github.com/drcircuit/JP-Pwned
+#   Kira, "JamJum JP-1 Studio"                 https://kirajav.dev/en/projects/jamjum-jp1/
+#
+# Every message is 78 59, a command, the payload's length (three bytes, low first), the payload,
+# and the complement of the payload's sum. All of it is sent as one stream of bits, lowest first,
+# seven to a MIDI byte, as a SysEx.
+
+HEAD = b"\x78\x59"
+STATUS, COLOURS, PRESET = 0x50, 0x51, 0x67
+
+
+def pack(raw):
+    """Eight-bit bytes as a SysEx of seven-bit ones."""
+    bits = int.from_bytes(raw, "little")
+    return b"\xf0" + bytes((bits >> (7 * i)) & 0x7F for i in range((len(raw) * 8 + 6) // 7)) + b"\xf7"
+
+
+def message(command, payload=b""):
+    """A whole message, ready for the wire."""
+    return pack(HEAD + bytes([command]) + len(payload).to_bytes(3, "little") + payload + bytes([~sum(payload) & 0xFF]))
+
+
+def understand(wire):
+    """(command, payload) of a message, or None for anything that is not exactly one, byte for byte."""
+    body = bytes(wire[1:-1])
+    if len(body) < 8 or wire[0] != 0xF0 or wire[-1] != 0xF7 or max(body) > 0x7F:
+        return None
+    bits = 0
+    for i, b in enumerate(body):
+        bits |= b << (7 * i)
+    raw = bits.to_bytes(len(body), "little")[:len(body) * 7 // 8]
+    command, payload = raw[2], raw[6:-1]
+    return (command, payload) if message(command, payload) == wire else None
+
+
+HELLO = message(0x11)              # open the editor's session: without it, colours are ignored
+GOODBYE = message(0x75)
+ASK_STATUS = message(0x66)         # which banks show; answered with STATUS
+ASK_PRESET = message(PRESET, b"\0")   # his settings and his 48 colours; answered with PRESET
+
+
+def allowed(wire, status=None):
+    """THE ALLOW-LIST: whether these finished bytes may go to the pad. Asked last of all, by the only
+    line that writes. Six messages may: the four fixed ones above; the sixteen colours, for one pad
+    of the sixteen; and choosing a pad bank, which is the pad's own last status (`status`) said back
+    with nothing but the bank changed. Saving to the pad's flash (78 59 68) is not among them, and
+    neither is anything unknown, so nothing is ever stored on his pad."""
+    wire = bytes(wire)
+    if wire in (HELLO, GOODBYE, ASK_STATUS, ASK_PRESET):
+        return True
+    said = understand(wire)
+    if said is None:
+        return False
+    command, payload = said
+    if command == COLOURS:
+        return len(payload) == 55 and payload[0] < 16
+    if command == STATUS:
+        return (status is not None and len(payload) == len(status) == 32 and payload[2] < 3
+                and payload[:2] + payload[3:] == status[:2] + status[3:])
+    return False
+
+
+def one_pad(pad, colours, marks):
+    """Light one pad of the bank that shows. The message carries all sixteen colours, and the two bank
+    keys' (`marks`: the knob bank's, then the pad bank's). Each colour is (red, green, blue)."""
+    return message(COLOURS, bytes([pad]) + bytes(v for r, g, b in (*colours, *marks) for v in (g, r, b)))
+
+
+def choose_bank(status, bank):
+    return message(STATUS, status[:2] + bytes([bank]) + status[3:])
+
+
+class OwnColours:
+    """What the pad says its own colours are: a PRESET answer's 48 pads and the banks' keys."""
+
+    def __init__(self, preset):
+        if len(preset) != 824:
+            raise ValueError("not the pad's settings")
+        at = lambda o: (preset[o + 2], preset[o + 1], preset[o + 3])   # one byte of preset number first
+        self.pads = [[at(312 + 3 * (16 * bank + i)) for i in range(16)] for bank in range(3)]
+        self.knob_marks = [at(504 + 3 * k) for k in range(3)]
+        self.pad_marks = [at(513 + 3 * k) for k in range(3)]
+
+    def marks(self, status):
+        return self.knob_marks[status[3] % 3], self.pad_marks[status[2] % 3]
+
+
+class Answers:
+    """The pad's answers, whole SysEx messages, out of the stream its third cable sends."""
+    LONGEST = 2000
+
+    def __init__(self):
+        self.gathered = None
+
+    def feed(self, chunk):
+        out = []
+        for b in chunk:
+            if b == 0xF0:
+                self.gathered = bytearray([b])
+            elif b >= 0xF8 or self.gathered is None:
+                continue
+            else:
+                self.gathered.append(b)
+                if b == 0xF7:
+                    out.append(bytes(self.gathered))
+                if b >= 0x80 or len(self.gathered) > self.LONGEST:
+                    self.gathered = None
+        return out
+
+
+# ── end of the pad's own language ──────────────────────────────────────────────────────────
+
+
 def log(msg):
     print(msg, file=sys.stderr, flush=True)
 
@@ -145,14 +270,14 @@ def card_info(path):
 RAWMIDI_INFO = struct.Struct("=IIiiI64s80s32sII64s")
 # _IOR('W', 0x01, struct snd_rawmidi_info)
 RAWMIDI_IOCTL_INFO = (2 << 30) | (RAWMIDI_INFO.size << 16) | (ord("W") << 8) | 0x01
-RAWMIDI_STREAM_INPUT = 1
+RAWMIDI_STREAM_OUTPUT, RAWMIDI_STREAM_INPUT = 0, 1
 
 
-def cable_info(fd):
-    """(card, device, subdevice, cable name, cables on the device) of an open raw MIDI input,
-    or None if the kernel will not say."""
+def cable_info(fd, stream=RAWMIDI_STREAM_INPUT):
+    """(card, device, subdevice, cable name, cables on the device) of an open raw MIDI input
+    (or output), or None if the kernel will not say."""
     buf = bytearray(RAWMIDI_INFO.size)
-    struct.pack_into("=i", buf, 8, RAWMIDI_STREAM_INPUT)
+    struct.pack_into("=i", buf, 8, stream)
     try:
         fcntl.ioctl(fd, RAWMIDI_IOCTL_INFO, buf)
     except OSError:
@@ -179,8 +304,9 @@ class Cable:
 class Devices:
     """Every input cable of every raw MIDI node, kept open. The I/O is injectable for the tests."""
 
-    def __init__(self, loop, send, opener=os.open, info=cable_info, glob=glob.glob, close=os.close):
+    def __init__(self, loop, send, opener=os.open, info=cable_info, glob=glob.glob, close=os.close, heard=None):
         self.loop, self.send = loop, send
+        self.heard = heard    # told each chunk after its hits have gone out: the pad's answers (PadLights)
         self.opener, self.info, self.glob, self.close = opener, info, glob, close
         self.cables = {}      # fd -> Cable
         self.total = {}       # path -> how many cables the kernel says the node has
@@ -275,6 +401,8 @@ class Devices:
             return
         for msg in c.parser.feed(chunk):
             self.send(bytes([c.index]) + msg)
+        if self.heard:
+            self.heard(c, chunk)
 
     def drop(self, c, why):
         self.cables.pop(c.fd, None)
@@ -287,6 +415,410 @@ class Devices:
         except OSError:
             pass
         log(f"{c.path}: device {c.index} dropped ({why})")
+
+
+# ── the lights under his pads ──────────────────────────────────────────────────────────────
+
+# The measured JP-1 (docs/research/12-jp1-midi.md §8). Nothing is ever written to anything else.
+PAD_USB_ID = "574b:4450"
+# Its third cable is the editor's: questions, answers and colours. The hits are on the first two.
+LIGHT_CABLE = 2
+# At most two pictures in any quarter of a second, so never more than eight in a second, and never
+# closer than this: a hit does not wait behind the picture before it.
+PICTURE_GAP_S, PICTURE_WINDOW_S = 0.04, 0.25
+STATUS_S = 0.5         # how often the pad is asked which bank shows
+ANSWER_S = 1.0         # how long an answer may take
+SILENT_S = 2.5         # no answer for this long, and the pad is left alone
+RETRY_S = 10.0
+LINGER_S = 4.0         # a page that reloads is back sooner than this: the pad keeps its picture
+
+RAWMIDI_IOCTL_DROP = (1 << 30) | (4 << 16) | (ord("W") << 8) | 0x30              # _IOW('W', 0x30, int)
+CTL_IOCTL_RAWMIDI_PREFER_SUBDEVICE = (1 << 30) | (4 << 16) | (ord("U") << 8) | 0x42   # _IOW('U', 0x42, int)
+
+
+def usb_id(path):
+    """"vendor:product" of the USB device a raw MIDI node belongs to, or "" (sound/usb/proc.c)."""
+    m = re.search(r"midiC(\d+)D", path)
+    try:
+        return open(f"/proc/asound/card{m.group(1)}/usbid").read().strip().lower() if m else ""
+    except OSError:
+        return ""
+
+
+def open_to_write(path, sub):
+    """The node open for writing on cable `sub` and no other: the kernel is told which one is wanted,
+    and then asked which one it gave. O_APPEND makes each write whole or not at all, and with
+    O_NONBLOCK it never waits (sound/core/rawmidi.c, snd_rawmidi_write)."""
+    card = re.search(r"midiC(\d+)D", path).group(1)
+    ctl = os.open(f"/dev/snd/controlC{card}", os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        fcntl.ioctl(ctl, CTL_IOCTL_RAWMIDI_PREFER_SUBDEVICE, struct.pack("=i", sub))
+        fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK | os.O_APPEND)
+    finally:
+        os.close(ctl)
+    got = cable_info(fd, RAWMIDI_STREAM_OUTPUT)
+    if not got or got[2] != sub:
+        os.close(fd)
+        raise OSError(errno.EBUSY, "the pad's third cable is not free")
+    return fd
+
+
+def close_quietly(fd, drop):
+    """Close the pad's output off the event loop: the kernel waits there for what is not yet sent, up
+    to ten seconds for a pad that is gone, and no hit may wait for that. `drop`: do not send it."""
+    def run():
+        try:
+            if drop:
+                fcntl.ioctl(fd, RAWMIDI_IOCTL_DROP, struct.pack("=i", RAWMIDI_STREAM_OUTPUT))
+        except OSError:
+            pass
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+    asyncio.get_running_loop().run_in_executor(None, run)
+
+
+class Kept:
+    """The pad's own colours, as it told them, from before the first picture until they are back on it.
+
+    A pad pulled out while it was lit, or a helper that died, would otherwise come back with our
+    picture on it, and that would then be read as his own. In memory, and in the service's state
+    directory (systemd's StateDirectory) so that it outlives this process. Never on the pad."""
+
+    def __init__(self, folder=None):
+        self.path = os.path.join(folder, "pad-colours.syx") if folder else None
+        self.preset = None
+        said = None
+        try:
+            if self.path:
+                with open(self.path, "rb") as f:
+                    said = understand(f.read())
+        except OSError:
+            pass
+        if said and said[0] == PRESET and len(said[1]) == 824:
+            self.preset = said[1]
+
+    def keep(self, preset):
+        if self.preset is not None:
+            return
+        self.preset = preset
+        try:
+            if self.path:
+                with open(self.path, "wb") as f:
+                    f.write(message(PRESET, preset))
+        except OSError as e:
+            log(f"the pad's own colours are kept in memory only: {e}")
+
+    def forget(self):
+        self.preset = None
+        try:
+            if self.path:
+                os.unlink(self.path)
+        except OSError:
+            pass
+
+
+class PadGone(Exception):
+    """The pad does not answer, or its cable is no longer there."""
+
+
+class PadLights:
+    """The page's sixteen colours on the real pads, and his own back when nobody asks any more.
+
+    The reading of the pads comes first and knows nothing of this: this is a task of its own, its
+    writes never wait, a write that fails is dropped, and whatever goes wrong here ends here. A pad
+    that is not there, or will not answer, only means that no lights are lit.
+
+    Nothing at all is sent to the pad until a page asks for a picture. Then: HELLO, his own colours
+    are read and kept, and the newest picture is painted, only the pads that changed. The pad paints
+    the bank that shows, so it is asked twice a second which one that is, and the page is told.
+    """
+
+    def __init__(self, devices, tell, kept, open_out=open_to_write, write=os.write, close=close_quietly, usb=usb_id):
+        self.devices, self.tell, self.kept = devices, tell, kept
+        self.open_out, self.write, self.close, self.usb = open_out, write, close, usb
+        self.pages = {}        # page -> its sixteen colours; the one that spoke last is last
+        self.left = time.monotonic()   # when the last page went, or this began
+        self.wake = asyncio.Event()
+        self.ended = asyncio.Event()
+        self.stopping = False
+        self.fd = self.cable = self.status = None
+        self.answers, self.said, self.stream = {}, None, Answers()
+        self.whose = {}        # cable -> whether it is the pad's third (its USB id is read once)
+        self.pictures = collections.deque(maxlen=2)   # when the last two were painted
+
+    # ── what the rest of the helper tells it ──
+
+    def wants(self, page, colours):
+        """A page's sixteen colours, or None: it wants the pad to have its own."""
+        known = self.pages.pop(page, None) is not None
+        if colours is None:
+            if not self.pages:
+                self.left = -LINGER_S      # said, not only gone: at once
+        else:
+            self.pages[page] = colours
+            if not known and self.status is not None:
+                self.tell(page, self.status[2])
+        self.wake.set()
+
+    def gone(self, page):
+        if self.pages.pop(page, None) is not None and not self.pages:
+            self.left = time.monotonic()
+            self.wake.set()
+
+    def heard(self, cable, chunk):
+        """Bytes read from a cable, after the hits in them have gone to the page."""
+        if cable is not self.cable:
+            return
+        for wire in self.stream.feed(chunk):
+            answer = understand(wire)
+            if answer:
+                self.answers[answer[0]] = answer[1]
+                self.wake.set()
+
+    # ── the task ──
+
+    def find(self):
+        """The pad's third cable, being read, or None. By its USB id: a keyboard never gets a byte."""
+        cables = list(self.devices.cables.values())
+        self.whose = {c: self.whose[c] if c in self.whose else c.sub == LIGHT_CABLE and self.usb(c.path) == PAD_USB_ID
+                      for c in cables}
+        return next((c for c in cables if self.whose[c]), None)
+
+    def lit(self):
+        """Whether the pad is to be ours now."""
+        return not self.stopping and (bool(self.pages) or time.monotonic() - self.left < LINGER_S)
+
+    def say(self, msg):
+        if msg != self.said:
+            self.said = msg
+            log(f"pad lights: {msg}")
+
+    async def rest(self, seconds):
+        """Until something happens, or this long."""
+        try:
+            await asyncio.wait_for(self.wake.wait(), max(0, seconds))
+        except asyncio.TimeoutError:
+            pass
+        self.wake.clear()
+
+    async def run(self):
+        try:
+            again = 0
+            while not self.stopping:
+                cable = self.find()
+                owed = self.kept.preset is not None and not self.lit()
+                if cable is None or time.monotonic() < again or not (self.pages or owed):
+                    await self.rest(1)
+                    continue
+                try:
+                    await self.session(cable)
+                    self.said = None
+                except (PadGone, OSError) as e:
+                    self.say(str(e))
+                    if cable in self.devices.cables.values():     # there, and silent: not again at once
+                        again = time.monotonic() + RETRY_S
+                except Exception as e:       # never the end of the helper: the hits go on
+                    self.say(f"{type(e).__name__}: {e}")
+                    again = time.monotonic() + RETRY_S
+                finally:
+                    self.shut(True)
+        finally:
+            self.ended.set()
+
+    async def stop(self, seconds=2.5):
+        """The helper is ending: his own colours first, if the pad still answers."""
+        self.stopping = True
+        self.wake.set()
+        try:
+            await asyncio.wait_for(self.ended.wait(), seconds)
+        except asyncio.TimeoutError:
+            pass
+
+    def shut(self, drop):
+        if self.fd is not None:
+            self.close(self.fd, drop)
+        self.fd = self.cable = self.status = None
+        self.answers.clear()
+
+    def send(self, wire):
+        """THE ONLY LINE THAT WRITES TO AN INSTRUMENT is in here, and the allow-list is right before it.
+        False when the pad has no room for it now: dropped, never waited for."""
+        if not allowed(wire, self.status):
+            log(f"pad lights: refused to send {bytes(wire[:12]).hex(' ')}")
+            return False
+        if self.cable not in self.devices.cables.values():
+            raise PadGone("the pad was pulled out")
+        try:
+            return self.write(self.fd, wire) == len(wire)
+        except BlockingIOError:
+            return False
+
+    async def surely(self, wire):
+        """Send this one, waiting for room (not for the pad): for what must not be dropped."""
+        until = time.monotonic() + ANSWER_S
+        while not self.send(wire):
+            if time.monotonic() > until:
+                raise PadGone("the pad takes no more")
+            await asyncio.sleep(0.02)
+
+    async def ask(self, question, kind, good=lambda answer: True):
+        self.answers.pop(kind, None)
+        await self.surely(question)
+        until = time.monotonic() + ANSWER_S
+        while not (kind in self.answers and good(self.answers[kind])):
+            if time.monotonic() > until:
+                raise PadGone("the pad does not answer")
+            await self.rest(until - time.monotonic())
+            if self.cable not in self.devices.cables.values():
+                raise PadGone("the pad was pulled out")
+        return self.answers.pop(kind)
+
+    async def ask_status(self, bank=None):
+        """How the pad stands now; with `bank`, once it is on that one."""
+        until = time.monotonic() + ANSWER_S
+        while True:
+            self.status = await self.ask(ASK_STATUS, STATUS, lambda s: len(s) == 32 and s[2] < 3 and s[3] < 3)
+            if bank in (None, self.status[2]):
+                return
+            if time.monotonic() > until:
+                raise PadGone("the pad does not change bank")
+            await asyncio.sleep(0.03)
+
+    async def session(self, cable):
+        """From HELLO to GOODBYE, with one pad."""
+        self.cable, self.stream = cable, Answers()
+        self.fd = self.open_out(cable.path, cable.sub)
+        await self.surely(HELLO)
+        preset = await self.ask(ASK_PRESET, PRESET, lambda p: len(p) == 824)
+        # Left lit the last time (pulled out, or this helper died): what was kept then is his own.
+        painted = everywhere = self.kept.preset is not None
+        own = OwnColours(self.kept.preset or preset)
+        await self.ask_status()
+        self.say(f"on; bank {self.status[2] + 1} shows")
+        for page in self.pages:
+            self.tell(page, self.status[2])
+
+        shown = [None] * 16                # what each pad of the bank that shows was last painted
+        asked = heard = time.monotonic()
+        while self.lit():
+            now = time.monotonic()
+            if STATUS in self.answers:
+                was, new = self.status, self.answers.pop(STATUS)
+                if len(new) == 32 and new[2] < 3 and new[3] < 3:
+                    heard, self.status = now, new
+                    if new[2] != was[2]:
+                        # Another bank, with its own colours. One may have been passed on the way.
+                        everywhere, shown = True, [None] * 16
+                        for page in self.pages:
+                            self.tell(page, new[2])
+                    elif new[3] != was[3]:
+                        shown[0] = None    # the knob bank's key has another colour: say it again
+            if now - heard > SILENT_S:
+                raise PadGone("the pad stopped answering")
+            if now - asked >= STATUS_S:
+                asked = now
+                self.send(ASK_STATUS)
+            want = next(reversed(self.pages.values()), None)
+            wait = asked + STATUS_S - now
+            if want and shown != list(want):
+                first = self.next_picture()
+                if now >= first:
+                    self.kept.keep(preset)
+                    painted = True
+                    self.pictures.append(now)
+                    await self.paint(want, shown, own.marks(self.status))
+                    continue
+                wait = min(wait, first - now)
+            await self.rest(wait)
+        if painted:
+            await self.put_back(own, everywhere)
+        self.kept.forget()
+        await self.surely(GOODBYE)
+        self.say("off; the pad has its own colours")
+        self.shut(False)
+
+    def next_picture(self):
+        """The earliest moment for the next picture."""
+        p = self.pictures
+        return max(p[-1] + PICTURE_GAP_S if p else 0, p[0] + PICTURE_WINDOW_S if len(p) == 2 else 0)
+
+    async def paint(self, want, shown, marks):
+        for i in range(16):
+            if shown[i] != want[i]:
+                if not self.send(one_pad(i, want, marks)):
+                    return                 # no room: the rest is not up to date, and the next picture says it
+                shown[i] = want[i]
+                await asyncio.sleep(0)     # a hit that has come meanwhile goes first
+
+    async def put_back(self, own, everywhere):
+        """His own colours, on the bank that shows, or on all three when more than one may have been
+        painted. It ends on the bank he was on."""
+        last = self.status[2]
+        await self.ask_status()
+        here = self.status[2]
+        everywhere = everywhere or here != last
+        for bank in ([b for b in range(3) if b != here] if everywhere else []) + [here]:
+            if bank != self.status[2]:
+                await self.surely(choose_bank(self.status, bank))
+                await self.ask_status(bank)
+            for i in range(16):
+                await self.surely(one_pad(i, own.pads[bank], own.marks(self.status)))
+                await asyncio.sleep(0)
+
+
+class PageFrames:
+    """The page's frames out of its socket: the text ones, None when it says it is closing. Browsers
+    send these small ones whole and masked (RFC 6455 §5). Anything else ends the listening, not the
+    connection: the hits still go out."""
+    LONGEST = 4096
+
+    def __init__(self):
+        self.buf, self.deaf = bytearray(), False
+
+    def feed(self, chunk):
+        out = []
+        if self.deaf:
+            return out
+        self.buf += chunk
+        while len(self.buf) >= 2:
+            op, n, at = self.buf[0], self.buf[1] & 0x7F, 2
+            if not self.buf[1] & 0x80 or n == 127:
+                self.deaf = True
+                break
+            if n == 126:
+                if len(self.buf) < 4:
+                    break
+                n, at = int.from_bytes(self.buf[2:4], "big"), 4
+            if n > self.LONGEST:
+                self.deaf = True
+                break
+            if len(self.buf) < at + 4 + n:
+                break
+            mask, body = self.buf[at:at + 4], self.buf[at + 4:at + 4 + n]
+            del self.buf[:at + 4 + n]
+            if op == 0x81:
+                out.append(bytes(b ^ mask[i & 3] for i, b in enumerate(body)).decode("utf-8", "replace"))
+            elif op == 0x88:
+                out.append(None)
+        if self.deaf:
+            self.buf.clear()
+        return out
+
+
+def sixteen(text):
+    """The sixteen colours in a page's frame, None when it wants the pad's own back, False for
+    anything else."""
+    try:
+        pads = json.loads(text)["pads"]
+    except (ValueError, TypeError, KeyError, RecursionError):
+        return False
+    if pads is None:
+        return None
+    if isinstance(pads, list) and len(pads) == 16 and all(isinstance(p, str) and re.fullmatch("[0-9a-f]{6}", p) for p in pads):
+        return tuple(tuple(bytes.fromhex(p)) for p in pads)
+    return False
 
 
 def ws_frame(payload):
@@ -331,6 +863,11 @@ class Outbox:
         self.flush()
         self.write(ws_frame(payload))
 
+    def mention(self, payload):
+        """Something a stuck page can do without."""
+        if self.buffered() <= BACKLOG_BYTES:
+            self.write(ws_frame(payload))
+
     def hold(self, payload):
         if isinstance(payload, str):
             self.listing = payload
@@ -364,6 +901,12 @@ def broadcast(payload):
     drain_later()
 
 
+def tell_bank(page, bank):
+    box = clients.get(page)
+    if box:
+        box.mention(json.dumps({"bank": bank}))
+
+
 def drain_later():
     """While a page holds anything back, look again shortly: a note-off must not wait for the next hit."""
     global draining
@@ -387,7 +930,7 @@ def may_connect(headers):
     return bool(headers.get("sec-websocket-key")) and headers.get("origin") == ORIGIN
 
 
-async def serve(reader, writer, devices):
+async def serve(reader, writer, devices, lights):
     try:
         head = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)).decode("latin-1")
     except Exception:
@@ -405,22 +948,45 @@ async def serve(reader, writer, devices):
                  b"Sec-WebSocket-Accept: " + accept + b"\r\n\r\n")
     writer.write(ws_frame(devices.listing()))
     clients[writer] = Outbox(writer.write, writer.transport.get_write_buffer_size)
+    frames = PageFrames()
     try:
-        while await reader.read(1024):     # the page sends nothing; this just notices it leaving
-            pass
+        # All a page ever sends is its pads' colours; besides, this notices it leaving.
+        while chunk := await reader.read(1024):
+            for text in frames.feed(chunk):
+                if text is None:
+                    return
+                colours = sixteen(text)
+                if colours is not False:
+                    lights.wants(writer, colours)
+    except ConnectionError:
+        pass
     finally:
         clients.pop(writer, None)
+        lights.gone(writer)
         writer.close()
 
 
 async def main():
     loop = asyncio.get_running_loop()
+    ending = asyncio.Event()
+    for s in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(s, ending.set)
     devices = Devices(loop, broadcast)
-    server = await asyncio.start_server(lambda r, w: serve(r, w, devices), "127.0.0.1", PORT)
-    async with server:
-        while True:
-            devices.scan()
-            await asyncio.sleep(RESCAN_S)
+    lights = PadLights(devices, tell_bank, Kept(os.environ.get("STATE_DIRECTORY")))
+    devices.heard = lights.heard
+    server = await asyncio.start_server(lambda r, w: serve(r, w, devices, lights), "127.0.0.1", PORT)
+    task = loop.create_task(lights.run())
+    while not ending.is_set():
+        devices.scan()
+        lights.wake.set()
+        try:
+            await asyncio.wait_for(ending.wait(), RESCAN_S)
+        except asyncio.TimeoutError:
+            pass
+    # Not `async with server`: that waits for every page to leave, and a page only leaves with us.
+    server.close()
+    await lights.stop()
+    task.cancel()
 
 
 if __name__ == "__main__":

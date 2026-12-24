@@ -123,6 +123,15 @@ It reads **every USB MIDI cable** of a device: cables are subdevices of one raw 
 helper opens each node until the kernel says EBUSY. Its log (`journalctl -u platebunken-studio`)
 names each cable it got, and says once if something else holds one.
 
+It also **lights the JP-1's pads**, when the parent has switched that on in /admin (off by default;
+off, nothing is ever written to the pad). The page sends sixteen colours, and the helper writes them
+to the pad's third USB cable: at most eight pictures a second, never waiting, and only to USB id
+`574b:4450`. What may be written is an allow-list of six messages, asked about the finished bytes; the
+command that saves to the pad's flash is not on it. The pad's own colours are read first and put back
+when the page goes, the studio is off, or the service stops. Until then they are kept in
+`/var/lib/platebunken-studio`, for after a crash. Before it is switched on, run
+`scripts/pad-light-test.py` on the kiosk, by hand, beside the pad (its first lines say how).
+
 Set `kiosk_studio` in `group_vars/kiosk.yml` or the host's `host_vars`, and apply the `audio` tag
 with it: under `audio_stack: pipewire` the audio role then writes
 `/etc/wireplumber/wireplumber.conf.d/50-platebunken-studio.conf`, which turns off WirePlumber's

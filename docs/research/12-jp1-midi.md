@@ -118,6 +118,15 @@ offset (64 ± n) and two's complement (1–63 up, 65–127 down) until we know.
   are lost on power cycle. Plain note or CC feedback does **not** light the pads [7]. The JP-1's
   colour command is not yet decoded into readable fields. The public write-up gives only packed
   bytes and says "Repository coming soon" [5].
+- **Decoded since (2026-12-24), from [JP-Pwned's notes](https://github.com/drcircuit/JP-Pwned/blob/main/docs/protocol.md)
+  and [5], and checked against both projects' captures, not yet on our pad.** Every message is raw
+  `78 59 CMD LEN(3, LE) PAYLOAD ~sum(PAYLOAD)&0xFF`, the same as the JP-MINI's, packed as above. HELLO is
+  `11`, GOODBYE `75`, "which banks?" `66`, "your settings?" `67 [00]`, colours `51` (55 bytes: pad 0-15,
+  sixteen GRB, the two bank keys), status `50` (32 bytes; byte 2 the pad bank, 3 the knob bank; sent back
+  with another bank it changes it), save to flash `68`. The settings answer (`67`, 824 bytes) ends in the
+  same checksum, which JP-Pwned lists as unknown. All of it on the third cable. The helper may send
+  the first six and never `68` (`allowed` in platebunken-studio.py.j2). `67 [00]` may also *choose* preset 1
+  [5]: watch for that in step 2 of scripts/pad-light-test.py.
 - **Drum mode vs note mode:** neither exists. Each pad has its own type (note, CC, PC) [U, 5].
 
 ## 6. Power

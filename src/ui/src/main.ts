@@ -20,8 +20,9 @@ import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setGameSwitches, setPremiere,
   gameIsUp, gameKey, micRoomChanged, micState, nextMicVoice, onMic, onStudioChoice, setRoomPlays, stopMic, toggleGamePause, toggleMic, studioHasKeys, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
-  onStudioKits, putStudioKit, studioKits, studioChop, centreStudioPitch,
+  onStudioKits, putStudioKit, studioKits, studioChop, centreStudioPitch, onStudioPadBank,
 } from "./studio/index.ts";
+import { padLights } from "./studio/lights.ts";
 import type { GameId } from "./studio/games/games.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, stepBackTo, studioKey, type Panel } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
@@ -1937,6 +1938,13 @@ onStudioEcho((ev) => {
   if (hit) studioScreen.hit(hit);
   else studioScreen.wake();
 });
+// PAD BANK on the pad itself, told by the helper that lights it: the screen is on that bank at once,
+// not only from the next hit. The grid keeps its own sound's bank.
+onStudioPadBank((bank) => {
+  if (!studioMaker()?.view().grid) studioState.setBank(bank);
+  padLights.place(state.view.name === "studio", studioState.bank);
+  syncStudioScreen();
+});
 /** The chooser's games: the parent's choice, narrowed to the hardware plugged in now. */
 function paintGames(): void {
   const enabled = state.settings.studioGames ?? [];
@@ -2231,6 +2239,7 @@ function micTick(): void {
   const to = s.on && s.hears ? 0.6 : 1, was = micDuck;
   micDuck = Math.abs(to - was) < 0.02 ? to : was + (to - was) * (to < was ? 0.4 : 0.06);
   if (micDuck !== was) player?.setVolume();
+  padLights.voice(s.on && s.hears ? s.level : 0);
 }
 onMic(() => {
   const on = micState().on;
@@ -2247,7 +2256,7 @@ onMic(() => {
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopMic(); });
 
 // A finger or the pointer takes over: one light at a time.
-addEventListener("pointerdown", () => light.off(), { capture: true });
+addEventListener("pointerdown", () => { light.off(); padLights.touch(); }, { capture: true });
 /** Enter held on a lit pad is that pad held: letting go of the key lets go of it. */
 addEventListener("keyup", (e) => {
   if (e.key !== "Enter" || state.view.name !== "studio") return;
@@ -2290,6 +2299,7 @@ function enterKey(): void {
 function onKey(e: KeyboardEvent): void {
   const tag = (e.target as HTMLElement)?.tagName ?? "";
   if (/^(INPUT|TEXTAREA)$/.test(tag)) return;
+  padLights.touch();
 
   // Theme switching from the keyboard is dev chrome; the discs are the real control.
   if (e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
@@ -2583,10 +2593,12 @@ function draw() {
   syncVisualiser(state.settings.visualiser ?? "off", state.view.name === "album" || state.view.name === "crate");
   // Off unless the parent turned it on; strictly true, so an older server's missing key is off.
   syncStudio(state.settings.studioEnabled === true, { mic: state.settings.studioMic ?? "", knobs: state.settings.studioKnobs ?? [] });
+  padLights.set(state.settings.studioPadLights === true, state.settings.studioPadLightLevel ?? 2);
   // The parent turned the studio off while it was up: back to the crate, not to a dead machine.
   if (state.view.name === "studio" && state.settings.studioEnabled !== true) state.view = { name: "crate" };
   // A game is the studio's: leaving the studio ends it. The parent's choice may have changed too.
   if (state.view.name !== "studio" && activeGame()) stopGame();
+  padLights.place(state.view.name === "studio", studioState.bank);
   paintGames();
   // The preview ran on a tile that is about to be replaced.
   stopPreview();

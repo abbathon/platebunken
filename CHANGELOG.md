@@ -5,6 +5,15 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Added
+- **The lights under his real pads follow the screen.** Dim where there is something, bright when he
+  hits, slow breathing where he can try, dark where there is nothing: in the studio, the chooser, every
+  game, and on all sixteen when a game is paused. The colours are those of the pads on screen, much
+  dimmer from 19 to 7. PAD BANK on the pad moves the screen at once. Off until switched on in /admin
+  (Oppsett, Studio, "Lys i padene", with three strengths), and `scripts/pad-light-test.py` comes first:
+  six steps by hand beside the pad. Nothing is ever stored on the pad, and its own colours come back.
+  Needs the new helper on the kiosk (Ansible, tag `kiosk`).
+
 ### Fixed
 - **His videos are as loud as his records.** They were far louder at the same volume step, for two
   reasons. The volume of a video was a plain fraction where the speaker's is in decibels: it now

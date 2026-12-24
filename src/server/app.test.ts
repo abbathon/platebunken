@@ -574,6 +574,15 @@ test("the microphone and the knobs are settings like the rest", async (t) => {
   assert.deepEqual(r.studioKnobs, ["twos", ...Array(7).fill("absolute")]);
 });
 
+test("the lights under his pads: off until the parent says so, and three steps", async (t) => {
+  const { call } = await serve(t);
+  const now = (await call("/api/settings")).json;
+  assert.deepEqual([now.studioPadLights, now.studioPadLightLevel], [false, 2]);
+  const put = async (body: object) => { const r = (await call("/api/settings", { method: "PUT", body })).json; return [r.studioPadLights, r.studioPadLightLevel]; };
+  assert.deepEqual(await put({ studioPadLights: "yes", studioPadLightLevel: 9 }), [false, 2]);
+  assert.deepEqual(await put({ studioPadLights: true, studioPadLightLevel: 1 }), [true, 1]);
+});
+
 /* ── the studio games' switches (plan §9b) ───────────────────────────────── */
 
 test("the games are the parent's: only known games are stored, a light must be a light", async (t) => {
@@ -587,7 +596,7 @@ test("the games are the parent's: only known games are stored, a light must be a
 
 test("the parent's switches take the login; the kiosk's own settings do not", async (t) => {
   const { call } = await serve(t);
-  for (const body of [{ videosEnabled: true }, { videoHours: null }, { studioGames: ["premiere"] }, { studioLight: "light.room_1" }, { ttsVoice: "x" }, { theme: "hav", studioMic: "MIC" }]) {
+  for (const body of [{ videosEnabled: true }, { videoHours: null }, { studioGames: ["premiere"] }, { studioLight: "light.room_1" }, { ttsVoice: "x" }, { theme: "hav", studioMic: "MIC" }, { studioPadLights: true }, { studioPadLightLevel: 3 }]) {
     assert.equal((await call("/api/settings", { method: "PUT", pin: null, body })).status, 401, JSON.stringify(body));
   }
   const now = (await call("/api/settings")).json;

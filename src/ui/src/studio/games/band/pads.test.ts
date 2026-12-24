@@ -1,7 +1,7 @@
 // The band's JP-1 map (pads.ts): no dead pads, no dead knobs, a stable bank 2 (QC 2026-12-04).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FINGER_DRUMS, cutoffOf, keyNote, knobOfTempo, knobTarget, padTarget, tempoOf, tracksOfBank } from "./pads.ts";
+import { FINGER_DRUMS, cutoffOf, keyNote, knobOfTempo, knobTarget, padLook, padTarget, tempoOf, tracksOfBank, type BandNow } from "./pads.ts";
 import { kindsFor, type TrackKind } from "./grid.ts";
 
 const MIC = kindsFor(true), NOMIC = kindsFor(false);
@@ -95,4 +95,18 @@ test("tempo and filter knobs: clamped ranges, round trip", () => {
   assert.equal(Math.round(cutoffOf(0)), 300);
   assert.equal(Math.round(cutoffOf(1)), 18000);
   assert.ok(cutoffOf(0.5) > cutoffOf(0.4));
+});
+
+test("a pad's light: its clip playing, waiting for the bar, there, or nothing", () => {
+  const lane = (kind: TrackKind, slots: number[], playing = -1, queued?: number) => ({ kind, slots: [0, 1, 2, 3].map((r) => (slots.includes(r) ? {} : null)), playing, queued });
+  const band: BandNow = {
+    tracks: [lane("drums", [0, 1, 2, 3], 3), lane("bass", [3], 3, -1), lane("chords", [3], -1, 3), lane("melody", [0]), lane("voice", []), lane("record", [0])],
+    audible: (i) => i !== 0, style: 2,
+  };
+  const row = (bank: number, from: number) => [0, 1, 2, 3].map((k) => padLook(band, bank, from + k).look);
+  assert.deepEqual(row(0, 0), ["on", "here", "try", "dark"], "playing, stopping at the bar, waiting for it, empty");
+  assert.deepEqual(padLook(band, 1, 0), { track: 4, look: "here" }, "his voice's empty place records");
+  assert.deepEqual(padLook(band, 1, 3), { track: null, look: "here" }, "a drum under every pad with no track");
+  assert.deepEqual(row(2, 12), ["here", "here", "on", "here"], "the style that is on");
+  assert.deepEqual(row(2, 4), ["here", "on", "here", "here"], "muted is not lit");
 });

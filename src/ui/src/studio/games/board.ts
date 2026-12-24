@@ -5,10 +5,12 @@
  *
  * It mirrors his hits, it glows where a game asks him to play, and it is the game's keyboard too:
  * the arrows move the light over it and Enter or Space hits the lit pad (main.ts). Each pad wears
- * the colour, and where it helps the picture, of what it does.
+ * the colour, and where it helps the picture, of what it does. His real pads get the same light
+ * (lights.ts): what is lit, called or chosen here is so under his fingers too.
  */
 import { padAt } from "../screen-state.ts";
 import { onTap } from "./layer.ts";
+import { padLights } from "../lights.ts";
 
 export interface PadFace {
   /** Which of the scene's colours (--c1 … --c4). */
@@ -54,13 +56,18 @@ export function padBoard(plan: BoardPlan, hit: (i: number, v: number) => void): 
     pads[i] = p;
     el.append(p);
   }
+  /** What each pad says now, read off the pads themselves, so that the two can never disagree. */
+  const tell = () => padLights.game(el, pads.map((p) => ({
+    colour: `var(--c${p.dataset.c})`, look: p.hasAttribute("data-call") ? "try" : p.hasAttribute("data-on") ? "on" : "here",
+  })));
+  tell();
   const group = (k: number) => (plan.columns ? pads.filter((_, i) => i % 4 === k) : pads[k] ? [pads[k]] : []);
   return {
     el,
-    light(i, v) { pads[i]?.style.setProperty("--l", String(v)); },
-    call(k, on) { for (const p of group(k)) p.toggleAttribute("data-call", on); },
-    choose(k) { pads.forEach((p, i) => p.toggleAttribute("data-on", i % 4 === k)); },
-    pick(i) { pads.forEach((p, k) => p.toggleAttribute("data-on", k === i)); },
+    light(i, v) { pads[i]?.style.setProperty("--l", String(v)); padLights.light(el, i, v > 0); },
+    call(k, on) { for (const p of group(k)) p.toggleAttribute("data-call", on); tell(); },
+    choose(k) { pads.forEach((p, i) => p.toggleAttribute("data-on", i % 4 === k)); tell(); },
+    pick(i) { pads.forEach((p, k) => p.toggleAttribute("data-on", k === i)); tell(); },
     labels(glyphs) { pads.forEach((p, i) => { const g = p.querySelector(".g"); if (g) g.textContent = glyphs[i % 4] ?? ""; }); },
   };
 }

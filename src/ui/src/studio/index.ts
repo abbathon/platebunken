@@ -27,6 +27,7 @@ import type { DeckRecord } from "./games/deck.ts";
 import { loadState, stateSaver } from "./keep.ts";
 import { OpenMic, nextVoice, voiceLevel, voiceOnKnob, type MicState } from "./openMic.ts";
 import { volumeGain } from "./engine.ts";
+import { padLights } from "./lights.ts";
 
 let engine: StudioEngine | null = null;
 /** "Again!" (maker.ts). The album playing names the clip's cover on his shelf. */
@@ -168,6 +169,9 @@ export function setStudioVolume(level: number, mix: number, ceiling: number): vo
   engine?.setVolume(level, mix, ceiling);
 }
 let conn: StudioConnection | null = null;
+const padBankFns = new Set<(bank: Bank) => void>();
+/** Hear when PAD BANK is pressed on the pad itself, before he has hit anything (only while its lights are on). */
+export function onStudioPadBank(fn: (bank: Bank) => void): void { padBankFns.add(fn); }
 let reporter: ActivityReporter | null = null;
 let maker: Maker | null = null;
 const makerFns = new Set<(m: Maker | null) => void>();
@@ -258,6 +262,7 @@ function handle(ev: StudioEvent): void {
   if (ev.kind === "knob" && ev.index === 7 && live?.on) { micKnob(ev); return; }
   // Paused with Space, a hit plays on: he wants to play.
   if (gamePaused && (ev.kind === "pad" || (ev.kind === "key" && ev.on))) pauseGame(false);
+  if (ev.kind === "pad") padLights.hit(ev.index);
   // ● is the microphone on every screen (owner, 2026-12-24); the red key on the studio's face records.
   if (ev.kind === "button" && ev.index === 4) { toggleMic(); return; }
   if (ev.kind === "button" && game) {
@@ -301,7 +306,7 @@ let devices: Devices = { pads: false, keys: false, mic: false };
 /** The game on screen; `run` is null while it is still opening. */
 let game: { id: GameId; run: Running | null } | null = null;
 const gameFns = new Set<() => void>();
-const gamesChanged = () => { for (const fn of gameFns) fn(); };
+const gamesChanged = () => { if (!game) padLights.game(null); for (const fn of gameFns) fn(); };
 
 /** Hear when a game starts or stops, or what is plugged in changes. */
 export function onStudioGames(fn: () => void): () => void {
@@ -441,6 +446,7 @@ let gamePaused = false;
 function pauseGame(on: boolean): void {
   if (on === gamePaused) return;
   gamePaused = on;
+  padLights.pause(on);
   document.querySelector(".takeover[data-open]")?.toggleAttribute("data-paused", on);
   if (on) void engine?.ctx.suspend(); else void engine?.ctx.resume();
 }
@@ -667,6 +673,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
       onDevices: (d) => setDevices(d),
       onDeviceList: (list) => { cables = list; monitor?.soon(); },
       onRaw: (m, from) => monitor?.raw(m, from),
+      onBank: (bank) => { padLights.padBank = bank; game?.run?.bank?.(bank); for (const fn of padBankFns) fn(bank); },
       map: withKnobModes(PAD_MAP, config.knobs),
     });
     monitor.start();
@@ -675,6 +682,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     navigator.mediaDevices?.addEventListener?.("devicechange", checkMic);
     watchPremiere();
     conn.start();
+    padLights.connect((colours) => conn?.pads(colours));
     setExtraSource((bands, wave) => e.readBands(bands, wave));
     addEventListener("pointerdown", wake, { capture: true, passive: true });
     addEventListener("pagehide", flushKits);
@@ -693,6 +701,7 @@ export function syncStudio(on: boolean, hardware?: StudioConfig): void {
     againHold.stop();
     navigator.mediaDevices?.removeEventListener?.("devicechange", checkMic);
     if (premiereTimer) { clearInterval(premiereTimer); premiereTimer = null; }
+    padLights.connect(null);
     conn?.stop();
     monitor?.stop();
     monitor = null;
