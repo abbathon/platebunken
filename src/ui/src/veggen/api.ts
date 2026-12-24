@@ -215,6 +215,13 @@ export async function synge(): Promise<boolean | null> {
     return r.ok ? true : r.status === 404 || r.status === 403 ? false : null;
   } catch { return null; }
 }
+/** Synthen, her instrument room (server/synthen.ts): the same question, the same three answers. */
+export async function synthen(): Promise<boolean | null> {
+  try {
+    const r = await fetch("/api/synthen", { signal: giveUp() });
+    return r.ok ? true : r.status === 404 || r.status === 403 ? false : null;
+  } catch { return null; }
+}
 export const syngeNow = async () => (await get<{ now: { playing: boolean; elapsed: number } | null } | null>("/api/synge/now", null))?.now ?? null;
 export async function syngeRestart(): Promise<boolean> {
   try { const r = await fetch("/api/synge/restart", { method: "POST", signal: giveUp(COMMAND_MS) }); return r.ok && ((await r.json()) as { ok: boolean }).ok; } catch { return false; }

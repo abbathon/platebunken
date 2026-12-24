@@ -1,0 +1,174 @@
+/* Synthen (synthen.ts): the instrument room. Laid out at 1707×960 (kiosk 2) and scaled as one to the
+   screen, with the keys always at the lower edge. The worlds are drawn in synthenArt.ts; here is how
+   what comes up from a key moves.
+   GPU rule from the shop: no full-screen blur or filter. Nothing moves in a room nobody plays in, and
+   what moves is one small layer per key, by transform and opacity alone. */
+
+/* The door on her wall, beside Platebutikken's (style: butikk.css .bk-door). */
+.sn-door .bk-door__mark { background: #7a3df0; box-shadow: 0 0 18px rgb(140 90 255 / .5); }
+.sn-door .bk-door__mark svg { width: 30px; height: 30px; }
+.sn-door[hidden] { display: none; }
+/* She pressed a key of the synth on her wall: this is where it plays. */
+.sn-door.is-knocked { animation: sn-knock .5s cubic-bezier(.2, .8, .2, 1); }
+@keyframes sn-knock { 0%, 100% { transform: none; } 30% { transform: translateY(-9px) scale(1.07); } 62% { transform: translateY(2px); } }
+
+.sn {
+  --dark: #14121c; --cream: #fff7ea; --ease: cubic-bezier(.16, 1, .3, 1);
+  position: fixed; inset: 0; z-index: 100; overflow: hidden; background: var(--sky, #14121c); color: var(--cream);
+  font-family: Lexend, system-ui, sans-serif; user-select: none;
+}
+.sn[hidden], .sn [hidden] { display: none !important; }
+.sn-stage { position: absolute; left: 0; top: 0; width: 1707px; height: 960px; transform-origin: 0 0; }
+.sn button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+.sn p { margin: 0; }
+.sn svg { display: block; }
+.sn kbd { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em; padding: 0 .4em; border-radius: 6px; background: rgb(255 255 255 / .18); font: 600 14px/1 Lexend, sans-serif; }
+
+.sn-scene { position: absolute; inset: 0; }
+
+/* ── the keys ───────────────────────────────────────────────────────── */
+.sn-keys { position: absolute; left: 0; top: 690px; width: 1707px; height: 270px; background: var(--dark); touch-action: none; cursor: pointer; }
+.sn-keys::before { content: ""; position: absolute; z-index: 3; left: -600px; right: -600px; top: -10px; height: 11px; background: var(--accent); box-shadow: 0 3px 0 rgb(20 18 28 / .55); }
+.sn-key { position: absolute; top: 0; height: 270px; display: flex; flex-direction: column-reverse; align-items: center; gap: 12px; padding-bottom: 20px; box-sizing: border-box; font-style: normal; color: var(--dark); }
+.sn-key::before { content: ""; position: absolute; z-index: -1; inset: 0 1.5px 0; border-radius: 0 0 12px 12px; background: linear-gradient(#e9e0d2, #fffaf0 9%, #fffaf0 90%, #e4dacb); }
+.sn-key { z-index: 1; }
+.sn-key.is-black { z-index: 2; height: 166px; padding-bottom: 14px; gap: 8px; color: var(--cream); }
+.sn-key.is-black::before { inset: 0; border-radius: 0 0 9px 9px; background: linear-gradient(#0e0c14, #2a2536 78%, #17141f 90%); box-shadow: 0 5px 0 #0a0810; }
+.sn-key.is-down::before { background: linear-gradient(color-mix(in srgb, var(--accent) 72%, #14121c), var(--accent) 16%, color-mix(in srgb, var(--accent) 82%, #fff)); }
+.sn-key.is-black.is-down { color: var(--dark); }
+.sn-key.is-black.is-down::before { background: var(--accent); box-shadow: 0 1px 0 #0a0810; }
+.sn-key.is-down > * { transform: translateY(5px); }
+.sn-key__names { display: none; text-align: center; }
+.sn[data-names] .sn-key__names { display: grid; }
+.sn-key__names b { font: 700 34px/1 Lexend, sans-serif; }
+.sn-key.is-black .sn-key__names { gap: 5px; }
+.sn-key.is-black .sn-key__names b { font: 600 17px/1 Lexend, sans-serif; }
+.sn-key > kbd { display: none; min-width: 34px; height: 34px; border-radius: 9px; background: rgb(20 18 28 / .1); box-shadow: inset 0 0 0 2px rgb(20 18 28 / .34); font: 700 19px/1 Lexend, sans-serif; }
+.sn-key.is-black > kbd { background: rgb(255 255 255 / .16); box-shadow: inset 0 0 0 2px rgb(255 255 255 / .4); }
+.sn-key.is-black.is-down > kbd { box-shadow: inset 0 0 0 2px rgb(20 18 28 / .5); }
+.sn[data-letters] .sn-key > kbd { display: inline-grid; }
+
+/* ── the row at the top ─────────────────────────────────────────────── */
+.sn-top { position: absolute; z-index: 5; left: 40px; right: 40px; top: 20px; display: flex; align-items: flex-start; gap: 16px; }
+.sn-sounds { flex: 1; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 9px; }
+.sn-sounds button { position: relative; padding: 4px 4px 0; border-radius: 16px; background: rgb(20 18 28 / .86); text-align: center; transition: transform .2s var(--ease); }
+.sn-sounds svg { width: 100%; height: auto; border-radius: 12px; }
+.sn-sounds span { display: block; padding: 6px 0 9px; font-size: 17px; line-height: 1; font-weight: 600; white-space: nowrap; }
+.sn-sounds kbd { position: absolute; left: 9px; top: 9px; background: rgb(20 18 28 / .78); color: var(--cream); }
+.sn-sounds button[aria-pressed="true"] { background: var(--cream); color: var(--dark); transform: translateY(6px) scale(1.07); box-shadow: 0 8px 0 rgb(20 18 28 / .35); }
+.sn-sounds button[aria-pressed="true"] span { font-weight: 800; }
+.sn button:focus-visible { outline: 4px solid var(--cream); outline-offset: 3px; }
+.sn-sounds button[aria-pressed="true"]:focus-visible { outline-color: var(--dark); outline-offset: -4px; outline-width: 3px; }
+
+.sn-side { flex: none; width: 256px; display: grid; gap: 8px; }
+.sn-rec { display: flex; align-items: center; gap: 10px; height: 62px; padding: 5px 12px 5px 5px; border-radius: 14px; background: rgb(20 18 28 / .86); text-align: left; }
+.sn-rec[data-none] { visibility: hidden; }
+.sn-rec__art { flex: none; width: 52px; height: 52px; border-radius: 9px; overflow: hidden; display: grid; place-items: center; background: rgb(255 255 255 / .12); }
+.sn-rec__art img { width: 100%; height: 100%; object-fit: cover; }
+.sn-rec__art svg { width: 34px; height: 34px; fill: rgb(255 247 234 / .7); }
+.sn-rec__txt { min-width: 0; display: grid; gap: 6px; }
+.sn-rec__txt b { font-size: 16px; line-height: 1.1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sn-rec__txt small { display: flex; align-items: center; gap: 7px; }
+.sn-rec__txt small svg { width: 18px; height: 18px; fill: currentColor; }
+.sn-tools { display: flex; gap: 8px; }
+.sn-tools > button { display: inline-flex; align-items: center; gap: 9px; height: 50px; padding: 0 10px 0 14px; border-radius: 14px; background: rgb(20 18 28 / .86); font-weight: 600; font-size: 17px; }
+.sn-tools > button[aria-pressed="true"] { background: var(--cream); color: var(--dark); }
+.sn-tools > button[aria-pressed="true"] kbd { background: rgb(20 18 28 / .14); }
+.sn-vol { flex: 1; display: flex; align-items: center; justify-content: space-between; height: 50px; padding: 0 4px; border-radius: 14px; background: rgb(20 18 28 / .86); }
+.sn-vol button { width: 36px; height: 42px; border-radius: 10px; background: none; font-size: 24px; line-height: 1; font-weight: 600; }
+.sn-vol span { display: flex; align-items: flex-end; gap: 3px; height: 24px; }
+.sn-vol i { width: 5px; border-radius: 2px; background: rgb(255 255 255 / .26); }
+.sn-vol i[data-on] { background: var(--accent); }
+.sn-vol i:nth-child(1) { height: 8px; } .sn-vol i:nth-child(2) { height: 11px; } .sn-vol i:nth-child(3) { height: 13px; } .sn-vol i:nth-child(4) { height: 16px; } .sn-vol i:nth-child(5) { height: 18px; } .sn-vol i:nth-child(6) { height: 21px; } .sn-vol i:nth-child(7) { height: 24px; }
+
+/* ── the chord, and the one line the room says ──────────────────────── */
+.sn-chord, .sn-line { position: absolute; z-index: 4; left: 50%; top: 176px; transform: translateX(-50%); white-space: nowrap; background: var(--cream); color: var(--dark); border-radius: 26px; }
+.sn-chord { display: flex; align-items: center; gap: 22px; padding: 12px 26px 14px 30px; box-shadow: 0 9px 0 var(--accent), 0 12px 0 rgb(20 18 28 / .4); transition: opacity .28s ease; }
+.sn-chord b { font-size: 74px; line-height: 1; font-weight: 800; letter-spacing: -.02em; }
+.sn-chord span { display: flex; gap: 8px; }
+.sn-chord i { display: grid; place-items: center; min-width: 46px; height: 46px; padding: 0 10px; box-sizing: border-box; border-radius: 12px; background: rgb(20 18 28 / .1); font: 700 24px/1 Lexend, sans-serif; }
+.sn-chord.is-gone { opacity: 0; }
+/* The church window and the dancer stand in the middle: the chord hangs beside them. */
+.sn[data-sound="orgel"] .sn-chord, .sn[data-sound="spilledase"] .sn-chord { left: 23.5%; }
+.sn-line { display: grid; justify-items: center; gap: 9px; padding: 20px 34px 22px; box-shadow: 0 8px 0 rgb(20 18 28 / .4); }
+.sn-line b { font-size: 38px; line-height: 1; font-weight: 800; letter-spacing: -.01em; }
+.sn-line span { font-size: 21px; line-height: 1.2; }
+.sn-chord:not([hidden]) ~ .sn-line { display: none; }
+
+/* ── what comes up from a key ───────────────────────────────────────── */
+.sn-things { position: absolute; inset: 0; pointer-events: none; }
+.sn-thing { position: absolute; }
+.sn-in { position: absolute; inset: 0; transform-origin: 50% 100%; }
+
+/* Piano: the hammer strikes, the string shakes, and the damper stops it. */
+.sn-thing[data-thing="piano"] .sn-in { animation: sn-ring 5s cubic-bezier(.1, .7, .4, 1) both; }
+.sn-bow { transform-box: fill-box; transform-origin: 50% 50%; animation: sn-shake .11s linear infinite alternate; }
+.sn-hammer { animation: sn-strike .2s ease-out both; }
+.sn-thing[data-thing="piano"].is-gone { opacity: 0; transition: opacity .5s ease-out; }
+@keyframes sn-ring { from { transform: scaleX(1.5); opacity: 1; } 70% { opacity: .85; } to { transform: scaleX(.12); opacity: .5; } }
+@keyframes sn-shake { from { transform: scaleX(1); } to { transform: scaleX(.62); } }
+@keyframes sn-strike { from { transform: translateY(70px); } 45% { transform: translateY(-16px); } to { transform: none; } }
+
+/* Elpiano: a rainbow swells while she holds it, and floats off when she lets go. */
+.sn-thing[data-thing="elpiano"] .sn-in { animation: sn-swell .34s cubic-bezier(.3, 1.6, .5, 1) both, sn-more 6s .34s ease-out forwards; }
+.sn-thing[data-thing="elpiano"].is-gone { transform: translateY(-330px) rotate(calc((var(--n) - 3) * 5deg)); opacity: 0; transition: transform 1.6s cubic-bezier(.3, .1, .4, 1), opacity 1.6s ease-in; }
+.sn-thing[data-thing="elpiano"].is-gone .sn-in { animation-play-state: paused; }
+@keyframes sn-swell { from { transform: scale(.12); } to { transform: scale(1); } }
+@keyframes sn-more { from { transform: scale(1); } to { transform: scale(1.7); } }
+
+/* Orgel: the pipe is lit and its light stands up in the church for as long as it sounds. */
+.sn-thing[data-thing="orgel"] { animation: sn-lit .09s linear both; }
+.sn-thing[data-thing="orgel"].is-gone { animation: none; opacity: 0; transition: opacity .6s ease-out; }
+.sn-shaft { transform-box: fill-box; transform-origin: 50% 100%; animation: sn-rise .7s var(--ease) both; }
+@keyframes sn-lit { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sn-rise { from { transform: scaleY(.1); } to { transform: none; } }
+[data-pc] { transition: opacity .5s ease-out; }
+[data-pc][data-lit] { opacity: 1; transition-duration: .06s; }
+
+/* Spilledåse: every note is a star that spins away, and turns the dancer half round. */
+.sn-thing[data-thing="spilledase"] .sn-in { transform-origin: 50% 50%; animation: sn-fly 2.6s cubic-bezier(.12, .7, .35, 1) both; }
+.sn-twirl { transform-box: fill-box; transform-origin: 50% 50%; animation: sn-twirl 2.6s cubic-bezier(.1, .6, .4, 1) both; }
+@keyframes sn-fly { from { transform: translateY(60px) scale(.2); opacity: 1; } 16% { transform: translateY(calc(-150px - var(--n) * 8px)) scale(1.2); } 72% { opacity: 1; } to { transform: translate(calc((var(--n) - 3) * 16px), calc(-330px - var(--n) * 22px)) scale(.86); opacity: 0; } }
+@keyframes sn-twirl { from { transform: rotate(-150deg); } to { transform: rotate(210deg); } }
+.sn-dancer { transition: transform .6s cubic-bezier(.3, .1, .2, 1); }
+
+/* Marimba: a flower shoots up and stays, so what she plays becomes a meadow. */
+.sn-stem { transform-box: fill-box; transform-origin: 50% 100%; animation: sn-grow .42s cubic-bezier(.2, 1.3, .4, 1) both; }
+.sn-bloom { animation: sn-bloom .5s .1s cubic-bezier(.3, 1.9, .5, 1) both; }
+.sn-thing[data-thing="marimba"] .sn-in { animation: sn-sway 2.4s calc(var(--n) * -.3s) ease-in-out infinite alternate; }
+.sn-thing[data-thing="marimba"].is-gone .sn-in { animation-iteration-count: 3; }
+.sn-thing[data-thing="marimba"].is-gone { animation: sn-wilt 1.2s 14.8s ease-in both; transform-origin: 50% 100%; }
+@keyframes sn-grow { from { transform: scaleY(0); } to { transform: none; } }
+@keyframes sn-bloom { from { transform: scale(0) rotate(-80deg); } to { transform: none; } }
+@keyframes sn-sway { from { transform: rotate(-1.6deg); } to { transform: rotate(1.6deg); } }
+@keyframes sn-wilt { from { transform: none; opacity: 1; } to { transform: scaleY(.1); opacity: 0; } }
+
+/* Nordlys: a curtain of light, there at once and slow to grow, slow to go. */
+.sn-thing[data-thing="nordlys"] { animation: sn-dawn 1.1s cubic-bezier(.05, .6, .4, 1) both; transition: opacity 2.8s ease-out; }
+.sn-thing[data-thing="nordlys"].is-gone { animation: none; opacity: 0; }
+.sn-thing[data-thing="nordlys"] .sn-in { animation: sn-wave 3.4s calc(var(--n) * -.9s) ease-in-out infinite alternate; }
+@keyframes sn-dawn { from { opacity: 0; transform: translateY(70px); } 14% { opacity: .55; } to { opacity: 1; transform: none; } }
+@keyframes sn-wave { from { transform: skewX(-5deg) scaleX(.9); } to { transform: skewX(6deg) scaleX(1.14); } }
+
+/* Romskip: it lifts and hovers while she holds it, and is off when she lets go. */
+.sn-thing[data-thing="romskip"] .sn-in { animation: sn-lift 4s cubic-bezier(.06, .7, .3, 1) both; }
+.sn-thing[data-thing="romskip"].is-gone { transform: translateY(-1000px); transition: transform .85s cubic-bezier(.5, 0, .9, .6); }
+.sn-fire { transform-box: fill-box; transform-origin: 50% 0; animation: sn-burn .12s linear infinite alternate; }
+.sn-thing[data-thing="romskip"].is-gone .sn-fire { animation: none; transform: scale(1.2, 2); }
+@keyframes sn-lift { from { transform: translateY(150px) scale(.7); } 9% { transform: translateY(-34px) scale(1); } to { transform: translateY(-300px); } }
+@keyframes sn-burn { from { transform: scaleY(.8); } to { transform: scaleY(1.2); } }
+
+/* Katt: up over the edge, singing for as long as the key is down; then it shuts its mouth and ducks. */
+.sn-thing[data-thing="katt"] .sn-in { animation: sn-peek .26s cubic-bezier(.3, 1.7, .5, 1) both; }
+/* Only on the stage: the cat in the row at the top is a picture, and a picture that moves is drawn anew for ever. */
+.sn-thing .sn-mouth { transform-box: fill-box; transform-origin: 50% 0; animation: sn-sing .34s ease-in-out infinite alternate; }
+.sn-shut, .sn-thing[data-thing="katt"].is-gone .sn-mouth { display: none; }
+.sn-thing[data-thing="katt"].is-gone .sn-shut { display: inline; }
+.sn-thing[data-thing="katt"].is-gone { transform: translateY(230px); transition: transform .34s .34s cubic-bezier(.6, 0, .9, .5); }
+@keyframes sn-peek { from { transform: translateY(210px); } to { transform: none; } }
+@keyframes sn-sing { from { transform: scale(.86, .74); } to { transform: scale(1.06, 1.14); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sn-thing, .sn-thing *, .sn-dancer, .sn-door.is-knocked { animation: none !important; transition: none !important; }
+  .sn-thing.is-gone:not([data-thing="marimba"]) { display: none; }
+}

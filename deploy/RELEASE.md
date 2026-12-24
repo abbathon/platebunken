@@ -6,6 +6,22 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## Unreleased: Synthen
+
+Her instrument room, for the FM-1 synth or any USB keyboard. **Switched off** for every profile until a parent turns it
+on in /admin, on her profile ("Synthen: et rom på veggen hennes der hun spiller").
+
+- **Routine: yes** for the server. No schema migration (one new field, `synthenEnabled`, in the profile's existing
+  settings), no compose change, no new or changed `.env` keys.
+- **New traffic:** none. New routes `/api/synthen` (her wall; 404 while off, 403 for another profile) and
+  `/api/review/synthen` (parent login).
+- **After deploy:** nothing shows. `/api/synthen?profile=<her id>` answers 404.
+- **Not part of the deploy: the kiosks, before the synth is plugged in to either of them.** Ansible, `--tags audio,kiosk`,
+  one kiosk at a time, with `kiosk_studio: true` in the host_vars of her kiosk. The steps, and the check that proves the
+  guard, are in `ansible/README.md`, "The synth". WirePlumber restarts: listen to a record afterwards.
+- **Can be tried without the synth:** with the switch on, E on her wall opens the room, and the letters play.
+- **Rollback:** the previous tag; it ignores the switch. The kiosks' rule can stay: it touches the synth and nothing else.
+
 ## v0.9.62
 
 Tagged 2026-12-22. The owner asked for it (2026-12-22). Page only: answers the page does not read

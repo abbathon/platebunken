@@ -30,6 +30,10 @@ kiosk_device_secret: ""
 # The parent's commands, the alarm's screen wake and the relogin keep working.
 kiosk_keyboard: true
 
+# The MIDI helper, for "Synthen" on her wall (README.md, "The synth"). It puts no studio there. Apply
+# with the audio and kiosk tags together, and listen to a record afterwards.
+# kiosk_studio: true
+
 # Other sites this kiosk may open, beyond its own page. Each is one the child can reach, so
 # each is the parent's call. Chromium URLAllowlist patterns: a bare host also matches its
 # subdomains (www., idp.). These two are Kor Arti' (the school's song site) and its Feide

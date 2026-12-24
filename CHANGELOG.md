@@ -6,6 +6,17 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 ## [Unreleased]
 
 ### Added
+- **"Synthen", an instrument room on her wall** (off until a parent turns it on in /admin). With a synth or a
+  keyboard plugged into her kiosk, "Synthen" stands in the top bar, and E opens it. She plays, the kiosk makes the
+  sound, under her volume ceiling and together with the record if one is on. Eight sounds, each a picture and a world of
+  its own: a piano's strings, a 1970s electric piano, a church organ, a music box, a marimba in a meadow, northern
+  lights, a spaceship and a choir of cats. What she plays comes up from the keys, a chord is named while she holds it
+  ("C-dur"), and N writes the notes' names on the keys. Without a synth the letters are the piano. Nothing is recorded,
+  counted or sent anywhere.
+- **The synth can never take the sound away from the speaker, or be taken for a microphone.** It is a sound card too.
+  PipeWire on both kiosks is told to leave it alone (by its USB number), `platebunken-synth-check` on the kiosk says
+  whether that works, and Synge and the studio never pick it. One press that a keyboard sends as several notes is played
+  once. Nothing changes for the microphones, the speakers or the pads.
 - **Lysløypa: he learns a tune by following the lights.** A new game on pad 10, off until a parent
   ticks it in /admin. A ski trail through a winter forest has one lamp for each note. The song's own
   creature plays it first; then the song waits for him: the next pad glows, he hits it, its lamp

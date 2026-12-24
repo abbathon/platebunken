@@ -32,7 +32,8 @@
 #                A note-on with velocity 0 arrives as a note-off (0x8n, note, 0).
 #   text, JSON, on connect and whenever a cable comes or goes — one entry per cable:
 #     {"devices": [{"index": 0, "id": "<card id>-<device>-<subdevice>", "card": "<card id>",
-#                   "device": 0, "subdevice": 0, "name": "<card name>", "port": "<cable name>"}, ...]}
+#                   "device": 0, "subdevice": 0, "name": "<card name>", "port": "<cable name>",
+#                   "usb": "<vendor>:<product>", or "" when it is not a USB device}, ...]}
 #
 #   text, JSON, only to a page that has asked for lights: {"bank": 0} — the pad bank that shows on
 #     the pad itself, 0-2, when it is first known and whenever PAD BANK moves it.
@@ -265,6 +266,15 @@ def card_info(path):
     return cid, name, int(m.group(2)) if m else 0
 
 
+def usb_id(path):
+    """"vendor:product" of the USB device a raw MIDI node belongs to, or "" (sound/usb/proc.c)."""
+    m = re.search(r"midiC(\d+)D", path)
+    try:
+        return open(f"/proc/asound/card{m.group(1)}/usbid").read().strip().lower() if m else ""
+    except OSError:
+        return ""
+
+
 # struct snd_rawmidi_info (include/uapi/sound/asound.h): device, subdevice, stream, card, flags,
 # id[64], name[80], subname[32], subdevices_count, subdevices_avail, reserved[64].
 RAWMIDI_INFO = struct.Struct("=IIiiI64s80s32sII64s")
@@ -290,6 +300,7 @@ class Cable:
     def __init__(self, fd, index, path, cid, name, device, sub, port):
         self.fd, self.index, self.path = fd, index, path
         self.card, self.name, self.device, self.sub, self.port = cid, name, device, sub, port
+        self.usb = usb_id(path)
         self.parser = MidiParser()
 
     @property
@@ -298,7 +309,7 @@ class Cable:
 
     def entry(self):
         return {"index": self.index, "id": self.id, "card": self.card, "device": self.device,
-                "subdevice": self.sub, "name": self.name, "port": self.port}
+                "subdevice": self.sub, "name": self.name, "port": self.port, "usb": self.usb}
 
 
 class Devices:
@@ -434,15 +445,6 @@ LINGER_S = 4.0         # a page that reloads is back sooner than this: the pad k
 
 RAWMIDI_IOCTL_DROP = (1 << 30) | (4 << 16) | (ord("W") << 8) | 0x30              # _IOW('W', 0x30, int)
 CTL_IOCTL_RAWMIDI_PREFER_SUBDEVICE = (1 << 30) | (4 << 16) | (ord("U") << 8) | 0x42   # _IOW('U', 0x42, int)
-
-
-def usb_id(path):
-    """"vendor:product" of the USB device a raw MIDI node belongs to, or "" (sound/usb/proc.c)."""
-    m = re.search(r"midiC(\d+)D", path)
-    try:
-        return open(f"/proc/asound/card{m.group(1)}/usbid").read().strip().lower() if m else ""
-    except OSError:
-        return ""
 
 
 def open_to_write(path, sub):

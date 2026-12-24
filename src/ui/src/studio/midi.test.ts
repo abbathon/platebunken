@@ -11,7 +11,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  PAD_MAP, MidiRouter, decodeDeviceList, decodeFrames, knobEvent, padOf, roleOf, withKnobModes, type PadMap,
+  ECHO_MS, PAD_MAP, MidiRouter, decodeDeviceList, decodeFrames, isSynth, knobEvent, padOf, roleOf, withKnobModes, type PadMap, type RawMidi,
 } from "./midi.ts";
 
 const frame = (...b: number[]) => new Uint8Array(b);
@@ -287,4 +287,74 @@ test("a pad that is down when the cable goes is let go", () => {
   r.message({ device: 0, status: 0x90, data1: 40, data2: 90 });
   assert.deepEqual(r.releaseAll(), [{ kind: "release", bank: 0, index: 4 }]);
   assert.deepEqual(r.releaseAll(), []);
+});
+
+// ── the FM-1 synth (docs/research/26-fm1-synth.md) ───────────────────
+
+/** The helper's list with the synth beside the pad controller of today. */
+const SYNTH_LIST = '{"devices":[' +
+  '{"index":0,"id":"Pad-0-0","card":"Pad","device":0,"subdevice":0,"name":"JP-1 Pad","port":"JP-1 Pad MIDI 1","usb":"574b:4450"},' +
+  '{"index":1,"id":"Pad-0-1","card":"Pad","device":0,"subdevice":1,"name":"JP-1 Pad","port":"JP-1 Pad MIDI 2","usb":"574b:4450"},' +
+  '{"index":2,"id":"FM1-0-0","card":"FM1","device":0,"subdevice":0,"name":"USB Composite Device","port":"FM-1 MIDI 1","usb":"4C4A:C755"}]}';
+
+test("the synth is known by its USB number whatever its name, and by its name without a number", () => {
+  assert.ok(isSynth(decodeDeviceList(SYNTH_LIST)[2]));
+  assert.ok(isSynth({ name: "FM-1" }));
+  assert.ok(isSynth({ name: "FM1" }));
+  for (const d of [{ name: "JP-1 Pad", usb: "574b:4450" }, { name: "FM-1", usb: "1234:5678" }, { name: "PSS-A50" }, { name: "USB Composite Device" }, { name: "Scarlett 2i2 USB" }, { name: "FM-10" }, { name: "" }]) {
+    assert.equal(isSynth(d), false, JSON.stringify(d));
+  }
+});
+
+test("the synth is a keyboard under both its names, and the pads are still the pads", () => {
+  assert.deepEqual(decodeDeviceList(SYNTH_LIST).map((d) => roleOf(d.name)), ["pads", "pads", "keys"]);
+  assert.equal(roleOf("FM-1"), "keys");
+  const r = new MidiRouter();
+  r.devices(decodeDeviceList(SYNTH_LIST));
+  assert.deepEqual(r.message({ device: 2, status: 0x90, data1: 53, data2: 100 }, 0), [{ kind: "key", note: 53, velocity: 100 / 127, on: true }]);
+});
+
+test("one press sent on two channels, or on two cables, of a keyboard is one note, and one letting go", () => {
+  const r = new MidiRouter();
+  r.devices(decodeDeviceList('{"devices":[{"index":0,"id":"FM1-0-0","card":"FM1","name":"FM-1"},{"index":1,"id":"FM1-0-1","card":"FM1","name":"FM-1"}]}'));
+  const say = (device: number, status: number, at: number, note = 60) => r.message({ device, status, data1: note, data2: status >= 0x90 ? 100 : 0 }, at).map((e) => e.kind === "key" && (e.on ? "on" : "off"));
+  assert.deepEqual([say(0, 0x90, 0), say(0, 0x91, 2), say(0, 0x92, 4)], [["on"], [], []], "three channels");
+  assert.deepEqual([say(0, 0x80, 200), say(0, 0x81, 201), say(0, 0x82, 202)], [["off"], [], []]);
+  assert.deepEqual([say(0, 0x90, 400), say(1, 0x90, 409)], [["on"], []], "two cables");
+  assert.deepEqual([say(1, 0x80, 600), say(0, 0x80, 609)], [[], ["off"]], "it ends when the cable that counted says so");
+  assert.deepEqual([say(0, 0x90, 800), say(0, 0x91, 803, 64)], [["on"], ["on"]], "another note is another note");
+  assert.equal(r.releaseAll().length, 2);
+});
+
+test("a key let go and pressed again at once is always a new press: never a key that is down and silent", () => {
+  const r = router();
+  const say = (status: number, at: number) => r.message({ device: 1, status, data1: 60, data2: status >= 0x90 ? 100 : 0 }, at).length;
+  assert.deepEqual([say(0x90, 0), say(0x80, 10), say(0x90, 20), say(0x80, 25)], [1, 1, 1, 1]);
+  assert.deepEqual([say(0x90, 100), say(0x90, 100 + ECHO_MS)], [1, 1], "and after the window the same key counts anew");
+});
+
+/** What the router did before keyboards had an echo rule, for the devices of today: every hit and note, as it came. */
+test("the pads and an ordinary keyboard give exactly what they gave before, however fast they are played", () => {
+  const r = new MidiRouter();
+  r.devices(decodeDeviceList(TWO_CABLES));
+  // A run up the keys, a chord, and the same key as fast as a finger can (every 70 ms), all on one channel.
+  let t = 0;
+  const keys: [RawMidi, number][] = [];
+  const press = (note: number, at: number, len: number) => keys.push([{ device: 2, status: 0x90, data1: note, data2: 90 }, at], [{ device: 2, status: 0x80, data1: note, data2: 0 }, at + len]);
+  for (let n = 48; n <= 84; n++) press(n, (t += 12), 10);
+  for (const n of [60, 64, 67]) press(n, t + 100, 400);
+  for (let i = 0; i < 20; i++) press(72, t + 600 + i * 70, 35);
+  keys.sort((a, b) => a[1] - b[1]);
+  const got = keys.flatMap(([m, at]) => r.message(m, at));
+  assert.equal(got.length, keys.length, "every press and every letting go, none swallowed");
+  assert.deepEqual(got.map((e) => e.kind === "key" && [e.note, e.on]), keys.map(([m]) => [m.data1, m.status === 0x90]));
+  // The pads: a roll, each hit on two cables 9 ms apart, as measured. One hit, one release each.
+  const pads: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    const at = 10_000 + i * 60;
+    for (const [device, status, d] of [[0, 0x99, 0], [1, 0x99, 9], [0, 0x89, 30], [1, 0x89, 39]] as const) {
+      pads.push(...r.message({ device, status, data1: 36 + (i % 16), data2: status === 0x99 ? 110 : 0 }, at + d).map((e) => e.kind));
+    }
+  }
+  assert.deepEqual(pads, Array.from({ length: 20 }, () => ["pad", "release"]).flat());
 });

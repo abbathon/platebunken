@@ -344,6 +344,18 @@ Tests: every song lies inside 53–79 and has a source; a wrong key changes noth
 **The workshop, in short.** Two waves on the screen. "Bølge 2 rister bølge 1." Arrow up: it shakes harder, and the smooth tone turns bright, then rough. Arrow right: it shakes faster, and
 the tone becomes a bell. She hears and sees the same thing. All of it in the page. The synth can be changed the same way (§3), but that means SysEx, and a separate yes from the parent.
 
+### 7.6 What is built (2026-12-24, before the synth has arrived)
+
+- **Step 0, the guards:** the WirePlumber rule on both kiosks with `platebunken-synth-check` (new: row 3 of §8 is now that
+  command), the two microphone patterns, one press counted once. How to install: `ansible/README.md`, "The synth".
+- **Step 2, the room,** way A of §5. It differs from §7.2 in this: eight sounds, not six; the key is **E** (the one letter of
+  "Synthen" that was free), and the door is in the top bar; a note played on the wall makes the door jump and does not
+  open the room (question 4 in §9 is still open); every keyboard opens it, not only this one; and there is no "Lyden kommer fra".
+- **Where the songs come in** (§7.3, step 3): `veggen/synthen.ts`, `down()`, is the one place every note passes, from the
+  synth, the letters or the mouse. `synthenLogic.ts` has `drawnKey` (the right note in any octave) and `keyBox`, and
+  `synthenArt.ts` `keyX` and `GROUND`: where a falling note lands. ↑ and ↓ do nothing in the room yet, and are kept for the row of songs.
+- **Way D later** (the synth's own sounds) starts with taking the rule in step 0 away again, and needs a limiter in PipeWire first.
+
 ## 8. The day it comes: ten things, about half an hour
 
 On kiosk-2, when she is not there, volume low, the guards (§4) in place. Stop at the first surprise. The commands are for a terminal on the kiosk.

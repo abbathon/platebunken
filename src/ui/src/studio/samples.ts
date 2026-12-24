@@ -101,14 +101,14 @@ export function nearestRoot(note: number, roots: readonly number[]): { root: num
   return { root: best, rate: 2 ** ((note - best) / 12) };
 }
 
-async function decode(ctx: BaseAudioContext, file: string): Promise<AudioBuffer> {
+export async function decode(ctx: BaseAudioContext, file: string): Promise<AudioBuffer> {
   const res = await fetch(BASE + file);
   if (!res.ok) throw new Error(`${file}: HTTP ${res.status}`);
   return ctx.decodeAudioData(await res.arrayBuffer());
 }
 
 /** A set of pitched recordings, one per root, played at any note by rate. */
-class Pitched {
+export class Pitched {
   readonly roots: number[];
   readonly buffers: Map<number, AudioBuffer>;
 

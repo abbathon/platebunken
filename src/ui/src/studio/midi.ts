@@ -13,7 +13,8 @@
  * index is which. There is one entry per USB MIDI **cable**, and a device may have several (they
  * are subdevices of one ALSA raw MIDI device; the helper opens them all):
  *   {"devices":[{"index":0,"id":"<card>-<device>-<subdevice>","card":"<ALSA card id>",
- *                "device":0,"subdevice":0,"name":"<card name>","port":"<cable name>"}]}
+ *                "device":0,"subdevice":0,"name":"<card name>","port":"<cable name>",
+ *                "usb":"<vendor>:<product>"}]}
  *
  * What a device IS decides what its notes mean. The pads are found by name (`PAD_MAP.namePattern`)
  * and everything else is a keyboard: an unknown USB keyboard that plays notes is the right
@@ -24,8 +25,8 @@
 /** One complete MIDI channel message, as the helper sends it. */
 export interface RawMidi { device: number; status: number; data1: number; data2: number }
 
-/** One cable of a device. `card` is what its sibling cables share; `port` is the cable's own name. */
-export interface MidiDevice { index: number; id: string; name: string; card?: string; port?: string }
+/** One cable of a device. `card` is what its sibling cables share; `port` is the cable's own name; `usb` its "vendor:product", when the helper says. */
+export interface MidiDevice { index: number; id: string; name: string; card?: string; port?: string; usb?: string }
 
 export type Role = "pads" | "keys";
 
@@ -148,7 +149,7 @@ export function decodeDeviceList(text: string): MidiDevice[] {
   const out: MidiDevice[] = [];
   for (const d of list) {
     if (!d || typeof d !== "object") continue;
-    const { index, id, name, card, port } = d as Record<string, unknown>;
+    const { index, id, name, card, port, usb } = d as Record<string, unknown>;
     if (!Number.isInteger(index)) continue;
     const sid = String(id ?? "");
     out.push({
@@ -157,12 +158,20 @@ export function decodeDeviceList(text: string): MidiDevice[] {
       // "-device-subdevice" tail is the card.
       card: typeof card === "string" && card ? card : sid.replace(/-\d+-\d+$/, ""),
       port: typeof port === "string" ? port : "",
+      ...(typeof usb === "string" && usb ? { usb: usb.toLowerCase() } : {}),
     });
   }
   return out;
 }
 
 export const roleOf = (name: string, map: PadMap = PAD_MAP): Role => (map.namePattern.test(name) ? "pads" : "keys");
+
+/**
+ * The FM-1 synth (docs/research/26-fm1-synth.md): by its USB number, whatever it calls itself, or by
+ * its name from a helper that sends no number. To `roleOf` it is a keyboard like any other.
+ */
+export const SYNTH_USB = "4c4a:c755";
+export const isSynth = (d: Pick<MidiDevice, "name" | "usb">): boolean => (d.usb ? d.usb === SYNTH_USB : /^fm-?1\b/i.test(d.name.trim()));
 
 /** Which pad a note-on from the pad controller is, or null if it is none of them. */
 export function padOf(channel: number, note: number, map: PadMap = PAD_MAP): { bank: Bank; index: number } | null {
@@ -217,6 +226,9 @@ export function buttonEvent(cc: number, raw: number, map: PadMap = PAD_MAP): Stu
  * cable of the same card within this window is that echo, not a second hit — a child cannot hit
  * one pad twice in 30 ms. "The same card" is what the helper's list says (`card`), so two pad
  * controllers are never each other's echo.
+ *
+ * A keyboard has the same rule for its notes (`#twice`): the synth can lay several sounds on one
+ * key and may then send one press as several notes, on several channels.
  */
 export const ECHO_MS = 30;
 
@@ -226,6 +238,8 @@ export class MidiRouter {
   #cards = new Map<number, string>();
   /** `card:what` → when that message last counted, and from which cable. */
   #lastHit = new Map<string, { at: number; device: number }>();
+  /** `card:note` → when that key last counted, and from which cable and channel. */
+  #lastKey = new Map<string, { at: number; from: number }>();
   /** device index → held notes */
   #held = new Map<number, Set<number>>();
   /** The pads that are down, by the cable that counted the hit. */
@@ -292,6 +306,7 @@ export class MidiRouter {
     }
 
     if (on) {
+      if (this.#twice(m.device, channel, m.data1, now)) return [];
       let held = this.#held.get(m.device);
       if (!held) this.#held.set(m.device, (held = new Set()));
       held.add(m.data1);
@@ -311,6 +326,20 @@ export class MidiRouter {
     const last = this.#lastHit.get(key);
     if (last && last.device !== device && now - last.at < ECHO_MS) return true;
     this.#lastHit.set(key, { at: now, device });
+    return false;
+  }
+
+  /**
+   * Whether this note of a keyboard is a press that already counted: the same note, from the same
+   * card, within ECHO_MS, and either from another channel or cable, or while the key is still down.
+   * A key let go and pressed anew is always a new press, however fast: dropping that one would
+   * leave a key that is down and silent.
+   */
+  #twice(device: number, channel: number, note: number, now: number): boolean {
+    const key = `${this.#cards.get(device) ?? device}:${note}`, from = device * 16 + channel;
+    const last = this.#lastKey.get(key);
+    if (last && now - last.at < ECHO_MS && (last.from !== from || this.#held.get(device)?.has(note))) return true;
+    this.#lastKey.set(key, { at: now, from });
     return false;
   }
 
