@@ -25,6 +25,8 @@ export interface ChatHost {
   /** The record on her speaker, for "Hør på denne plata!", or null. */
   playing(): { artist: string; title: string } | null;
   toast(text: string): void;
+  /** At bedtime, what to say instead of opening the drawer; else null. The newest message still stands on her day. */
+  asleep(): string | null;
   /** The wall and dock go inert while the drawer is open, and come back after. */
   setInert(on: boolean): void;
   /** Where the chip goes: after this element in the top bar. */
@@ -283,6 +285,8 @@ export function startChat(host: ChatHost) {
 
   function openDrawer(contactId?: string): boolean {
     if (!on() || !data?.contacts.length) return false;
+    const sleeps = host.asleep();
+    if (sleeps) return host.toast(sleeps), true;
     const n = newest();
     who = contactId ?? (n && byId(n.contactId) ? n.contactId : who && byId(who) ? who : data.contacts[0].id);
     open = true;

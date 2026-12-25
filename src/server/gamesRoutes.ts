@@ -28,6 +28,7 @@ import { listProfiles, type Profile } from "../store/profiles.ts";
 import { PICTURE_MAX_BYTES, SAVE_MAX_BYTES, gamePicture, gamePlaces, gameSave, isWebp, keepGame } from "../store/gameSaves.ts";
 import { backTo } from "../ui/src/games/hold.ts";
 import { body, json, rawBody } from "./http.ts";
+import { asleepNow } from "./bedtime.ts";
 import { homeFor } from "./home.ts";
 import { gameIds, load, save as saveSettings } from "./settings.ts";
 import type { Romm } from "./romm.ts";
@@ -121,6 +122,8 @@ export async function handleGames(c: GamesCtx): Promise<boolean> {
     }
 
     if (route === "/games/play") {
+      // Bedtime: no game begins. One that is on keeps its place and goes home by itself (play.ts).
+      if (asleepNow(db, profile.id)) return res.writeHead(302, { location: backTo(q().get("back")) }).end(), true;
       // The page itself finds out whether the game is there: a child gets a picture, never an error in code.
       res.setHeader("content-security-policy", PLAY_POLICY);
       if (await c.serveStatic("/games.html", res)) return true;

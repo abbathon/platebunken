@@ -32,6 +32,7 @@ import { HIS_PAD, padKeys } from "./gamepad.ts";
 import { JUMP_SEC, createPlayer, refreshVideos, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
 import { DIR_OF, KeyLight, pressable, type Dir } from "./keynav.ts";
 import { volumeGain } from "./studio/engine.ts";
+import { AWAKE, MOON, NIGHT_EVERY_MS, askNight, type Night } from "./night.ts";
 import { micMark } from "./studio/openMic.ts";
 import { giftKey, initGift } from "./gave.ts";
 import { keepAwake } from "./awake.ts";
@@ -504,7 +505,10 @@ function shelfAlbums(shelf: Shelf): (Album | null)[] {
 }
 
 /** The videos he can choose now: none while they are off or closed. */
-const vids = (): Video[] => (videos.on && videos.open ? videos.list : []);
+/** Bedtime (night.ts): from the evening until the morning everything sleeps but his records. */
+let night: Night = AWAKE;
+const studioAwake = (): boolean => state.settings.studioEnabled === true && !night.asleep;
+const vids = (): Video[] => (videos.on && videos.open && !night.asleep ? videos.list : []);
 
 /** How many things the shelf he is on holds, whatever they are. */
 const shelfLength = (): number =>
@@ -538,7 +542,20 @@ const ARCADE_SHELF = { id: "spill" as Shelf, icon: PAD_ICON, label: "Spill" };
 /** The studio: after everything else, so no slot he knows moves. It is a place, not a shelf (shelfRail). */
 const STUDIO_SLOT = { icon: `<svg viewBox="0 0 24 24">${[0, 1, 2, 3].flatMap((r) => [0, 1, 2, 3].map((c) => `<rect x="${2 + c * 5.4}" y="${2 + r * 5.4}" width="4.2" height="4.2" rx="1.2"/>`)).join("")}</svg>`, label: "Studio" };
 const studioSlot = (): boolean => state.settings.studioEnabled === true;
+/** A slot that sleeps: a moon on it, and a press shows the moon large. He needs no words for it. */
+function sleepingSlot(b: HTMLElement): void {
+  b.dataset.night = "1";
+  b.append(el(`<i class="shelf-moon" aria-hidden="true">${MOON}</i>`));
+  onPress(b, moonUp);
+}
+function moonUp(): void {
+  document.querySelector(".moonup")?.remove();
+  const m = el(`<div class="moonup" aria-hidden="true">${MOON}</div>`);
+  document.body.append(m);
+  setTimeout(() => m.remove(), 2600);
+}
 function studioFromRail(): void {
+  if (night.asleep) return moonUp();
   const quiet = Date.now() - lastStudioAt;
   lastStudioAt = Date.now();
   openStudio(quiet);
@@ -548,7 +565,7 @@ function studioFromRail(): void {
 /** The slots on the rail now, top to bottom. The number on each is its key (onKey). */
 const railShelves = () => [...SHELVES, ...(videos.on ? [VIDEO_SHELF] : []), ...(arcade.on ? [ARCADE_SHELF] : [])];
 const shelfEmpty = (id: Shelf): boolean =>
-  id === "videos" ? vids().length === 0 : id === "spill" ? arcade.list.length === 0 : shelfAlbums(id).every((a) => !a);
+  id === "videos" ? vids().length === 0 : id === "spill" ? night.asleep || arcade.list.length === 0 : shelfAlbums(id).every((a) => !a);
 
 function shelfRail(): HTMLElement {
   const rail = el(`<nav class="rail rail--right" aria-label="Hyller"></nav>`);
@@ -556,13 +573,14 @@ function shelfRail(): HTMLElement {
     const empty = shelfEmpty(sh.id);
     const b = el(`<button class="btn shelf-btn" aria-label="${sh.label}" aria-pressed="${sh.id === state.shelf}">${sh.icon}<kbd class="keycap" aria-hidden="true">${i + 1}</kbd></button>`);
     if (sh.id === state.shelf) b.dataset.on = "1";
-    if (empty) { b.dataset.empty = "1"; b.toggleAttribute("disabled", true); }
+    if (night.asleep && (sh.id === "videos" || sh.id === "spill")) sleepingSlot(b);
+    else if (empty) { b.dataset.empty = "1"; b.toggleAttribute("disabled", true); }
     else onPress(b, () => setShelf(sh.id));
     rail.append(b);
   }
   if (studioSlot()) {
     const b = el(`<button class="btn shelf-btn" aria-label="${STUDIO_SLOT.label}">${STUDIO_SLOT.icon}<kbd class="keycap" aria-hidden="true">${railShelves().length + 1}</kbd></button>`);
-    onPress(b, studioFromRail);
+    if (night.asleep) sleepingSlot(b); else onPress(b, studioFromRail);
     rail.append(b);
   }
   return rail;
@@ -1142,6 +1160,7 @@ let launching = false;
 /** Off to the play page. The record pauses first, and the box he pressed comes forward as he goes. */
 function launchGame(g: ArcadeGame): void {
   if (launching) return;
+  if (night.asleep) return moonUp();
   launching = true;
   sessionStorage.setItem(ARCADE_CURSOR, String(g.id));
   if (state.playing && state.now) pause();
@@ -1170,6 +1189,8 @@ let resumeRecord = false;
  * the one he chose) and carries on after, unless he picks something else at the end.
  */
 function playVideo(v: Video): void {
+  // A film plays to its end after bedtime, and is not followed by another.
+  if (night.asleep) { if (player) closeVideo(); return moonUp(); }
   player?.stop();
   if (state.playing && state.now) { resumeRecord = true; pause(); }
   player = createPlayer(v, {
@@ -1904,7 +1925,7 @@ onStudioEvent((ev) => {
     if (activeGame()) return;   // the game's own (studio/index.ts)
     if (ev.index === 0) { if (here === "studio") studioBack(); }
     else if (ev.index === 1) {
-      if (here === "crate" || here === "album") openStudio(quiet, "games");
+      if ((here === "crate" || here === "album") && studioAwake()) openStudio(quiet, "games");
       else if (here === "studio") studioScreen?.show("games");
     } else if (here === "studio" && m) studioKey(ev.index, m);
     return;
@@ -1927,7 +1948,7 @@ onStudioEvent((ev) => {
   }
   wakeVisualiser();   // a pad's sound has bars of its own, and the bars rest while nothing sounds
   const hit = studioState.apply(ev);
-  if (entersStudio(ev, state.view.name)) openStudio(quiet);
+  if (studioAwake() && entersStudio(ev, state.view.name)) openStudio(quiet);
   if (state.view.name !== "studio" || !studioScreen) return;
   if (hit) studioScreen.hit(hit);
   else studioScreen.wake();
@@ -2213,7 +2234,8 @@ function stepBack(): void {
 function digit(n: number): void {
   if (state.view.name === "crate") {
     const sh = railShelves()[n - 1];
-    if (sh && !shelfEmpty(sh.id)) { light.off(); setShelf(sh.id); }
+    if (sh && night.asleep && (sh.id === "videos" || sh.id === "spill")) moonUp();
+    else if (sh && !shelfEmpty(sh.id)) { light.off(); setShelf(sh.id); }
     else if (!sh && studioSlot() && n === railShelves().length + 1) studioFromRail();
   } else if (state.view.name === "album") {
     const album = state.view.album;
@@ -2607,10 +2629,10 @@ function draw() {
   if (soundsNow !== (soundsNow = state.playing || player !== null)) micRoomChanged();
   syncVisualiser(state.settings.visualiser ?? "off", state.view.name === "album" || state.view.name === "crate");
   // Off unless the parent turned it on; strictly true, so an older server's missing key is off.
-  syncStudio(state.settings.studioEnabled === true, { mic: state.settings.studioMic ?? "", knobs: state.settings.studioKnobs ?? [], sets: state.settings.studioSets ?? [] });
-  padLights.set(state.settings.studioPadLights === true, state.settings.studioPadLightLevel ?? 2);
-  // The parent turned the studio off while it was up: back to the crate, not to a dead machine.
-  if (state.view.name === "studio" && state.settings.studioEnabled !== true) state.view = { name: "crate" };
+  syncStudio(studioAwake(), { mic: state.settings.studioMic ?? "", knobs: state.settings.studioKnobs ?? [], sets: state.settings.studioSets ?? [] });
+  padLights.set(state.settings.studioPadLights === true && !night.asleep, state.settings.studioPadLightLevel ?? 2);
+  // The parent turned the studio off while it was up, or it is bedtime: back to the crate, not to a dead machine.
+  if (state.view.name === "studio" && !studioAwake()) state.view = { name: "crate" };
   // A game is the studio's: leaving the studio ends it. The parent's choice may have changed too.
   if (state.view.name !== "studio" && activeGame()) stopGame();
   padLights.place(state.view.name === "studio", studioState.bank);
@@ -2619,7 +2641,7 @@ function draw() {
   stopPreview();
   // The parent switched videos off, or the hours closed, while he was on the shelf: back to the crate.
   if (state.shelf === "videos" && vids().length === 0) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
-  if (state.shelf === "spill" && (!arcade.on || arcade.list.length === 0)) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
+  if (state.shelf === "spill" && (!arcade.on || arcade.list.length === 0 || night.asleep)) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
   if (state.view.name === "video" && !player) state.view = { name: "crate" };
   const oldList = app.querySelector<HTMLElement>(".tracks");
   const keep = oldList && app.querySelector(".np") ? { album: String(oldList.dataset.album), top: oldList.scrollTop } : null;
@@ -2762,6 +2784,21 @@ padKeys(HIS_PAD, () => state.view.name !== "admin" && (idleFor() < DARK_MS || st
 // The laptop does not count a pad as somebody there, so the page holds the screen for as long as a key would have.
 // The studio is left by itself a while after he stops playing, so the screen is never held for long.
 keepAwake(() => state.view.name === "studio" || Date.now() - padAt < DARK_MS);
+// Bedtime: what is open closes (render), but for a film, which plays to its end. The moon comes up five minutes before.
+let noticed = false;
+async function heedNight(): Promise<void> {
+  const got = await askNight();
+  if (!got) return;
+  const was = night, busy = () => state.view.name === "studio" || state.view.name === "video" || state.shelf === "videos" || state.shelf === "spill";
+  if (got.soon === null) noticed = false;
+  else if (!noticed && busy()) { noticed = true; moonUp(); }
+  const shuts = got.asleep && !was.asleep && busy();
+  night = got;
+  if (shuts) moonUp();
+  if (was.asleep !== got.asleep && state.view.name !== "admin" && state.view.name !== "video") render();
+}
+const nightKnown = heedNight();
+setInterval(() => void heedNight(), NIGHT_EVERY_MS);
 // His music videos: asked now and every minute, so the parent's switch needs no reload.
 watchVideos(() => { if (state.view.name !== "admin") render(); });
 // The games room (games/room.ts, PROTOTYPE): asked now and every minute. Back from a game
@@ -2770,7 +2807,7 @@ watchVideos(() => { if (state.view.name !== "admin") render(); });
   const back = cameBack();
   let first = true;
   watchArcade(() => {
-    if (first && back && arcade.on) { first = false; restoreArcadeCursor(); setShelf("spill"); return; }
+    if (first && back && arcade.on) { first = false; void nightKnown.then(() => { if (night.asleep) return moonUp(); restoreArcadeCursor(); setShelf("spill"); }); return; }
     first = false;
     if (state.view.name !== "admin") render();
   });

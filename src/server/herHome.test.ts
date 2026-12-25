@@ -391,14 +391,11 @@ test("the playing record says it may hang only when /api/pin would take it", asy
   assert.equal(await pinned(), true);
 });
 
-test("the games sleep at night until a parent says otherwise, and only she has them", async (t) => {
+test("only she has the games, and a page from before bedtime is told not to put them to sleep", async (t) => {
   const { call } = await serve(t);
-  assert.equal((await call("/api/spill", { profile: SIS })).json.sleeps, true, "from the start");
   assert.equal((await call("/api/review/spill")).status, 409, "his crate has no games");
-  assert.equal((await call(`/api/review/spill?profile=${SIS}`, { method: "PUT", body: { sleeps: "no" } })).status, 400);
-  assert.equal((await call(`/api/review/spill?profile=${SIS}`, { method: "PUT", body: { sleeps: false } })).json.sleeps, false);
   assert.equal((await call("/api/spill", { profile: SIS })).json.sleeps, false);
-  assert.equal((await call(`/api/review/spill?profile=${SIS}`)).json.sleeps, false);
+  assert.equal((await call(`/api/review/spill?profile=${SIS}`, { method: "PUT", body: { sleeps: true } })).status, 400, "that switch is gone");
 });
 
 test("the new games are off until a parent ticks them, one by one", async (t) => {
@@ -411,7 +408,6 @@ test("the new games are off until a parent ticks them, one by one", async (t) =>
   assert.equal((await put({ game: "perlesudoku", on: true })).status, 200);
   assert.equal((await put({ game: "kloden", on: true })).status, 200);
   assert.deepEqual(await on(), ["perlesudoku", "kloden"]);
-  assert.equal((await call("/api/spill", { profile: SIS })).json.sleeps, true, "the night is another switch");
   await put({ game: "kloden", on: false });
   assert.deepEqual(await on(), ["perlesudoku"]);
   assert.equal((await put({ game: "regn", on: false })).status, 400, "the old ones have no switch");

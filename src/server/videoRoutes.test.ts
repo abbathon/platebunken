@@ -87,7 +87,7 @@ async function serve(t: import("node:test").TestContext, on = true, enabled = tr
     const text = await r.text();
     return { status: r.status, text, headers: r.headers, json: (() => { try { return JSON.parse(text); } catch { return null; } })() };
   };
-  return { call, removed, playlist };
+  return { db, call, removed, playlist };
 }
 
 test("his kiosk gets his list in playlist order; her kiosk gets 404", async (t) => {
@@ -183,7 +183,7 @@ test("switched off in /admin, the default: his routes are 404 until the parent t
 });
 
 test("video hours: outside them the shelf is closed and lists nothing", async (t) => {
-  const { call } = await serve(t);
+  const { call, db } = await serve(t);
   const hh = (h: number) => `${String((new Date().getHours() + h) % 24).padStart(2, "0")}:00`;
   assert.equal((await call("/api/review/videos/settings", { body: { hours: { from: "25:00", to: "07:00" } } })).status, 400);
   const set = await call("/api/review/videos/settings", { body: { hours: { from: hh(2), to: hh(3) } } });
@@ -191,6 +191,14 @@ test("video hours: outside them the shelf is closed and lists nothing", async (t
   const r = await call("/api/videos");
   assert.deepEqual(r.json, { open: false, videos: [] });
   await call("/api/review/videos/settings", { body: { hours: null } });
+  assert.equal((await call("/api/videos")).json.open, true);
+  // Bedtime closes them too, whatever the video hours say (bedtime.ts).
+  const clock = (min: number) => new Date(Date.now() + min * 60_000).toTimeString().slice(0, 5);
+  save(db, { bedtime: { from: clock(-5), until: clock(60), starts: null } });
+  const night = await call("/api/videos");
+  assert.equal(night.json.open, false);
+  assert.deepEqual(night.json.videos, []);
+  save(db, { bedtime: null });
   assert.equal((await call("/api/videos")).json.open, true);
 });
 

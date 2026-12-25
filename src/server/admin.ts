@@ -456,6 +456,7 @@ const ADMIN_HTML = `<!doctype html>
   .note-row input, .note-row select { flex: 1 1 160px; width: auto; }
   .note-row select { flex: 1 1 100%; min-width: 0; }
   .note-row input[type=number] { flex: 0 1 150px; }
+  .bt-row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin: 10px 0; }
   .gm-row { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-top: 1px solid var(--line, rgb(128 128 128 / .25)); }
   .gm-row .check:last-child { flex: none; }
   .note .check { display: flex; align-items: center; gap: 8px; font-weight: 400; color: var(--dim); font-size: 13.5px; }
@@ -1051,6 +1052,13 @@ const ADMIN_HTML = `<!doctype html>
       <div id="shelf-results"></div>
       <p class="plan-status" id="shelf-status" role="status"></p>
     </form>
+    <div class="note" id="bt-box" hidden>
+      <label class="check"><input type="checkbox" id="bt-on"> <span id="bt-label">Leggetid på denne kiosken</span></label>
+      <p class="hint">Alt unntatt musikken sover om kvelden: spillene, videoene, studioet, Synge, Synthen, Verden rundt og Meldinger. Platene, Platebutikken, alarmen og lyset virker som før. Barnet får beskjed fem minutter før. En film og en runde i «Spill og øv» får bli ferdig, og et tv-spill husker plassen sin.</p>
+      <div class="bt-row"><label>Fra <input type="time" id="bt-from"></label> <label>til <input type="time" id="bt-until"></label> <label>Gjelder fra <input type="date" id="bt-starts"></label></div>
+      <p class="hint">Ferie? Sett «Gjelder fra» til første skoledag. Til da er det ingen grenser, og så kommer leggetiden av seg selv.</p>
+      <p class="plan-status" id="bt-status" role="status"></p>
+    </div>
     <div class="note" id="gm-box" hidden>
       <label class="check"><input type="checkbox" id="gm-on"> <span id="gm-label">Spillrommet på denne kiosken</span></label>
       <p class="hint">Prototype. Tv-spillene i RomM-samlingen vises som omslag i Platebunken; et trykk starter spillet rett på siden, uten menyer. Hjem igjen: Esc, hold Select+Start på håndkontrollen, eller hold huset øverst i hjørnet. Mellomrom er pause. Lyden følger volumgrensen. Plassen i spillet lagres, også når ingen har rørt noe på ti minutter og spillet går hjem av seg selv. Av: ingenting av det vises på kiosken.</p>
@@ -1062,9 +1070,7 @@ const ADMIN_HTML = `<!doctype html>
       </details>
     </div>
     <div class="note" id="sp-box" hidden>
-      <label class="check"><input type="checkbox" id="sp-on"> Spillene på veggen hennes sover fra 19 til 7</label>
-      <p class="hint">Gjelder «Spill og øv» (og Spillrommet, når det er på). På: om kvelden viser døra en måne, og spillene åpner igjen klokka 7. Av: de er åpne hele døgnet. Veggen hennes følger etter innen fem minutter.</p>
-      <div class="field-label" id="sp-new-h" style="margin-top: 14px">Nye spill</div>
+      <div class="field-label" id="sp-new-h">Nye spill</div>
       <p class="hint">Av til du krysser av. Hun får dem i «Øv og lek» innen fem minutter.</p>
       <div id="sp-new" role="group" aria-labelledby="sp-new-h"></div>
       <p class="plan-status" id="sp-status" role="status"></p>
@@ -1327,7 +1333,7 @@ const ADMIN_HTML = `<!doctype html>
     // Each tab keeps its own place: going to Søk and back must not lose row 90 of the queue.
     window.scrollTo(0, scrollAt[(scope || "") + tab] || 0);
     if (tab === "stats") loadStats();
-    if (tab === "setup") { loadKset(); loadArcade(); }
+    if (tab === "setup") { loadKset(); loadBedtime(); loadArcade(); }
     if (tab === "videos") loadVideos(); else vidPoll(false);
     if (tab === "chat" && herScope()) { weekProfile = scope; loadChat(); }
     // Her shelves, her light and her alarm belong to her wall; his Oppsett is the kiosk card alone.
@@ -4997,11 +5003,11 @@ const ADMIN_HTML = `<!doctype html>
       .catch(function (e) { box.checked = !box.checked; $("gm-status").textContent = sayError("Ikke lagret. ", e.message); })
       .then(function () { box.disabled = false; });
   });
-  /* The games on her wall sleep at night (store/practice.ts): the switch. Only on a profile with a wall. */
+  /* The new games on her wall. Only on a profile with a wall. */
   function askSpill(method, payload) {
     return fetch(plPath("/api/review/spill"), { method: method, headers: payload ? { "content-type": "application/json" } : {}, body: payload ? JSON.stringify(payload) : undefined })
       .then(function (r) { return r.json(); })
-      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); $("sp-box").hidden = false; $("sp-on").checked = !!o.sleeps; $("sp-status").textContent = ""; paintNewGames(o.games || []); return o; });
+      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); $("sp-box").hidden = false; $("sp-status").textContent = ""; paintNewGames(o.games || []); return o; });
   }
   /* The new games (store/newGames.ts), one tick each. Drawn once: a redraw would take the light off the box just pressed. */
   function paintNewGames(games) {
@@ -5026,14 +5032,32 @@ const ADMIN_HTML = `<!doctype html>
     });
   }
   function loadSpill() { return askSpill("GET").catch(function () { $("sp-box").hidden = true; }); }
-  $("sp-on").addEventListener("change", function () {
-    var box = $("sp-on");
-    box.disabled = true;
-    askSpill("PUT", { sleeps: box.checked })
-      .then(function (o) { toast(o.sleeps ? "Spillene sover fra 19 til 7" : "Spillene er åpne hele døgnet", { ms: 3000 }); })
-      .catch(function (e) { box.checked = !box.checked; $("sp-status").textContent = sayError("Ikke lagret. ", e.message); })
-      .then(function () { box.disabled = false; });
-  });
+  /* Bedtime (bedtime.ts), for the child whose page this is. */
+  function btPath() { return "/api/review/bedtime?profile=" + encodeURIComponent(gmProfile()); }
+  function paintBedtime(o) {
+    var b = o.bedtime;
+    $("bt-box").hidden = false;
+    $("bt-label").textContent = herScope() ? "Leggetid på veggen hennes" : "Leggetid i bunken hans";
+    $("bt-on").checked = !!b;
+    $("bt-from").value = b ? b.from : "19:00"; $("bt-until").value = b ? b.until : "07:00"; $("bt-starts").value = (b && b.starts) || "";
+    ["bt-from", "bt-until", "bt-starts"].forEach(function (id) { $(id).disabled = !b; });
+    var d = b && b.starts ? new Date(b.starts + "T12:00:00") : null, later = d && d > new Date();
+    $("bt-status").textContent = !b ? "Ingen leggetid: alt er åpent hele døgnet."
+      : o.now.asleep ? "Alt unntatt musikken sover nå, til klokka " + b.until + "."
+      : later ? "Ingen grenser før " + d.toLocaleDateString("nb-NO", { weekday: "long", day: "numeric", month: "long" }) + ". Da sover alt unntatt musikken fra " + b.from + " til " + b.until + "."
+      : "Alt unntatt musikken sover fra " + b.from + " til " + b.until + ".";
+  }
+  function loadBedtime() {
+    return getJSON(btPath()).then(paintBedtime).catch(function () { $("bt-box").hidden = true; });
+  }
+  function saveBedtime() {
+    var b = $("bt-on").checked ? { from: $("bt-from").value, until: $("bt-until").value, starts: $("bt-starts").value || null } : null;
+    fetch(btPath(), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ bedtime: b }) })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (!o.ok) throw new Error("Sjekk klokkeslettene og datoen."); paintBedtime(o); toast("Lagret", { ms: 1500 }); })
+      .catch(function (e) { $("bt-status").textContent = sayError("Ikke lagret. ", e.message); });
+  }
+  ["bt-on", "bt-from", "bt-until", "bt-starts"].forEach(function (id) { $(id).addEventListener("change", saveBedtime); });
   /* Synge (synge.ts): the switch, and her recordings. Only on a profile with a wall. */
   var syArmed = null;
   function paintSynge(o) {

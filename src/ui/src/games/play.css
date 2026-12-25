@@ -49,6 +49,12 @@ html, body { margin: 0; height: 100%; background: #07070c; overflow: hidden; }
 .asleep button { width: 112px; margin-top: 12px; }
 .asleep p { margin: 0; font-size: 26px; }
 
+/* Five minutes to bedtime. */
+.moon { position: absolute; z-index: 3; left: 50%; top: 4vh; display: flex; align-items: center; gap: 14px; padding: 14px 24px; border-radius: 99px; background: rgb(27 26 51 / .92); transform: translateX(-50%); opacity: 0; transition: opacity .4s; pointer-events: none; }
+.moon.is-on { opacity: 1; }
+.moon svg { width: 44px; height: 44px; fill: #ffe28a; }
+.moon span:empty { display: none; }
+
 .vol { position: absolute; z-index: 3; left: 50%; bottom: 5vh; display: flex; gap: 8px; align-items: flex-end; padding: 16px 22px; border-radius: 18px; background: rgb(7 7 12 / .8); transform: translateX(-50%); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .vol.is-on { opacity: 1; }
 .vol i { width: 20px; height: 30px; border-radius: 5px; background: rgb(255 255 255 / .18); }

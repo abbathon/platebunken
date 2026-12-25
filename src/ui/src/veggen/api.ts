@@ -137,8 +137,8 @@ export interface SpillRound {
   missed: { seed: number; i: number; key: string; text: string }[]; known: string[];
 }
 
-/** Her games, and whether they sleep at night (the parent's switch). null = unreachable. */
-export const spill = () => get<(Partial<Practice> & { sleeps?: boolean }) | null>("/api/spill", null);
+/** Her games. null = unreachable. */
+export const spill = () => get<Partial<Practice> | null>("/api/spill", null);
 
 /**
  * A round is kept here until the server has it: a star she earned while the server was away is

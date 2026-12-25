@@ -29,7 +29,7 @@ import { pdfText } from "../ukeplan/pdftext.ts";
 import { parseUkeplan } from "../ukeplan/parse.ts";
 import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
 import { NEW_GAMES, newGamesOn, setNewGame } from "../store/newGames.ts";
-import { gamesSleep, playedAt, practiceState, practiceSummary, recordLeft, recordRound, setGamesSleep, type Round } from "../store/practice.ts";
+import { playedAt, practiceState, practiceSummary, recordLeft, recordRound, type Round } from "../store/practice.ts";
 import { confirmWeek, ukasNow, weeksToConfirm } from "../store/ukas.ts";
 import { staticServer } from "./static.ts";
 import { cover, wireCrate } from "./crate.ts";
@@ -42,6 +42,7 @@ import { createKioskAdmin, isKioskAdminRoute, orderKiosk } from "./kioskAdmin.ts
 import { handleChat, isChatRoute, wakeFor } from "./chatRoutes.ts";
 import { handleVideos, isVideoChildRoute, type VideoFeature } from "./videoRoutes.ts";
 import { handleGames, isGamesChildRoute } from "./gamesRoutes.ts";
+import { handleBedtime } from "./bedtime.ts";
 import type { Romm } from "./romm.ts";
 import { deviceCookie } from "./device.ts";
 import { wireStats } from "./stats.ts";
@@ -140,7 +141,7 @@ function surfaceOf(route: string): Surface | null {
   if (route.startsWith("/api/studio/")) return "child";
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/gift" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill")
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill") || route === "/api/bedtime"
     || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isVideoChildRoute(route) || isGamesChildRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -470,6 +471,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /* His music videos, and /admin → Videoer (videoRoutes.ts). VIDEO_PROFILE_ID only. */
       if (await handleVideos({ db, req, res, route, method, profile, videos: deps.videos ?? null })) return;
 
+      /* Bedtime (bedtime.ts): when everything but the music sleeps, for each child. */
+      if (await handleBedtime({ db, req, res, route, method, profile })) return;
+
       /* The games room (gamesRoutes.ts, PROTOTYPE): RomM's games, off per profile until /admin. */
       if (await handleGames({ db, req, res, route, method, profile, romm: deps.romm ?? null, serveStatic })) return;
 
@@ -795,9 +799,10 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        * a finished round, and the minutes of one she left. Only a profile with a wall plays; the
        * crate has no games and is not asked.
        */
+      // `sleeps`: a page from before bedtime.ts, not loaded again yet, puts the games to sleep at 19 unless told not to.
       if (route === "/api/spill" && method === "GET") {
         if (profile.gate !== "open-with-review") return json(res, 200, { stars: {} });
-        return json(res, 200, { ...practiceState(db, profile.id), sleeps: gamesSleep(db, profile.id), ukas: ukasNow(db, profile.id), on: newGamesOn(db, profile.id) });
+        return json(res, 200, { ...practiceState(db, profile.id), sleeps: false, ukas: ukasNow(db, profile.id), on: newGamesOn(db, profile.id) });
       }
       if ((route === "/api/spill/round" || route === "/api/spill/left") && method === "POST") {
         if (profile.gate !== "open-with-review") return json(res, 409, { ok: false });
@@ -1105,22 +1110,17 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, { ok: true, enabled: verdenEnabled(db, profileId) });
       }
       /*
-       * The games on her wall: they sleep from 19 to 7 (store/practice.ts) unless a parent has turned that
-       * off, and the new ones are off until a parent ticks them (store/newGames.ts).
+       * The games on her wall: the new ones are off until a parent ticks them (store/newGames.ts). When they
+       * sleep is bedtime.ts, with everything else.
        */
       if (route === "/api/review/spill") {
         if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "the games are only on her wall" });
         if (method === "PUT") {
           const p = await body(req);
-          if (p.game !== undefined) {
-            if (typeof p.on !== "boolean" || !setNewGame(db, profileId, p.game, p.on)) return json(res, 400, { ok: false, error: "game: one of the new ones, on: true or false" });
-          } else {
-            if (typeof p.sleeps !== "boolean") return json(res, 400, { ok: false, error: "sleeps: true or false" });
-            setGamesSleep(db, profileId, p.sleeps);
-          }
+          if (typeof p.on !== "boolean" || !setNewGame(db, profileId, p.game, p.on)) return json(res, 400, { ok: false, error: "game: one of the new ones, on: true or false" });
         }
         const on = newGamesOn(db, profileId);
-        return json(res, 200, { ok: true, sleeps: gamesSleep(db, profileId), games: NEW_GAMES.map((g) => ({ ...g, on: on.includes(g.id) })) });
+        return json(res, 200, { ok: true, games: NEW_GAMES.map((g) => ({ ...g, on: on.includes(g.id) })) });
       }
       /* "Ukas øving" (store/ukas.ts): what the school plan proposes for the week, and the parent's yes to it. */
       if (route === "/api/review/ukas" && (method === "GET" || method === "PUT")) {

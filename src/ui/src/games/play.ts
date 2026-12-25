@@ -8,10 +8,12 @@
  *     on, from the beginning (held, as it lets go of his place), home.
  *   - **Volume**: + and −, the kiosk's own steps and limit, on the videos' curve.
  *   - **Nobody there** for ten minutes: it keeps his place and goes home, and the screen may go dark.
+ *   - **Bedtime**: a moon five minutes before, then it keeps his place and goes home.
  *   - **When something fails**: a sleeping picture and the way home. Never code, never a black screen.
  */
 import { keepAwake } from "../awake.ts";
 import { PAUSE_PAD, isPad, padKeys } from "../gamepad.ts";
+import { MOON, NIGHT_EVERY_MS, askNight, soonLine } from "../night.ts";
 import { blocksFor } from "../playback.ts";
 import { speaker, speakerConfig } from "../speaker.ts";
 import { volumeGain } from "../studio/engine.ts";
@@ -286,6 +288,7 @@ function draw(): void {
       ${KEYS}
     </section>
     <section class="asleep" hidden aria-label="Spillet sover">${ASLEEP}<p>Spillet sover nå. Prøv et annet.</p><button type="button" data-asleep aria-label="Hjem">${HOUSE}</button></section>
+    <div class="moon" role="status">${MOON}<span></span></div>
     <div class="vol" aria-hidden="true">${"<i></i>".repeat(STEPS)}</div>
     <div class="padhold" aria-hidden="true">${RING}<span class="padhold__house">${HOUSE}</span><span class="padhold__keys">${PADKEYS}</span></div>`;
   holdable($<HTMLButtonElement>(".home"), () => void goHome());
@@ -349,6 +352,22 @@ setInterval(() => {
   void askVolume();
 }, 10_000);
 
+let noticed = false;
+async function heedNight(): Promise<void> {
+  const n = await askNight();
+  if (!n || mode === "leaving") return;
+  if (n.asleep) return void goHome();
+  if (n.soon === null) { noticed = false; return; }
+  if (noticed) return;
+  noticed = true;
+  const m = $(".moon");
+  m.querySelector("span")!.textContent = playing?.words ? soonLine(n.soon) : "";
+  m.classList.add("is-on");
+  setTimeout(() => m.classList.remove("is-on"), 8000);
+}
+setInterval(() => void heedNight(), NIGHT_EVERY_MS);
+
 draw();
+void heedNight();
 if (!Number.isInteger(romId) || romId <= 0) void goHome();
 else start().catch((e) => asleep(String(e)));

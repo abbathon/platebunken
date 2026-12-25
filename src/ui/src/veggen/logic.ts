@@ -163,17 +163,6 @@ export function restBusy(s: { palette: boolean; tema: boolean; games: boolean; a
   return !RESTING_SHEETS.has(s.sheet);
 }
 
-/**
- * The games sleep while the wall is in dusk by the clock (19:00–07:00), and the door is drawn
- * asleep for exactly those hours. A dusk pinned in the URL (`?lys=kveld`, a parent looking in
- * daytime) puts nothing to sleep, and a morning the alarm lit before seven is day already.
- * `sleeps` is the parent's switch in /admin (store/practice.ts, gamesSleep): off, they never do.
- */
-export function gamesAsleep(light: Light, search: string, sleeps = true): boolean {
-  return sleeps && light === "kveld" && new URLSearchParams(search).get("lys") !== "kveld";
-}
-export const GAMES_WAKE_LINE = `Våkner klokka ${EVENING_UNTIL}`;
-
 /* ── Space ─────────────────────────────────────────────────────────── */
 
 /**

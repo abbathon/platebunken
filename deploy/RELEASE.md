@@ -6,6 +6,25 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.68
+
+Tagged 2026-12-25. The owner asked for it (2026-12-25). Bedtime for each child, set in /admin: from a time in the evening
+everything but the music sleeps.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none, in or out. Each page asks this server for the bedtime every 20 seconds.
+- **Routes.** New: `GET /api/bedtime` for a kiosk, `GET` and `PUT /api/review/bedtime` for the parent. While a child's
+  bedtime holds, `/api/videos` is closed and `/games/play` sends back. `/api/review/spill` no longer takes or gives
+  `sleeps`; `/api/spill` always says `sleeps: false`, for a page that is not loaded again yet.
+- **Not behind a switch:** the games on her wall no longer sleep from 19 to 7 by themselves. With no bedtime set, nothing
+  sleeps.
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`. Then set each child's bedtime in /admin, with the first evening
+  it holds, and read it back from `GET /api/review/bedtime`. **Each kiosk must load its page again before that evening**:
+  an older page knows no bedtime. Ask first.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.67`, `docker compose up -d`. The store opens as it is. The bedtimes are kept but do
+  nothing there, and the old switch for the games on her wall is as it was left.
+
 ## v0.9.67
 
 Tagged 2026-12-25. The owner asked for it (2026-12-25). The games room gets a player of its own in place of RomM's page

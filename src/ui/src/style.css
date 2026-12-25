@@ -392,6 +392,14 @@ html, body {
 .shelf-btn[data-on="1"]::after { background: var(--glow); }
 .shelf-btn[data-on="1"]::before { background: color-mix(in oklab, var(--glow) 70%, black); }
 .shelf-btn[data-empty="1"] { opacity: 0.22; pointer-events: none; }
+/* Bedtime: the slot sleeps with a moon on it, and a press brings the moon up large (main.ts, moonUp). */
+.shelf-btn[data-night="1"] { position: relative; }
+.shelf-btn[data-night="1"] > svg, .shelf-btn[data-night="1"] > .keycap { opacity: .25; }
+.shelf-moon { position: absolute; right: -4px; top: -6px; width: 34px; height: 34px; padding: 5px; box-sizing: border-box; border-radius: 50%; background: #1b1a33; box-shadow: 0 0 0 2px rgb(255 255 255 / .2); }
+.shelf-moon svg, .moonup svg { display: block; width: 100%; height: 100%; fill: #ffe28a; }
+.moonup { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgb(8 8 22 / .72); pointer-events: none; animation: moonup 2.6s ease both; }
+.moonup svg { width: min(34vh, 300px); height: auto; }
+@keyframes moonup { 0%, 100% { opacity: 0; } 14%, 80% { opacity: 1; } }
 
 /* The number on each slot is its key. Small, in the corner the icon leaves free, and in the
    numerals he already reads on the number line. */

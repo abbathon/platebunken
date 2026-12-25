@@ -43,6 +43,7 @@ import type { Profile } from "../store/profiles.ts";
 import { choices, recordWatch, setChoice, watchCounts } from "../store/videoChoice.ts";
 import { body, json } from "./http.ts";
 import { wireCrate } from "./crate.ts";
+import { asleepNow } from "./bedtime.ts";
 import { load, save, videoHours, videosOpen } from "./settings.ts";
 import { artistTitle } from "./videoImport.ts";
 import { importKey, readAssets, assetsDir, FRAME_COUNT } from "./videoAssets.ts";
@@ -128,7 +129,7 @@ export async function handleVideos(c: VideoCtx): Promise<boolean> {
       return json(res, 404, { ok: false, error: "not found" }), true;
     }
     if (route === "/api/videos" && method === "GET") {
-      const open = videosOpen(load(db, profile.id).videoHours);
+      const open = videosOpen(load(db, profile.id).videoHours) && !asleepNow(db, profile.id);
       return json(res, 200, { open, videos: open ? childList(db, videos) : [] }), true;
     }
     if (route === "/api/videos/watched" && method === "POST") {

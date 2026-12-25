@@ -35,7 +35,8 @@ import { GRACE_MS } from "../playback.ts";
 import { keepAwake } from "../awake.ts";
 import { dayRange, degrees, favouriteSongs, historyDays, isHearted, weatherWords } from "./logic.ts";
 import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
-import { GAMES_WAKE_LINE, gamesAsleep, ghostAsTile, gridColumns, hangable, heartHint, homeworkDue, recentRecords, sectionJump, spaceDoes, wakeSources, wayBack, weeklyHomework, type Light, type WayState } from "./logic.ts";
+import { AWAKE, NIGHT_EVERY_MS, askNight, soonLine, wakeLine, type Night } from "../night.ts";
+import { ghostAsTile, gridColumns, hangable, heartHint, homeworkDue, recentRecords, sectionJump, spaceDoes, wakeSources, wayBack, weeklyHomework, type Light, type WayState } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, saverDay, wallArtists } from "./logic.ts";
 import { childName } from "./logic.ts";
 import { UNDO_MS, SAVER_MS, hangBack, stepIn, takeDown } from "./logic.ts";
@@ -441,43 +442,45 @@ function listenTile(it: ListenItem): string {
 const KORARTI = "https://www.korarti.no/simplesaml/module.php/saml/sp/login/default-sp?ReturnTo=%2F";
 const korArti = new URLSearchParams(location.search).get("korarti") === "1";
 
-/** The parent's switch in /admin: whether the games sleep at night at all. On until the server has said otherwise. */
-let gamesSleep = true;
-/** The games sleep from 19:00 to 07:00 with the wall's light (logic.ts, gamesAsleep). */
-const gamesAsleepNow = () => gamesAsleep(document.documentElement.dataset.lys as Light, location.search, gamesSleep);
+/** Bedtime (night.ts): from the evening until the morning everything sleeps but the music. */
+let night: Night = AWAKE;
+const asleepNow = () => night.asleep;
+const sleepLine = () => `Alt unntatt musikken sover nå. ${wakeLine(night.until)}.`;
+/** Opens a room, or says that it sleeps. */
+const unlessNight = (open: () => void): void => { if (asleepNow()) toastLine(sleepLine()); else open(); };
 /** The games' door in the top bar, beside Platebutikken: a star, or a moon while they sleep. */
 function paintGamesDoor(): void {
-  const door = document.querySelector<HTMLElement>("[data-games-door]")!, asleep = gamesAsleepNow();
+  const door = document.querySelector<HTMLElement>("[data-games-door]")!, asleep = asleepNow();
   if (door.dataset.asleep === String(asleep)) return;
   door.dataset.asleep = String(asleep);
   door.querySelector(".bk-door__mark")!.innerHTML = asleep ? MOON : STAR;
-  door.setAttribute("aria-label", asleep ? `Spill og øv. Spillene sover nå. ${GAMES_WAKE_LINE}` : "Spill og øv");
+  door.setAttribute("aria-label", asleep ? `Spill og øv. Spillene sover nå. ${wakeLine(night.until)}` : "Spill og øv");
 }
-/** How the door was last drawn; applyLight redraws it when the hour turns. null: not drawn yet. */
+/** How the door was last drawn; `heedNight` draws it again at bedtime. null: not drawn yet. */
 let doorAsleep: boolean | null = null;
 
 const STAR = `<svg viewBox="0 0 24 24"><path d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>`;
 const MOON = `<svg viewBox="0 0 24 24"><path d="M19.6 14.9A8.2 8.2 0 0 1 9.1 4.4a8.2 8.2 0 1 0 10.5 10.5Z"/><path d="M16.2 3.2l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7zM20.3 8.6l.4 1 1 .4-1 .4-.4 1-.4-1-1-.4 1-.4z"/></svg>`;
 
 /**
- * The way into the games. After 19:00 it is drawn asleep (a moon, and when it wakes), so
+ * The way into the games. At bedtime it is drawn asleep (a moon, and when it wakes), so
  * she sees it before she presses it rather than being told afterwards.
  */
 function doorTile(): string {
-  const asleep = (doorAsleep = gamesAsleepNow());
+  const asleep = (doorAsleep = asleepNow());
   return `<section class="vg-sec vg-sec--door" data-section="door" aria-labelledby="vg-h-door">
     <h2 class="vg-h" id="vg-h-door">Øv og lek</h2>
     <div class="vg-doors">
     <button class="vg-door${asleep ? " is-asleep" : ""}" type="button" data-nav data-key="door:spill" data-door="spill">
       <span class="vg-door__mark vg-door__mark--spill" aria-hidden="true">${asleep ? MOON : STAR}</span>
       <span class="vg-door__txt"><b>Spill og øv</b>${asleep
-        ? `<small>Spillene sover nå</small><small class="vg-door__home">${esc(GAMES_WAKE_LINE)}</small>`
+        ? `<small>Spillene sover nå</small><small class="vg-door__home">${esc(wakeLine(night.until))}</small>`
         : `<small>Matte, norsk og engelsk · du velger trinn</small><small class="vg-door__home"><kbd>L</kbd></small>`}</span>
     </button>
     ${arcadeReady() ? `<button class="vg-door${asleep ? " is-asleep" : ""}" type="button" data-nav data-key="door:arcade" data-door="arcade">
       <span class="vg-door__mark vg-door__mark--arcade" aria-hidden="true">${asleep ? MOON : PAD_ICON}</span>
       <span class="vg-door__txt"><b>Spillrommet</b>${asleep
-        ? `<small>Spillene sover nå</small><small class="vg-door__home">${esc(GAMES_WAKE_LINE)}</small>`
+        ? `<small>Spillene sover nå</small><small class="vg-door__home">${esc(wakeLine(night.until))}</small>`
         : `<small>Tv-spill med håndkontroll</small>`}</span>
     </button>` : ""}
     ${korArti ? `<button class="vg-door" type="button" data-nav data-key="door:korarti" data-door="korarti">
@@ -1638,8 +1641,8 @@ app.addEventListener("click", (e) => {
   if (!t) return;
   if (t.dataset.starter !== undefined) { if (sheet) closeSheet(); return openPack(); }
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
-  if (t.dataset.openVerden !== undefined) return goShop(() => openVerden());
-  if (t.dataset.openSynthen !== undefined) return goShop(() => openSynthen());
+  if (t.dataset.openVerden !== undefined) return unlessNight(() => goShop(() => openVerden()));
+  if (t.dataset.openSynthen !== undefined) return unlessNight(() => goShop(() => openSynthen()));
   if (t.dataset.openCards !== undefined) return goShop(() => openCards());
   if (t.dataset.card) { const a = t.dataset.card; return goShop(() => openCards(a, true)); }
   if (t.dataset.rank) return rank(t.dataset.rank);
@@ -1679,8 +1682,8 @@ app.addEventListener("click", (e) => {
   if (t.dataset.lightWhite) { void pressLight({ do: "white", kelvin: Number(t.dataset.lightWhite) }); return; }
   if (t.dataset.lightPlate !== undefined) { plateCover = ""; void pressLight({ do: "plate", rgb: coverRgb() }); return; }
   if (t.dataset.door === "spill") { openGames(); return; }
-  if (t.dataset.door === "arcade") { if (!gamesAsleepNow()) openArcade(); return; }
-  if (t.dataset.door) { void openDoor(); return; }
+  if (t.dataset.door === "arcade") return unlessNight(() => openArcade());
+  if (t.dataset.door) return unlessNight(() => void openDoor());
   if (t.dataset.openDay !== undefined) return openSheet({ kind: "day", view: "dag" });
   if (t.dataset.dayView) { sheet = { kind: "day", view: t.dataset.dayView as "dag" | "uke" }; renderSheet(); return; }
   if (t.dataset.heart !== undefined) return toggleHeart();
@@ -1809,9 +1812,9 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "k" || e.key === "K") { e.preventDefault(); goShop(() => { if (!openToastCard()) openCards(); }); return; }
   if (e.key === "b" || e.key === "B") { e.preventDefault(); goShop(() => backToShop()); return; }
   // V: Verden rundt, while a parent has it on and it has countries to show; otherwise nothing.
-  if ((e.key === "v" || e.key === "V") && verdenReady()) { e.preventDefault(); goShop(() => openVerden()); return; }
+  if ((e.key === "v" || e.key === "V") && verdenReady()) { e.preventDefault(); unlessNight(() => goShop(() => openVerden())); return; }
   // E: Synthen, while a parent has it on, synth or no synth: the computer's keyboard plays it too.
-  if ((e.key === "e" || e.key === "E") && synthenOn()) { e.preventDefault(); goShop(() => openSynthen()); return; }
+  if ((e.key === "e" || e.key === "E") && synthenOn()) { e.preventDefault(); unlessNight(() => goShop(() => openSynthen())); return; }
   if (e.key === "r" || e.key === "R") {
     const uri = (document.activeElement as HTMLElement | null)?.dataset.play;
     if (uri && onWall(uri)) { e.preventDefault(); rank(uri); }
@@ -2965,7 +2968,8 @@ function openLyrics(): void {
 /** "Syng med" (Y): Synge's room when there is a microphone to sing in, else the words on the now sheet. */
 function singAlong(): void {
   const np = shown();
-  if (syngeReady() && (np.state === "idle" || (np.duration && !np.seek))) goShop(() => openSynge());
+  // At bedtime there is no singing, but the words of what plays are the music's.
+  if (!asleepNow() && syngeReady() && (np.state === "idle" || (np.duration && !np.seek))) goShop(() => openSynge());
   else if (np.state !== "idle") openLyrics();
 }
 
@@ -3212,6 +3216,7 @@ const chat: ChatApi = startChat({
     const it = np.state !== "idle" && np.uri ? byUri.get(np.uri) : undefined;
     return it?.kind === "album" ? { artist: it.album.artist, title: it.album.title } : null;
   },
+  asleep: () => (asleepNow() ? sleepLine() : null),
   toast: (t) => toastLine(t),
   setInert(on) { home.inert = on; dock.inert = on; },
   chipAfter: () => document.querySelector<HTMLElement>(".vg-titlebox")!,
@@ -3231,16 +3236,15 @@ async function refreshPlan(): Promise<void> {
 let practice: api.Practice = api.NO_PRACTICE;
 
 /**
- * The games sleep when the wall goes to dusk: after 19:00 the door is drawn asleep (doorTile),
- * and pressing it or L says so, kindly, and opens nothing. Open at 19:00 sharp, a round she is
- * in the middle of carries on to its end.
+ * At bedtime the door is drawn asleep (doorTile), and pressing it or L says so, kindly, and opens
+ * nothing. A round she is in the middle of carries on to its end (putToBed).
  */
 function openGames(): void {
   if (spillOpen() || state.open || temaOpen) return;
   if (sheet) closeSheet();
   state.returnTo = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
-  if (gamesAsleepNow()) {
-    toastLine(`Spillene sover nå. ${GAMES_WAKE_LINE}.`);
+  if (asleepNow()) {
+    toastLine(sleepLine());
     return;
   }
   home.inert = true;
@@ -3282,14 +3286,13 @@ function takePractice(got: Partial<api.Practice> | null): void {
 }
 
 /**
- * Her stars, her week and the parent's switch for the night, asked at boot, every few minutes and
+ * Her stars and her week, asked at boot, every few minutes and
  * each time the games open; a failed fetch keeps the old ones. A round that is still waiting to be
  * sent goes first.
  */
 async function refreshStars(): Promise<void> {
   await api.sendRounds();
   const got = await api.spill();
-  if (got && gamesSleep !== (got.sleeps !== false)) { gamesSleep = !gamesSleep; applyLight(); }
   takePractice(got);
 }
 
@@ -3380,7 +3383,7 @@ initVerden({
   },
   kloden: {
     on: () => practice.on.includes("kloden"), ...herRounds,
-    asleep: () => (gamesAsleepNow() ? `Spillene sover nå. ${GAMES_WAKE_LINE}.` : null),
+    asleep: () => (asleepNow() ? sleepLine() : null),
     found: () => state.found,
     nearest: (d, scope, from) => nearest(d, scope, from, "[data-kl-nav]"),
   },
@@ -3464,8 +3467,9 @@ initArcade({
   watchArcade(() => {
     renderLower();
     arcadeChanged();
-    if (back && arcadeReady() && !gamesAsleepNow()) openArcade();
+    const again = back;
     back = false;
+    if (again) void nightKnown.then(() => { if (arcadeReady() && !asleepNow()) openArcade(); });
   });
   padKeys(HER_PAD, () => arcadeOpen());
 }
@@ -3880,10 +3884,35 @@ function applyLight(): void {
   // A morning the alarm lit stays day, even before 07:00 when the clock alone would say dusk.
   const lit = !pinned && litMorning === d.toDateString() && d.getHours() < 12;
   document.documentElement.dataset.lys = lit ? "dag" : lightFor(location.search, d);
-  // The hour turned: the games' doors go to sleep, or wake.
-  paintGamesDoor();
-  if (doorAsleep !== null && doorAsleep !== gamesAsleepNow()) renderLower();
 }
+
+// ── bedtime ──────────────────────────────────────────────────────────
+/** A round may end after bedtime, but a drawing or a puzzle has no end: this many minutes, then it closes too. */
+const ROUND_MIN = 15;
+let noticed = false;
+/** What is open closes, music apart. She was told five minutes before. */
+function putToBed(): void {
+  const inRound = ["play", "week", "step"].includes(spillAt() ?? "") && (night.slept ?? 0) < ROUND_MIN;
+  const open = [[chat.isOpen(), () => chat.close()], [verdenOpen(), () => closeVerden()], [syngeOpen(), () => closeSynge()], [synthenOpen(), () => closeSynthen()],
+    [arcadeOpen(), () => closeArcade()], [spillOpen() && !inRound, () => closeGames()]] as [boolean, () => void][];
+  const shut = open.filter(([is]) => is);
+  for (const [, close] of shut) close();
+  if (shut.length) toastLine(sleepLine());
+}
+async function heedNight(): Promise<void> {
+  const got = await askNight();
+  if (!got) return;
+  night = got;
+  paintGamesDoor();
+  if (doorAsleep !== null && doorAsleep !== asleepNow()) renderLower();
+  if (got.soon === null) noticed = false;
+  else if (!noticed && (chat.isOpen() || verdenOpen() || syngeOpen() || synthenOpen() || arcadeOpen() || spillOpen())) { noticed = true; toastLine(soonLine(got.soon)); }
+  if (got.asleep) putToBed();
+}
+const nightKnown = heedNight();
+setInterval(() => void heedNight(), NIGHT_EVERY_MS);
+// A round that ends is not followed by another.
+setInterval(() => { if (night.asleep && spillOpen()) putToBed(); }, 1000);
 
 // ── boot ─────────────────────────────────────────────────────────────
 applyLight();

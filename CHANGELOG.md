@@ -5,6 +5,21 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.68] — 2026-12-25
+
+### Added
+- **Bedtime for each child**, in /admin under Oppsett: from a time in the evening until a time in the morning everything
+  sleeps but the music. The games, the videos, the studio, Spillrommet, Synge, Synthen, Verden rundt and Meldinger
+  close. The records, Platebutikken, the alarm and the light go on as before. None is set from the start.
+- **"Gjelder fra"**: the first evening it holds. In a holiday, set it to the first day of school: until then there are no
+  limits, and the bedtime comes back by itself.
+- The child is told five minutes before: a line on her page, a moon on his. A film and a round in "Spill og øv" may end,
+  and a game in Spillrommet keeps the place and goes home.
+
+### Changed
+- The switch that let the games on her wall sleep from 19 to 7 is gone. Bedtime takes its place, for everything. Until you
+  set one, nothing sleeps.
+
 ## [0.9.67] — 2026-12-25
 
 ### Added

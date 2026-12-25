@@ -513,26 +513,6 @@ test("the words of a song with no timing live only on the now sheet, so it stays
   assert.equal(restFor(SAVER_MS, false, restBusy({ ...s, sheet: "clock", readingLyrics: false })), "drift");
 });
 
-/* ── the games door sleeps with the wall ──────────────────────────────── */
-import { GAMES_WAKE_LINE, gamesAsleep, EVENING_UNTIL } from "./logic.ts";
-
-test("the games are asleep exactly when the wall is in dusk by the clock", () => {
-  const asleep = (h: number, m = 0, search = "") => gamesAsleep(lightFor(search, at(h, m)), search);
-  assert.equal(asleep(18, 59), false);
-  assert.equal(asleep(19), true);
-  assert.equal(asleep(23, 30), true);
-  assert.equal(asleep(6, 59), true);
-  assert.equal(asleep(7), false);
-  assert.equal(asleep(12, 0, "?lys=kveld"), false, "a parent looking at dusk in daytime can still open them");
-  assert.equal(gamesAsleep("dag", ""), false, "a morning the alarm lit before seven is day, and they are up");
-  assert.equal(gamesAsleep("kveld", "", false), false, "the parent's switch is off: they never sleep");
-});
-
-test("the door says when they wake, from the same hour the light uses", () => {
-  assert.equal(GAMES_WAKE_LINE, `Våkner klokka ${EVENING_UNTIL}`);
-  assert.equal(GAMES_WAKE_LINE, "Våkner klokka 7");
-});
-
 /* ── "Nylig spilt" and what the alarm offers ──────────────────────────── */
 import { recentRecords, wakeSources } from "./logic.ts";
 
