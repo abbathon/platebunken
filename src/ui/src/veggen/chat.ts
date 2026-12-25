@@ -313,7 +313,7 @@ export function startChat(host: ChatHost) {
     let out: Awaited<ReturnType<typeof api.chatSend>>;
     try {
       out = await api.chatSend(preset ? { contactId: who, presetId: preset.id, playing: preset.music ? host.playing() : null } : { contactId: who, text: words });
-    } finally { sending = false; }
+    } finally { setTimeout(() => { sending = false; }, 600); } // a double tap is one message
     const c = byId(who);
     if (!out) { host.toast("Det gikk ikke akkurat nå. Prøv igjen litt senere."); return; }
     const t = threads.get(who);
@@ -397,6 +397,8 @@ export function startChat(host: ChatHost) {
       if (n) { e.preventDefault(); n.focus({ preventScroll: true }); n.scrollIntoView({ block: "nearest" }); }
       return;
     }
+    // A tap on the drawer itself left her on nothing: the arrows start on the first thing in it.
+    if (dir) { e.preventDefault(); drawerHost.querySelector<HTMLElement>(".vg-chat__btn, [data-chat-field]")?.focus({ preventScroll: true }); return; }
     if (e.key === "Enter" && a?.tagName === "BUTTON") return; // the browser clicks it
     // Just start typing: a letter goes to the field.
     if (!inField && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.key !== " ") {

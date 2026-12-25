@@ -78,8 +78,8 @@
 .vg-chat__req svg, .vg-chat__mus svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
 .vg-chat__mine { display: flex; flex-wrap: wrap; gap: 8px; }
 .vg-chat__rec { display: inline-flex; align-items: stretch; border-radius: 999px; background: color-mix(in oklab, var(--ink) 6%, var(--pal)); box-shadow: inset 0 0 0 1px var(--pal-line); }
-.vg-chat__recsay { padding: 10px 6px 10px 16px; font: 500 17px/1.2 Lexend, sans-serif; border-radius: 999px 0 0 999px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vg-chat__recstar { width: 40px; display: grid; place-items: center; border-radius: 0 999px 999px 0; color: color-mix(in oklab, var(--ink) 30%, transparent); }
+.vg-chat__recsay { min-height: 44px; padding: 10px 6px 10px 16px; font: 500 17px/1.2 Lexend, sans-serif; border-radius: 999px 0 0 999px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vg-chat__recstar { width: 44px; display: grid; place-items: center; border-radius: 0 999px 999px 0; color: color-mix(in oklab, var(--ink) 30%, transparent); }
 .vg-chat__recstar svg { width: 18px; height: 18px; fill: currentColor; }
 .vg-chat__rec.is-star .vg-chat__recstar { color: #e0a21b; }
 .vg-chat__compose { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }

@@ -127,8 +127,10 @@ export interface Practice {
   /** What she missed another day, per "game:level", the longest ago first. */
   again: Record<string, { seed: number; i: number; key: string }[]>;
   ukas: { week: number; tables: number[]; words: string[] } | null;
+  /** The new games a parent has turned on (store/newGames.ts). */
+  on: string[];
 }
-export const NO_PRACTICE: Practice = { stars: {}, nine: {}, fits: {}, again: {}, ukas: null };
+export const NO_PRACTICE: Practice = { stars: {}, nine: {}, fits: {}, again: {}, ukas: null, on: [] };
 /** A finished round, as the server takes it (store/practice.ts, Round). */
 export interface SpillRound {
   game: string; subject: string; level: number; right: number; asked: number; seconds: number; top: boolean;
@@ -382,6 +384,29 @@ export async function world(): Promise<{ cc: string; records: number; albums: Se
   } catch {
     return null;
   }
+}
+
+/** Her passport on the globe (store/pass.ts): the day she first looked at a country, and first found it in «Finn landet». */
+export type Stamps = Record<string, { seen: string; found?: string }>;
+type NewStamp = { id: string; found?: boolean; at: number };
+/** Stamps the server has not got yet, as her rounds are kept (sendRounds above). Sending one twice changes nothing. */
+const UNSENT_STAMPS = "veggen.kloden.unsent";
+const unsentStamps = (): NewStamp[] => { try { const v = JSON.parse(localStorage.getItem(UNSENT_STAMPS) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+const keepStamps = (xs: NewStamp[]) => { try { localStorage.setItem(UNSENT_STAMPS, JSON.stringify(xs.slice(-300))); } catch { /* storage blocked: sent at once or not at all */ } };
+/** Her stamps, with what waited and what is new handed in first. "off": a parent has not turned the countries on. null = unreachable. */
+export async function stamps(more: readonly NewStamp[] = []): Promise<Stamps | "off" | null> {
+  const mine = [...unsentStamps(), ...more];
+  if (more.length) keepStamps(mine);
+  try {
+    const r = await fetch("/api/kloden", mine.length
+      ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stamps: mine.map((m) => ({ id: m.id, found: m.found, ago: Math.max(0, Math.round((Date.now() - m.at) / 1000)) })) }), signal: giveUp() }
+      : { cache: "no-store", signal: giveUp() });
+    const j = (await r.json().catch(() => null)) as { stamps?: Stamps } | null;
+    if (r.status === 404) return "off";
+    if (!r.ok || !j?.stamps) return null;
+    if (mine.length) keepStamps(unsentStamps().filter((u) => !mine.some((m) => m.id === u.id && m.found === u.found && m.at === u.at)));
+    return j.stamps;
+  } catch { return null; }
 }
 
 /**

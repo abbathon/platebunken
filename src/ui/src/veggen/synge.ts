@@ -227,6 +227,16 @@ export function initSynge(h: SyngeHost, el: HTMLElement): void {
   addEventListener("resize", () => { if (open) fit(); });
   navigator.mediaDevices?.addEventListener?.("devicechange", lookSoon);
   $("[data-sy-read]").addEventListener("wheel", (e) => { e.preventDefault(); readBy += (e as WheelEvent).deltaY; }, { passive: false });
+  // And by finger: the text follows it. (The page's own scrolling would be undone by the drift, frame for frame.)
+  const read = $<HTMLElement>("[data-sy-read]");
+  let from: { id: number; y: number } | null = null;
+  read.addEventListener("pointerdown", (e) => { if (e.pointerType !== "mouse") from = { id: e.pointerId, y: e.clientY }; });
+  read.addEventListener("pointermove", (e) => {
+    if (from?.id !== e.pointerId) return;
+    readBy += (from.y - e.clientY) * read.offsetHeight / read.getBoundingClientRect().height;
+    from.y = e.clientY;
+  });
+  for (const ev of ["pointerup", "pointercancel"] as const) read.addEventListener(ev, () => { from = null; });
 }
 
 /** Ask whether a parent has it on (every few minutes from her wall), and look for microphones if so. */
@@ -557,7 +567,7 @@ function frame(): void {
   const data = np.state === "idle" ? null : host.words(np).data;
   const still = np.state === "paused" ? { text: "Pause. Trykk mellomrom, så spiller den.", left: null } : null;
   if (data && !data.synced) {
-    // The whole text drifts with the song; the arrows and the trackpad move it from there.
+    // The whole text drifts with the song; the arrows, the trackpad and a finger move it from there.
     const el = $<HTMLElement>("[data-sy-read]"), room = el.scrollHeight - el.clientHeight;
     const drift = readPlace(e, np.duration) * room;
     readBy = Math.max(-drift, Math.min(room - drift, readBy));

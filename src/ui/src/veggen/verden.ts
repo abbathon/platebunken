@@ -26,6 +26,8 @@ import { Globe } from "./verdenGlobe.ts";
 import { parseLast, roomCountries, startIndex, stepCountry, stepRecord, worldFrom, type RoomCountry } from "./verdenData.ts";
 import { roomHeight } from "./nowbar.ts";
 import { TAP_PX } from "./globeSpin.ts";
+import type { Dir } from "./klodeGeo.ts";
+import type { KlodenHost, KlodenPlace } from "./kloden.ts";
 
 export interface VerdenHost {
   /** Her wall as the page has it, pins a moment old included. */
@@ -44,6 +46,8 @@ export interface VerdenHost {
   setInert(on: boolean): void;
   /** Back on her wall, where she was. */
   backToWall(): void;
+  /** Every country, the game and the passport (kloden.ts): on when a parent has ticked it. The rest is what that needs. */
+  kloden: Pick<KlodenHost, "practice" | "report" | "left" | "asleep" | "found"> & { on(): boolean; nearest(d: Dir, scope: ParentNode, from: HTMLElement): HTMLElement | null };
 }
 
 const W = 1707, H = 960, GLOBE = 600;
@@ -86,11 +90,23 @@ let ci = 0;
 let ri = 0;
 let busy = false;
 
+/**
+ * The globe with every country (kloden.ts), fetched the first time it is on and never before. Null: the
+ * room is only the music, as it was made. When she is in it, `whole` is true and this room's own globe,
+ * strip and records are the part called "Platene".
+ */
+let K: typeof import("./kloden.ts") | null = null;
+let whole = false;
+/** She came to the records from the globe: one step back is there again. */
+let fromGlobe = false;
+const inMusic = () => !whole || K!.partNow() === "plater";
+
 export const verdenOpen = () => open;
 /** Which part of it is up: what the way back says (logic.ts, wayBack). */
-export const verdenPlace = () => (open ? zone : null);
+export const verdenPlace = (): "globe" | "records" | "list" | KlodenPlace | null =>
+  !open ? null : !whole ? zone : !inMusic() ? K!.klodenPlace() : zone === "records" && !fromGlobe ? "list" : "part";
 /** The room has countries to show: her wall draws the door only then (no door to an empty room). */
-export const verdenReady = () => countries.length > 0;
+export const verdenReady = () => countries.length > 0 || !!K;
 const country = () => countries[ci];
 const records = () => country()?.albums ?? [];
 const owned = (a: SearchAlbum) => a.pinned || !!ownedOn(host.wall(), a);
@@ -120,14 +136,15 @@ export function initVerden(h: VerdenHost, el: HTMLElement): void {
 
 /** Ask the server for the room's countries again (every few minutes from her wall). */
 export async function refreshWorld(): Promise<boolean> {
-  const got = await api.world();
+  const [got] = await Promise.all([api.world(), refreshLands()]);
   if (!got) return verdenReady(); // unreachable: keep what she has
   const was = country()?.cc;
   const next = roomCountries(got);
   if (open && busy) return verdenReady();
   countries = next;
-  if (open) {
-    if (!countries.length) { close(); return false; }
+  if (whole) K!.paintParts();
+  if (open && inMusic()) {
+    if (!countries.length) { if (whole) K!.backToGlobe(); else close(); return verdenReady(); }
     const i = was ? countries.findIndex((c) => c.cc === was) : -1;
     ci = i >= 0 ? i : Math.min(ci, countries.length - 1);
     ri = Math.min(ri, Math.max(0, records().length - 1));
@@ -137,12 +154,44 @@ export async function refreshWorld(): Promise<boolean> {
   return verdenReady();
 }
 
+/** Every country, while a parent has it on: fetched, and her stamps with it. Not while she is in the room. */
+async function refreshLands(): Promise<void> {
+  if (!host.kloden.on()) { if (!open) K = null; return; }
+  try {
+    const mod = await import("./kloden.ts");
+    mod.mountKloden({
+      stage: $(".vd-stage"), ...host.kloden, music: (cc) => countries.find((c) => c.cc === cc) ?? null, hasMusic: () => countries.length > 0,
+      leave: close, closeMusic: () => globe?.stop(), focusMusic: focusNow,
+      openMusic(cc) {
+        fromGlobe = !!cc;
+        startMusic(cc);
+        if (cc) enter(); else focusNow();
+      },
+    });
+    const on = await mod.refreshKloden();
+    if (!open) K = on ? mod : null;
+  } catch { /* unreachable: the room as it was, and asked again in ten minutes */ }
+}
+
 export function openVerden(): void {
-  if (!countries.length || open) return;
+  if (!verdenReady() || open) return;
   const room = $("#vd-room");
+  room.hidden = false;
+  open = true;
+  host.setInert(true);
+  whole = !!K; fromGlobe = false;
+  if (!whole) startMusic();
+  else { if (!$(".vd-stars").style.backgroundImage) paintStars(); fit(); K!.openKloden(); }
+  S.wake(); S.pop();
+  if (!rm()) room.animate([{ opacity: 0, transform: "scale(1.03)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" });
+  if (!whole) focusNow();
+}
+
+/** The music: its globe, its strip and its records. `cc`: at this country. */
+function startMusic(cc: string | null = null): void {
   let last: string | null = null;
   try { last = parseLast(localStorage.getItem(LAST_KEY)); } catch { /* private window: Norway */ }
-  ci = startIndex(countries, last);
+  ci = startIndex(countries, cc ?? last);
   zone = "globe"; ri = 0;
   if (!globe) {
     globe = new Globe(GLOBE, flag);
@@ -154,15 +203,9 @@ export function openVerden(): void {
   }
   globe.setCountries(countries);
   globe.jumpTo(country().cc);
-  room.hidden = false;
-  open = true;
-  host.setInert(true);
   fit();
   renderStrip(); renderPanel(); keys();
   globe.start();
-  S.wake(); S.pop();
-  if (!rm()) room.animate([{ opacity: 0, transform: "scale(1.03)" }, { opacity: 1, transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" });
-  focusNow();
 }
 
 /** Out of the room, to her wall. `quiet`: no sound (the wall resting, or the binder or shop opening instead). */
@@ -170,6 +213,8 @@ export function closeVerden(quiet = false): void {
   if (!open) return;
   open = false;
   globe?.stop();
+  if (whole) K!.closeKloden();
+  whole = false;
   $("#vd-room").hidden = true;
   host.setInert(false);
   if (!quiet) S.pop(false);
@@ -178,7 +223,7 @@ export function closeVerden(quiet = false): void {
 const close = () => closeVerden();
 
 /** A record's page is over the room: the globe stops drawing until it closes (focusVerden). */
-export function pauseVerden(): void { globe?.stop(); }
+export function pauseVerden(): void { globe?.stop(); if (whole) K!.pauseKloden(); }
 
 /** The room laid out at 1707×960, scaled as one to the screen. */
 function fit(): void {
@@ -317,7 +362,10 @@ export async function takeHomeFromVerden(uri: string): Promise<void> {
 }
 
 /** Back from the record's page: the room as she left it. */
-export function focusVerden(): void { if (open) { globe?.start(); renderPanel(); focusNow(); } }
+export function focusVerden(): void {
+  if (open && !inMusic()) K!.resumeKloden();
+  else if (open) { globe?.start(); renderPanel(); focusNow(); }
+}
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 function toast(html: string): void {
@@ -394,7 +442,7 @@ function onClick(e: MouseEvent): void {
   if (!open || busy) return;
   wakeChime(); S.wake();
   const t = (e.target as HTMLElement).closest<HTMLElement>("[data-vd],[data-vd-pick],[data-vd-rec],canvas");
-  if (!t) return;
+  if (!t || !inMusic()) return;
   if (t.dataset.vd === "home") return close();
   if (t.dataset.vdPick !== undefined) return pick(Number(t.dataset.vdPick));
   if (t.dataset.vdRec !== undefined) { zone = "records"; ri = Number(t.dataset.vdRec); renderPanel(); keys(); showRecord(); return; }
@@ -413,13 +461,14 @@ export function verdenKey(e: KeyboardEvent): void {
   wakeChime(); S.wake();
   const k = e.key, lk = k.toLowerCase();
   if (busy) { e.preventDefault(); return; }
+  if (whole && K!.klodenKey(e)) return;
   if (k === "+" || k === "=" || k === "AudioVolumeUp") { e.preventDefault(); host.volume(1); return; }
   if (k === "-" || k === "_" || k === "AudioVolumeDown") { e.preventDefault(); host.volume(-1); return; }
   if (lk === "h" || lk === "v") { e.preventDefault(); close(); return; }
   if (zone === "globe") {
     if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); pick(stepCountry(ci, k === "ArrowRight" ? 1 : -1, countries.length)); return; }
     if (k === "Enter" || k === "ArrowDown") { e.preventDefault(); enter(); return; }
-    if (k === "Escape" || k === "Backspace") { e.preventDefault(); close(); return; }
+    if (k === "Escape" || k === "Backspace") { e.preventDefault(); if (whole) K!.backToGlobe(); else close(); return; }
     if (k === "Tab" || k === "ArrowUp") { e.preventDefault(); return; }
     return;
   }
@@ -427,6 +476,6 @@ export function verdenKey(e: KeyboardEvent): void {
   if (k === "ArrowRight" || k === "ArrowDown") { e.preventDefault(); moveRecord(1); return; }
   if (k === "Enter") { e.preventDefault(); showRecord(); return; }
   if (lk === "p") { e.preventDefault(); playNow(); return; }
-  if (k === "Escape" || k === "Backspace") { e.preventDefault(); toGlobe(); return; }
+  if (k === "Escape" || k === "Backspace") { e.preventDefault(); if (whole && fromGlobe) K!.backToGlobe(); else toGlobe(); return; }
   if (k === "Tab") { e.preventDefault(); return; }
 }

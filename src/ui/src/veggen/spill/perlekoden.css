@@ -1,0 +1,210 @@
+/* Perlekoden (note 29 §3.1). One stage, 1707 wide and --h high, scaled whole to the screen (perlekoden.ts, fit):
+   the program is a sheet of calm paper to the left, and the board with its beads is the brightest
+   thing in the room. A line that lays beads has a little of its own colour, so she sees which line
+   made what; a repeat is a warm frame round the lines inside it. */
+.sp:has(.pk) { display: block; padding: 0; }
+.pk {
+  --paper: color-mix(in oklab, var(--pal) 90%, #fff3d6);
+  --rule: color-mix(in oklab, var(--ink) 11%, transparent);
+  --key: color-mix(in oklab, var(--pal) 55%, #fff);
+  --plate: #e6eaee; --rim: #f7f9fa;
+  --go: #23703c;
+  --warm: #e9a83a; --lamp: #ffd84d;
+  --pk-t-rosa: #f6a6c4; --pk-t-hvit: #d8d3c6; --pk-t-rod: #e8707a; --pk-t-gul: #f7d24d; --pk-t-gronn: #63b985; --pk-t-bla: #6c9fe4; --pk-t-brun: #b98a68; --pk-t-svart: #83838f;
+  --board: calc(var(--h) - var(--head) - 196px);
+  position: relative; width: 1707px; height: var(--h); margin: 0 auto; padding: 20px 48px 18px;
+  display: grid; grid-template: var(--head) minmax(0, 1fr) 104px / minmax(0, 1fr) auto; gap: 12px 32px;
+  color: var(--ink); font: 500 20px/1.35 Lexend, sans-serif;
+}
+:root[data-lys="kveld"] .pk {
+  --paper: color-mix(in oklab, var(--pal) 94%, #ffe7bd);
+  --rule: rgb(255 255 255 / .09);
+  --key: color-mix(in oklab, var(--pal) 80%, #fff);
+  --plate: #aeb6c1; --rim: #c3cad3;
+  --go: #2a7a45; --lamp: #85691c;
+}
+.pk button:focus { outline: none; box-shadow: 0 0 0 3px var(--paper), 0 0 0 7px var(--ring); }
+.pk kbd { font-size: 15px; font-weight: 600; }
+
+/* ── over it all ── */
+.pk-head { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-left: 286px; min-width: 0; }
+.pk-title { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.pk-h { margin: 0; font: 800 36px/1.25 Lexend, sans-serif; letter-spacing: -.025em; white-space: nowrap; }
+.pk-hint:empty { display: none; }
+.pk-hint { margin: 0; font: 500 21px/1.3 Lexend, sans-serif; color: var(--ink-2); }
+.pk-acts { flex: none; display: flex; align-items: center; gap: 12px; }
+.pk-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 64px; padding: 0 20px; border-radius: 18px; white-space: nowrap;
+  background: var(--key); color: var(--ink); font: 650 20px/1 Lexend, sans-serif; box-shadow: inset 0 -3px 0 var(--rule), 0 2px 6px -2px var(--hang);
+}
+.pk-btn svg { width: 26px; height: 26px; }
+.pk-btn .pk-bead { width: 32px; height: 32px; }
+.pk-btn:active { transform: translateY(1px); }
+.pk-btn:disabled { opacity: .45; box-shadow: none; cursor: default; }
+.pk-btn--keep { background: var(--ink); color: var(--pal); --kbd: rgb(255 255 255 / .18); }
+:root[data-lys="kveld"] .pk-btn--keep { --kbd: rgb(0 0 0 / .14); }
+.pk-name { max-width: calc(100% + 28px); display: inline-flex; align-items: center; gap: 12px; min-height: 48px; margin: -4px -14px; padding: 0 14px; border-radius: 14px; font: inherit; letter-spacing: inherit; }
+.pk-name span { overflow: hidden; text-overflow: ellipsis; line-height: 1.25; }
+.pk-name svg { flex: none; width: 24px; height: 24px; color: var(--ink-2); }
+.pk-naming { display: flex; gap: 12px; }
+.pk-naming input { width: 420px; height: 64px; padding: 0 20px; border: 0; border-radius: 18px; background: var(--key); color: var(--ink); font: 700 28px/1 Lexend, sans-serif; box-shadow: inset 0 0 0 3px var(--ring); outline: none; }
+
+/* ── a bead, wherever one stands among words ── */
+.pk-bead { display: inline-block; flex: none; width: 36px; height: 36px; background: var(--b) center / 100% no-repeat; }
+
+/* ── the program ── */
+.pk-paper { grid-area: 2 / 1; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 96px; border-radius: 26px; background: var(--paper); box-shadow: 0 1px 2px var(--hang), 0 26px 50px -30px var(--hang-far); overflow: hidden; }
+.pk-scroll { position: relative; overflow-y: auto; overscroll-behavior: contain; padding: 18px 8px 18px 40px; display: grid; align-content: start; gap: 5px; scroll-padding: 24px; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ink) 30%, transparent) transparent; }
+.pk-line {
+  --t: color-mix(in oklab, var(--tint) 34%, var(--paper));
+  position: relative; display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 5px 12px 5px 8px; border-radius: 16px; cursor: pointer;
+  background: var(--t); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--tint) 60%, transparent);
+}
+.pk-line--rad { --tint: #8fa3bb; }
+.pk-line--speil { --tint: #a990d8; }
+.pk-line--gjenta { --tint: var(--warm); background: none; box-shadow: none; }
+:root[data-lys="kveld"] .pk-line { --t: color-mix(in oklab, var(--tint) 26%, var(--paper)); }
+:root[data-lys="kveld"] .pk-line--gjenta { background: none; }
+.pk-word { min-height: 52px; padding: 0 10px; border-radius: 12px; font: 650 25px/1 Lexend, sans-serif; letter-spacing: -.01em; }
+.pk-num, .pk-col {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; border-radius: 13px; background: var(--key); font: 750 27px/1 Lexend, sans-serif; font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 -3px 0 color-mix(in oklab, var(--ink) 16%, transparent), 0 0 0 1.5px color-mix(in oklab, var(--ink) 14%, transparent);
+}
+.pk-num { min-width: 66px; }
+.pk-col { padding: 0 16px 0 8px; min-width: 128px; justify-content: flex-start; font-size: 24px; font-weight: 650; }
+.pk-thread { margin-left: auto; padding-right: 6px; display: flex; }
+.pk-thread .pk-bead { width: 23px; height: 23px; margin-left: -2.5px; }
+.pk-times { font: 650 25px/1 Lexend, sans-serif; letter-spacing: -.01em; padding-left: 4px; }
+.pk-turn { margin-left: auto; flex: none; width: 116px; height: 40px; contain: strict; text-align: center; padding: 10px 0; border-radius: 999px; background: var(--ink); color: var(--paper); font: 700 20px/1 Lexend, sans-serif; font-variant-numeric: tabular-nums; }
+.pk-turn:empty { visibility: hidden; }
+
+/* A repeat is a frame, closed under what is inside it. */
+.pk-loop { --f: color-mix(in oklab, var(--warm) 40%, var(--paper)); border-radius: 20px; background: var(--f); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--warm) 70%, transparent); }
+.pk-loop[data-odd="1"] { --f: color-mix(in oklab, var(--warm) 72%, var(--paper)); }
+:root[data-lys="kveld"] .pk-loop { --f: color-mix(in oklab, var(--warm) 26%, var(--paper)); }
+:root[data-lys="kveld"] .pk-loop[data-odd="1"] { --f: color-mix(in oklab, var(--warm) 44%, var(--paper)); }
+.pk-in { display: grid; gap: 5px; margin: 0 8px 9px 22px; padding: 7px; border-radius: 15px; background: var(--paper); }
+.pk-loop .pk-loop { border-radius: 16px; }
+.pk-hole { margin: 0; padding: 15px 14px; border-radius: 12px; border: 2px dashed color-mix(in oklab, var(--ink) 26%, transparent); font-size: 19px; color: var(--ink-2); }
+.pk-end { min-height: 52px; padding: 0 20px; border-radius: 16px; border: 2px dashed color-mix(in oklab, var(--ink) 24%, transparent); font: 500 20px/1 Lexend, sans-serif; color: var(--ink-2); }
+
+/* A long program is set a little closer, so that nine lines are seen at once. */
+.pk-scroll[data-long] { padding-block: 12px; gap: 4px; }
+.pk-scroll[data-long] .pk-line { min-height: 54px; padding-block: 3px; }
+.pk-scroll[data-long] :is(.pk-word, .pk-num, .pk-col) { min-height: 47px; }
+.pk-scroll[data-long] .pk-in { gap: 4px; padding: 5px; margin-bottom: 7px; }
+.pk-scroll[data-long] .pk-end { min-height: 44px; }
+
+/* The lit line; and the one that runs, which fades slowly so that a quick repeat is a steady light and never a flicker. */
+.pk-line.is-lit, .pk-end.is-lit { box-shadow: 0 0 0 3px var(--ink); }
+.pk-end.is-lit { border-color: transparent; color: var(--ink); background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.pk-line .pk-word:focus { box-shadow: none; }
+.pk-line:has(.pk-word:focus), .pk .pk-end:focus { box-shadow: 0 0 0 3px var(--paper), 0 0 0 7px var(--ring); z-index: 1; }
+.pk-line::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--lamp); opacity: 0; transition: opacity .7s ease-in; pointer-events: none; }
+.pk-line.is-now::before { opacity: .6; transition: none; }
+.pk-scroll[data-step] .pk-line.is-now::before { opacity: 1; }
+.pk-line > * { position: relative; }
+/* The arrow in the margin is the line that runs at this very moment. */
+.pk-arrow { position: absolute; left: 6px; top: -17px; width: 34px; height: 34px; color: #c98512; }
+:root[data-lys="kveld"] .pk-arrow { color: #ffd84d; }
+.pk-arrow[hidden] { display: none; }
+
+/* What can be done with the lit line: always in the same places. What cannot be done now is a shadow of itself. */
+.pk-tools { display: grid; grid-template-rows: repeat(6, 82px); align-content: start; gap: 8px; padding: 18px 12px 0 0; }
+.pk-tool { display: grid; place-content: center; justify-items: center; gap: 4px; border-radius: 16px; background: var(--key); font: 600 15px/1 Lexend, sans-serif; box-shadow: inset 0 -3px 0 var(--rule), 0 0 0 1.5px color-mix(in oklab, var(--ink) 10%, transparent); }
+.pk-tool svg { width: 30px; height: 30px; }
+.pk-tool:disabled { background: none; box-shadow: none; opacity: .3; cursor: default; }
+
+/* ── the words she can add, and in their place the numbers or the colours ── */
+.pk-dock { grid-area: 3 / 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.pk-dock[data-strip="n"] { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
+.pk-dock[data-strip="c"] { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+.pk-add, .pk-pick { display: grid; place-content: center; justify-items: center; border-radius: 20px; background: var(--paper); box-shadow: inset 0 -4px 0 var(--rule), 0 2px 8px -3px var(--hang-far); }
+.pk-add { gap: 10px; font: 700 22px/1 Lexend, sans-serif; letter-spacing: -.01em; }
+.pk-add b { font-weight: inherit; }
+.pk-add:active, .pk-pick:active, .pk-tool:active { transform: translateY(2px); }
+.pk-add__pic { display: grid; place-items: center; height: 42px; }
+.pk-add__pic > svg { width: 42px; height: 42px; }
+.pk-three, .pk-mirror { display: flex; align-items: center; }
+.pk-three .pk-bead { width: 40px; height: 40px; margin: 0 -2px; }
+.pk-mirror .pk-bead { width: 32px; height: 32px; margin: 0 -1px; }
+.pk-mirror u { width: 0; height: 42px; margin: 0 5px; border-left: 3px dashed currentColor; opacity: .7; }
+.pk-pick { font: 750 26px/1 Lexend, sans-serif; border-radius: 16px; }
+.pk-pick--c { gap: 6px; font-size: 18px; font-weight: 650; }
+.pk-pick--c .pk-bead { width: 54px; height: 54px; }
+.pk-pick[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+
+/* ── the board, and how many beads it takes ── */
+.pk-side { grid-area: 2 / 2; display: grid; grid-template: var(--board) auto / var(--board) 130px; gap: 6px 20px; align-content: start; }
+.pk-plate { position: relative; border-radius: 30px; background: linear-gradient(135deg, var(--rim), var(--plate) 40%); box-shadow: inset 0 0 0 5px var(--rim), inset 0 0 0 6.5px rgb(20 30 50 / .12), 0 2px 3px var(--hang), 0 34px 60px -30px var(--hang-far); }
+.pk-plate canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pk-still { transition: opacity .35s; }
+.pk-plate.is-old .pk-still { opacity: .42; }
+.pk-tray { display: grid; align-content: space-between; }
+.pk-tray ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.pk-tray li { contain: layout style; display: flex; align-items: center; gap: 10px; min-height: 57px; }
+.pk-tray li .pk-bead { width: 48px; height: 48px; transition: opacity .3s; }
+.pk-tray li span { display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
+.pk-tray li b { font: 750 25px/1 Lexend, sans-serif; }
+.pk-tray li small { font: 500 17px/1 Lexend, sans-serif; color: var(--ink-2); }
+.pk-tray li:not(.is-on) .pk-bead { opacity: .45; }
+.pk-tray li:not(.is-on) b { color: var(--ink-2); font-weight: 600; }
+.pk-goal { display: grid; gap: 7px; justify-items: start; }
+.pk-goal small { font: 500 16px/1.2 Lexend, sans-serif; color: var(--ink-2); }
+.pk-small { display: block; padding: 0; }
+.pk-goal .pk-small, .pk-mini { border-radius: 12px; background: linear-gradient(135deg, var(--rim), var(--plate) 45%); box-shadow: 0 0 0 4px var(--rim), 0 1px 3px 4px var(--hang), 0 14px 22px -8px var(--hang-far); }
+.pk-says .pk-thread { margin: 0 14px 0 4px; padding: 0; }
+.pk-says { grid-column: 1 / -1; display: flex; align-items: center; margin: 0; min-height: 28px; font: 600 20px/1.2 Lexend, sans-serif; color: var(--ink); }
+.pk-run { grid-area: 3 / 2; display: grid; grid-template-columns: 1fr 200px 200px; gap: 14px; }
+.pk-kjor { display: flex; align-items: center; justify-content: center; gap: 14px; border-radius: 26px; background: var(--go); color: #fff; font: 800 32px/1 Lexend, sans-serif; box-shadow: inset 0 -5px 0 rgb(0 0 0 / .18), 0 16px 28px -16px var(--hang-far); }
+.pk-kjor svg { width: 40px; height: 40px; }
+.pk-kjor:active { transform: translateY(2px); }
+.pk-btn--big { height: auto; border-radius: 26px; font-size: 23px; background: var(--paper); }
+
+/* On the green the key is a darker green, in the dark too. */
+.pk :is(.pk-kjor, .pk-next) kbd { background: rgb(0 0 0 / .22); }
+
+/* What the line over the program speaks of has a soft light round it. It comes once and stays: nothing blinks. */
+.pk .is-glow { box-shadow: 0 0 0 4px var(--paper), 0 0 0 8px var(--warm), 0 0 30px 8px color-mix(in oklab, var(--warm) 60%, transparent); }
+.pk .is-glow:focus { box-shadow: 0 0 0 3px var(--paper), 0 0 0 7px var(--ring), 0 0 34px 14px color-mix(in oklab, var(--warm) 75%, transparent); }
+
+/* ── the front: three cards, and her shelf ── */
+.pk[data-view="front"] { height: auto; min-height: var(--h); grid-template: var(--head) auto 1fr / minmax(0, 1fr); gap: 22px; padding-bottom: 48px; }
+.pk-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+.pk-card { display: grid; grid-template-columns: 240px minmax(0, 1fr); align-items: center; gap: 28px; padding: 30px; border-radius: 28px; background: var(--paper); box-shadow: 0 1px 2px var(--hang), 0 26px 50px -30px var(--hang-far); }
+.pk-card__txt { display: grid; gap: 10px; }
+.pk-card b { font: 800 29px/1.1 Lexend, sans-serif; letter-spacing: -.02em; }
+.pk-card small { font: 500 19px/1.35 Lexend, sans-serif; color: var(--ink-2); }
+.pk-hylle { min-width: 0; display: grid; align-content: start; gap: 14px; }
+.pk-hylle h3 { margin: 8px 4px 0; font: 700 24px/1.2 Lexend, sans-serif; letter-spacing: -.01em; }
+.pk-hylle .pk-says { padding: 0 4px; }
+.pk-hylle .pk-says:empty { display: none; }
+.pk-empty { margin: 0; padding: 60px 4px 48px; color: var(--ink-2); font-size: 21px; background: linear-gradient(#e0ba8c, #c79a68 2px, #a97a4a 14px, var(--hang) 14px, transparent 22px) 0 100% / 100% 22px no-repeat; }
+/* One long board of wood under each row, whether the row is full or not. */
+.pk-tiles { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); grid-auto-rows: 226px; gap: 24px 0; background: linear-gradient(#e0ba8c, #c79a68 2px, #a97a4a 14px, var(--hang) 14px, transparent 22px) 0 161px / 100% 250px repeat-y; }
+.pk-tile { position: relative; display: grid; justify-items: center; gap: 24px; padding: 14px 0 0; border-radius: 20px; align-content: start; }
+.pk-tile b { max-width: 180px; max-height: 2.4em; overflow: hidden; overflow-wrap: anywhere; font: 650 18px/1.2 Lexend, sans-serif; text-align: center; }
+.pk-gone { margin: 0 4px 16px; display: flex; align-items: center; gap: 18px; font-weight: 600; }
+
+/* ── «Perle den»: her hands are at the real board, so all of it is read and hit from there ── */
+.pk[data-view="perle"] { grid-template: var(--head) auto minmax(0, 1fr) 300px / minmax(0, 1fr); gap: 10px; padding-bottom: 26px; }
+.pk-rowno { margin: 0; text-align: center; font: 800 78px/1.05 Lexend, sans-serif; letter-spacing: -.03em; }
+.pk-rowno small { font: 600 34px/1 Lexend, sans-serif; letter-spacing: -.01em; color: var(--ink-2); }
+.pk-row { align-self: center; display: flex; justify-content: center; align-items: center; min-height: 250px; gap: 14px; padding: 34px 20px 28px; border-radius: 30px; background: var(--paper); box-shadow: 0 1px 2px var(--hang), 0 26px 50px -30px var(--hang-far); }
+.pk-row p { margin: 0; font: 600 32px/1.3 Lexend, sans-serif; }
+.pk-group { zoom: var(--k); display: grid; justify-items: center; gap: 16px; }
+.pk-group > div { display: flex; }
+.pk-row .pk-bead { width: 120px; height: 120px; margin: -12px; }
+.pk-pin { width: 96px; height: 96px; }
+.pk-pin { display: grid; place-items: center; }
+.pk-pin::before { content: ""; width: 24px; height: 24px; border-radius: 50%; background: var(--rim); box-shadow: 0 2px 4px var(--hang-far), 0 0 0 1px var(--hang); }
+.pk-group b { font: 750 min(38px, calc(var(--n) * 24px))/1.1 Lexend, sans-serif; text-align: center; white-space: nowrap; }
+.pk-steps { display: grid; grid-template-columns: 296px 300px minmax(0, 1fr); gap: 28px; align-items: stretch; }
+.pk-steps .pk-mini { align-self: center; padding: 6px; width: 296px; height: 296px; }
+.pk-prev, .pk-next { display: flex; align-items: center; justify-content: center; gap: 18px; border-radius: 34px; font: 800 46px/1.1 Lexend, sans-serif; letter-spacing: -.02em; }
+.pk-prev svg, .pk-next svg { width: 58px; height: 58px; flex: none; }
+.pk-prev { flex-direction: column; font-size: 28px; background: var(--paper); box-shadow: inset 0 -5px 0 var(--rule), 0 16px 28px -16px var(--hang-far); }
+.pk-prev:disabled { background: none; box-shadow: none; opacity: .3; cursor: default; }
+.pk-next { background: var(--go); color: #fff; box-shadow: inset 0 -6px 0 rgb(0 0 0 / .18), 0 20px 34px -18px var(--hang-far); }
+.pk-next kbd { font-size: 20px; }
+.pk-next:active, .pk-prev:active { transform: translateY(2px); }

@@ -15,6 +15,9 @@ export type Question = { about?: string; why?: string } & (
   | { kind: "type"; prompt: string; answer: string; accept?: string[]; visual?: string; hint?: string; unit?: string; look?: string }
   | { kind: "choose"; prompt: string; choices: string[]; answer: number; visual?: string; hint?: string; pics?: Record<string, string> }
   | { kind: "order"; prompt: string; items: string[]; answer: string[]; visual?: string; hint?: string }
+  // One she works out on a drawing of its own (a bead board, a grid of clues): the game draws it and knows its moves
+  // (Game.board). `answer` is the finished board as text, `data` what the game needs to draw it.
+  | { kind: "board"; prompt: string; answer: string; data: unknown; hint?: string; visual?: undefined }
 );
 
 export interface Rng { next(): number; int(lo: number, hi: number): number; pick<T>(xs: readonly T[]): T }
@@ -56,13 +59,37 @@ const asNumber = (s: string) => {
 const seen = (s: string) => s.replace(/\u200b/g, "");
 
 export function check(q: Question, given: string | number | string[]): boolean {
-  if (q.kind === "choose") return given === q.answer;
+  if (q.kind === "choose" || q.kind === "board") return given === q.answer;
   if (q.kind === "order") return Array.isArray(given) && given.length === q.answer.length && given.every((g, i) => seen(g) === seen(q.answer[i]));
   // "90 min" is as right as "90" when the unit stands beside the box.
   const typed = String(given).trim(), g = q.unit && typed.toLowerCase().endsWith(q.unit) ? typed.slice(0, -q.unit.length) : typed;
   const want = asNumber(q.answer);
   if (want !== null) { const n = asNumber(g); return n !== null && Math.abs(n - want) < 1e-9; }
   return [q.answer, ...(q.accept ?? [])].some((a) => norm(a) === norm(g));
+}
+
+/** What a board may do with the room it is in. */
+export interface BoardHost {
+  /** Null while she works. Afterwards: was it right, and what she handed in. The board is drawn anew then, and takes no more moves. */
+  answered: null | { ok: boolean; given: string };
+  /** She is done, or has asked for the answer: hands in the board as text (engine.ts, check). */
+  answer(given: string): void;
+}
+/** A making room has nothing to answer; it only asks to be closed. */
+export interface RoomHost { close(): void }
+
+/**
+ * A drawing that is being worked on. It owns everything inside `el`: its clicks and pointers it listens to
+ * itself, on `el`; the keys come from the room, which keeps Esc and the arrows only when `key` says false.
+ * Space is never seen here: it pauses the music everywhere.
+ */
+export interface Board {
+  /** True: the key was used. Esc too, for one step back inside the board. */
+  key(e: KeyboardEvent): boolean;
+  /** Where Esc leads inside it, for the way back at the top left (logic.ts, wayBack); null or absent: out of it. */
+  way?(): string | null;
+  /** The room is about to clear `el`: timers stop, listeners on anything outside `el` go. */
+  close?(): void;
 }
 
 /** One game on the wall: a subject, the levels it has, and a question at a level. */
@@ -78,15 +105,28 @@ export interface Game {
   make(level: number, r: Rng): Question;
   /** Lesedetektiven: a round made whole, where the questions belong together (several about one text). */
   round?(level: number, r: Rng): Question[];
+  /** Kind "board": draws the question in `el` and works it. */
+  board?(el: HTMLElement, q: Question & { kind: "board" }, h: BoardHost): Board;
+  /** A making room instead of rounds (Perlekoden): no questions, no levels, no stars. `make` is then never called. */
+  room?(el: HTMLElement, h: RoomHost): Board;
+  /** How many questions a round has, when it is not ten: a board takes longer than a sum, and a big one longer than a small one. */
+  size?: number | ((level: number) => number);
+  /** The levels are the game's own steps and not school grades: "Nivå 1". */
+  steps?: true;
+  /** What she missed does not come once more the same day: she has just been shown it. It still comes another day. */
+  once?: true;
+  /** Under a heading of its own in the room, below the subjects. */
+  group?: "nøtter";
   /** Lesedetektiven: the seed to play, from the one drawn: a round of texts she did not just read. */
   seed?(level: number, first: number): number;
 }
 
 export const ROUND = 10;
+export const sizeOf = (g: Game, level: number): number => (typeof g.size === "function" ? g.size(level) : g.size ?? ROUND);
 
 /** What a question is to her: the same words, picture and answer are the same question, however the choices lie. */
 export const gist = (q: Question): string =>
-  q.about ?? [q.prompt, q.visual ?? "", q.kind === "choose" ? q.choices[q.answer] : q.kind === "order" ? q.answer.join(" ") : ""].join("\n");
+  q.about ?? [q.prompt, q.visual ?? "", q.kind === "choose" ? q.choices[q.answer] : q.kind === "order" ? q.answer.join(" ") : q.kind === "board" ? q.answer : ""].join("\n");
 
 /** Of a round's ten, how many may have the same choice right, or the same key: pressing one thing all the way gives no star. */
 const SAME = 4;
@@ -99,7 +139,8 @@ export function roundQuestions(game: Game, level: number, seed: number): Questio
   const r = rng(seed);
   if (game.round) return game.round(level, r); // Lesedetektiven
   const qs: Question[] = [], had = new Set<string>(), right = new Map<string | number, number>();
-  for (let k = 0; qs.length < ROUND && k < ROUND * 50; k++) {
+  const size = sizeOf(game, level);
+  for (let k = 0; qs.length < size && k < size * 50; k++) {
     const q = game.make(level, r);
     if (had.has(gist(q))) continue;
     if (q.kind === "choose") {
@@ -115,6 +156,7 @@ export function roundQuestions(game: Game, level: number, seed: number): Questio
 
 /** "7 av 10 riktige på første forsøk". `asked` is the round as it was, which a small game can make short. Never how long it took. */
 export function roundLine(right: number, asked: number): string {
+  if (asked === 1) return right ? "Du løste den på egen hånd." : "Denne gangen fikk du se svaret."; // Perlesudoku: a round is one board
   return `${right} av ${asked} riktige på første forsøk`;
 }
 

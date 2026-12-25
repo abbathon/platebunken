@@ -14,10 +14,12 @@
  * otherwise not there.
  *
  * Keys: arrows move · Enter chooses or answers · 1–4 pick a choice · Backspace undoes in an
- * order question · Esc goes back. The trackpad works for all of it.
+ * order question · Esc goes back. The trackpad and a finger work for all of it: a tap on what she has
+ * set in an order question takes it back.
  */
-import { check, roomScale, roundLine, type Game } from "./engine.ts";
+import { check, roomScale, roundLine, sizeOf, type Board, type Game } from "./engine.ts";
 import { GAMES, SUBJECT_NAME } from "./games.ts";
+import { NYE } from "./nye.ts";
 import { fact, factText } from "./fact.ts";
 import { buildRound, onceMore, type Asked } from "./round.ts";
 import { weekGames } from "./ukas.ts";
@@ -31,6 +33,8 @@ const LEVEL_KEY = "veggen.spill.level.";
 type Screen =
   | { at: "hub" }
   | { at: "levels"; game: Game }
+  /** A making room (Game.room): it has the whole page, and no rounds. */
+  | { at: "room"; game: Game }
   | Play
   | { at: "done"; game: Game; level: number; right: number; asked: number; /** Her stars before the round. */ had: number; drawn: string };
 
@@ -64,13 +68,21 @@ export interface SpillHost {
 let host: SpillHost | null = null;
 let screen: Screen = { at: "hub" };
 let lastGame: string | null = null;
+/** The drawing she is working on (Game.board or Game.room), while there is one. */
+let board: Board | null = null;
+
+/** The games she has: those that are always there, and the new ones a parent has turned on. */
+const games = (): Game[] => { const on = host?.practice().on ?? []; return [...GAMES, ...NYE.filter((g) => on.includes(g.id))]; };
+/** "3. trinn", or "Nivå 3" where the levels are the game's own steps. */
+const levelName = (g: Game, level: number) => (g.steps ? `Nivå ${level}` : `${level}. trinn`);
 
 const starRow = (n: number) => `<span class="sp-stars" aria-label="${n} av 3 stjerner">${[0, 1, 2].map((i) => `<i${i < n ? " class=on" : ""}></i>`).join("")}</span>`;
 /** The level that fits her now, among those the game has. Before her rounds say: norsk 3., the others 2. */
 const fits = (g: Game) => Math.min(g.levels.at(-1)!, Math.max(g.levels[0], host?.practice().fits[g.id] ?? startLevel(g.subject)));
 /** Where the light is: what she chose last, else what fits. */
 const levelOf = (g: Game) => {
-  try { const v = Number(localStorage.getItem(LEVEL_KEY + g.id)); return g.levels.includes(v) ? v : fits(g); } catch { return fits(g); }
+  const first = g.steps ? g.levels[0] : fits(g);
+  try { const v = Number(localStorage.getItem(LEVEL_KEY + g.id)); return g.levels.includes(v) ? v : first; } catch { return first; }
 };
 const standingAt = (g: Game, level: number): Standing => {
   const p = host!.practice(), k = `${g.id}:${level}`;
@@ -83,7 +95,7 @@ function bestOf(g: Game): { stars: number; level: number } {
   return best;
 }
 const theWeek = () => weekGames(host?.practice().ukas);
-const findGame = (id: string) => [...GAMES, ...theWeek()].find((g) => g.id === id);
+const findGame = (id: string) => [...games(), ...theWeek()].find((g) => g.id === id);
 /** Today where she is, "2026-12-24": the server says the same (store/practice.ts, day). */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
@@ -95,6 +107,8 @@ export function openSpill(h: SpillHost): void {
 }
 
 export function closeSpill(): void {
+  board?.close?.();
+  board = null;
   host = null;
   removeEventListener("resize", fit);
 }
@@ -110,7 +124,7 @@ function fit(): void {
  * her answer; at the end of one only when the server knew better.
  */
 export function spillStarsChanged(): void {
-  if (!host || screen.at === "play") return;
+  if (!host || screen.at === "play" || screen.at === "room") return;
   if (screen.at === "done") { if (screen.drawn !== JSON.stringify(standingAt(screen.game, screen.level))) draw(); return; }
   const on = (document.activeElement as HTMLElement | null)?.dataset;
   const where = on?.spGame ? `[data-sp-game="${CSS.escape(on.spGame)}"]` : on?.spLevel ? `[data-sp-level="${CSS.escape(on.spLevel)}"]` : null;
@@ -140,17 +154,18 @@ function answer(given: string | number | string[]): void {
   screen.answered = { ok, given };
   draw();
   const here = screen;
-  if (ok) setTimeout(() => { if (screen === here) next(); }, RIGHT_MS);
+  // A finished board stays until she has looked her fill.
+  if (ok && a.q.kind !== "board") setTimeout(() => { if (screen === here) next(); }, RIGHT_MS);
 }
 /** How long a finished fact stands before the next question. */
 const RIGHT_MS = 1100;
 
 /**
  * A minute at most for each question: a round left open over dinner is not an hour of practice.
- * Three where there is a text to read first (Lesedetektiven).
+ * Three where there is a text to read first (Lesedetektiven), ten for a board.
  */
 function count(s: Play): void {
-  s.spent += Math.min(s.game.round ? 180 : 60, Math.max(0, (Date.now() - s.since) / 1000));
+  s.spent += Math.min(s.game.board ? 600 : s.game.round ? 180 : 60, Math.max(0, (Date.now() - s.since) / 1000));
   s.since = Date.now();
 }
 
@@ -159,7 +174,7 @@ function next(): void {
   count(screen);
   const to = (over: Partial<Play>) => { const s = { ...(screen as Play), picked: [], answered: null, ...over }; screen = { ...s, looking: looks(s.qs[s.i]) }; draw(); };
   if (screen.i + 1 < screen.qs.length) return to({ i: screen.i + 1 });
-  if (!screen.second && screen.missed.length) return to({ second: true, qs: onceMore(screen.missed, seed()), i: 0 });
+  if (!screen.second && screen.missed.length && !screen.game.once) return to({ second: true, qs: onceMore(screen.missed, seed()), i: 0 });
   finish(screen);
 }
 
@@ -181,35 +196,41 @@ function draw(): void {
   const root = host.root;
   let html = "";
   if (screen.at === "hub") {
-    const subjects = [...new Set(GAMES.map((g) => g.subject))], week = theWeek();
+    const all = games(), nuts = all.filter((g) => g.group), subjects = [...new Set(GAMES.map((g) => g.subject))], week = theWeek();
+    const card = (g: Game) => {
+      const best = bestOf(g);
+      return `<button class="sp-card" type="button" data-sp-nav data-sp-game="${g.id}"${g.id === lastGame ? " data-sp-first" : ""}>
+            <b>${esc(g.name)}</b><small>${esc(g.about)}</small>${best.stars ? `<span class="sp-card__stars">${starRow(best.stars)}<span>${levelName(g, best.level)}</span></span>` : ""}</button>`;
+    };
     html = `<header class="sp-head"><h2 class="sp-h">Øv og lek</h2><p class="sp-sub">Velg et spill. Du bestemmer selv hvilket trinn.</p></header>
       ${week.length ? `<section class="sp-ukas" aria-label="Ukas øving"><h3 class="sp-subject__h">Ukas øving · uke ${host.practice().ukas!.week}</h3>
         <div class="sp-ukas__cards">${week.map((g) => `<button class="sp-card" type="button" data-sp-nav data-sp-game="${g.id}"${g.id === lastGame ? " data-sp-first" : ""}>
           <b>${esc(g.name)}</b><small>${esc(g.about)}</small></button>`).join("")}</div></section>` : ""}
-      <div class="sp-hub">${subjects.map((sub) => `<section class="sp-subject sp-subject--${sub}">
+      <div class="sp-hub">${subjects.map((sub, k) => `<div class="sp-col"><section class="sp-subject sp-subject--${sub}">
         <h3 class="sp-subject__h">${esc(SUBJECT_NAME[sub])}</h3>
-        <div class="sp-cards">${GAMES.filter((g) => g.subject === sub).map((g) => {
-          const best = bestOf(g);
-          return `<button class="sp-card" type="button" data-sp-nav data-sp-game="${g.id}"${g.id === lastGame ? " data-sp-first" : ""}>
-            <b>${esc(g.name)}</b><small>${esc(g.about)}</small>${best.stars ? `<span class="sp-card__stars">${starRow(best.stars)}<span>${best.level}. trinn</span></span>` : ""}</button>`;
-        }).join("")}</div></section>`).join("")}</div>`;
+        <div class="sp-cards">${all.filter((g) => g.subject === sub && !g.group).map(card).join("")}</div></section>${
+        // The puzzles stand under the shortest column, the last: there is room for them, and nothing scrolls.
+        nuts.length && k === subjects.length - 1 ? `<section class="sp-subject sp-subject--nuts"><h3 class="sp-subject__h">Nøtter og koding</h3><div class="sp-cards">${nuts.map(card).join("")}</div></section>` : ""}</div>`).join("")}</div>`;
   } else if (screen.at === "levels") {
     const g = screen.game, cur = levelOf(g), fit = fits(g);
     html = `<header class="sp-head"><p class="sp-kicker">${esc(SUBJECT_NAME[g.subject])}</p><h2 class="sp-h">${esc(g.name)}</h2><p class="sp-sub">${esc(g.about)}</p></header>
-      <p class="sp-ask">Velg trinnet du vil øve på.</p>
+      <p class="sp-ask">${g.steps ? "Velg nivået du vil prøve." : "Velg trinnet du vil øve på."}</p>
       <div class="sp-levels">${g.levels.map((l) => `<button class="sp-level" type="button" data-sp-nav data-sp-level="${l}"${l === cur ? " data-sp-first" : ""}>
-        ${l === fit ? `<em class="sp-fits">Passer nå</em>` : ""}<b>${l}.</b><small>trinn</small>${starRow(standingAt(g, l).stars)}</button>`).join("")}</div>
+        ${l === fit && !g.steps ? `<em class="sp-fits">Passer nå</em>` : ""}${g.steps ? `<small>nivå</small><b>${l}</b>` : `<b>${l}.</b><small>trinn</small>`}${starRow(standingAt(g, l).stars)}</button>`).join("")}</div>
       <p class="sp-nextstar" data-sp-nextstar aria-live="polite">&nbsp;</p>`;
+  } else if (screen.at === "room") {
+    html = `<div class="sp-room" data-sp-board></div>`;
   } else if (screen.at === "play") {
     const sc = screen, q = sc.qs[sc.i].q, a = screen.answered;
     // The answer moment: what she answered stays, beside the right one, and the finished fact stands under it.
     const looking = sc.looking && q.kind === "type";
-    html = `<header class="sp-head sp-head--play"><p class="sp-kicker">${sc.game.week ? `Ukas øving · ${esc(sc.game.name)}` : `${esc(sc.game.name)} · ${sc.level}. trinn`}</p>
+    html = `<header class="sp-head sp-head--play"><p class="sp-kicker">${sc.game.week ? `Ukas øving · ${esc(sc.game.name)}` : `${esc(sc.game.name)} · ${levelName(sc.game, sc.level)}`}</p>
         ${sc.second ? `<p class="sp-ask sp-ask--second">${sc.qs.length === 1 ? "Vi tar denne en gang til" : "Vi tar disse en gang til"}</p>` : ""}
         <div class="sp-progress" aria-label="Spørsmål ${sc.i + 1} av ${sc.qs.length}">${sc.qs.map((_, k) => `<i class="${k < sc.i ? "done" : k === sc.i ? "now" : ""}"></i>`).join("")}</div></header>
       <div class="sp-q${a ? (a.ok ? " is-right" : " is-wrong") : ""}">
         ${q.visual ? `<div class="sp-visual">${q.visual}</div>` : ""}
         <p class="sp-prompt">${esc(looking ? "Se godt på ordet" : q.prompt)}</p>
+        ${q.kind === "board" ? `<div class="sp-board" data-sp-board></div>` : ""}
         ${q.kind === "type" && looking ? `<p class="sp-look" style="--n:${Math.max(8, q.look!.length)}">${esc(q.look!)}</p>` : ""}
         ${q.kind === "type" && !looking && !a ? `<form class="sp-type" data-sp-form><input class="sp-input" id="sp-input" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="${/^-?[\d.,]+$/.test(q.answer) ? "decimal" : "text"}" aria-label="Svar">${q.unit ? `<span class="sp-unit">${esc(q.unit)}</span>` : ""}<button class="sp-go" type="submit">Svar</button></form>` : ""}
         ${q.kind === "type" && a ? `<div class="sp-type">${box(a.ok ? "right" : "mine", "Du skrev", String(a.given).trim(), q.unit)}${a.ok ? "" : box("right", "Riktig", q.answer, q.unit)}</div>` : ""}
@@ -217,24 +238,24 @@ function draw(): void {
           const right = !!a && k === q.answer, mine = !!a && !a.ok && k === a.given;
           return `<button class="sp-choice${right ? " is-answer" : ""}${mine ? " is-mine" : ""}" type="button" data-sp-nav data-sp-choice="${k}"${k === 0 ? " data-sp-first" : ""}${a ? " disabled" : ""}>${mine ? `<em>Du valgte</em>` : right && !a!.ok ? `<em>Riktig</em>` : ""}<kbd>${k + 1}</kbd>${q.pics ? `<span class="sp-pic" role="img" aria-label="${esc(c)}">${q.pics[c]}</span>` : esc(c)}</button>`;
         }).join("")}</div>` : ""}
-        ${q.kind === "order" ? `<div class="sp-order"><div class="sp-picked${a ? (a.ok ? " is-right" : " is-mine") : ""}" aria-live="polite">${a && !a.ok ? `<em>Du satte</em>` : ""}${sc.picked.map((p) => `<span>${esc(p.replace(/\u200b/g, ""))}</span>`).join("") || `<span class="sp-picked__empty">Trykk i riktig rekkefølge</span>`}</div>
+        ${q.kind === "order" ? `<div class="sp-order"><div class="sp-picked${a ? (a.ok ? " is-right" : " is-mine") : ""}" aria-live="polite">${a && !a.ok ? `<em>Du satte</em>` : ""}${sc.picked.map((p, k) => `<span${a ? "" : ` data-sp-picked="${k}"`}>${esc(p.replace(/\u200b/g, ""))}</span>`).join("") || `<span class="sp-picked__empty">Trykk i riktig rekkefølge</span>`}</div>
           ${a && !a.ok ? `<div class="sp-picked is-right"><em>Riktig</em>${q.answer.map((p) => `<span>${esc(p.replace(/\u200b/g, ""))}</span>`).join("")}</div>`
             : `<div class="sp-items">${q.items.map((it, k) => `<button class="sp-item" type="button" data-sp-nav data-sp-item="${k}"${k === 0 ? " data-sp-first" : ""}${sc.picked.includes(it) || a ? " disabled" : ""}><kbd>${k + 1}</kbd>${esc(it.replace(/\u200b/g, ""))}</button>`).join("")}</div>`}</div>` : ""}
         <div class="sp-fb">${looking ? `<button class="sp-go" type="button" data-sp-nav data-sp-hide data-sp-first>Skjul ordet <kbd>Enter</kbd></button>` : q.hint && !a ? `<p class="sp-hint">${esc(q.hint)}</p>` : ""}${a ? `<div class="sp-said">
           ${a.ok ? `<p class="sp-said--right">Riktig!</p>` : ""}${factLine(q, a)}${!a.ok && q.why ? `<p class="sp-why">${esc(q.why)}</p>` : ""}
-          ${a.ok ? "" : `<button class="sp-go" type="button" data-sp-nav data-sp-next data-sp-first>Neste <kbd>Enter</kbd></button>`}</div>` : ""}</div>
+          ${a.ok && q.kind !== "board" ? "" : `<button class="sp-go" type="button" data-sp-nav data-sp-next data-sp-first>${sc.i + 1 < sc.qs.length || (sc.missed.length && !sc.second && !sc.game.once) ? "Neste" : "Ferdig"} <kbd>Enter</kbd></button>`}</div>` : ""}</div>
       </div>`;
   } else {
     // ── the end of a round: her stars here, what they are called, and what the next one takes ──
     const s = screen, now = standingAt(s.game, s.level), more = now.stars - s.had;
     s.drawn = JSON.stringify(now);
-    const words = s.right === s.asked ? "Alle riktige!" : s.right * 10 >= s.asked * 8 ? "Så bra!" : "Godt øvd!";
+    const words = s.right === s.asked ? (s.asked === 1 ? "Riktig!" : "Alle riktige!") : s.right * 10 >= s.asked * 8 ? "Så bra!" : "Godt øvd!";
     html = `<div class="sp-done">${s.game.week ? "" : `${starRow(now.stars)}<p class="sp-starname">${STAR_NAME[now.stars]}</p>`}<h2 class="sp-h">${esc(words)}</h2>
       <p class="sp-sub">${esc(roundLine(s.right, s.asked))}</p>
-      ${s.game.week ? "" : `<p class="sp-nextstar">${more > 0 ? `<b>${more === 1 ? "Du fikk en ny stjerne." : "Du fikk to nye stjerner."}</b> ` : ""}${esc(nextStar(now))}</p>`}
+      ${s.game.week ? "" : `<p class="sp-nextstar">${more > 0 ? `<b>${more === 1 ? "Du fikk en ny stjerne." : "Du fikk to nye stjerner."}</b> ` : ""}${esc(nextStar(now, sizeOf(s.game, s.level)))}</p>`}
       <div class="sp-done__btns">
         <button class="sp-go" type="button" data-sp-nav data-sp-again data-sp-first>${s.game.week ? "Øv igjen" : "Spill igjen"}</button>
-        ${s.game.week ? "" : `<button class="sp-go sp-go--quiet" type="button" data-sp-nav data-sp-levels>Bytt trinn</button>`}
+        ${s.game.week ? "" : `<button class="sp-go sp-go--quiet" type="button" data-sp-nav data-sp-levels>${s.game.steps ? "Bytt nivå" : "Bytt trinn"}</button>`}
         <button class="sp-go sp-go--quiet" type="button" data-sp-nav data-sp-hub>Andre spill</button>
       </div></div>`;
   }
@@ -246,16 +267,26 @@ function draw(): void {
     // What the next star takes, for the level the light is on.
     room.addEventListener("focusin", (e) => {
       const level = Number((e.target as HTMLElement).dataset.spLevel), line = room!.querySelector("[data-sp-nextstar]");
-      if (line && level && screen.at === "levels") line.textContent = nextStar(standingAt(screen.game, level));
+      if (line && level && screen.at === "levels") line.textContent = nextStar(standingAt(screen.game, level), sizeOf(screen.game, level));
     });
     fit();
   }
+  board?.close?.();
+  board = null;
   room.innerHTML = html;
+  const own = room.querySelector<HTMLElement>("[data-sp-board]");
+  if (own && screen.at === "room") board = screen.game.room!(own, { close: () => { screen = { at: "hub" }; draw(); } });
+  else if (own && screen.at === "play") {
+    const { q } = screen.qs[screen.i], a = screen.answered;
+    if (q.kind === "board") board = screen.game.board!(own, q, { answered: a && { ok: a.ok, given: String(a.given) }, answer });
+  }
   const input = root.querySelector<HTMLInputElement>("#sp-input");
   // The clock she fills in (digital.ts): it follows her keys, and shows the right time once she has answered.
   if (input) input.addEventListener("input", () => lightLive(root, shownFor(input.value)));
   else if (screen.at === "play" && screen.answered) { const q = screen.qs[screen.i].q; if (q.kind === "type") requestAnimationFrame(() => lightLive(root, q.answer)); }
   if (input && !input.disabled) input.focus();
+  // A board has put the light where it wants it.
+  else if (own && own.contains(document.activeElement)) return;
   // (focus() answers nothing, so a `??` after it always ran, and the first control won over the marked one.)
   else (root.querySelector<HTMLElement>("[data-sp-first]:not([disabled])") ?? root.querySelector<HTMLElement>("[data-sp-nav]:not([disabled])"))?.focus();
 }
@@ -274,20 +305,22 @@ function factLine(q: Asked["q"], a: { ok: boolean; given: string | number | stri
 // ── input ───────────────────────────────────────────────────────────
 export function spillClick(e: MouseEvent): boolean {
   if (!host) return false;
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-sp-game],[data-sp-level],[data-sp-choice],[data-sp-item],[data-sp-next],[data-sp-hide],[data-sp-again],[data-sp-levels],[data-sp-hub]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-sp-game],[data-sp-level],[data-sp-choice],[data-sp-item],[data-sp-picked],[data-sp-next],[data-sp-hide],[data-sp-again],[data-sp-levels],[data-sp-hub]");
   if (!t) return true;
   if (t.dataset.spGame) {
     const g = findGame(t.dataset.spGame);
     if (!g) return true;
     lastGame = g.id;
     // The week's own have no trinn to choose: straight to it.
-    if (g.week) start(g, g.levels[0]); else { screen = { at: "levels", game: g }; draw(); }
+    if (g.week) start(g, g.levels[0]); else if (g.room) { screen = { at: "room", game: g }; draw(); } else { screen = { at: "levels", game: g }; draw(); }
     return true;
   }
   if (t.dataset.spHide !== undefined && screen.at === "play") { screen.looking = false; draw(); return true; }
   if (t.dataset.spLevel && screen.at === "levels") { start(screen.game, Number(t.dataset.spLevel)); return true; }
   if (t.dataset.spChoice) { answer(Number(t.dataset.spChoice)); return true; }
   if (t.dataset.spItem && screen.at === "play") { pickItem(Number(t.dataset.spItem)); return true; }
+  // One she has set goes back when she taps it (Backspace takes the last).
+  if (t.dataset.spPicked && screen.at === "play" && !screen.answered) { screen.picked = screen.picked.filter((_, k) => k !== Number(t.dataset.spPicked)); draw(); return true; }
   if (t.dataset.spNext !== undefined) { next(); return true; }
   if (t.dataset.spAgain !== undefined && screen.at === "done") { start(screen.game, screen.level); return true; }
   if (t.dataset.spLevels !== undefined && screen.at === "done") { screen = { at: "levels", game: screen.game }; draw(); return true; }
@@ -314,13 +347,14 @@ function pickItem(k: number): void {
 
 function back(): void {
   if (screen.at === "hub") { host?.close(); return; }
-  if (screen.at === "levels" || screen.at === "done") { screen = { at: "hub" }; draw(); return; }
+  if (screen.at === "levels" || screen.at === "done" || screen.at === "room") { screen = { at: "hub" }; draw(); return; }
   // Leaving in the middle of a round: back to the levels. It counts for nothing, and the parent sees
   // its minutes. With the ten answered it is a finished round, whatever is left of the second time.
   const s = screen, to: Screen = s.game.week ? { at: "hub" } : { at: "levels", game: s.game };
   count(s);
   if (s.second || (s.answered && s.i + 1 === s.qs.length)) { finish(s, to); return; }
-  if (s.i > 0 || s.answered) host?.left({ game: s.game.id, subject: s.game.subject, level: s.level, seconds: Math.round(s.spent) });
+  // A board is minutes of work before the first answer.
+  if (s.i > 0 || s.answered || (s.game.board && s.spent >= 30)) host?.left({ game: s.game.id, subject: s.game.subject, level: s.level, seconds: Math.round(s.spent) });
   screen = to;
   draw();
 }
@@ -330,13 +364,19 @@ export function spillKey(e: KeyboardEvent): void {
   if (!host) return;
   const root = host.root;
   const act = document.activeElement as HTMLElement | null;
+  // A board has the keys first, unless she stands on a button outside it (Neste).
+  if (board && !(act?.dataset.spNext !== undefined) && board.key(e)) { e.preventDefault(); return; }
   if (e.key === "Escape") { e.preventDefault(); back(); return; }
   if (screen.at === "play") {
     const { q } = screen.qs[screen.i];
     // The right answer stays until she presses Enter anew: the Enter still held from answering is not that.
-    if (screen.answered && !screen.answered.ok && e.key === "Enter") { e.preventDefault(); if (!e.repeat) next(); return; }
+    if (screen.answered && (!screen.answered.ok || q.kind === "board") && e.key === "Enter") { e.preventDefault(); if (!e.repeat) next(); return; }
     // Typing: Enter submits the form.
     if (act?.id === "sp-input") return;
+    // A tap beside the field took the keys from it: what she writes still goes there, and Enter answers.
+    const field = root.querySelector<HTMLInputElement>("#sp-input");
+    if (field && e.key === "Enter") { e.preventDefault(); field.form?.requestSubmit(); return; }
+    if (field && !e.ctrlKey && !e.metaKey && !e.altKey && ((e.key.length === 1 && e.key !== " ") || e.key === "Backspace")) { field.focus(); return; }
     if (!screen.answered && /^[1-9]$/.test(e.key)) {
       const k = Number(e.key) - 1;
       if (q.kind === "choose" && k < q.choices.length) { e.preventDefault(); answer(k); return; }
@@ -356,5 +396,7 @@ export function spillKey(e: KeyboardEvent): void {
 }
 
 export const spillOpen = () => host !== null;
+/** Where Esc leads inside a room of its own (engine.ts, Board.way). */
+export const spillWay = () => board?.way?.() ?? null;
 /** Which of its screens is up: what the way back says (logic.ts, wayBack). */
-export const spillAt = () => (!host ? null : screen.at === "play" && screen.game.week ? "week" : screen.at);
+export const spillAt = () => (!host ? null : screen.at === "play" ? (screen.game.week ? "week" : screen.game.steps ? "step" : "play") : screen.at);

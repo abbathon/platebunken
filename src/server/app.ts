@@ -28,6 +28,7 @@ import { body, json, rawBody, routeOf } from "./http.ts";
 import { pdfText } from "../ukeplan/pdftext.ts";
 import { parseUkeplan } from "../ukeplan/parse.ts";
 import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
+import { NEW_GAMES, newGamesOn, setNewGame } from "../store/newGames.ts";
 import { gamesSleep, playedAt, practiceState, practiceSummary, recordLeft, recordRound, setGamesSleep, type Round } from "../store/practice.ts";
 import { confirmWeek, ukasNow, weeksToConfirm } from "../store/ukas.ts";
 import { staticServer } from "./static.ts";
@@ -796,7 +797,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        */
       if (route === "/api/spill" && method === "GET") {
         if (profile.gate !== "open-with-review") return json(res, 200, { stars: {} });
-        return json(res, 200, { ...practiceState(db, profile.id), sleeps: gamesSleep(db, profile.id), ukas: ukasNow(db, profile.id) });
+        return json(res, 200, { ...practiceState(db, profile.id), sleeps: gamesSleep(db, profile.id), ukas: ukasNow(db, profile.id), on: newGamesOn(db, profile.id) });
       }
       if ((route === "/api/spill/round" || route === "/api/spill/left") && method === "POST") {
         if (profile.gate !== "open-with-review") return json(res, 409, { ok: false });
@@ -1103,15 +1104,23 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         setVerdenEnabled(db, profileId, p.enabled);
         return json(res, 200, { ok: true, enabled: verdenEnabled(db, profileId) });
       }
-      /* The games on her wall sleep from 19 to 7 (store/practice.ts), unless a parent has turned that off. */
+      /*
+       * The games on her wall: they sleep from 19 to 7 (store/practice.ts) unless a parent has turned that
+       * off, and the new ones are off until a parent ticks them (store/newGames.ts).
+       */
       if (route === "/api/review/spill") {
         if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "the games are only on her wall" });
         if (method === "PUT") {
           const p = await body(req);
-          if (typeof p.sleeps !== "boolean") return json(res, 400, { ok: false, error: "sleeps: true or false" });
-          setGamesSleep(db, profileId, p.sleeps);
+          if (p.game !== undefined) {
+            if (typeof p.on !== "boolean" || !setNewGame(db, profileId, p.game, p.on)) return json(res, 400, { ok: false, error: "game: one of the new ones, on: true or false" });
+          } else {
+            if (typeof p.sleeps !== "boolean") return json(res, 400, { ok: false, error: "sleeps: true or false" });
+            setGamesSleep(db, profileId, p.sleeps);
+          }
         }
-        return json(res, 200, { ok: true, sleeps: gamesSleep(db, profileId) });
+        const on = newGamesOn(db, profileId);
+        return json(res, 200, { ok: true, sleeps: gamesSleep(db, profileId), games: NEW_GAMES.map((g) => ({ ...g, on: on.includes(g.id) })) });
       }
       /* "Ukas øving" (store/ukas.ts): what the school plan proposes for the week, and the parent's yes to it. */
       if (route === "/api/review/ukas" && (method === "GET" || method === "PUT")) {

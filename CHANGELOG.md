@@ -5,6 +5,49 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.65] — 2026-12-25
+
+### Added
+- **Her whole page works with a finger.** The kiosk she has is a touch screen, and the page was made for its keys and its
+  trackpad. On Synthen's keys each finger now plays its own note, so she can press a chord, or draw a finger along them. A
+  short flick moves one record in Platebutikken, and a swipe turns the page in Samlekort. In Synge a song text without
+  timing follows her finger. In an order question, a tap on something she has set takes it back. "Ta ut av topp 10" is on
+  the record's page, and the line that says "Trykk Z" hangs the record up again when she taps it. The volume, "Lukk" and
+  the other small buttons are larger. The keys and the trackpad work as they did.
+- **New games each have a switch of their own in /admin**, under "Nye spill", and are off until you tick them. She has a new
+  game within five minutes.
+- **Perlesudoku** (off until you turn it on): sudoku with beads in colours and numbers, on three levels: 4 x 4 to learn on,
+  and two kinds of 6 x 6. "Vis meg hvor" points at a square she can solve now, and then says why. A bead that breaks a rule
+  says which rule. Only asking for the whole answer counts as a miss, and a big board she leaves waits for her.
+- **Perlekoden** (off until you turn it on): she writes a small program of four words (legg, ny rad, speil raden, gjenta),
+  and the page lays the beads by it. Three cards to start from, a shelf for the patterns she keeps, and "Perle den", which
+  shows one row at a time while she beads it on a real board. No points and no sound.
+- **Verden rundt: landene** (off until you turn it on, and Verden rundt must be on too). Every country and area on the globe
+  answers a tap: name, flag, capital, how many live there, languages, money, one small fact, and how large it is beside
+  Norway. A digital clock shows what time it is there, and the globe has day and night. A line runs from Oslo with the
+  kilometres. "Finn landet" is a game on four levels where a miss says how far away she is, "varmere" or "kaldere". Her
+  passport gets a stamp for each country she has visited or found. She can come nearer with a button, + and −, or two
+  fingers. Music is as before: only from the lists you have, and never by itself.
+
+### Changed
+- **The button at the top left says where it leads** also inside a game: "Nivåene", or "Hylla" and "Koden" in Perlekoden.
+- With the countries on, + and − bring the globe nearer. The volume is then on the laptop's own keys and in the strip below.
+
+### Fixed
+- **A tap on her resting screen no longer starts the radio.** Under the screen saver, the listening scene, the wall asleep
+  and the light before the alarm lies the wall, and the tap that woke it also pressed what was under the finger. Now it
+  only wakes it, as a key does.
+- **A double tap on a record no longer plays a song from it.** The first tap opened its page and the second landed on a
+  song there. In the games the second one answered the first question.
+- **The page can no longer be zoomed with two fingers**, and a long press brings up no menu and marks no words.
+- **Every door in her top bar can be reached.** With Verden rundt on, its door stood half outside the screen, and Synthen's
+  wholly outside. They now show their picture and their key. The bell and the bulb are gone while there is no alarm and no
+  light to show.
+- **Samlekort fits her screen.** The cards on the right and the way to Platebutikken were cut at the edge, and the arrows lay
+  on the cards.
+- **A sum is written where it should be**, also after she has tapped beside the field.
+- **A double tap on a message sends it once.**
+
 ## [0.9.64] — 2026-12-25
 
 ### Added

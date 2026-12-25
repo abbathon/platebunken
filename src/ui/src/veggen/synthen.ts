@@ -28,6 +28,8 @@ import { roleOf } from "../studio/midi.ts";
 import { GROUND, H, PICTURES, W, WORLDS, keyX } from "./synthenArt.ts";
 import { Hands, KEYS, Playing, SOUNDS, WHITES, chordOf, codeNote, drawnKey, keyBox, keyNames, letterFor, roomLine, soundFor, soundKey, type Hand, type SoundId } from "./synthenLogic.ts";
 import { instrument, warm } from "./synthenSounds.ts";
+import { roomHeight } from "./nowbar.ts";
+import { Fingers } from "./touch.ts";
 
 export interface SynthenHost {
   now(): NowPlaying;
@@ -84,7 +86,7 @@ let names = false;
 /** She has played since the room last had something to say. */
 let played = false;
 let count = 0, chordGone = 0, recShape = "";
-const hands = new Hands(), playing = new Playing();
+const hands = new Hands(), playing = new Playing(), fingers = new Fingers();
 /** What is on the stage for each note that is down. */
 const up = new Map<number, HTMLElement>();
 let turn = 0;
@@ -132,14 +134,20 @@ export function initSynthen(h: SynthenHost, el: HTMLElement): void {
   </section>`;
   root.addEventListener("click", onClick);
   const keys = $("[data-sn-keys]");
-  keys.addEventListener("pointerdown", (e) => { e.preventDefault(); mouse(e); });
-  // Pressed and drawn along the keys: every key on the way sounds, as with a finger on a piano.
-  keys.addEventListener("pointerover", (e) => { if (e.buttons & 1) mouse(e); });
-  for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => letGo("mus"));
-  keys.addEventListener("pointerleave", () => letGo("mus"));
+  keys.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    // A finger is held by the key it came down on until the page lets go of it: then the next key hears of it.
+    const on = e.target as HTMLElement;
+    if (on.hasPointerCapture(e.pointerId)) on.releasePointerCapture(e.pointerId);
+    finger(e);
+  });
+  // Pressed and drawn along the keys: every key on the way sounds, as with a finger on a piano. Each finger is its own.
+  keys.addEventListener("pointerover", (e) => { if (e.buttons & 1) finger(e); });
+  for (const ev of ["pointerup", "pointercancel"] as const) addEventListener(ev, lift);
+  keys.addEventListener("pointerleave", lift);
   addEventListener("keyup", (e) => { const n = codeNote(e.code); if (n !== null) end("tastatur", n); });
   // The page lost the keyboard with a key down: its keyup goes somewhere else.
-  addEventListener("blur", () => { letGo("tastatur"); letGo("mus"); });
+  addEventListener("blur", () => { letGo("tastatur"); letGo("mus"); fingers.clear(); });
   addEventListener("resize", () => { if (open) fit(); });
 }
 
@@ -178,9 +186,11 @@ export async function refreshSynthen(): Promise<void> {
 
 // ── the room ──────────────────────────────────────────────────────────
 function fit(): void {
-  const z = Math.min(innerWidth / W, innerHeight / H);
-  // On a taller screen the keys stay at the lower edge and the sky grows.
-  $<HTMLElement>(".sn-stage").style.transform = `translate(${(innerWidth - W * z) / 2}px, ${innerHeight - H * z}px) scale(${z})`;
+  const z = Math.min(innerWidth / W, innerHeight / H), y = roomHeight() - H * z, st = $<HTMLElement>(".sn-stage");
+  // On a taller screen the keys stay at the lower edge and the sky grows. They stand on the strip with what
+  // plays (nowbar.ts), and the room gives the height for it: what stands at the top comes as far down again.
+  st.style.transform = `translate(${(innerWidth - W * z) / 2}px, ${y}px) scale(${z})`;
+  st.style.setProperty("--cut", `${Math.max(0, -y / z).toFixed(1)}px`);
 }
 
 export function openSynthen(): void {
@@ -211,6 +221,7 @@ export function closeSynthen(quiet = false): void {
   if (!open) return;
   // Every note she holds ends, whoever holds it: also an arpeggio the synth plays by itself.
   for (const n of hands.clear()) quietNote(n);
+  fingers.clear();
   open = false;
   const e = engine;
   engine = null;
@@ -387,11 +398,17 @@ export function synthenNow(): void {
 }
 
 // ── input ─────────────────────────────────────────────────────────────
-function mouse(e: PointerEvent): void {
+/** A finger, or the mouse button held: on a key, or on to the next. */
+function finger(e: PointerEvent): void {
   const n = Number((e.target as HTMLElement).closest<HTMLElement>("[data-key-note]")?.dataset.keyNote);
-  if (!n || hands.has(n)) return;
-  letGo("mus");
-  down("mus", n, SOFT);
+  if (!n) return;
+  const is = fingers.press(e.pointerId, n);
+  if (is.up !== null) end("mus", is.up);
+  if (is.down !== null) down("mus", is.down, SOFT);
+}
+function lift(e: PointerEvent): void {
+  const n = fingers.lift(e.pointerId);
+  if (n !== null) end("mus", n);
 }
 function onClick(e: MouseEvent): void {
   if (!open) return;

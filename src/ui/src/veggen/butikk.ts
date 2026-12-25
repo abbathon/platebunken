@@ -25,6 +25,7 @@ import {
 } from "./logic.ts";
 import * as S from "./butikkSound.ts";
 import { sleevePlace } from "./rack.ts";
+import { swipeTurn } from "./touch.ts";
 
 export interface ShopHost {
   /** Her wall as the page has it, pins a moment old included. */
@@ -208,6 +209,17 @@ export function initShop(h0: ShopHost, host0: HTMLElement): void {
   buildShop();
   document.addEventListener("keyup", (e) => { if (view === "shop") shopKeyUp(e); });
   addEventListener("pointerup", () => { if (hold?.via === "pointer") holdEnd(); });
+  // A touch the browser took back is let go too: the ring must not fill, and take the record, by itself.
+  addEventListener("pointercancel", () => { if (hold?.via === "pointer") { hold.start = -Infinity; holdEnd(); } });
+  // The binder's pages turn by a swipe, as the arrows turn them.
+  let from: { id: number; x: number; y: number } | null = null;
+  binderEl().addEventListener("pointerdown", (e) => { from = e.pointerType !== "mouse" && (e.target as HTMLElement).closest(".bk-book") ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null; });
+  binderEl().addEventListener("pointercancel", () => { from = null; });
+  binderEl().addEventListener("pointerup", (e) => {
+    const turn = from?.id === e.pointerId ? swipeTurn(e.clientX - from.x, e.clientY - from.y) : 0;
+    from = null;
+    if (turn && !flip(turn)) S.nope();
+  });
   addEventListener("pointerdown", () => S.wake(), { capture: true });
 }
 
@@ -281,7 +293,13 @@ function buildShop(): void {
     const dx = e.clientX - sx;
     if (Math.abs(dx) > 70) { setIndex(idx() - Math.sign(dx)); sx = e.clientX; moved = true; }
   });
-  addEventListener("pointerup", () => { sx = null; });
+  addEventListener("pointerup", (e) => {
+    // A short flick is one record too.
+    const dx = sx === null || moved || e.pointerType === "mouse" ? 0 : e.clientX - sx;
+    if (Math.abs(dx) > 24) setIndex(idx() - Math.sign(dx));
+    sx = null;
+  });
+  addEventListener("pointercancel", () => { sx = null; });
   rack.addEventListener("click", (e) => { if (moved) { e.stopPropagation(); moved = false; } }, true);
   let wheelAt = 0;
   rack.addEventListener("wheel", (e) => {

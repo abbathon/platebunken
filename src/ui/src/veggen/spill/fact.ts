@@ -75,6 +75,7 @@ export function fact(q: Question, given?: string): Fact {
 
 /** The same in plain words, for the parent's week ("Bommet mest på"): an answer that says nothing alone comes with its question. */
 export function factText(q: Question): string {
+  if (q.kind === "board") return q.prompt.trim();
   const [before, a, rest] = fact(q), alone = !before && !rest && q.kind === "choose" && /\?$/.test(q.prompt.trim());
   return `${alone ? `${q.prompt} ` : ""}${before}${a}${rest}`.replace(/\s+/g, " ").trim();
 }

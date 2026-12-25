@@ -21,6 +21,8 @@ test("every page that fills the screen ends above the strip", () => {
   const full = [...css.matchAll(/(^|\})\s*([^{}@]+)\{([^{}]*position: fixed; inset: 0;[^{}]*)\}/g)].map((m) => m[2]!.trim());
   assert.ok(full.length >= 8, `found only ${full.length}: has the way rooms are written changed?`);
   const ends = css.match(/html\[data-now\] :is\(([^)]*)\) \{ bottom: var\(--now-h\); \}/)?.[1]!.split(",").map((s) => s.trim()) ?? [];
+  // The games' room is zoomed as a whole, its lower edge too: the strip's height is given back unzoomed.
+  if (/html\[data-now\] \.sp \{ bottom: calc\(var\(--now-h\) \/ var\(--room, 1\)\); \}/.test(css)) ends.push(".sp");
   for (const sel of full.filter((s) => !NOT_ROOMS.has(s))) assert.ok(ends.includes(sel), `${sel} would lie behind the strip`);
 });
 

@@ -1105,6 +1105,7 @@ test("the way back says where Esc leads, everywhere but on the wall itself", () 
   assert.equal(to({ shop: "card" }), "Kortene");
   assert.equal(to({ sheet: "page", verden: "records" }), "Verden");
   assert.equal(to({ verden: "records" }), "Kloden");
+  assert.deepEqual((["globe", "part", "list", "round"] as const).map((verden) => to({ verden })), ["Veggen", "Kloden", "Platene", "Nivåene"]);
   assert.equal(to({ search: "artist" }), "Søket");
   assert.equal(to({ sheet: "named" }), "Plata");
   assert.deepEqual([to({ spill: "levels" }), to({ spill: "play" }), to({ spill: "week" }), to({ spill: "done" })], ["Spillene", "Trinnene", "Spillene", "Spillene"]);

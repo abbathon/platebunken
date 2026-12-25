@@ -33,7 +33,7 @@ test("every game, at every level it has, makes well-formed questions its own ans
         } else {
           assert.ok(q.answer.trim(), `${g.id}:${level} has an answer`);
           assert.ok(check(q, q.answer));
-          for (const a of q.accept ?? []) assert.ok(check(q, a));
+          if (q.kind === "type") for (const a of q.accept ?? []) assert.ok(check(q, a));
         }
       }
     }

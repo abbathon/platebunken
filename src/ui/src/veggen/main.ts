@@ -16,8 +16,8 @@
 // back · + and − set the volume · M makes what plays the last record (the sleep timer) · , and . step ten seconds in a story · Backspace takes a
 // record down and Z hangs it up again · B opens Platebutikken (butikk.ts) and K the Samlekort
 // binder · V opens Verden rundt (verden.ts) · R puts the record she stands on in "Min topp 10" (again: one place up); in that row
-// Shift+← → move it and Delete or X takes it out (Z puts it back). The mouse works too, but
-// nothing needs it.
+// Shift+← → move it and Delete or X takes it out (Z puts it back). The mouse works too, and
+// so does a finger, for the screen is a touch screen (touch.ts); nothing needs either.
 //
 // The wall is never quite still (2026-11-29, the parent's ask): the theme's light drifts over
 // the paint, the sun crosses the room and the sleeves' shadows turn with it (style.css). After a
@@ -56,12 +56,19 @@ import * as BS from "./butikkSound.ts";
 import { TOP_MAX, isNy, ownedOn, rankBack, rankMove, rankOnWall, rankOut, rankUp, storyLine, cardCount, type CrateItem } from "./logic.ts";
 import "./butikk.css";
 import "./verden.css";
+import "./kloden.css";
 import "./synge.css";
 import "./arcade.css";
 import "./synthen.css";
+import "./spill/maal.css";
+import "./spill/kode.css";
+import "./spill/eier.css";
+import "./spill/perlesudoku.css";
+import "./spill/perlekoden.css";
 import { arcadeChanged, arcadeKey, arcadeOpen, arcadeReady, closeArcade, initArcade, openArcade } from "./arcade.ts";
 import { PAD_ICON, cameBack, padKeys, watchArcade } from "../games/room.ts";
 import { closeSynge, initSynge, openSynge, refreshSynge, syngeHasSound, syngeKey, syngeLastSung, syngeNow, syngeOpen, syngePause, syngeReady } from "./synge.ts";
+import { kindOf, strayTap, type Tap } from "./touch.ts";
 import { SYNTHEN_ICON } from "./synthenArt.ts";
 import { closeSynthen, initSynthen, openSynthen, refreshSynthen, synthenKey, synthenLastPlayed, synthenNow, synthenOn, synthenOpen, synthenReady } from "./synthen.ts";
 import { VERDEN_ICON, closeVerden, focusVerden, initVerden, openVerden, pauseVerden, refreshWorld, takeHomeFromVerden, verdenKey, verdenOpen, verdenReady , verdenPlace } from "./verden.ts";
@@ -70,7 +77,8 @@ import "./forste.css";
 import "./gave.css";
 import { giftKey, giftUp, initGift } from "./gave.ts";
 import { firstKey, guideOpen, initFirst, openPack, packOpen, packTile, refreshFirst, shopOpened } from "./forste.ts";
-import { closeSpill, openSpill, spillAt, spillClick, spillKey, spillOpen, spillStarsChanged, spillSubmit } from "./spill/ui.ts";
+import type { Standing } from "../../../store/stars.ts";
+import { closeSpill, openSpill, spillAt, spillClick, spillKey, spillOpen, spillStarsChanged, spillSubmit, spillWay } from "./spill/ui.ts";
 
 // ── icons: drawn, one weight ─────────────────────────────────────────
 const I = {
@@ -256,14 +264,14 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
         <button class="vg-tema-btn" type="button" data-nav data-key="tema" data-open-tema aria-label="Velg tema">
           <span class="vg-tema-btn__dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Tema</span><kbd>T</kbd>
         </button>
-        <button class="vg-find" type="button" data-nav data-key="find" data-open-search>
+        <button class="vg-find" type="button" data-nav data-key="find" data-open-search aria-label="Søk">
           ${I.search}<span>Søk</span><kbd>S</kbd>
         </button>
-        <button class="vg-find bk-cardsbtn" type="button" data-nav data-key="cards" data-open-cards>${CARDS_ICON}<span>Samlekort</span><kbd>K</kbd></button>
+        <button class="vg-find bk-cardsbtn" type="button" data-nav data-key="cards" data-open-cards aria-label="Samlekort">${CARDS_ICON}<span>Samlekort</span><kbd>K</kbd></button>
         <button class="bk-door bk-door--games" type="button" data-nav data-key="games" data-door="spill" data-games-door><span class="bk-door__mark" aria-hidden="true"></span><span>Spill og øv</span><kbd>L</kbd></button>
-        <button class="bk-door" type="button" data-nav data-key="shop" data-open-shop><span class="bk-door__mark">${SHOP_ICON}</span><span>Platebutikken</span><kbd>B</kbd></button>
-        <button class="bk-door vd-door" type="button" data-nav data-key="verden" data-open-verden hidden><span class="bk-door__mark">${VERDEN_ICON}</span><span>Verden rundt</span><kbd>V</kbd></button>
-        <button class="bk-door sn-door" type="button" data-nav data-key="synthen" data-open-synthen hidden><span class="bk-door__mark">${SYNTHEN_ICON}</span><span>Synthen</span><kbd>E</kbd></button>
+        <button class="bk-door" type="button" data-nav data-key="shop" data-open-shop aria-label="Platebutikken"><span class="bk-door__mark">${SHOP_ICON}</span><span>Platebutikken</span><kbd>B</kbd></button>
+        <button class="bk-door vd-door" type="button" data-nav data-key="verden" data-open-verden aria-label="Verden rundt" hidden><span class="bk-door__mark">${VERDEN_ICON}</span><span>Verden rundt</span><kbd>V</kbd></button>
+        <button class="bk-door sn-door" type="button" data-nav data-key="synthen" data-open-synthen aria-label="Synthen" hidden><span class="bk-door__mark">${SYNTHEN_ICON}</span><span>Synthen</span><kbd>E</kbd></button>
       </div>
     </header>
     <main class="vg-wall" id="vg-wall">
@@ -753,8 +761,10 @@ function removeTop(uri: string): void {
   const next = state.top10[place + 1] ?? state.top10[place - 1];
   topUndo = { uri, place, until: Date.now() + UNDO_MS };
   setTop(rankOut(state.top10, uri));
-  focus((next ? lower.querySelector<HTMLElement>(`[data-key="${CSS.escape(`t10:${next}`)}"]`) : null) ?? coverOf(uri) ?? firstOnWall());
-  toastLine("Tatt ut av topp 10. Trykk Z for å sette den tilbake", UNDO_MS);
+  // From the record's own page she stays on it, by the button that puts it back in.
+  if (sheet) sheetHost.querySelector<HTMLElement>('[data-key="s:rank"]')?.focus();
+  else focus((next ? lower.querySelector<HTMLElement>(`[data-key="${CSS.escape(`t10:${next}`)}"]`) : null) ?? coverOf(uri) ?? firstOnWall());
+  toastLine("Tatt ut av topp 10. Trykk Z for å sette den tilbake", UNDO_MS, putTopBack);
 }
 
 function putTopBack(): boolean {
@@ -763,7 +773,7 @@ function putTopBack(): boolean {
   topUndo = null;
   document.querySelector(".vg-toast")?.remove();
   setTop(rankBack(state.top10, uri, place));
-  focus(lower.querySelector<HTMLElement>(`[data-key="${CSS.escape(`t10:${uri}`)}"]`));
+  if (!sheet) focus(lower.querySelector<HTMLElement>(`[data-key="${CSS.escape(`t10:${uri}`)}"]`));
   return true;
 }
 
@@ -811,7 +821,11 @@ async function refreshTop10(): Promise<void> {
     if (to !== from) moveTop(d.uri, to - from);
   };
   lower.addEventListener("pointerup", end);
-  lower.addEventListener("pointercancel", (e) => { if (drag && e.pointerId === drag.id) { drag.el.classList.remove("is-dragging"); drag = null; } });
+  lower.addEventListener("pointercancel", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.el.classList.remove("is-dragging"); drag = null;
+    lower.querySelectorAll(".is-drop-before").forEach((t) => t.classList.remove("is-drop-before"));
+  });
 }
 
 /** The rows a parent filled. A row with nothing in it is not drawn at all — never an empty box. */
@@ -1220,7 +1234,7 @@ function takeRecordDown(uri: string): void {
   };
   const tile = coverOf(uri);
   if (tile && !still()) { tile.classList.add("is-leaving"); setTimeout(finish, 420); } else finish();
-  toastLine("Tatt ned. Trykk Z for å henge den opp igjen", UNDO_MS);
+  toastLine("Tatt ned. Trykk Z for å henge den opp igjen", UNDO_MS, hangUp);
   void api.unpin(uri);
 }
 
@@ -1619,7 +1633,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-hang],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-pin-top],[data-more-from],[data-open-shop],[data-open-verden],[data-open-synthen],[data-open-cards],[data-card],[data-rank],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-hang],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-pin-top],[data-more-from],[data-open-shop],[data-open-verden],[data-open-synthen],[data-open-cards],[data-card],[data-rank],[data-rank-out],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
   if (!t) return;
   if (t.dataset.starter !== undefined) { if (sheet) closeSheet(); return openPack(); }
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
@@ -1628,6 +1642,7 @@ app.addEventListener("click", (e) => {
   if (t.dataset.openCards !== undefined) return goShop(() => openCards());
   if (t.dataset.card) { const a = t.dataset.card; return goShop(() => openCards(a, true)); }
   if (t.dataset.rank) return rank(t.dataset.rank);
+  if (t.dataset.rankOut) return removeTop(t.dataset.rankOut);
   if (t.dataset.alarmBtn) { void pressAlarm(t.dataset.alarmBtn as "snooze" | "stop"); return; }
   if (t.dataset.wake) return chooseWake({ wake: t.dataset.wake as api.AlarmWake });
   if (t.dataset.wakeSrc !== undefined) return chooseWake({ source: t.dataset.wakeSrc || null });
@@ -2277,6 +2292,37 @@ function ringOrigin(): { x: number; y: number } | null {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
+/**
+ * A press that wakes the room does nothing else, as the first key does (keydown): the wall lies
+ * unseen under the saver, the listening scene and the dawn, and a station under her finger started.
+ */
+const dawning = () => alarm?.phase === "lyser" && dawnAnims.length > 0;
+let onlyWoke = false;
+addEventListener("pointerdown", (e) => {
+  onlyWoke = !sceneOn() && !giftUp() && (rest !== "awake" || sleepV.asleep || dawning());
+  if (!onlyWoke) return;
+  if (dawning()) endDawn();
+  wakeFromSleep();
+  herInput();
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
+/** The tap before this one, and what it was on: the second of a double tap is not a new one (touch.ts). */
+let lastTap: Tap | null = null;
+const tapped = (el: Element | null) => kindOf(el?.closest<HTMLElement>("button, a, input, textarea, canvas, .vg-scrim, .vg-toast") ?? null);
+addEventListener("click", (e) => {
+  // A key's click, or the page's own, has no pointer.
+  if (!(e as PointerEvent).pointerType) return;
+  const now = { at: e.timeStamp, x: e.clientX, y: e.clientY };
+  const stray = strayTap(lastTap, now, lastTap ? tapped(document.elementFromPoint(lastTap.x, lastTap.y)) : "");
+  lastTap = stray ? { ...lastTap!, at: now.at } : { ...now, kind: onlyWoke ? "asleep" : tapped(e.target as Element) };
+  if (!stray && !onlyWoke) return;
+  onlyWoke = false;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+// A long press has no menu of the browser's to offer her. A parent's right click in a text field has: it pastes.
+addEventListener("contextmenu", (e) => { if ((e as PointerEvent).pointerType !== "mouse" || !typing(e.target)) e.preventDefault(); });
 for (const ev of ["pointerdown", "wheel"] as const) {
   document.addEventListener(ev, () => { wakeFromSleep(); herInput(); }, { passive: true });
 }
@@ -2482,7 +2528,8 @@ function albumActions(a: WallAlbum): string {
   }
   const place = topPlace(a.uri);
   const topBtn = `<button class="vg-act vg-act--top" type="button" data-nav data-key="s:rank" data-rank="${esc(a.uri)}">${I.podium}<span>${place
-    ? place === 1 ? "Nummer <b>1</b> på din topp 10" : `Nr. <b>${place}</b> på din topp 10 · flytt opp` : "Sett på min topp 10"}</span><kbd>R</kbd></button>`;
+    ? place === 1 ? "Nummer <b>1</b> på din topp 10" : `Nr. <b>${place}</b> på din topp 10 · flytt opp` : "Sett på min topp 10"}</span><kbd>R</kbd></button>`
+    + (place ? `<button class="vg-act" type="button" data-nav data-key="s:rankout" data-rank-out="${esc(a.uri)}">${I.close}<span>Ta ut av topp 10</span></button>` : "");
   const on = shelfOf(state.own, a.uri);
   const chips = state.own.map((s) => `<button class="vg-act" type="button" data-nav data-key="s:shelf:${s.id}" data-shelf-place="${s.id}" aria-pressed="${s.id === on}">${s.id === on ? I.check : I.shelf}<span>${esc(s.name)}</span></button>`).join("")
     + (state.own.length < state.ownMax ? `<button class="vg-act" type="button" data-nav data-key="s:newshelf" data-shelf-new>${I.plus}<span>Ny hylle</span></button>` : "");
@@ -3199,30 +3246,38 @@ function openGames(): void {
   dock.inert = true;
   openSpill({
     root: spillHost,
-    practice: () => practice,
-    // Hers at once, by the same rule the server uses; the server's word when it comes, now or later.
-    report: (round, now) => {
-      const k = `${round.game}:${round.level}`, { [k]: _, ...nine } = practice.nine;
-      if (now.stars) practice = { ...practice, stars: { ...practice.stars, [k]: now.stars }, nine: now.nine && now.stars === 2 ? { ...nine, [k]: now.nine } : nine };
-      void api.spillRound(round).then(takePractice);
-    },
-    left: (r) => void api.spillLeft(r),
+    ...herRounds,
     close: closeGames,
     nearest: (d, scope, from) => nearest(d, scope, from, "[data-sp-nav]"),
   });
   void refreshStars();
 }
 
+/** What a room with rounds in it needs: the games, and «Finn landet» on the globe (verden.ts). */
+const herRounds = {
+  practice: () => practice,
+  // Hers at once, by the same rule the server uses; the server's word when it comes, now or later.
+  report: (round: api.SpillRound, now: Standing) => {
+    const k = `${round.game}:${round.level}`, { [k]: _, ...nine } = practice.nine;
+    if (now.stars) practice = { ...practice, stars: { ...practice.stars, [k]: now.stars }, nine: now.nine && now.stars === 2 ? { ...nine, [k]: now.nine } : nine };
+    void api.spillRound(round).then(takePractice);
+  },
+  left: (r: { game: string; subject: string; level: number; seconds: number }) => void api.spillLeft(r),
+};
+
 /** Her games as the server has them; null, or a part left out (an older server), keeps what was there. */
 function takePractice(got: Partial<api.Practice> | null): void {
   if (!got?.stars) return;
-  const { nine = {}, fits = {}, again = {}, ukas = practice.ukas } = got, stars = { ...got.stars };
+  const { nine = {}, fits = {}, again = {}, ukas = practice.ukas, on = practice.on } = got, stars = { ...got.stars };
   // A round still on its way: the server does not know the star it gave.
   if (api.roundsWait()) for (const [k, n] of Object.entries(practice.stars)) stars[k] = Math.max(n, stars[k] ?? 0);
-  const now: api.Practice = { stars, nine, fits, again, ukas };
+  const now: api.Practice = { stars, nine, fits, again, ukas, on };
   if (JSON.stringify(now) === JSON.stringify(practice)) return;
+  const globe = on.includes("kloden") !== practice.on.includes("kloden");
   practice = now;
   spillStarsChanged();
+  // The countries were turned on or off: the room is another one, and may have a door where it had none.
+  if (globe) void refreshVerden();
 }
 
 /**
@@ -3322,6 +3377,12 @@ initVerden({
     const el = (state.returnTo ? document.querySelector<HTMLElement>(`[data-key="${CSS.escape(state.returnTo)}"]`) : null) ?? firstOnWall();
     el?.focus();
   },
+  kloden: {
+    on: () => practice.on.includes("kloden"), ...herRounds,
+    asleep: () => (gamesAsleepNow() ? `Spillene sover nå. ${GAMES_WAKE_LINE}.` : null),
+    found: () => state.found,
+    nearest: (d, scope, from) => nearest(d, scope, from, "[data-kl-nav]"),
+  },
 }, document.getElementById("vg-verden-host")!);
 
 /** The door shows only while the room has countries (no door to an empty room). */
@@ -3408,13 +3469,14 @@ initArcade({
   padKeys(() => arcadeOpen());
 }
 
-/** A line that says something and goes again, over the wall. */
-function toastLine(text: string, ms = toastMs(text)): void {
+/** A line that says something and goes again, over the wall. `tap`: what the key it names does, for a finger on the line. */
+function toastLine(text: string, ms = toastMs(text), tap?: () => void): void {
   document.querySelector(".vg-toast")?.remove();
   const t = document.createElement("div");
   t.className = "vg-toast";
   t.setAttribute("role", "status");
   t.textContent = text;
+  if (tap) { t.dataset.tap = ""; t.onclick = () => { t.remove(); tap(); }; }
   vg().append(t);
   setTimeout(() => t.remove(), ms);
 }
@@ -3776,7 +3838,7 @@ const wayBtn = document.getElementById("vg-way") as HTMLButtonElement;
 function wayState(): WayState {
   return {
     none: sceneOn() || giftUp() || vg().hasAttribute("data-asleep"),
-    first: guideOpen() || packOpen(), chat: chat.isOpen(), spill: spillAt(), arcade: arcadeOpen(),
+    first: guideOpen() || packOpen(), chat: chat.isOpen(), spill: spillAt(), within: spillWay(), arcade: arcadeOpen(),
     sheet: !sheet ? null : sheet.kind === "shelf" && sheet.uri && byUri.has(sheet.uri) ? "named" : "page",
     shop: shopPlace(), verden: verdenPlace(), synge: syngeOpen(), synthen: synthenOpen(),
     search: !state.open ? null : state.artistView && !state.artistView.from ? "artist" : "search",

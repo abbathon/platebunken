@@ -62,7 +62,7 @@
 .sy-words .sy-now--say { font-size: 38px; font-weight: 600; color: rgb(255 247 234 / .86); }
 .sy-words .sy-next { margin-top: 26px; min-height: 1.25em; font-size: 46px; line-height: 1.25; font-weight: 500; color: rgb(255 247 234 / .74); }
 .sy-words .sy-after { margin-top: 12px; min-height: 1.25em; font-size: 30px; line-height: 1.25; color: rgb(255 247 234 / .55); }
-.sy-read { mask-image: linear-gradient(transparent, #000 70px, #000 calc(100% - 70px), transparent); padding: 60px 0; box-sizing: border-box; position: absolute; left: 440px; right: 60px; top: 110px; height: 490px; overflow-y: auto; font-size: 34px; line-height: 1.5; text-align: center; scrollbar-width: none; }
+.sy-read { mask-image: linear-gradient(transparent, #000 70px, #000 calc(100% - 70px), transparent); padding: 60px 0; box-sizing: border-box; position: absolute; left: 440px; right: 60px; top: 110px; height: 490px; overflow-y: auto; touch-action: none; font-size: 34px; line-height: 1.5; text-align: center; scrollbar-width: none; }
 .sy-voice { color: var(--c1); outline-color: var(--c2); position: absolute; z-index: 3; left: 440px; top: 610px; width: 1207px; height: 130px; pointer-events: none; }
 
 /* ── the two faces (synge.ts, setFace) ────────────────────────────────

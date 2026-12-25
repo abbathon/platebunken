@@ -49,7 +49,8 @@
 .sn[data-letters] .sn-key > kbd { display: inline-grid; }
 
 /* ── the row at the top ─────────────────────────────────────────────── */
-.sn-top { position: absolute; z-index: 5; left: 40px; right: 40px; top: 20px; display: flex; align-items: flex-start; gap: 16px; }
+/* --cut: what the strip with the record takes from the height (synthen.ts, fit). */
+.sn-top { position: absolute; z-index: 5; left: 40px; right: 40px; top: calc(20px + var(--cut, 0px)); display: flex; align-items: flex-start; gap: 16px; }
 .sn-sounds { flex: 1; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 9px; }
 .sn-sounds button { position: relative; padding: 4px 4px 0; border-radius: 16px; background: rgb(20 18 28 / .86); text-align: center; transition: transform .2s var(--ease); }
 .sn-sounds svg { width: 100%; height: auto; border-radius: 12px; }
@@ -75,14 +76,14 @@
 .sn-tools > button[aria-pressed="true"] { background: var(--cream); color: var(--dark); }
 .sn-tools > button[aria-pressed="true"] kbd { background: rgb(20 18 28 / .14); }
 .sn-vol { flex: 1; display: flex; align-items: center; justify-content: space-between; height: 50px; padding: 0 4px; border-radius: 14px; background: rgb(20 18 28 / .86); }
-.sn-vol button { width: 36px; height: 42px; border-radius: 10px; background: none; font-size: 24px; line-height: 1; font-weight: 600; }
+.sn-vol button { width: 40px; height: 50px; border-radius: 10px; background: none; font-size: 24px; line-height: 1; font-weight: 600; }
 .sn-vol span { display: flex; align-items: flex-end; gap: 3px; height: 24px; }
 .sn-vol i { width: 5px; border-radius: 2px; background: rgb(255 255 255 / .26); }
 .sn-vol i[data-on] { background: var(--accent); }
 .sn-vol i:nth-child(1) { height: 8px; } .sn-vol i:nth-child(2) { height: 11px; } .sn-vol i:nth-child(3) { height: 13px; } .sn-vol i:nth-child(4) { height: 16px; } .sn-vol i:nth-child(5) { height: 18px; } .sn-vol i:nth-child(6) { height: 21px; } .sn-vol i:nth-child(7) { height: 24px; }
 
 /* ── the chord, and the one line the room says ──────────────────────── */
-.sn-chord, .sn-line { position: absolute; z-index: 4; left: 50%; top: 176px; transform: translateX(-50%); white-space: nowrap; background: var(--cream); color: var(--dark); border-radius: 26px; }
+.sn-chord, .sn-line { position: absolute; z-index: 4; left: 50%; top: calc(176px + var(--cut, 0px)); transform: translateX(-50%); white-space: nowrap; background: var(--cream); color: var(--dark); border-radius: 26px; }
 .sn-chord { display: flex; align-items: center; gap: 22px; padding: 12px 26px 14px 30px; box-shadow: 0 9px 0 var(--accent), 0 12px 0 rgb(20 18 28 / .4); transition: opacity .28s ease; }
 .sn-chord b { font-size: 74px; line-height: 1; font-weight: 800; letter-spacing: -.02em; }
 .sn-chord span { display: flex; gap: 8px; }

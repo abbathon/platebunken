@@ -27,6 +27,10 @@ test("the room runs west to east, so → always turns the globe the same way; un
   assert.equal(room[1].name, "Norge");
 });
 
+test("the page draws no records for a country that has no chart list, whatever it is sent", () => {
+  assert.deepEqual(roomCountries(["ru", "by", "eh", "gl", "Krym", "xx"].map(country)), []);
+});
+
 test("it opens on the last country she visited, else Norway, else the first", () => {
   const room = [{ cc: "mx" }, { cc: "no" }, { cc: "jp" }];
   assert.equal(startIndex(room, "jp"), 2);

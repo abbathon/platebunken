@@ -1,0 +1,295 @@
+/**
+ * «Finn landet» on the globe (the rules are finnLandet.ts; the room is kloden.ts). Eight to a round. A tap
+ * answers, or Enter on the country the arrows have brought her to; an unclear tap only brings the globe
+ * nearer. A miss tells her what she hit, how far it is from border to border and whether that is warmer,
+ * and the country keeps the colour of its heat, so the globe itself shows which way to go. The help comes
+ * a step at a time, by itself or when she asks. What had to be shown to her comes once more at the end.
+ *
+ * No clock and nothing about how long she took. Her round goes where the games' rounds go: stars, what
+ * comes back another day, and the parent's week (store/practice.ts).
+ */
+import * as S from "./butikkSound.ts";
+import type { Asked } from "./spill/round.ts";
+import { buildRound, onceMore } from "./spill/round.ts";
+import { roundLine } from "./spill/engine.ts";
+import { after, nextStar, STAR_NAME, type Standing } from "../../../store/stars.ts";
+import { NEIGHBOURS } from "./verdenLand.ts";
+import { PLACES } from "./verdenData.ts";
+import { Borders, nearer, zoomFor, type Dir, type LonLat } from "./klodeGeo.ts";
+import { geoInterpolate } from "d3-geo";
+import { esc, heatOf, list, missWords, stampDay, type Heat } from "./klodeOrd.ts";
+import { LEVEL_WORDS, asked, askedText, finnLandet, helpAfter, judge, type Atlas, type Help } from "./finnLandet.ts";
+import type { Mark } from "./klodeGlobe.ts";
+import { flagUrl } from "./klodenFlagg.ts";
+import type { Room } from "./kloden.ts";
+
+const LEVEL_KEY = "veggen.spill.level.kloden";
+/** Cold to warm, and never the only sign of it: the words say the same. */
+const HEAT = ["#6fb6ff", "#8fd6e8", "#ffe39a", "#ffb054", "#ff7a52"] as const;
+const FOUND = "#ffe066";
+
+interface Try { key: string; name: string; km: number }
+interface Play {
+  level: number; qs: Asked[]; i: number;
+  /** What had to be shown to her, once more; not counted. */
+  second: boolean;
+  asked: number; right: number; missed: Asked[]; again: Asked[]; known: string[]; found: string[];
+  spent: number; since: number;
+  tries: Try[]; help: Help; said: { is: string; far: string; feel: string; heat: Heat | null } | null;
+  /** How this one ended: found by her, or shown to her. */
+  end: null | "found" | "shown";
+  cursor: string | null;
+}
+type At = { at: "levels" } | ({ at: "play" } & Play) | { at: "done"; level: number; right: number; asked: number; had: number; found: string[] };
+
+const seed = () => (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const stars = (n: number) => `<span class="sp-stars" role="img" aria-label="${n} av 3 stjerner">${[0, 1, 2].map((i) => `<i${i < n ? " class=on" : ""}></i>`).join("")}</span>`;
+
+export class Finn {
+  #r: Room;
+  #s: At = { at: "levels" };
+  #atlas: Atlas;
+  #game;
+  #borders: Borders;
+  constructor(room: Room) {
+    this.#r = room;
+    this.#atlas = { name: (cc) => room.byCc(cc)?.name ?? PLACES[cc]?.nb ?? cc, neighbours: (cc) => (NEIGHBOURS[cc] ?? []).filter((n) => room.byCc(n)) };
+    this.#game = finnLandet(this.#atlas);
+    this.#borders = new Borders((k) => room.globe.mainland(k));
+  }
+  get playing(): boolean { return this.#s.at !== "levels"; }
+
+  enter(): void { if (this.#s.at !== "play") this.#s = { at: "levels" }; this.#draw(); }
+  /** Out of the room, or to another part: a round begun is over, and only its minutes are told. */
+  leave(): void {
+    const s = this.#s;
+    if (s.at === "play") { this.#count(s); if (s.second || (s.end && s.i + 1 === s.qs.length)) this.#report(s); else if (s.i || s.tries.length || s.end) this.#r.host.left({ game: "kloden", subject: "samfunnsfag", level: s.level, seconds: Math.round(s.spent) }); }
+    this.#s = { at: "levels" };
+  }
+  /** One step back inside the game. False: it is at its first page already. */
+  back(): boolean {
+    if (this.#s.at === "levels") return false;
+    this.leave(); S.pop(false); this.#draw(); this.focus();
+    return true;
+  }
+  focus(): void {
+    const first = this.#r.panel.querySelector<HTMLElement>("[data-kl-first]");
+    if (this.#s.at === "play" && !this.#s.end) this.#r.focusGlobe(); else (first ?? this.#r.panel.querySelector<HTMLElement>("[data-kl-nav]"))?.focus({ preventScroll: true });
+  }
+
+  // ── a round ──
+  #standing(level: number): Standing { const p = this.#r.host.practice(), k = `kloden:${level}`; return { stars: p.stars[k] ?? 0, nine: p.nine[k] ?? null }; }
+  #start(level: number): void {
+    try { localStorage.setItem(LEVEL_KEY, String(level)); } catch { /* for this visit */ }
+    const { qs, gone } = buildRound(this.#game, level, seed(), this.#r.host.practice().again[`kloden:${level}`]);
+    this.#s = { at: "play", level, qs, i: 0, second: false, asked: qs.length, right: 0, missed: [], again: [], known: gone, found: [], spent: 0, since: Date.now(), ...fresh() };
+    S.pop();
+    this.#ask();
+  }
+  #ask(): void {
+    const g = this.#r.globe;
+    g.show({ chosen: null, marks: [], arrow: null, glow: new Set(), line: null });
+    if (g.zoom > 1.05) g.flyTo(g.middle, 1, 900, () => this.#r.zoomButtons());
+    this.#r.zoomButtons();
+    this.#draw(); this.focus();
+  }
+  /** At most a minute and a half for each: a globe left alone over dinner is not an hour of practice. */
+  #count(s: Play): void { s.spent += Math.min(90, Math.max(0, (Date.now() - s.since) / 1000)); s.since = Date.now(); }
+
+  #rightKeys(s: Play): string[] { return asked(s.qs[s.i]!.q).right.flatMap((cc) => this.#r.byCc(cc)?.id ?? []); }
+  /** The one the help leads to: of several neighbours always the same one, or the arrow would wander. */
+  #aim(s: Play): string { return this.#rightKeys(s)[0]!; }
+
+  tap(hit: { hit: string } | "zoom" | null, at: LonLat | null): void {
+    const s = this.#s;
+    if (s.at !== "play") return;
+    if (s.end || this.#r.globe.flying || !hit) return; // a moving globe is not where she aimed
+    s.cursor = null;
+    if (hit === "zoom") { if (at) { this.#r.globe.flyTo(at, nearer(this.#r.globe.zoom), 650, () => this.#r.zoomButtons()); this.#r.zoomButtons(); S.flick(); this.#say("Trykk én gang til, så ser jeg hvilket land du mener."); } return; }
+    this.#guess(hit.hit);
+  }
+  /** She turns the globe with her hand: the arrows begin from the middle again. */
+  byHand(): void { const s = this.#s; if (s.at === "play" && s.cursor && !s.end) { s.cursor = null; this.#paintGlobe(); } }
+
+  #guess(key: string): void {
+    const s = this.#s, l = this.#r.land(key);
+    if (s.at !== "play" || s.end || !l) return;
+    const a = s.qs[s.i]!, how = judge(a.q, l);
+    if (how === "riktig") return this.#found(s, key);
+    const { about } = asked(a.q), km = Math.min(...this.#rightKeys(s).map((k) => this.#borders.km(key, k) ?? 20_000));
+    if (how === "rolig") {
+      s.said = { is: `Det er ${l.name}.`, far: l.area_note ?? `Finn et land som ligger ved siden av ${this.#atlas.name(about)}.`, feel: "", heat: null };
+      S.pop(false); this.#draw(); return;
+    }
+    if (s.tries.some((t) => t.key === key)) { s.said = { ...this.#words(s, l.name, km, s.tries.at(-1)!.km), feel: "Det har du prøvd." }; S.pop(false); this.#draw(); return; }
+    s.said = this.#words(s, l.name, km, s.tries.at(-1)?.km ?? null);
+    this.#miss(s, a);
+    s.tries.push({ key, name: l.name, km });
+    s.help = Math.max(s.help, helpAfter(s.tries.length, s.second)) as Help;
+    S.flick();
+    this.#helpNow(s);
+  }
+  #words(s: Play, tapped: string, km: number, last: number | null): NonNullable<Play["said"]> {
+    const { kind, about } = asked(s.qs[s.i]!.q);
+    // The flag alone is the question on the fourth level: the name is what she is to find out.
+    const w = missWords(tapped, kind === "finn" ? this.#atlas.name(about) : kind === "nabo" ? "Nærmeste svar" : null, km, last);
+    // Next to a right one, but not to the country in the question: "Naboland" would say that it was.
+    return { ...w, feel: kind === "nabo" ? w.feel.replace("Naboland. ", "") : w.feel, heat: heatOf(km) };
+  }
+  /** The first miss, or the first help: this one is not found on the first try. */
+  #miss(s: Play, a: Asked): void { if (!s.second && !s.missed.includes(a)) s.missed.push(a); }
+
+  help(): void {
+    const s = this.#s;
+    if (s.at !== "play" || s.end) return;
+    this.#miss(s, s.qs[s.i]!);
+    s.help = Math.min(5, Math.max(2, s.help + 1)) as Help;
+    S.pop();
+    this.#helpNow(s);
+  }
+  /** What the step of the help does with the globe. */
+  #helpNow(s: Play): void {
+    const g = this.#r.globe, key = this.#aim(s), to = g.shape(key)?.at;
+    if (s.help >= 5) return this.#show(s, key);
+    if (to && (s.help === 3 || s.help === 4)) g.flyTo(geoInterpolate(g.middle, to)(s.help === 3 ? 0.5 : 0.8) as LonLat, 1, 1100, () => this.#r.zoomButtons());
+    this.#paintGlobe(); this.#draw(); this.focus();
+  }
+  #show(s: Play, key: string): void {
+    s.end = "shown"; s.cursor = null;
+    if (!s.second) s.again.push(s.qs[s.i]!);
+    this.#lookAt(key);
+  }
+  #found(s: Play, key: string): void {
+    const a = s.qs[s.i]!, clean = !s.missed.includes(a);
+    s.end = "found"; s.cursor = null;
+    if (!s.second && clean) { s.right++; s.known.push(a.key); }
+    s.found.push(key);
+    this.#r.stamp(key, true);
+    S.sparkle(7);
+    this.#lookAt(key);
+  }
+  #lookAt(key: string): void {
+    const g = this.#r.globe, sh = g.shape(key);
+    if (sh) g.flyTo(sh.at, Math.min(4, zoomFor(sh.span, g.radius, 1)), 900, () => this.#r.zoomButtons());
+    this.#paintGlobe(key);
+    this.#draw(); this.focus();
+  }
+  #next(): void {
+    const s = this.#s;
+    if (s.at !== "play" || !s.end) return;
+    this.#count(s);
+    if (s.i + 1 < s.qs.length) { this.#s = { ...s, i: s.i + 1, ...fresh() }; return this.#ask(); }
+    if (!s.second && s.again.length) { this.#s = { ...s, second: true, qs: onceMore(s.again, seed()), i: 0, ...fresh() }; return this.#ask(); }
+    const had = this.#standing(s.level).stars;
+    this.#report(s);
+    this.#s = { at: "done", level: s.level, right: s.right, asked: s.asked, had, found: [...new Set(s.found)] };
+    this.#r.globe.show({ chosen: null, arrow: null, marks: [], glow: new Set(s.found) });
+    this.#r.globe.flyTo(this.#r.globe.middle, 1, 900, () => this.#r.zoomButtons());
+    if (s.right * 10 >= s.asked * 8) S.land(); else S.pop();
+    this.#draw(); this.focus();
+  }
+  #report(s: Play): void {
+    this.#r.host.report({
+      game: "kloden", subject: "samfunnsfag", level: s.level, right: s.right, asked: s.asked, seconds: Math.round(s.spent), top: s.level === 4,
+      missed: s.missed.map(({ seed: n, i, key, q }) => ({ seed: n, i, key, text: askedText(q, this.#atlas) })), known: s.known,
+    }, after(this.#standing(s.level), { right: s.right, asked: s.asked, day: today() }));
+  }
+
+  // ── what the globe shows ──
+  #paintGlobe(end: string | null = null): void {
+    const s = this.#s, g = this.#r.globe;
+    if (s.at !== "play") return;
+    const marks: Mark[] = s.tries.map((t, i) => ({ key: t.key, color: HEAT[heatOf(t.km)]!, name: i === s.tries.length - 1 && !end && !s.cursor ? t.name : undefined }));
+    const { kind, about } = asked(s.qs[s.i]!.q), home = kind === "nabo" ? this.#r.byCc(about) : null, aim = this.#aim(s), part = this.#r.land(aim)?.continent;
+    // Whose neighbour it is: the place to begin, once she has missed.
+    if (home && (s.help >= 2 || end)) marks.push({ key: home.id, color: "#fff", name: home.name });
+    if (end) marks.push({ key: end, color: FOUND, name: this.#r.land(end)?.name });
+    g.show({
+      marks, chosen: s.cursor && !end ? { key: s.cursor, quiet: true } : null,
+      arrow: !end && s.help >= 2 ? g.shape(aim)?.at ?? null : null,
+      glow: new Set(!end && s.help === 4 ? g.shapes.filter((x) => this.#r.land(x.key)?.continent === part && !s.tries.some((t) => t.key === x.key)).map((x) => x.key) : []),
+    });
+  }
+
+  // ── the page beside it ──
+  #say(text: string): void { const el = this.#r.panel.querySelector("[data-kl-tip]"); if (el) el.textContent = text; }
+  #draw(): void {
+    const s = this.#s, p = this.#r.panel;
+    if (s.at === "levels") {
+      this.#r.globe.show({ marks: [], arrow: null, chosen: null, glow: new Set() });
+      const sleep = this.#r.host.asleep();
+      if (sleep) { p.innerHTML = `<h2 class="kl-h">Finn landet</h2><p class="kl-lead">${esc(sleep)}</p>`; this.#r.hints(`<span><kbd>Esc</kbd> kloden</span>`); return; }
+      let last = 1; try { last = Number(localStorage.getItem(LEVEL_KEY)) || 1; } catch { /* the first */ }
+      p.innerHTML = `<h2 class="kl-h">Finn landet</h2>
+        <p class="kl-lead">Du får et navn eller et flagg. Snu kloden, og trykk på landet. Bommer du, sier kloden hvor langt unna du er.</p>
+        <div class="kl-levels">${this.#game.levels.map((l) => `<button type="button" class="kl-level" data-kl-nav data-kl-go="level" data-level="${l}" tabindex="-1"${l === last ? " data-kl-first" : ""}>
+          <b>${l}</b><span>${LEVEL_WORDS[l - 1]}</span>${stars(this.#standing(l).stars)}</button>`).join("")}</div>
+        <p class="kl-star" data-kl-star>${esc(nextStar(this.#standing(last), 8))}</p>`;
+      this.#r.hints(`<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> nivå</span><span><kbd>Enter</kbd> spill</span>`);
+      return;
+    }
+    if (s.at === "done") {
+      const now = this.#standing(s.level), more = now.stars - s.had, words = s.right === s.asked ? "Du fant alle på første forsøk." : s.right * 10 >= s.asked * 8 ? "Du kjenner kloden godt." : "Nå kjenner du kloden litt bedre.";
+      p.innerHTML = `<div class="kl-end">${stars(now.stars)}<p class="kl-end__name">${STAR_NAME[now.stars]}</p><h2 class="kl-h">${words}</h2><p class="kl-lead">${roundLine(s.right, s.asked)}</p>
+        <div class="kl-end__flags" role="img" aria-label="Du fant ${esc(list(s.found.map((k) => this.#r.land(k)?.name ?? "")))}">${s.found.map((k) => `<img src="${esc(flagUrl(this.#r.land(k)?.cc))}" alt="">`).join("")}</div>
+        <p class="kl-star">${more > 0 ? `<b>${more === 1 ? "Du fikk en ny stjerne." : "Du fikk to nye stjerner."}</b> ` : ""}${esc(nextStar(now, 8))}</p>
+        <div class="kl-do"><button type="button" class="kl-btn is-main" data-kl-nav data-kl-go="again" data-kl-first tabindex="-1"><span>Spill igjen</span></button><button type="button" class="kl-btn" data-kl-nav data-kl-go="levels" tabindex="-1"><span>Bytt nivå</span></button><button type="button" class="kl-btn" data-kl-nav data-kl-go="pass" tabindex="-1"><span>Se i passet</span></button></div></div>`;
+      this.#r.hints(`<span><kbd>←</kbd><kbd>→</kbd> velg</span><span><kbd>Enter</kbd> gå videre</span>`);
+      return;
+    }
+    const { q } = s.qs[s.i]!, { kind, about } = asked(q), l = this.#r.byCc(about), url = esc(flagUrl(about)), aim = this.#r.land(this.#aim(s));
+    const hit = s.end === "found" ? this.#r.land(s.found.at(-1)!) : aim;
+    p.innerHTML = `
+      <div class="kl-pips" role="img" aria-label="${s.second ? "En gang til" : `Land ${s.i + 1} av ${s.qs.length}`}">${s.qs.map((_, k) => `<i class="${k < s.i ? "done" : k === s.i ? "now" : ""}"></i>`).join("")}${s.second ? `<span>${s.qs.length === 1 ? "Vi tar denne en gang til" : "Vi tar disse en gang til"}</span>` : ""}</div>
+      <div class="kl-ask kl-ask--${kind}"><img src="${url}" alt=""><h2 style="--n:${kind === "flagg" && !s.end ? 12 : kind === "nabo" ? 20 : (s.end ? l!.name : q.prompt).length}">${esc(s.end && kind !== "nabo" ? l!.name : q.prompt)}</h2>${s.end === "found" ? `<span class="kl-seal is-found is-fresh"><b>Funnet</b><small>${stampDay(new Date().toISOString())}</small></span>` : ""}</div>
+      <div class="kl-answer">${s.end ? this.#endWords(s, hit?.name ?? "", hit?.fact) : `
+        ${s.said ? `<p class="kl-said">${esc(s.said.is)} ${esc(s.said.far)}</p>${s.said.feel ? `<p class="kl-feel"${s.said.heat === null ? "" : ` style="--heat:${HEAT[s.said.heat]}"`}><i aria-hidden="true"></i>${esc(s.said.feel)}</p>` : ""}` : `<p class="kl-said is-first">${kind === "nabo" ? "Finn et land som ligger inntil. Det kan være flere riktige." : "Hvor på kloden er det?"}</p>`}
+        ${s.tries.length > 1 ? `<ol class="kl-tries" aria-label="Det du har prøvd">${s.tries.slice(-6).map((t) => `<li style="--heat:${HEAT[heatOf(t.km)]}">${flagUrl(this.#r.land(t.key)?.cc) ? `<img src="${esc(flagUrl(this.#r.land(t.key)?.cc))}" alt="">` : ""}<span>${esc(t.name)}</span></li>`).join("")}</ol>` : ""}
+        <p class="kl-tip" data-kl-tip aria-live="polite">${HELP_WORDS[s.help]}</p>`}</div>
+      <div class="kl-do">${s.end ? `<button type="button" class="kl-btn is-main" data-kl-nav data-kl-go="next" data-kl-first tabindex="-1"><span>${s.i + 1 < s.qs.length || (!s.second && s.again.length) ? "Neste" : "Ferdig"}</span><kbd>Enter</kbd></button>`
+        : `<button type="button" class="kl-btn" data-kl-nav data-kl-go="help" tabindex="-1"><span>${s.help >= 4 ? "Vis meg landet" : "Hjelp meg litt"}</span><kbd>H</kbd></button>`}</div>`;
+    this.#r.hints(s.end ? `<span><kbd>Enter</kbd> neste</span>` : `<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> gå til et land</span><span><kbd>Enter</kbd> svar</span><span><kbd>+</kbd><kbd>−</kbd> nærmere og lenger unna</span>`);
+  }
+  #endWords(s: Play, name: string, fact?: string): string {
+    const { q } = s.qs[s.i]!, { kind, about, right } = asked(q), rest = right.map((cc) => this.#atlas.name(cc)).filter((n) => n !== name);
+    const also = kind === "nabo" ? `${name} grenser til ${this.#atlas.name(about)}.${rest.length ? ` Det gjør også ${list(rest)}.` : ""}` : "";
+    return `${s.end === "found" ? `<p class="kl-right">Riktig!</p>` : `<p class="kl-said">Her er ${esc(name)}.</p>`}${also ? `<p class="kl-said is-first">${esc(also)}</p>` : fact ? `<p class="kl-fact"><i aria-hidden="true"></i>${esc(fact)}</p>` : ""}`;
+  }
+
+  // ── her hands ──
+  click(t: HTMLElement): void {
+    const go = t.dataset.klGo, s = this.#s;
+    if (go === "level") this.#start(Number(t.dataset.level));
+    else if (go === "help") { this.help(); }
+    else if (go === "next") this.#next();
+    else if (go === "again" && s.at === "done") this.#start(s.level);
+    else if (go === "levels") { this.#s = { at: "levels" }; S.pop(false); this.#draw(); this.focus(); }
+    else if (go === "pass") this.#r.goTo("pass");
+  }
+  key(e: KeyboardEvent): void {
+    const s = this.#s, on = document.activeElement as HTMLElement | null, d = ({ ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" } as Record<string, Dir>)[e.key];
+    if (!d && e.key !== "Enter" && !/^h$/i.test(e.key)) return;
+    e.preventDefault();
+    const inPanel = !!on && this.#r.panel.contains(on);
+    if (s.at === "play" && !s.end) {
+      if (/^h$/i.test(e.key)) return this.help();
+      if (e.key === "Enter") { if (e.repeat) return; if (inPanel) return on!.click(); if (s.cursor) this.#guess(s.cursor); else this.#say("Gå til et land med pilene, og svar med Enter."); return; }
+      const to = d && this.#r.thatWay(s.cursor, d);
+      if (!to) return;
+      s.cursor = to; if (inPanel) this.#r.focusGlobe();
+      const sh = this.#r.globe.shape(to)!;
+      this.#r.globe.flyTo(sh.at, zoomFor(sh.span, this.#r.globe.radius, this.#r.globe.zoom), 420, () => this.#r.zoomButtons());
+      S.flick(); this.#paintGlobe();
+      return;
+    }
+    if (e.key === "Enter") { if (!e.repeat) (inPanel ? on! : this.#r.panel.querySelector<HTMLElement>("[data-kl-first]"))?.click(); return; }
+    if (!d) return;
+    const n = inPanel ? this.#r.host.nearest(d, this.#r.panel, on!) : this.#r.panel.querySelector<HTMLElement>("[data-kl-nav]");
+    n?.focus();
+    const line = this.#r.panel.querySelector("[data-kl-star]"), level = Number(n?.dataset.level);
+    if (line && level) line.textContent = nextStar(this.#standing(level), 8);
+  }
+}
+const fresh = () => ({ tries: [] as Try[], help: 0 as Help, said: null, end: null, cursor: null });
+const HELP_WORDS = ["", "", "Pila viser hvilken vei du skal.", "Kloden snudde seg halve veien for deg.", "Landet er et av dem som lyser.", ""] as const;

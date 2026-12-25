@@ -6,6 +6,27 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.65
+
+Tagged 2026-12-25. The owner asked for it (2026-12-25). Her page works with a finger, and three new things to do,
+each **off until the parent ticks it in /admin**: Perlesudoku, Perlekoden, and every country on the globe with the
+game "Finn landet" and a passport.
+
+- **Routine: yes.** No schema migration (the store stays at v13), no compose change, no new or changed `.env` key.
+- **New traffic:** none, in or out. The page fetches more files from this server: a flag when it is shown, and a finer
+  map the first time she comes near the globe.
+- **Routes.** New: `/api/perler` (and `/remove`, `/back`; 404 while Perlekoden is off), `/api/kloden` (404 unless both
+  Verden rundt and the countries are on). Both for her profile only. `PUT /api/review/spill` also takes
+  `{ game, on }`, and its answer lists the new games. `/api/spill` says which of them are on.
+- **Kept in the store:** her bead patterns and her stamps, in `profile_setting` as everything else of hers.
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`. `GET /api/review/spill` lists three new games, all off.
+  Her kiosk needs one page reload for the touch fixes; his needs none.
+- **Before the countries are switched on:** the facts and the lines about places in `docs/research/31-countries.md`
+  §9 and §10 are to be read by the parent.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.64`, `docker compose up -d`. The store opens as it is. Her patterns, stamps and the
+  switches stay in it, unused, and are there again when the version comes back.
+
 ## v0.9.64
 
 Tagged 2026-12-25. The owner asked for it (2026-12-25). The home's own dashboard can look after the kiosks,

@@ -203,14 +203,17 @@ export interface WayState {
   none: boolean;
   chat: boolean;
   /** `week`: a round of Ukas øving, which has no levels to go back to. */
-  spill: "hub" | "levels" | "play" | "week" | "done" | null;
+  spill: "hub" | "levels" | "play" | "step" | "week" | "room" | "done" | null;
+  /** Where Esc leads inside a making room (spill/engine.ts, Board.way). */
+  within?: string | null;
   arcade: boolean;
   /** The round of the shop on her first visit, and the starter pack: both lie over what is under them. */
   first: boolean;
   /** A page over the wall, the shop or Verden rundt. `named`: a shelf's name, asked from a record's page. */
   sheet: "page" | "named" | null;
   shop: "shop" | "cards" | "card" | null;
-  verden: "globe" | "records" | null;
+  /** `list`: records come to from the strip of flags; `part`: the game, the passport or the music, beside the globe; `round`: in the game (kloden.ts). */
+  verden: "globe" | "records" | "list" | "part" | "round" | null;
   synge: boolean;
   synthen?: boolean;
   /** The search, or an artist opened from it. */
@@ -229,11 +232,11 @@ export function wayBack(s: WayState): { to: string; faint: boolean } | null {
   const to = (name: string) => ({ to: name, faint: false });
   const room = s.shop === "cards" || s.shop === "card" ? "Kortene" : s.shop ? "Butikken" : s.verden ? "Verden" : "Veggen";
   if (s.first || s.chat) return to(room);
-  if (s.spill) return to(s.spill === "hub" ? "Veggen" : s.spill === "play" ? "Trinnene" : "Spillene");
+  if (s.spill) return to(s.within ?? (s.spill === "hub" ? "Veggen" : s.spill === "play" ? "Trinnene" : s.spill === "step" ? "Nivåene" : "Spillene"));
   if (s.arcade) return to("Veggen");
   if (s.sheet) return to(s.sheet === "named" ? "Plata" : room);
   if (s.shop) return to(s.shop === "card" ? "Kortene" : "Veggen");
-  if (s.verden) return to(s.verden === "records" ? "Kloden" : "Veggen");
+  if (s.verden) return to(s.verden === "globe" ? "Veggen" : s.verden === "list" ? "Platene" : s.verden === "round" ? "Nivåene" : "Kloden");
   if (s.synge || s.synthen) return to("Veggen");
   if (s.search) return to(s.search === "artist" ? "Søket" : "Veggen");
   if (s.tema) return to("Veggen");

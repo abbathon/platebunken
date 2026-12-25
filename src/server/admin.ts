@@ -1057,6 +1057,9 @@ const ADMIN_HTML = `<!doctype html>
     <div class="note" id="sp-box" hidden>
       <label class="check"><input type="checkbox" id="sp-on"> Spillene på veggen hennes sover fra 19 til 7</label>
       <p class="hint">Gjelder «Spill og øv» (og Spillrommet, når det er på). På: om kvelden viser døra en måne, og spillene åpner igjen klokka 7. Av: de er åpne hele døgnet. Veggen hennes følger etter innen fem minutter.</p>
+      <div class="field-label" id="sp-new-h" style="margin-top: 14px">Nye spill</div>
+      <p class="hint">Av til du krysser av. Hun får dem i «Øv og lek» innen fem minutter.</p>
+      <div id="sp-new" role="group" aria-labelledby="sp-new-h"></div>
       <p class="plan-status" id="sp-status" role="status"></p>
     </div>
     <div class="note" id="sy-box" hidden>
@@ -4962,7 +4965,29 @@ const ADMIN_HTML = `<!doctype html>
   function askSpill(method, payload) {
     return fetch(plPath("/api/review/spill"), { method: method, headers: payload ? { "content-type": "application/json" } : {}, body: payload ? JSON.stringify(payload) : undefined })
       .then(function (r) { return r.json(); })
-      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); $("sp-box").hidden = false; $("sp-on").checked = !!o.sleeps; $("sp-status").textContent = ""; return o; });
+      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); $("sp-box").hidden = false; $("sp-on").checked = !!o.sleeps; $("sp-status").textContent = ""; paintNewGames(o.games || []); return o; });
+  }
+  /* The new games (store/newGames.ts), one tick each. Drawn once: a redraw would take the light off the box just pressed. */
+  function paintNewGames(games) {
+    var host = $("sp-new");
+    if (host.children.length === games.length) {
+      games.forEach(function (g, i) { host.children[i].querySelector("input").checked = g.on; });
+      return;
+    }
+    host.textContent = "";
+    games.forEach(function (g) {
+      var row = el("div"), label = el("label", "check"), box = el("input"), about = el("p", "hint", g.about);
+      box.type = "checkbox"; box.checked = g.on; about.id = "sp-new-" + g.id; box.setAttribute("aria-describedby", about.id);
+      box.addEventListener("change", function () {
+        box.disabled = true;
+        askSpill("PUT", { game: g.id, on: box.checked })
+          .then(function () { toast(g.name + (box.checked ? " er på" : " er av"), { ms: 3000 }); })
+          .catch(function (e) { box.checked = !box.checked; $("sp-status").textContent = sayError("Ikke lagret. ", e.message); })
+          .then(function () { box.disabled = false; });
+      });
+      label.appendChild(box); label.appendChild(document.createTextNode(" " + g.name));
+      row.appendChild(label); row.appendChild(about); host.appendChild(row);
+    });
   }
   function loadSpill() { return askSpill("GET").catch(function () { $("sp-box").hidden = true; }); }
   $("sp-on").addEventListener("change", function () {
@@ -5435,7 +5460,10 @@ const ADMIN_HTML = `<!doctype html>
 
   var GAME_NAME = { regn: "Regnestjerner", klokke: "Klokka", tall: "Tallmønster", kalender: "Kalender", stav: "Stav ordet", rim: "Rim og stavelser",
     ordklasse: "Ordklasser", tegn: "Skilletegn", ordbok: "Ordbok", ord: "Words", spell: "Spell it", setning: "Sentence builder",
-    les: "Lesedetektiven", "ukas-gange": "Ukas øving: gangetabellen", "ukas-ord": "Ukas øving: øveord" };
+    les: "Lesedetektiven", maal: "Mål og les av", kode: "Kodeknekkeren", eier: "Hvem eier hva?", perlesudoku: "Perlesudoku", perlekoden: "Perlekoden",
+    kloden: "Finn landet", "ukas-gange": "Ukas øving: gangetabellen", "ukas-ord": "Ukas øving: øveord" };
+  /* Their levels are steps of the game's own, not school grades. */
+  var OWN_STEPS = { kode: 1, eier: 1, perlesudoku: 1, kloden: 1 };
   var SUBJECT = { matte: "Matte", norsk: "Norsk", engelsk: "Engelsk", naturfag: "Naturfag", samfunnsfag: "Samfunnsfag" };
 
   /**
@@ -5451,7 +5479,7 @@ const ADMIN_HTML = `<!doctype html>
     pr.games.forEach(function (g) {
       var week = g.game.indexOf("ukas-") === 0;
       var row = el("div", "mini week-row"), meta = el("div", "meta");
-      var name = el("div", "artist", (GAME_NAME[g.game] || g.game) + (week ? "" : " · " + g.level + ". trinn"));
+      var name = el("div", "artist", (GAME_NAME[g.game] || g.game) + (week ? "" : OWN_STEPS[g.game] ? " · nivå " + g.level : " · " + g.level + ". trinn"));
       if (g.stars) {
         var st = el("span", "pr-stars", "★★★".slice(0, g.stars) + "☆☆☆".slice(g.stars));
         st.setAttribute("aria-label", g.stars + " av 3 stjerner");

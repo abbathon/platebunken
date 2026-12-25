@@ -47,8 +47,14 @@ export const standing = (rounds: readonly Result[]): Standing => rounds.reduce(a
 /** What her stars are called, by their number. */
 export const STAR_NAME = ["", "Øvd", "Kan det", "Kan det godt"] as const;
 
-/** What the next star takes, in one line she reads herself. */
-export function nextStar(s: Standing): string {
+/** What the next star takes, in one line she reads herself. `of`: how many a round has. */
+export function nextStar(s: Standing, of = 10): string {
+  if (of < 10 && s.stars < 3 && s.stars > 0) {
+    // A short round (one board, four codes): the same rule, in its own number.
+    const need = (tenths: number) => Math.ceil((of * tenths) / 10), all = (n: number) => (of === 1 ? "løs den på egen hånd" : n === of ? `alle ${of} riktige` : `${n} av ${of} riktige`);
+    if (s.stars === 1) return `Neste stjerne: ${all(need(8))}${of === 1 ? "" : " på første forsøk"}.`;
+    return s.nine ? `Neste stjerne: ${all(need(9))}, en annen dag også.` : `Neste stjerne: ${all(need(9))}, på to forskjellige dager.`;
+  }
   if (s.stars >= 3) return "Du har alle tre stjernene.";
   if (s.stars === 2) return s.nine ? "Neste stjerne: 9 av 10 riktige en annen dag også." : "Neste stjerne: 9 av 10 riktige, på to forskjellige dager.";
   return s.stars === 1 ? "Neste stjerne: 8 av 10 riktige på første forsøk." : "Første stjerne: spill en hel runde.";

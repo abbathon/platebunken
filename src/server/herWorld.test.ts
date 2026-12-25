@@ -190,6 +190,39 @@ test("a list is read once, and read again when it has been made again", async (t
   assert.equal(calls.filter((c) => c.cmd === "music/playlists/playlist_tracks" && c.args.item_id === "12").length, 1);
 });
 
+test("the globe shows every country, but music only from the chart lists: never Russia, and never an area no two agree about", async (t) => {
+  const { db, calls, call, made } = await serve(t);
+  // Even with a list of that name in the store, as if someone had made one by hand.
+  setSettings(db, { chartLists: { no: made("11"), ru: made("13"), by: made("13"), eh: made("13"), Krym: made("13") } });
+  const { countries } = (await call("/api/world", { profile: SIS })).json as { countries: Country[] };
+  assert.deepEqual(countries.map((c) => c.cc), ["no"]);
+  assert.ok(!calls.some((c) => c.args.item_id === "13"), "nor is such a list read");
+  const { CHART_LISTS } = await import("./chartLists.ts");
+  const { AREAS, LAND } = await import("../ui/src/veggen/verdenLand.ts");
+  const sung = new Set<string | null>(CHART_LISTS.map((l) => l.cc));
+  assert.ok(!sung.has("ru") && !sung.has("by"));
+  for (const l of [...AREAS.map((a) => a.land), ...LAND.filter((x) => x.area_note)]) assert.ok(!sung.has(l.cc), l.name);
+});
+
+test("her passport: only with both switches on, only for her, and stamps are only added", async (t) => {
+  const { db, call } = await serve(t);
+  const { setNewGame } = await import("../store/newGames.ts");
+  assert.equal((await call("/api/kloden", { profile: SIS })).status, 404, "the countries are off");
+  setNewGame(db, SIS, "kloden", true);
+  assert.deepEqual((await call("/api/kloden", { profile: SIS })).json, { stamps: {} });
+  assert.equal((await call("/api/kloden", { profile: KID })).status, 403, "her brother has no globe");
+  const day = 86_400, seen = (r: { json: { stamps: Record<string, { seen: string; found?: string }> } }) => r.json.stamps["392"]!;
+  const one = await call("/api/kloden", { profile: SIS, body: { stamps: [{ id: "392", ago: 2 * day }] } });
+  assert.ok(Math.abs(Date.now() - 2 * day * 1000 - Date.parse(seen(one).seen)) < 5000, "one that waited keeps its own day");
+  const two = await call("/api/kloden", { profile: SIS, body: { stamps: [{ id: "392", found: true }] } });
+  assert.equal(seen(two).seen, seen(one).seen); assert.ok(seen(two).found);
+  for (const body of [{}, { stamps: "all" }, { stamps: [null, 3, { id: "<b>" }] }, { stamps: [] }]) assert.deepEqual((await call("/api/kloden", { profile: SIS, body })).json.stamps, two.json.stamps);
+  setVerdenEnabled(db, SIS, false);
+  assert.equal((await call("/api/kloden", { profile: SIS, body: { stamps: [{ id: "578" }] } })).status, 404);
+  setVerdenEnabled(db, SIS, true);
+  assert.deepEqual((await call("/api/kloden", { profile: SIS })).json.stamps, two.json.stamps, "turned off and on, it is all there");
+});
+
 test("/admin: each list's records after her filter, and whether the globe shows it", async (t) => {
   const { call } = await serve(t);
   const before = (await call(`/api/review/charts?profile=${SIS}`)).json;

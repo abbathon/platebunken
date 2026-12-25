@@ -38,6 +38,9 @@ import type { AlbumTracks } from "./albumTracks.ts";
 import { kindOf } from "./albumKind.ts";
 import { forgetFound, foundOnWall } from "../store/found.ts";
 import { dropFromTop10, setTop10, top10 } from "../store/top10.ts";
+import { newGamesOn } from "../store/newGames.ts";
+import { pass, stamp } from "../store/pass.ts";
+import { playedAt } from "../store/practice.ts";
 import type { ListenShelves } from "./listenShelves.ts";
 import { homeFor } from "./home.ts";
 import { body, json } from "./http.ts";
@@ -47,11 +50,12 @@ import {
 import { starterItems } from "./starter.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
 import { parseAction, type RoomLight } from "./roomLight.ts";
+import { handlePerler, isPerlerRoute } from "./perler.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
   route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/album-tracks" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/")
-    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light" || route === "/api/world" || route === "/api/synthen" || isSyngeRoute(route);
+    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light" || route === "/api/world" || route === "/api/kloden" || route === "/api/synthen" || isSyngeRoute(route) || isPerlerRoute(route);
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -96,7 +100,7 @@ const MINE = new Set([
   "POST /api/wall-shelves/place", "GET /api/search/artist",
   "GET /api/chart", "GET /api/playlists", "GET /api/cards", "GET /api/found", "GET /api/top10", "POST /api/top10", "GET /api/album-tracks",
   "GET /api/onboarding", "POST /api/onboarding", "GET /api/starter", "POST /api/starter", "GET /api/light", "POST /api/light",
-  "GET /api/world", "GET /api/synthen",
+  "GET /api/world", "GET /api/kloden", "POST /api/kloden", "GET /api/synthen",
 ]);
 
 /** How long /api/world waits for lists being read before it answers with what it has. */
@@ -107,12 +111,18 @@ const worldMade = new Map<string, string | null>();
 /** true when the request was one of these routes and has been answered. */
 export async function handleHer(c: HerCtx): Promise<boolean> {
   const { db, req, res, route, method, profile } = c;
-  if (!MINE.has(`${method} ${route}`) && !isSyngeRoute(route)) return false;
+  if (!MINE.has(`${method} ${route}`) && !isSyngeRoute(route) && !isPerlerRoute(route)) return false;
   if (homeFor(profile) !== "veggen") { json(res, 403, { ok: false, error: "only on a wall" }); return true; }
 
   /** Synge, her karaoke (synge.ts): its switch, the song's place, her recordings. */
   if (isSyngeRoute(route)) {
     await handleSynge({ db, req, res, route, method, profileId: profile.id, player: c.player, ma: c.ma });
+    return true;
+  }
+
+  /** Perlekoden's shelf (perler.ts): the bead patterns she kept. */
+  if (isPerlerRoute(route)) {
+    await handlePerler({ db, req, res, route, method, profileId: profile.id });
     return true;
   }
 
@@ -385,6 +395,19 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
       console.error(`[world] ${(e as Error).message}`);
       json(res, 200, { countries: [] });
     }
+    return true;
+  }
+
+  /**
+   * Her passport on the globe (store/pass.ts): the stamps she has, and some more. Stamps are only added.
+   * 404 unless a parent has both Verden rundt and the countries on: the page then has the room as it was.
+   */
+  if (route === "/api/kloden") {
+    if (!verdenEnabled(db, profile.id) || !newGamesOn(db, profile.id).includes("kloden")) { json(res, 404, { ok: false, error: "the countries are off" }); return true; }
+    if (method === "GET") { json(res, 200, { stamps: pass(db, profile.id) }); return true; }
+    const more = (await body(req)).stamps;
+    const list = Array.isArray(more) ? (more as ({ id?: unknown; found?: unknown; ago?: unknown } | null)[]).filter((m) => !!m && typeof m === "object") : [];
+    json(res, 200, { ok: true, stamps: stamp(db, profile.id, list.map((m) => ({ id: m!.id, found: m!.found, at: playedAt(m!.ago) }))) });
     return true;
   }
 

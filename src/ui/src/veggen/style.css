@@ -206,6 +206,11 @@ body {
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: inherit; }
 button:focus { outline: none; }
 ::selection { background: var(--ink); color: var(--wall); }
+/* A finger on the screen (touch.ts): it scrolls and taps, and never zooms the page, pulls it, leaves
+   it by a swipe sideways, or marks its words. In a field she marks what she wrote as anywhere. */
+html { touch-action: pan-x pan-y; overscroll-behavior: none; }
+body { -webkit-user-select: none; user-select: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
 kbd {
   display: inline-block; min-width: 1.7em; padding: .16em .45em; border-radius: 6px; text-align: center;
   font: 600 .78em/1.25 Lexend, sans-serif; color: inherit;
@@ -546,12 +551,12 @@ kbd {
 @media (prefers-reduced-motion: reduce) { .vg-dock__heart[aria-pressed="true"] svg { animation: none; } }
 /* The volume: quieter · the bar · louder. The bar is the target, not the ends: tall enough to
    hit with a trackpad, the steps rising left to right so it reads as "more" without a word. */
-.vg-vol { display: flex; align-items: center; gap: 2px; flex: none; height: 48px; padding: 0 4px; border-radius: 12px; color: var(--dock-ink-2); }
+.vg-vol { display: flex; align-items: center; gap: 0; flex: none; height: 48px; padding: 0 4px; border-radius: 12px; color: var(--dock-ink-2); }
 .vg-vol:focus { box-shadow: 0 0 0 3px var(--dock), 0 0 0 6px var(--dock-key); color: var(--dock-ink); }
-.vg-vol__end { width: 34px; height: 40px; display: grid; place-items: center; border-radius: 10px; color: inherit; transition: background .2s, color .2s; }
+.vg-vol__end { width: 44px; height: 48px; display: grid; place-items: center; border-radius: 10px; color: inherit; transition: background .2s, color .2s; }
 .vg-vol__end svg { width: 22px; height: 22px; fill: currentColor; }
 .vg-vol__end:hover { background: rgb(255 255 255 / .1); color: var(--dock-ink); }
-.vg-vol__track { display: flex; align-items: flex-end; gap: 4px; height: 40px; padding: 6px 4px; cursor: pointer; touch-action: none; }
+.vg-vol__track { display: flex; align-items: flex-end; gap: 4px; height: 48px; padding: 10px 4px; cursor: pointer; touch-action: none; }
 .vg-vol__track i { width: 9px; border-radius: 3px; background: rgb(255 255 255 / .2); transition: background .15s; pointer-events: none; }
 .vg-vol__track i:nth-child(1) { height: 40%; } .vg-vol__track i:nth-child(2) { height: 50%; } .vg-vol__track i:nth-child(3) { height: 60%; }
 .vg-vol__track i:nth-child(4) { height: 70%; } .vg-vol__track i:nth-child(5) { height: 80%; } .vg-vol__track i:nth-child(6) { height: 90%; }
@@ -882,7 +887,7 @@ kbd {
 }
 @keyframes sheet { from { opacity: 0; transform: translateY(16px) scale(.985); } }
 .vg-sheet__x {
-  position: absolute; top: 18px; right: 18px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px 0 10px;
+  position: absolute; top: 18px; right: 18px; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px;
   border-radius: 999px; color: var(--ink-2); font-size: 16px;
 }
 .vg-sheet__x svg { width: 20px; height: 20px; fill: currentColor; }
@@ -932,7 +937,7 @@ kbd {
 /* Her own shelves (main.ts, ownTiles): a row each under the wall, with her name on it. */
 .vg-own__head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
 .vg-own__head .vg-h { margin: 0; color: var(--ink); font-size: 19px; }
-.vg-own__edit { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--ink-2); }
+.vg-own__edit { display: grid; place-items: center; width: 44px; height: 44px; margin: -5px 0 -5px -5px; border-radius: 50%; color: var(--ink-2); }
 .vg-own__edit svg { width: 18px; height: 18px; fill: currentColor; }
 .vg-own__edit:hover { background: var(--chip); }
 .vg-own__edit:focus { background: var(--chip-focus); color: var(--ink); box-shadow: 0 0 0 3px var(--ring); }
@@ -970,7 +975,7 @@ kbd {
 
 /* the words to the song (server/lyrics.ts): the line being sung is lit, the rest wait */
 .vg-lyrtoggle {
-  justify-self: start; margin-top: 18px; display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px;
+  justify-self: start; margin-top: 18px; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: 999px;
   font: 600 17px/1 Lexend, sans-serif; background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink);
 }
 .vg-lyrtoggle[aria-pressed="true"] { background: var(--ink); color: var(--pal); }
@@ -1204,6 +1209,7 @@ kbd {
   background: var(--dock); color: var(--dock-ink); font: 600 20px/1.3 Lexend, sans-serif;
   box-shadow: 0 20px 44px -14px rgb(10 18 32 / .6); animation: pal .35s cubic-bezier(.16, 1, .3, 1);
 }
+.vg-toast[data-tap] { cursor: pointer; }
 
 .sp {
   position: fixed; inset: 0; z-index: 100; overflow-y: auto; padding: 48px clamp(32px, 6vw, 120px) 64px;
@@ -1235,6 +1241,10 @@ kbd {
 /* The subject is named once, in its heading, with a small mark in its colour; the cards stay plain. */
 .sp-subject__h { display: flex; align-items: center; gap: 10px; }
 .sp-subject__h::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--c, var(--ink-2)); }
+.sp-col { display: grid; align-content: start; gap: 26px; }
+.sp-subject--nuts { --c: #e8a817; }
+/* A game with a drawing of its own (Game.board, Game.room): its file says how it looks. */
+.sp-board, .sp-room { width: 100%; }
 .sp-subject--matte { --c: var(--aura-2); }
 .sp-subject--norsk { --c: var(--live); }
 .sp-subject--engelsk { --c: var(--aura-3); }
@@ -1352,6 +1362,7 @@ kbd {
 .sp-picked { min-height: 76px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; padding: 10px; border-radius: 18px; border: 2px dashed color-mix(in oklab, var(--ink) 22%, transparent); }
 .sp-picked span { padding: 12px 18px; border-radius: 12px; background: var(--ink); color: var(--pal); font: 700 24px/1 Lexend, sans-serif; }
 .sp-picked { position: relative; }
+.sp-picked [data-sp-picked] { cursor: pointer; }
 .sp-picked.is-mine { border: 4px solid #e8a817; padding: 24px 10px 14px; }
 .sp-picked.is-right { border: 4px solid #2f7d47; }
 .sp-picked.is-mine + .is-right { padding: 24px 10px 14px; }
@@ -1448,6 +1459,7 @@ kbd {
   font: 600 18px/1 Lexend, sans-serif; font-variant-numeric: tabular-nums;
   box-shadow: 0 1px 2px var(--hang), inset 0 0 0 1px var(--chip-line); transition: background .2s;
 }
+.vg-alarm[hidden], .vg-lightchip[hidden] { display: none; }
 .vg-alarm svg { width: 22px; height: 22px; fill: currentColor; }
 .vg-alarm:hover { background: var(--chip-focus); }
 .vg-alarm:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
@@ -1761,7 +1773,7 @@ kbd {
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--dock-key) 40%, transparent);
 }
 /* The playing record is not on her wall: one press hangs it there. The dock makes room for the words. */
-.vg-dock:has(.vg-dock__sing) { width: min(900px, calc(100vw - 48px)); }
+.vg-dock:has(.vg-dock__sing, .vg-seek) { width: min(900px, calc(100vw - 48px)); }
 .vg-dock[data-state="idle"] { width: auto; }
 .vg-dock[data-hangs] { width: min(1180px, calc(100vw - 48px)); }
 .vg-dock__hang { padding: 0 16px 0 12px; }
@@ -1838,7 +1850,12 @@ kbd {
 .vg-top:has([data-open-verden]:not([hidden])):has(.vg-chatchip[data-note]) .vg-titlebox .bk-count { display: none; }
 @media (max-width: 2100px) {
   .vg-today:not([data-wx], .vg-chatchip) { min-width: 6.5em; }
-  .vg-top:has([data-open-verden]:not([hidden])) .bk-cardsbtn > span { display: none; }
+  /* Verden rundt's door stood half outside the screen, and Synthen's all of it, where no finger reaches
+     them: their pictures and keys are enough. The shop keeps its name until both are there, and the
+     count of her records steps back for the alarm as it does for a message. */
+  .vg-top:has(:is([data-open-verden], [data-open-synthen]):not([hidden])) :is(.vd-door, .sn-door, .bk-cardsbtn, [data-open-search]) > span:not(.bk-door__mark),
+  .vg-top:has(:is([data-open-verden], [data-open-synthen]):not([hidden])):has(.vg-alarm:not([hidden]), .vg-chatchip[data-note]) .vg-titlebox .bk-count,
+  .vg-top:has([data-open-verden]:not([hidden])):has([data-open-synthen]:not([hidden])) [data-open-shop] > span:not(.bk-door__mark) { display: none; }
 }
 /* A record's page: the sleeve leaves room for every button under it (the last is "Mer fra ..."). */
 .vg-sheet__side > .vg-sheet__art { width: min(100%, calc(34vh / var(--room, 1))); }
@@ -1858,7 +1875,9 @@ html[data-now] { --now-h: 64px; --page-h: calc(100vh - var(--now-h)); }
 .vg-now__idle { flex: 1; font-size: 18px; color: var(--dock-ink-2); }
 .vg-now__bar { position: absolute; inset: 0 0 auto; height: 3px; background: rgb(255 255 255 / .1); overflow: hidden; }
 .vg-now__bar i { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); background: var(--dock-key, #fff); opacity: .75; transition: transform 1s linear; }
-html[data-now] :is(.sp, .bk-shop, .bk-binder, .bk-layer, .vd, .ar, .sy, .sn, .fs-pack) { bottom: var(--now-h); }
+html[data-now] :is(.bk-shop, .bk-binder, .bk-layer, .vd, .ar, .sy, .sn, .fs-pack) { bottom: var(--now-h); }
+/* The games' room is zoomed as one (ui.ts, fit), and its own lower edge with it. */
+html[data-now] .sp { bottom: calc(var(--now-h) / var(--room, 1)); }
 html[data-now] .vg-chat { bottom: calc(var(--now-h) / var(--room, 1)); }
 html[data-now] :is(.vg-sheet, .bk-detail) { top: calc(50% - var(--now-h) / 2 / var(--room, 1)); }
 .vg[data-rest="drift"] .vg-now { visibility: hidden; }

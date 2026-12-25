@@ -4,7 +4,7 @@
  * missed today, once more. Pure; ui.ts plays it and the server keeps what was missed
  * (store/practice.ts), as the seed and the place in it that make the question again.
  */
-import { gist, ROUND, rng, roundQuestions, shuffle, type Game, type Question } from "./engine.ts";
+import { gist, ROUND, rng, roundQuestions, shuffle, sizeOf, type Game, type Question } from "./engine.ts";
 
 /** A question that can be made again. */
 export interface Ref { seed: number; i: number; key: string }
@@ -31,16 +31,16 @@ const rightOf = (q: Question) => (q.kind === "choose" ? q.choices[q.answer] : nu
  * that make another question now (the games have changed since); the server forgets them.
  */
 export function buildRound(game: Game, level: number, seed: number, again: readonly Ref[] = []): { qs: Asked[]; gone: string[] } {
-  const back: Asked[] = [], gone: string[] = [];
+  const back: Asked[] = [], gone: string[] = [], size = sizeOf(game, level), most = Math.floor((BACK * size) / ROUND);
   for (const m of again) {
-    if (back.length >= BACK) break;
+    if (back.length >= most) break;
     const a = asked(game, level, m.seed)[m.i];
     if (!a || a.key !== m.key) gone.push(m.key);
     else if (!back.some((b) => gist(b.q) === gist(a.q))) back.push(a);
   }
   const qs = asked(game, level, seed).filter((a) => !back.some((b) => gist(b.q) === gist(a.q)));
   for (const b of back) {
-    if (qs.length + back.length <= ROUND) break;
+    if (qs.length + back.length <= size) break;
     // One with the same answer makes room first, so no answer is right more often than before.
     const alike = qs.findLastIndex((a) => rightOf(a.q) !== null && rightOf(a.q) === rightOf(b.q));
     qs.splice(alike >= 0 ? alike : qs.length - 1, 1);

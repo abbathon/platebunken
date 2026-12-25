@@ -396,9 +396,26 @@ test("the games sleep at night until a parent says otherwise, and only she has t
   assert.equal((await call("/api/spill", { profile: SIS })).json.sleeps, true, "from the start");
   assert.equal((await call("/api/review/spill")).status, 409, "his crate has no games");
   assert.equal((await call(`/api/review/spill?profile=${SIS}`, { method: "PUT", body: { sleeps: "no" } })).status, 400);
-  assert.deepEqual((await call(`/api/review/spill?profile=${SIS}`, { method: "PUT", body: { sleeps: false } })).json, { ok: true, sleeps: false });
+  assert.equal((await call(`/api/review/spill?profile=${SIS}`, { method: "PUT", body: { sleeps: false } })).json.sleeps, false);
   assert.equal((await call("/api/spill", { profile: SIS })).json.sleeps, false);
-  assert.deepEqual((await call(`/api/review/spill?profile=${SIS}`)).json, { ok: true, sleeps: false });
+  assert.equal((await call(`/api/review/spill?profile=${SIS}`)).json.sleeps, false);
+});
+
+test("the new games are off until a parent ticks them, one by one", async (t) => {
+  const { call } = await serve(t);
+  const put = (body: object) => call(`/api/review/spill?profile=${SIS}`, { method: "PUT", body });
+  const on = async () => (await call("/api/spill", { profile: SIS })).json.on;
+  assert.deepEqual(await on(), [], "all off from the start");
+  const listed = (await call(`/api/review/spill?profile=${SIS}`)).json.games as { id: string; name: string; about: string; on: boolean }[];
+  assert.ok(listed.length && listed.every((g) => g.name && g.about && g.on === false));
+  assert.equal((await put({ game: "perlesudoku", on: true })).status, 200);
+  assert.equal((await put({ game: "kloden", on: true })).status, 200);
+  assert.deepEqual(await on(), ["perlesudoku", "kloden"]);
+  assert.equal((await call("/api/spill", { profile: SIS })).json.sleeps, true, "the night is another switch");
+  await put({ game: "kloden", on: false });
+  assert.deepEqual(await on(), ["perlesudoku"]);
+  assert.equal((await put({ game: "regn", on: false })).status, 400, "the old ones have no switch");
+  assert.equal((await put({ game: "kloden" })).status, 400);
 });
 
 /* ── what plays, for the parent: /api/review/now ─────────────────────── */
