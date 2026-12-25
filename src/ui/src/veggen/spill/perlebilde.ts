@@ -6,7 +6,10 @@
 import { SIZE } from "../../../../store/perleprogram.ts";
 import type { Cells } from "./perlespraak.ts";
 
-const HEX: Record<string, string> = { rosa: "#f08fb4", hvit: "#f7f4ec", rod: "#d3202f", gul: "#f6c92b", gronn: "#259150", bla: "#2468c4", brun: "#7b4a2a", svart: "#2b2b31" };
+const HEX: Record<string, string> = {
+  rosa: "#f08fb4", hvit: "#f7f4ec", rod: "#d3202f", oransje: "#f07f1f", gul: "#f6c92b", lysegronn: "#94cf57", gronn: "#259150", turkis: "#17a5a8",
+  lysebla: "#84c6ee", bla: "#2468c4", lilla: "#7f4bab", beige: "#ead0a6", lysebrun: "#b9824e", brun: "#7b4a2a", gra: "#969ca6", svart: "#2b2b31",
+};
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 /** The colour a part of the way to white (by > 0) or to black. */
@@ -25,8 +28,8 @@ const disc = (g: CanvasRenderingContext2D, x: number, y: number, r: number) => {
 const made = new Map<string, HTMLCanvasElement>();
 /** One bead and its shadow in a square a quarter larger than its place on the board. */
 const ROOM = 1.25;
-function sprite(c: string, cell: number): HTMLCanvasElement {
-  const key = `${c}|${cell}`, had = made.get(key);
+function sprite(c: string, cell: number, loose = false): HTMLCanvasElement {
+  const key = `${c}|${cell}|${loose}`, had = made.get(key);
   if (had) return had;
   const px = Math.ceil(cell * ROOM), [el, g] = canvas(px), m = px / 2, hex = HEX[c], R = cell * 0.487, r = cell * 0.205;
   // Its shadow on the board, down to the right.
@@ -43,11 +46,11 @@ function sprite(c: string, cell: number): HTMLCanvasElement {
   round.addColorStop(0, shade(hex, -0.42, 0.55)); round.addColorStop(0.22, shade(hex, -0.1, 0)); round.addColorStop(0.5, shade(hex, 0.45, 0.42));
   round.addColorStop(0.78, shade(hex, 0, 0)); round.addColorStop(1, shade(hex, -0.45, c === "hvit" ? 0.38 : 0.6));
   g.fillStyle = round; disc(g, m, m, R); g.fill();
-  // The hole, and the pin in it.
+  // The hole, and the pin in it when it lies on a board.
   const hole = g.createLinearGradient(m - r, m - r, m + r, m + r);
   hole.addColorStop(0, shade(hex, c === "hvit" ? -0.55 : -0.72)); hole.addColorStop(1, shade(hex, c === "hvit" ? -0.22 : -0.3));
   g.fillStyle = hole; disc(g, m, m, r); g.fill();
-  pin(g, m, m, cell * 0.125);
+  if (!loose) pin(g, m, m, cell * 0.125);
   // Light on the plastic.
   if (cell >= 14) {
     g.save();
@@ -76,6 +79,21 @@ export function beadUrl(c: string): string {
   let u = urls.get(c);
   if (!u) { u = `url(${sprite(c, 176).toDataURL()})`; urls.set(c, u); }
   return u;
+}
+
+/**
+ * A room in her box of beads, filling `el`: full of loose beads when she has the colour, and else one
+ * faint bead that says which colour the room is for. They lie alike each time, and unlike in each room.
+ */
+export function paintHeap(el: HTMLCanvasElement, c: string, zoom: number, full: boolean): void {
+  const w = el.width = Math.round(el.clientWidth * zoom), h = el.height = Math.round(el.clientHeight * zoom), g = el.getContext("2d")!, cell = Math.round(46 * zoom);
+  if (!w || !h) return;
+  const lay = (x: number, y: number) => { const s = sprite(c, cell, true), side = cell * ROOM; g.drawImage(s, x - side / 2, y - side / 2, side, side); };
+  if (!full) { g.globalAlpha = 0.5; lay(w / 2, h / 2); return; }
+  let seed = [...c].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 233280;
+  const off = () => { seed = (seed * 9301 + 49297) % 233280; return (seed / 233280 - 0.5) * cell * 0.5; };
+  // The bottom is covered first, and then some lie on top.
+  for (const step of [0.68, 1.25]) for (let y = cell * 0.2, k = 0; y < h + cell * 0.4; y += cell * step * 0.88, k++) for (let x = (k % 2) * cell * step * 0.5; x < w + cell * 0.5; x += cell * step) lay(x + off(), y + off());
 }
 
 /** The whole board in `el`, `px` wide in the screen's own pixels, of which `rim` on each side is free. `clear`: how clear a row is (Perle den). */

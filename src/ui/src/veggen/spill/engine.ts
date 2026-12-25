@@ -9,8 +9,9 @@
  * in digits, the same riddle with its letters mixed anew (see gist).
  * For Lesedetektiven (les.ts): `why` is a line under the right answer when hers was wrong, and
  * `pics` has a drawing for each choice, shown in its place; the words then say what it shows.
+ * `help` is a hint she asks for (the button «Hint», ui.ts): unlike `hint`, which is always there.
  */
-export type Question = { about?: string; why?: string } & (
+export type Question = { about?: string; why?: string; help?: string } & (
   // `look`: shown first, for as long as she likes, and hidden before she writes it (ukas.ts: se, skjul, skriv).
   | { kind: "type"; prompt: string; answer: string; accept?: string[]; visual?: string; hint?: string; unit?: string; look?: string }
   | { kind: "choose"; prompt: string; choices: string[]; answer: number; visual?: string; hint?: string; pics?: Record<string, string> }

@@ -1,10 +1,10 @@
 /** Perlekoden without the page: what its words do on the board, what the editor can do, and the line that helps her on. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanProgram, COLOURS, MAX_DEPTH, MAX_LINES, patternName, PERLEORD, type Line } from "../../../../store/perleprogram.ts";
-import { beads, boardAt, colourWord, countColours, lineWords, rowsToLay, rowWords, run, runLine, times, timing } from "./perlespraak.ts";
+import { cleanColours, cleanProgram, COLOURS, MAX_DEPTH, MAX_LINES, patternName, PERLEORD, START_COLOURS, type Line } from "../../../../store/perleprogram.ts";
+import { beads, boardAt, colourList, colourWord, countColours, lineWords, rowsToLay, rowWords, run, runLine, times, timing } from "./perlespraak.ts";
 import { editor, endOf, same, start, typed, TYPE_MS, type Ed } from "./programliste.ts";
-import { CARDS, CHESS, CHESS_CELLS, hint, isChess } from "./perlekort.ts";
+import { CARDS, CHESS, chessCells, hint, inColours, isChess } from "./perlekort.ts";
 import { perlekoden } from "./perlekoden.ts";
 
 const legg = (n: number, c: string, d = 0): Line => ({ w: "legg", d, n, c });
@@ -22,6 +22,8 @@ test("a colour bends with its number, and so do gang and perle", () => {
     ["legg 1 hvit", "legg 6 hvite", "legg 3 rosa", "legg 2 blå", "legg 1 grønn", "legg 4 grønne", "legg 2 røde"]);
   assert.deepEqual([times(1), times(2), beads(1), beads(2)], ["gang", "ganger", "1 perle", "2 perler"]);
   for (const c of COLOURS) assert.ok(colourWord(c, 1) && colourWord(c, 2) && colourWord(c, 0) === colourWord(c, 2), c);
+  assert.deepEqual([colourWord("lysegronn", 1), colourWord("lysegronn", 3), colourWord("oransje", 3), colourWord("turkis", 2)], ["lysegrønn", "lysegrønne", "oransje", "turkise"]);
+  assert.deepEqual([colourList(["lilla"]), colourList(["lilla", "gra"]), colourList(["rod", "lilla", "gra"])], ["lilla", "lilla og grå", "rød, lilla og grå"]);
 });
 
 /* ── the board ── */
@@ -163,7 +165,7 @@ test("a repeat moves with all that is in it, and taken away it leaves its lines"
 test("a number and a colour keep to what they can be, and two digits are one change", () => {
   const ed = start([legg(1, "rosa")], 0);
   for (const n of [0, 15, 1]) assert.equal(E.set(ed, "n", n), ed, `${n}`);
-  assert.equal(E.set(ed, "c", "lilla"), ed);
+  assert.equal(E.set(ed, "c", "gull"), ed);
   assert.equal(E.set({ ...ed, lines: [rad()] }, "n", 3).lines.length, 1);
   assert.equal(typed(1, null, 0, [1, 14]), 1);
   assert.equal(typed(4, { digit: 1, at: 0 }, 300, [1, 14]), 14);
@@ -205,7 +207,7 @@ test("the editor offers the words it is given, and knows none of its own", () =>
 test("a program is built anew from what comes, and nothing else gets in", () => {
   assert.deepEqual(cleanProgram([{ w: "legg", d: 0, n: 3, c: "rosa", html: "<b>" }, { w: "rad", d: 0, n: 5, c: "rosa" }]), [legg(3, "rosa"), rad()]);
   assert.deepEqual(cleanProgram([]), []);
-  for (const bad of [null, {}, "x", [null], [{}], [{ w: "slett", d: 0 }], [legg(0, "rosa")], [legg(15, "rosa")], [legg(1.5, "rosa")], [legg(1, "lilla")], [{ w: "legg", d: 0, c: "rosa" }],
+  for (const bad of [null, {}, "x", [null], [{}], [{ w: "slett", d: 0 }], [legg(0, "rosa")], [legg(15, "rosa")], [legg(1.5, "rosa")], [legg(1, "gull")], [{ w: "legg", d: 0, c: "rosa" }],
     [legg(1, "rosa", 1)], [rad(), rad(1)], [gjenta(2), rad(2)], [{ w: "rad", d: -1 }], [{ w: "rad", d: "0" }], Array.from({ length: MAX_LINES + 1 }, () => rad())]) assert.equal(cleanProgram(bad), null, JSON.stringify(bad)?.slice(0, 60));
   assert.ok(cleanProgram([0, 1, 2, 3].map((d) => gjenta(2, d))));
   assert.equal(cleanProgram(Array.from({ length: MAX_DEPTH + 1 }, (_, d) => gjenta(2, d))), null, "deeper than it can hold");
@@ -214,6 +216,50 @@ test("a program is built anew from what comes, and nothing else gets in", () => 
 test("a name is letters, digits and a little more", () => {
   assert.equal(patternName("  Rød   kjole 2 "), "Rød kjole 2");
   for (const bad of ["", "   ", "<b>", "a\"b", "-", "x".repeat(21), 7, null]) assert.equal(patternName(bad), null, String(bad));
+});
+
+/* ── her colours ── */
+
+test("the colours she has: a choice of at least two, in the order of the box, and nothing else gets in", () => {
+  assert.deepEqual(cleanColours(["svart", "lilla", "lilla", "gull", 7, "rosa"]), ["rosa", "lilla", "svart"]);
+  for (const bad of [null, "rosa", {}, [], ["rosa"], ["rosa", "rosa"], ["rosa", "gull"]]) assert.equal(cleanColours(bad), null, JSON.stringify(bad));
+  assert.deepEqual(cleanColours([...COLOURS]), [...COLOURS]);
+  assert.deepEqual(cleanColours(START_COLOURS), [...START_COLOURS]);
+});
+
+test("the cards work with whatever she has: two colours stay two, and what she has is not changed", () => {
+  const two = COLOURS.flatMap((a, i) => COLOURS.slice(i + 1).map((b) => [a, b]));
+  for (const have of [...two, START_COLOURS, COLOURS]) for (const card of CARDS) {
+    const lines = inColours(card.lines, have), used = new Set(lines.flatMap((l) => l.c ?? []));
+    assert.ok([...used].every((c) => have.includes(c)), `${card.id} ${have}`);
+    assert.equal(used.size, new Set(card.lines.flatMap((l) => l.c ?? [])).size);
+    assert.ok(cleanProgram(lines));
+  }
+  assert.equal(inColours(CARDS[0].lines, START_COLOURS), CARDS[0].lines);
+  const lilac = inColours(CARDS[0].lines, ["hvit", "gra", "svart"]);
+  assert.deepEqual(lilac.map((l) => l.c), [undefined, "gra", "hvit"], "white stays, and rosa is the one that is about as light");
+  assert.deepEqual(hint("stripete", lilac, 0, true, lilac).glow, { on: "slot", line: 0, slot: "n" }, "it leads her on from there too");
+});
+
+test("«Noe er galt» in other colours: mended it is a chessboard, and the picture has the colours of the program", () => {
+  const have = ["rosa", "rod"], card = inColours(CARDS.find((c) => c.id === "galt")!.lines, have), mended = E.up(start(card, 7)).lines;
+  assert.ok(!isChess(card) && isChess(mended));
+  assert.deepEqual(chessCells(card, have), run(mended).cells);
+  assert.match(hint("galt", mended, 7, true).text, /Nå er det et sjakkbrett/);
+  // Work from before she ticked other colours keeps its own.
+  assert.deepEqual(chessCells(CHESS, have), run(CHESS).cells);
+  assert.deepEqual(new Set(chessCells([], have)), new Set(have), "nothing to see the colours from");
+});
+
+test("a new line has only a colour she has, also after a line with one she has no more", () => {
+  const mine = editor(PERLEORD.map((w) => (w.c ? { ...w, c: ["lilla", "gra"] } : w)));
+  let ed = mine.add(start([legg(3, "rosa")]), "legg");
+  assert.equal(ed.lines[1].c, "lilla");
+  ed = mine.add(ed, "legg");
+  assert.equal(ed.lines[2].c, "gra");
+  ed = mine.add(ed, "legg");
+  assert.equal(ed.lines[3].c, "lilla", "two in turn");
+  assert.equal(ed.lines[0].c, "rosa", "and the old line is as it was");
 });
 
 /* ── the cards ── */
@@ -225,7 +271,10 @@ test("«Noe er galt» is a chessboard with one line out of place: one press mend
   const mended = E.up(start(card.lines, 7));
   assert.ok(same(mended.lines, CHESS) && isChess(mended.lines));
   assert.ok(isChess(E.down(start(card.lines, 6)).lines), "from the other side too");
-  assert.equal(CHESS_CELLS.filter((c) => c === "bla").length, 98);
+  assert.equal(run(CHESS).cells.filter((c) => c === "bla").length, 98);
+  // The other two lines changed about is a chessboard too, with the other colour in the corner.
+  assert.ok(isChess(E.up(start(card.lines, 3)).lines));
+  for (const no of [[], [legg(1, "rosa")], [gjenta(14), legg(14, "rosa", 1), rad(1)], card.lines]) assert.ok(!isChess(no));
   assert.match(hint("galt", card.lines, 0, true).text, /byttet plass/);
   assert.match(hint("galt", mended.lines, 7, true).text, /Nå er det et sjakkbrett/);
 });

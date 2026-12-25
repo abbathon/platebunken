@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { openStore } from "./db.ts";
 import { freshStart } from "./onboarding.ts";
 import { createProfile, profileSettings, setProfileSettings } from "./profiles.ts";
-import { keepPattern, MAX_PATTERNS, patterns, PERLER_KEY, putBack, removePattern } from "./perler.ts";
+import { beadColours, keepPattern, MAX_PATTERNS, patterns, PERLER_KEY, putBack, removePattern, setBeadColours } from "./perler.ts";
+import { START_COLOURS } from "./perleprogram.ts";
 
 const SIS = "child_b";
 const LINES = [{ w: "gjenta", d: 0, n: 7 }, { w: "legg", d: 1, n: 1, c: "rosa" }, { w: "legg", d: 1, n: 1, c: "hvit" }];
@@ -73,9 +74,25 @@ test("what is stored is judged when it is read, and what this version cannot rea
   assert.deepEqual(patterns(db, SIS), []);
 });
 
+test("her colours: eight until she has chosen, then hers, and neither the shelf nor the choice touches the other", () => {
+  const db = fresh();
+  assert.deepEqual(beadColours(db, SIS), START_COLOURS);
+  keepPattern(db, SIS, { lines: LINES });
+  assert.ok(setBeadColours(db, SIS, ["lilla", "gra", "gull"]));
+  assert.deepEqual(beadColours(db, SIS), ["lilla", "gra"]);
+  assert.deepEqual(patterns(db, SIS)[0].lines, LINES, "a pattern with colours she has no more is still hers");
+  for (const bad of [undefined, null, "lilla", [], ["lilla"]]) assert.equal(setBeadColours(db, SIS, bad), false);
+  assert.deepEqual(keepPattern(db, SIS, { lines: LINES }), { ok: true, id: 2 });
+  removePattern(db, SIS, 1);
+  putBack(db, SIS);
+  assert.deepEqual(beadColours(db, SIS), ["lilla", "gra"]);
+});
+
 test("a wall that starts anew has an empty shelf", () => {
   const db = fresh();
   keepPattern(db, SIS, { lines: LINES });
+  setBeadColours(db, SIS, ["lilla", "gra"]);
   freshStart(db, SIS, new Date(2026, 11, 25));
   assert.deepEqual(patterns(db, SIS), []);
+  assert.deepEqual(beadColours(db, SIS), START_COLOURS);
 });

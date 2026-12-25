@@ -10,6 +10,7 @@
  * fetched.
  */
 import { mix, shuffle, type Game, type Question, type Rng } from "./engine.ts";
+import { ordhint, setningshint } from "./hint.ts";
 
 export const SUBJECT_NAME: Record<Game["subject"], string> = {
   matte: "Matte", norsk: "Norsk", engelsk: "Engelsk", naturfag: "Naturfag", samfunnsfag: "Samfunnsfag",
@@ -534,8 +535,8 @@ const ord: Game = {
   levels: [2, 3, 4, 5, 6, 7],
   make(level, r) {
     const kind = r.pick(WORDS[level].flatMap((k) => k.map(() => k))), [no, en] = r.pick(kind);
-    if (r.next() < 0.6) return choose(`Hva heter «${no}» på engelsk?`, en, kind.map((p) => p[1]), r, { about: no });
-    return choose(`What is «${en}» in Norwegian?`, no, kind.map((p) => p[0]), r, { about: no });
+    if (r.next() < 0.6) return choose(`Hva heter «${no}» på engelsk?`, en, kind.map((p) => p[1]), r, { about: no, ...ordhint(no, "til engelsk") });
+    return choose(`What is «${en}» in Norwegian?`, no, kind.map((p) => p[0]), r, { about: no, ...ordhint(no, "til norsk") });
   },
 };
 
@@ -546,7 +547,7 @@ const spell: Game = {
   make(level, r) {
     const [no, en, ...also] = r.pick(WORDS[level].flat()), verb = en.startsWith("to ");
     const letters = en.replace(/^to /, "").replace(/\s/g, "").length;
-    return type(`Skriv «${no}» på engelsk`, en, { hint: `${letters} bokstaver${verb ? " (du kan sløyfe «to»)" : ""}`, accept: [...also, ...(verb ? [en, ...also].map((w) => w.slice(3)) : [])] });
+    return type(`Skriv «${no}» på engelsk`, en, { hint: `${letters} bokstaver${verb ? " (du kan sløyfe «to»)" : ""}`, ...ordhint(no, "skriv"), accept: [...also, ...(verb ? [en, ...also].map((w) => w.slice(3)) : [])] });
   },
 };
 
@@ -573,7 +574,7 @@ const setning: Game = {
     const words = s.replace("?", "").split(" ");
     // Words that repeat are told apart by a mark she never sees; either one is right in either place (engine.ts, check).
     const items = words.map((w, i) => (words.indexOf(w) !== i ? `${w}\u200b` : w));
-    return { kind: "order", prompt: asks ? "Make the question (?)" : "Make the sentence (.)", items: mix(items, r), answer: items };
+    return { kind: "order", prompt: asks ? "Make the question (?)" : "Make the sentence (.)", items: mix(items, r), answer: items, help: setningshint(s), why: setningshint(s) };
   },
 };
 

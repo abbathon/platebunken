@@ -66,7 +66,8 @@ import "./spill/eier.css";
 import "./spill/perlesudoku.css";
 import "./spill/perlekoden.css";
 import { arcadeChanged, arcadeKey, arcadeOpen, arcadeReady, closeArcade, initArcade, openArcade } from "./arcade.ts";
-import { PAD_ICON, cameBack, padKeys, watchArcade } from "../games/room.ts";
+import { PAD_ICON, cameBack, watchArcade } from "../games/room.ts";
+import { HER_PAD, padKeys } from "../gamepad.ts";
 import { closeSynge, initSynge, openSynge, refreshSynge, syngeHasSound, syngeKey, syngeLastSung, syngeNow, syngeOpen, syngePause, syngeReady } from "./synge.ts";
 import { kindOf, strayTap, type Tap } from "./touch.ts";
 import { SYNTHEN_ICON } from "./synthenArt.ts";
@@ -3466,7 +3467,7 @@ initArcade({
     if (back && arcadeReady() && !gamesAsleepNow()) openArcade();
     back = false;
   });
-  padKeys(() => arcadeOpen());
+  padKeys(HER_PAD, () => arcadeOpen());
 }
 
 /** A line that says something and goes again, over the wall. `tap`: what the key it names does, for a finger on the line. */

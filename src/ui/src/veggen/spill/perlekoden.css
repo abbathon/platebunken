@@ -11,6 +11,7 @@
   --go: #23703c;
   --warm: #e9a83a; --lamp: #ffd84d;
   --pk-t-rosa: #f6a6c4; --pk-t-hvit: #d8d3c6; --pk-t-rod: #e8707a; --pk-t-gul: #f7d24d; --pk-t-gronn: #63b985; --pk-t-bla: #6c9fe4; --pk-t-brun: #b98a68; --pk-t-svart: #83838f;
+  --pk-t-oransje: #f5a35c; --pk-t-lysegronn: #b2dd84; --pk-t-turkis: #5cc3c4; --pk-t-lysebla: #a5d5f2; --pk-t-lilla: #ab86cb; --pk-t-beige: #e3cda8; --pk-t-lysebrun: #cfa57c; --pk-t-gra: #aeb4bd;
   --board: calc(var(--h) - var(--head) - 196px);
   position: relative; width: 1707px; height: var(--h); margin: 0 auto; padding: 20px 48px 18px;
   display: grid; grid-template: var(--head) minmax(0, 1fr) 104px / minmax(0, 1fr) auto; gap: 12px 32px;
@@ -54,7 +55,7 @@
 
 /* ── the program ── */
 .pk-paper { grid-area: 2 / 1; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 96px; border-radius: 26px; background: var(--paper); box-shadow: 0 1px 2px var(--hang), 0 26px 50px -30px var(--hang-far); overflow: hidden; }
-.pk-scroll { position: relative; overflow-y: auto; overscroll-behavior: contain; padding: 18px 8px 18px 40px; display: grid; align-content: start; gap: 5px; scroll-padding: 24px; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ink) 30%, transparent) transparent; }
+.pk-scroll { position: relative; grid-template-columns: minmax(0, 1fr); overflow-y: auto; overscroll-behavior: contain; padding: 18px 8px 18px 40px; display: grid; align-content: start; gap: 5px; scroll-padding: 24px; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ink) 30%, transparent) transparent; }
 .pk-line {
   --t: color-mix(in oklab, var(--tint) 34%, var(--paper));
   position: relative; display: flex; align-items: center; gap: 8px; min-height: 64px; padding: 5px 12px 5px 8px; border-radius: 16px; cursor: pointer;
@@ -73,7 +74,11 @@
 .pk-num { min-width: 66px; }
 .pk-col { padding: 0 16px 0 8px; min-width: 128px; justify-content: flex-start; font-size: 24px; font-weight: 650; }
 .pk-thread { margin-left: auto; padding-right: 6px; display: flex; }
-.pk-thread .pk-bead { width: 23px; height: 23px; margin-left: -2.5px; }
+/* Where there is little room, the beads on the thread lie closer: there are always as many as the number says. */
+.pk-thread { flex: 0 1 auto; min-width: 0; }
+.pk-thread .pk-bead { position: relative; flex: 0 1 20.5px; min-width: 0; height: 23px; background: none; }
+.pk-thread .pk-bead::before { content: ""; position: absolute; inset: 0 auto 0 -2.5px; width: 23px; background: var(--b) center / 100% no-repeat; }
+.pk-word, .pk-num, .pk-col, .pk-times { flex: none; }
 .pk-times { font: 650 25px/1 Lexend, sans-serif; letter-spacing: -.01em; padding-left: 4px; }
 .pk-turn { margin-left: auto; flex: none; width: 116px; height: 40px; contain: strict; text-align: center; padding: 10px 0; border-radius: 999px; background: var(--ink); color: var(--paper); font: 700 20px/1 Lexend, sans-serif; font-variant-numeric: tabular-nums; }
 .pk-turn:empty { visibility: hidden; }
@@ -83,7 +88,7 @@
 .pk-loop[data-odd="1"] { --f: color-mix(in oklab, var(--warm) 72%, var(--paper)); }
 :root[data-lys="kveld"] .pk-loop { --f: color-mix(in oklab, var(--warm) 26%, var(--paper)); }
 :root[data-lys="kveld"] .pk-loop[data-odd="1"] { --f: color-mix(in oklab, var(--warm) 44%, var(--paper)); }
-.pk-in { display: grid; gap: 5px; margin: 0 8px 9px 22px; padding: 7px; border-radius: 15px; background: var(--paper); }
+.pk-in { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; margin: 0 8px 9px 22px; padding: 7px; border-radius: 15px; background: var(--paper); }
 .pk-loop .pk-loop { border-radius: 16px; }
 .pk-hole { margin: 0; padding: 15px 14px; border-radius: 12px; border: 2px dashed color-mix(in oklab, var(--ink) 26%, transparent); font-size: 19px; color: var(--ink-2); }
 .pk-end { min-height: 52px; padding: 0 20px; border-radius: 16px; border: 2px dashed color-mix(in oklab, var(--ink) 24%, transparent); font: 500 20px/1 Lexend, sans-serif; color: var(--ink-2); }
@@ -118,7 +123,10 @@
 /* ── the words she can add, and in their place the numbers or the colours ── */
 .pk-dock { grid-area: 3 / 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .pk-dock[data-strip="n"] { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; }
-.pk-dock[data-strip="c"] { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+.pk-dock[data-strip="c"] { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 8px; }
+/* More colours than one row can hold stand in two, and the paper is that much shorter while they do. */
+.pk-dock[data-two] { height: 192px; margin-top: -88px; grid-auto-rows: minmax(0, 1fr); }
+.pk:has(.pk-dock[data-two]) .pk-paper { margin-bottom: 88px; }
 .pk-add, .pk-pick { display: grid; place-content: center; justify-items: center; border-radius: 20px; background: var(--paper); box-shadow: inset 0 -4px 0 var(--rule), 0 2px 8px -3px var(--hang-far); }
 .pk-add { gap: 10px; font: 700 22px/1 Lexend, sans-serif; letter-spacing: -.01em; }
 .pk-add b { font-weight: inherit; }
@@ -132,6 +140,11 @@
 .pk-pick { font: 750 26px/1 Lexend, sans-serif; border-radius: 16px; }
 .pk-pick--c { gap: 6px; font-size: 18px; font-weight: 650; }
 .pk-pick--c .pk-bead { width: 54px; height: 54px; }
+.pk-pick--c > svg { width: 44px; height: 44px; margin: 5px 0; }
+.pk-pick--c span { text-align: center; }
+.pk-dock[data-two] .pk-pick--c { gap: 3px; padding: 0 5px; font-size: 16px; line-height: 1.05; }
+.pk-dock[data-two] .pk-bead { width: 48px; height: 48px; }
+.pk-dock[data-two] .pk-pick--c > svg { width: 38px; height: 38px; margin: 3px 0; }
 .pk-pick[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
 
 /* ── the board, and how many beads it takes ── */
@@ -149,11 +162,21 @@
 .pk-tray li small { font: 500 17px/1 Lexend, sans-serif; color: var(--ink-2); }
 .pk-tray li:not(.is-on) .pk-bead { opacity: .45; }
 .pk-tray li:not(.is-on) b { color: var(--ink-2); font-weight: 600; }
+/* A program with very many colours: all of them, a little smaller. */
+.pk-tray { grid-template-rows: minmax(0, 1fr) auto; }
+.pk-tray ul { align-content: start; margin-right: -46px; overflow-y: auto; scrollbar-width: none; }
+.pk-tray ul[data-tight] { gap: 0; }
+.pk-tray ul[data-tight] li { min-height: 38px; }
+.pk-tray ul[data-tight] .pk-bead { width: 34px; height: 34px; }
+.pk-tray ul[data-tight] li span { gap: 1px; }
+.pk-tray ul[data-tight] b { font-size: 19px; }
+.pk-tray ul[data-tight] small { font-size: 14px; }
 .pk-goal { display: grid; gap: 7px; justify-items: start; }
 .pk-goal small { font: 500 16px/1.2 Lexend, sans-serif; color: var(--ink-2); }
 .pk-small { display: block; padding: 0; }
 .pk-goal .pk-small, .pk-mini { border-radius: 12px; background: linear-gradient(135deg, var(--rim), var(--plate) 45%); box-shadow: 0 0 0 4px var(--rim), 0 1px 3px 4px var(--hang), 0 14px 22px -8px var(--hang-far); }
 .pk-says .pk-thread { margin: 0 14px 0 4px; padding: 0; }
+.pk-says:has(.pk-thread) { white-space: nowrap; }
 .pk-says { grid-column: 1 / -1; display: flex; align-items: center; margin: 0; min-height: 28px; font: 600 20px/1.2 Lexend, sans-serif; color: var(--ink); }
 .pk-run { grid-area: 3 / 2; display: grid; grid-template-columns: 1fr 200px 200px; gap: 14px; }
 .pk-kjor { display: flex; align-items: center; justify-content: center; gap: 14px; border-radius: 26px; background: var(--go); color: #fff; font: 800 32px/1 Lexend, sans-serif; box-shadow: inset 0 -5px 0 rgb(0 0 0 / .18), 0 16px 28px -16px var(--hang-far); }
@@ -186,19 +209,36 @@
 .pk-tile b { max-width: 180px; max-height: 2.4em; overflow: hidden; overflow-wrap: anywhere; font: 650 18px/1.2 Lexend, sans-serif; text-align: center; }
 .pk-gone { margin: 0 4px 16px; display: flex; align-items: center; gap: 18px; font-weight: 600; }
 
+/* ── «Fargene mine»: her box of beads, a room for each colour ── */
+.pk[data-view="farger"] { grid-template: var(--head) minmax(0, 1fr) auto / minmax(0, 1fr); gap: 14px; }
+.pk-box {
+  display: grid; grid-template: repeat(2, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr)); gap: 14px; padding: 18px; border-radius: 34px;
+  background: linear-gradient(135deg, var(--rim), var(--plate) 40%); box-shadow: inset 0 0 0 5px var(--rim), inset 0 0 0 6.5px rgb(20 30 50 / .12), 0 2px 3px var(--hang), 0 34px 60px -30px var(--hang-far);
+}
+.pk-have { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) 64px; border-radius: 20px; overflow: hidden; background: color-mix(in oklab, var(--plate) 86%, #1c2740); }
+.pk-have canvas { display: block; width: 100%; height: 100%; min-height: 0; }
+/* The wall of the room throws its shadow on what lies in it. */
+.pk-have::after { content: ""; position: absolute; inset: 0 0 64px; box-shadow: inset 0 10px 16px -8px rgb(20 28 48 / .5), inset 9px 0 14px -9px rgb(20 28 48 / .36), inset -4px 0 10px -6px rgb(20 28 48 / .22); pointer-events: none; }
+.pk-have span { display: flex; align-items: center; justify-content: center; gap: 9px; background: var(--paper); color: var(--ink-2); font: 600 19px/1 Lexend, sans-serif; }
+.pk-have i { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 10px; box-shadow: inset 0 0 0 2.5px color-mix(in oklab, var(--ink) 45%, transparent); }
+.pk-have i svg { width: 22px; height: 22px; visibility: hidden; }
+.pk-have[aria-pressed="true"] span { color: var(--ink); font-weight: 700; }
+.pk-have[aria-pressed="true"] i { background: var(--ink); color: var(--paper); box-shadow: none; }
+.pk-have[aria-pressed="true"] i svg { visibility: visible; }
+
 /* ── «Perle den»: her hands are at the real board, so all of it is read and hit from there ── */
 .pk[data-view="perle"] { grid-template: var(--head) auto minmax(0, 1fr) 300px / minmax(0, 1fr); gap: 10px; padding-bottom: 26px; }
 .pk-rowno { margin: 0; text-align: center; font: 800 78px/1.05 Lexend, sans-serif; letter-spacing: -.03em; }
 .pk-rowno small { font: 600 34px/1 Lexend, sans-serif; letter-spacing: -.01em; color: var(--ink-2); }
-.pk-row { align-self: center; display: flex; justify-content: center; align-items: center; min-height: 250px; gap: 14px; padding: 34px 20px 28px; border-radius: 30px; background: var(--paper); box-shadow: 0 1px 2px var(--hang), 0 26px 50px -30px var(--hang-far); }
-.pk-row p { margin: 0; font: 600 32px/1.3 Lexend, sans-serif; }
+.pk-row { align-self: center; display: flex; justify-content: center; align-items: start; min-height: 250px; gap: 10px; padding: 34px 20px 28px; border-radius: 30px; background: var(--paper); box-shadow: 0 1px 2px var(--hang), 0 26px 50px -30px var(--hang-far); }
+.pk-row p { align-self: center; margin: 0; font: 600 32px/1.3 Lexend, sans-serif; }
 .pk-group { zoom: var(--k); display: grid; justify-items: center; gap: 16px; }
 .pk-group > div { display: flex; }
 .pk-row .pk-bead { width: 120px; height: 120px; margin: -12px; }
 .pk-pin { width: 96px; height: 96px; }
 .pk-pin { display: grid; place-items: center; }
 .pk-pin::before { content: ""; width: 24px; height: 24px; border-radius: 50%; background: var(--rim); box-shadow: 0 2px 4px var(--hang-far), 0 0 0 1px var(--hang); }
-.pk-group b { font: 750 min(38px, calc(var(--n) * 24px))/1.1 Lexend, sans-serif; text-align: center; white-space: nowrap; }
+.pk-group b { font: 750 min(38px, calc(var(--n) * 23px))/1.1 Lexend, sans-serif; text-align: center; max-width: calc(var(--n) * 96px + 12px); }
 .pk-steps { display: grid; grid-template-columns: 296px 300px minmax(0, 1fr); gap: 28px; align-items: stretch; }
 .pk-steps .pk-mini { align-self: center; padding: 6px; width: 296px; height: 296px; }
 .pk-prev, .pk-next { display: flex; align-items: center; justify-content: center; gap: 18px; border-radius: 34px; font: 800 46px/1.1 Lexend, sans-serif; letter-spacing: -.02em; }

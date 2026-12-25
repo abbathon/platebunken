@@ -6,6 +6,26 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.66
+
+Tagged 2026-12-25. The owner asked for it (2026-12-25). Three new games for her, each **off until the parent ticks it in
+/admin**: Mål og les av, Kodeknekkeren and Hvem eier hva?. Perlekoden asks which colours of beads she has. The English
+games have a "Hint" button. A gamepad can steer his page once one is paired.
+
+- **Routine: yes.** No schema migration (the store stays at v13), no compose change, no new or changed `.env` key.
+- **New traffic:** none, in or out.
+- **Routes.** New: `POST /api/perler/colours` (404 while Perlekoden is off, her profile only). `GET /api/perler` also gives
+  `colours`. `GET /api/review/spill` lists six new things where it listed three.
+- **Not behind a switch:** the "Hint" button in the English games, and the gamepad on his page. No pad is paired with a
+  kiosk today, so nothing changes there.
+- **Kept in the store:** the colours she has, beside her bead patterns in `profile_setting`.
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`. `GET /api/review/spill` lists the three new games, all off, and
+  those that were on are still on. Each kiosk shows the new page after one reload; ask first.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.65`, `docker compose up -d`. The store opens as it is. A pattern with one of the eight
+  new bead colours is not shown by 0.9.65, and is there again when the version comes back. The colours she ticked are
+  forgotten if she keeps a pattern in 0.9.65.
+
 ## v0.9.65
 
 Tagged 2026-12-25. The owner asked for it (2026-12-25). Her page works with a finger, and three new things to do,

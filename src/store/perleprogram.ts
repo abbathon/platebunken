@@ -24,8 +24,15 @@ export interface Word {
   holds?: true;
 }
 
-/** The eight colours, by id; the first two are what a new program starts with. Their names bend in perlespraak.ts. */
-export const COLOURS = ["rosa", "hvit", "rod", "gul", "gronn", "bla", "brun", "svart"] as const;
+/**
+ * Every colour a bead can have, by id, in the order they lie in her box. A program may use any of
+ * them. The first two are what a new program starts with. Their names bend in perlespraak.ts.
+ */
+export const COLOURS = ["rosa", "hvit", "rod", "oransje", "gul", "lysegronn", "gronn", "turkis", "lysebla", "bla", "lilla", "beige", "lysebrun", "brun", "gra", "svart"] as const;
+/** The colours she is offered until she has said which ones she has («Fargene mine»). */
+export const START_COLOURS: readonly string[] = ["rosa", "hvit", "rod", "gul", "gronn", "bla", "brun", "svart"];
+/** Fewer than this is no pattern. */
+export const MIN_COLOURS = 2;
 /** The board has 14 rows of 14 pins, so no number is higher. */
 export const SIZE = 14;
 
@@ -61,6 +68,13 @@ export function cleanProgram(raw: unknown, words: readonly Word[] = PERLEORD): L
     deepest = x.d + (word.holds ? 1 : 0);
   }
   return out;
+}
+
+/** The colours she has, in the order of the box, or null when it is not a choice she can make. One this version does not know is left out. */
+export function cleanColours(raw: unknown): string[] | null {
+  if (!Array.isArray(raw)) return null;
+  const mine = COLOURS.filter((c) => raw.includes(c));
+  return mine.length >= MIN_COLOURS ? mine : null;
 }
 
 /** A name fits under its drawing on the shelf. */

@@ -50,9 +50,12 @@ export function editor(words: readonly Word[]) {
   };
   const on = (ed: Ed) => ed.at < ed.lines.length;
 
-  /** What a new line starts with: the lowest number (a repeat of one is none, so 2), and the colour before the last, so two in turn make stripes. */
+  /**
+   * What a new line starts with: the lowest number (a repeat of one is none, so 2), and the colour before
+   * the last, so two in turn make stripes. Only a colour the word offers: an older line may have another.
+   */
   function fresh(ed: Ed, w: Word, d: number, at: number): Line {
-    const had = ed.lines.slice(0, at).filter((l) => l.w === w.id && l.c).map((l) => l.c!);
+    const had = ed.lines.slice(0, at).filter((l) => l.w === w.id && l.c && w.c?.includes(l.c)).map((l) => l.c!);
     const c = w.c && (had.findLast((x) => x !== had.at(-1)) ?? w.c.find((x) => x !== had.at(-1))!);
     return { w: w.id, d, ...(w.n ? { n: w.holds ? Math.max(2, w.n[0]) : w.n[0] } : {}), ...(c ? { c } : {}) };
   }

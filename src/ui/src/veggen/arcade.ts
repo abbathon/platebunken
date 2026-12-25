@@ -152,7 +152,7 @@ function onClick(e: MouseEvent): void {
   if (t.dataset.arGame) void play(Number(t.dataset.arGame));
 }
 
-/** Her keys (and the gamepad's, as keys: room.ts padKeys) while the room is open. */
+/** Her keys (and the gamepad's, as keys: gamepad.ts) while the room is open. */
 export function arcadeKey(e: KeyboardEvent): void {
   const a = document.activeElement as HTMLElement | null;
   const onGame = a?.dataset.arGame, onConsole = a?.dataset.arConsole;

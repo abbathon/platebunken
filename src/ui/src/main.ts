@@ -27,7 +27,8 @@ import type { GameId } from "./studio/games/games.ts";
 import type { Bank } from "./studio/midi.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, stepBackTo, studioKey, type Panel } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
-import { PAD_ICON, arcade, cameBack, consoleArt, padKeys, playHref, watchArcade, type ArcadeGame } from "./games/room.ts";
+import { PAD_ICON, arcade, cameBack, consoleArt, playHref, watchArcade, type ArcadeGame } from "./games/room.ts";
+import { HIS_PAD, padKeys } from "./gamepad.ts";
 import { JUMP_SEC, createPlayer, refreshVideos, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
 import { DIR_OF, KeyLight, pressable, type Dir } from "./keynav.ts";
 import { volumeGain } from "./studio/engine.ts";
@@ -2752,8 +2753,15 @@ initGift({
   },
   done: () => {},
 });
+// A gamepad steers all of his page, as the arrows, Enter, Esc and Space do. Never the parent's settings,
+// and never a screen that has gone dark (the laptop turns it off ten minutes after the last use, and a pad
+// cannot light it): a button squeezed in a drawer at night must not start a record.
+const DARK_MS = 10 * 60_000;
+let padAt = -Infinity;
+padKeys(HIS_PAD, () => state.view.name !== "admin" && (idleFor() < DARK_MS || state.alarm || state.view.name === "studio"), () => { padAt = Date.now(); });
+// The laptop does not count a pad as somebody there, so the page holds the screen for as long as a key would have.
 // The studio is left by itself a while after he stops playing, so the screen is never held for long.
-keepAwake(() => state.view.name === "studio");
+keepAwake(() => state.view.name === "studio" || Date.now() - padAt < DARK_MS);
 // His music videos: asked now and every minute, so the parent's switch needs no reload.
 watchVideos(() => { if (state.view.name !== "admin") render(); });
 // The games room (games/room.ts, PROTOTYPE): asked now and every minute. Back from a game
@@ -2766,7 +2774,6 @@ watchVideos(() => { if (state.view.name !== "admin") render(); });
     first = false;
     if (state.view.name !== "admin") render();
   });
-  padKeys(() => state.view.name === "crate" && state.shelf === "spill");
 }
 // What is on right now, before the first two seconds are up: a page that was just reloaded
 // while a record plays shows it at once.

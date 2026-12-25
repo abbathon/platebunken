@@ -9,6 +9,9 @@ import { profileSettings, setProfileSettings } from "./profiles.ts";
 export interface NewGame { id: string; name: string; /** For the parent: what she does, in one line. */ about: string }
 
 export const NEW_GAMES: readonly NewGame[] = [
+  { id: "maal", name: "Mål og les av", about: "Linjal, vekt, litermål og termometer: les av, og regn med det du leser." },
+  { id: "kode", name: "Kodeknekkeren", about: "Les svarene på noen forsøk, og finn den ene koden som passer." },
+  { id: "eier", name: "Hvem eier hva?", about: "Les ledetrådene, og finn ut hvem som eier hva." },
   { id: "perlesudoku", name: "Perlesudoku", about: "Sudoku med perler i farger og tall." },
   { id: "perlekoden", name: "Perlekoden", about: "Hun skriver et lite program som legger et perlemønster. Ingen poeng eller stjerner." },
   { id: "kloden", name: "Verden rundt: landene", about: "Alle land svarer med navn, flagg, klokke og fakta, og spillet «Finn landet». Verden rundt må også være på." },

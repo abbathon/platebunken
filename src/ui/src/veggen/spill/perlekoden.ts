@@ -2,24 +2,25 @@
  * Perlekoden (note 29 §3.1): she writes a small program, and the page lays beads by it. A making room
  * (engine.ts, Game.room): nothing to answer, no stars, nothing that is wrong, and no sound.
  *
- * Three pages: the front (three cards, and her shelf), the desk (the program on its paper beside the
- * board) and «Perle den» (one row at a time, for hands that are busy with real beads). Here is the
- * page alone; what the words mean is perlespraak.ts, the editor's moves programliste.ts, the cards
+ * Four pages: the front (three cards, and her shelf), the desk (the program on its paper beside the
+ * board), «Perle den» (one row at a time, for hands that are busy with real beads) and «Fargene mine»
+ * (her box of beads, where she ticks the colours she has: only those are offered, but a pattern with
+ * another one opens and runs as before). Here is the page alone; what the words mean is perlespraak.ts, the editor's moves programliste.ts, the cards
  * and the line that helps her on perlekort.ts, the beads perlebilde.ts, and where work is kept perlehylle.ts.
  *
  * Keys on the desk: ↑ ↓ line · ← → its number and colour, then the tools and Kjør · digits set the number ·
  * Enter on a line goes to the words, on a number or a colour to the strip · Tab and Shift+Tab into and
  * out of a repeat · Shift+↑ ↓ moves the line · T a repeat takes the line above in · Delete or X removes ·
  * Z undoes · K runs, and again shows it all · S one step · B keeps it on the shelf · P Perle den ·
- * N name · C copy · Esc one step back. Everything is a button too, and nothing needs a drag.
+ * N name · C copy · F her colours · Esc one step back. Everything is a button too, and nothing needs a drag.
  */
 import { roomScale, type Board, type Game, type RoomHost } from "./engine.ts";
-import { COLOURS, MAX_LINES, NAME_MAX, patternName, PERLEORD, SIZE, type Line } from "../../../../store/perleprogram.ts";
-import { boardAt, colourWord, beads, countColours, emptyBoard, groupWords, lineWords, rowsToLay, rowWords, run, runLine, times, timing, type Cells, type Run, type Step } from "./perlespraak.ts";
+import { COLOURS, MAX_LINES, MIN_COLOURS, NAME_MAX, patternName, PERLEORD, SIZE, START_COLOURS, type Line, type Word } from "../../../../store/perleprogram.ts";
+import { boardAt, colourList, colourWord, beads, countColours, emptyBoard, groupWords, lineWords, rowsToLay, rowWords, run, runLine, times, timing, type Cells, type Run, type Step } from "./perlespraak.ts";
 import { editor, endOf, same, start, typed, type Ed } from "./programliste.ts";
-import { CARDS, CHESS_CELLS, hint, type Glow } from "./perlekort.ts";
-import { beadUrl, paintBoard, Plate } from "./perlebilde.ts";
-import { bringBack, keep, readDesk, readShelf, saveDesk, takeAway, type Pattern, type Shelf } from "./perlehylle.ts";
+import { CARDS, chessCells, hint, inColours, type Card, type Glow } from "./perlekort.ts";
+import { beadUrl, paintBoard, paintHeap, Plate } from "./perlebilde.ts";
+import { bringBack, keep, keepColours, readDesk, readShelf, saveDesk, takeAway, type Pattern, type Shelf } from "./perlehylle.ts";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 const svg = (d: string, more = "") => `<svg viewBox="0 0 24 24" aria-hidden="true"${more}>${d}</svg>`;
@@ -38,12 +39,15 @@ const I = {
   shelf: line("M3 19.500h18M6 16V6.500h5V16M14 16l3.5-9 4 1.600L18.5 16"),
   done: line("M4.5 12.500l5 5 10-11"),
   pen: line("M4 20l1-4.500L16 4.500l3.5 3.500L8.5 19 4 20Z"),
+  box: line("M3.500 8h17v10.500a1.500 1.500 0 0 1-1.500 1.500H5a1.500 1.500 0 0 1-1.500-1.500ZM12 8v12M3.500 14h17M5.500 4.500h13L20.500 8h-17Z"),
   // The words' own pictures.
   rad: line("M20 5v6a3 3 0 0 1-3 3H5M9.5 9.5 5 14l4.5 4.5"),
   gjenta: line("M4 12a8 8 0 0 1 13.7-5.600L20 8.500M20 3.500v5h-5M20 12a8 8 0 0 1-13.7 5.600L4 15.500M4 20.500v-5h5"),
 };
 const bead = (c: string, more = "") => `<i class="pk-bead" style="--b:var(--pk-${c})${more}"></i>`;
 const mirror = `<span class="pk-mirror">${bead("rosa")}${bead("hvit")}<u></u>${bead("hvit")}${bead("rosa")}</span>`;
+/** A long word may be parted where it is put together: lyse-grønn. */
+const soft = (s: string) => s.replace(/lyse(?=\p{L})/gu, "lyse&shy;");
 /** How each word looks on the shelf. */
 const WORD: Record<string, { name: string; pic: string }> = {
   legg: { name: "legg", pic: `<span class="pk-three">${bead("rosa")}${bead("gul")}${bead("bla")}</span>` },
@@ -71,8 +75,17 @@ const W = 1707, H = 896, H_MAX = 980;
 let known: Shelf | null = null;
 
 function room(el: HTMLElement, _h: RoomHost): Board {
-  const words = PERLEORD, E = editor(words), desk = readDesk();
-  let view: "front" | "desk" | "perle" = "front";
+  const desk = readDesk();
+  let view: "front" | "desk" | "perle" | "farger" = "front";
+  /** The colours she has, and what follows from them: the words as they are offered, and the cards. */
+  let have: readonly string[], words: readonly Word[], E: ReturnType<typeof editor>, cards: readonly Card[];
+  function use(colours: readonly string[]): void {
+    have = colours;
+    words = PERLEORD.map((w) => (w.c ? { ...w, c: have } : w));
+    E = editor(words);
+    cards = CARDS.map((c) => ({ ...c, lines: inColours(c.lines, have) }));
+  }
+  use(desk.colours ?? START_COLOURS);
   let shelf = known;
   /** Where the work belongs: a card's id, or "p3" for a pattern on the shelf. */
   let from = "", ed: Ed = start([]);
@@ -87,7 +100,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
 
   const $ = <T extends HTMLElement>(s: string) => el.querySelector<T>(s);
   const kept = (key: string) => shelf?.items.find((p) => `p${p.id}` === key) ?? null;
-  const base = (key: string): readonly Line[] => CARDS.find((c) => c.id === key)?.lines ?? kept(key)?.lines ?? [];
+  const base = (key: string): readonly Line[] => cards.find((c) => c.id === key)?.lines ?? kept(key)?.lines ?? [];
   const nameOf = (key: string) => CARDS.find((c) => c.id === key)?.name ?? kept(key)?.name ?? "";
   const programOf = (key: string): readonly Line[] => desk.drafts[key] ?? base(key);
 
@@ -105,6 +118,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     zoom *= s * devicePixelRatio;
     plate?.fit((high - head - AROUND) * zoom, RIM * zoom);
     el.querySelectorAll<HTMLCanvasElement>("canvas[data-pk-small]").forEach(small);
+    el.querySelectorAll<HTMLElement>("[data-pk-have]").forEach(heap);
   }
   /** What stands over and under the board on the desk besides the head, and the board's own rim (perlekoden.css, --board and .pk-plate). */
   const AROUND = 196, RIM = 20;
@@ -112,7 +126,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   /** The small drawings: a card's, a pattern's, the chessboard it was meant to be. */
   function small(c: HTMLCanvasElement): void {
     const key = c.dataset.pkSmall!, px = Number(c.dataset.px) * zoom, rim = px * 0.03;
-    if (key === "chess") paintBoard(c, CHESS_CELLS, px, rim);
+    if (key === "chess") paintBoard(c, goal, px, rim);
     else if (key === "row") { const at = perle.row; paintBoard(c, perle.cells, px, rim, (r) => (r === at || at >= perle.rows.length ? 1 : r < at ? 0.8 : 0.22)); }
     else paintBoard(c, run(key.startsWith("shelf:") ? base(key.slice(6)) : programOf(key)).cells, px, rim);
   }
@@ -125,8 +139,10 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   // ── the front ─────────────────────────────────────────────────────
   function front(light?: string): void {
     view = "front"; plate = null;
-    draw(`<header class="pk-head"><div class="pk-title"><h2 class="pk-h">Perlekoden</h2><p class="pk-hint">Skriv et program, og se perlene legge seg.</p></div></header>
-      <div class="pk-cards">${CARDS.map((c) => `<button class="pk-card" type="button" data-pk-open="${c.id}">
+    use(desk.colours ?? START_COLOURS);
+    draw(`<header class="pk-head"><div class="pk-title"><h2 class="pk-h">Perlekoden</h2><p class="pk-hint">Skriv et program, og se perlene legge seg.</p></div>
+        <div class="pk-acts"><button class="pk-btn" type="button" data-pk-act="colours">${I.box}Fargene mine <kbd>F</kbd></button></div></header>
+      <div class="pk-cards">${cards.map((c) => `<button class="pk-card" type="button" data-pk-open="${c.id}">
         <span class="pk-mini">${smallOf(c.id, 240, c.name)}</span>
         <span class="pk-card__txt"><b>${esc(c.name)}</b><small>${esc(desk.drafts[c.id] ? "Fortsett der du slapp." : c.about)}</small></span></button>`).join("")}</div>
       <section class="pk-hylle"><h3>Hylla mi</h3><p class="pk-says" data-pk-says role="status"></p><div data-pk-shelf></div></section>`);
@@ -147,6 +163,14 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   void readShelf().then((a) => {
     if (closed) return;
     took(a.shelf); over = !a.shelf;
+    // Her colours: what she chose here goes to the server if it never heard of it, else the server knows best.
+    if (desk.owed) void tell();
+    else if (shelf?.colours && String(shelf.colours) !== String(desk.colours)) {
+      desk.colours = shelf.colours; saveDesk(desk);
+      // At the desk the program she writes now is left alone; they are hers from the next time she is at the front.
+      if (view === "front" || view === "farger") use(shelf.colours);
+      if (view === "farger") box(); else if (view === "front") el.querySelectorAll<HTMLCanvasElement>("canvas[data-pk-small]").forEach(small);
+    }
     // Work on a pattern that is no longer there has nowhere to belong.
     if (shelf) { for (const k of Object.keys(desk.drafts)) if (/^p\d/.test(k) && !kept(k) && k !== from) delete desk.drafts[k]; saveDesk(desk); }
     if (view !== "front") return;
@@ -155,7 +179,52 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     $(`[data-pk-open="${!moved && kept(desk.last) ? desk.last : on ?? ""}"]`)?.focus();
   });
 
+  // ── her colours ───────────────────────────────────────────────────
+  /** Where she came from, and goes back to: the colours of a line, too. */
+  let cameFrom: "front" | "desk" | "strip" = "front";
+  const heap = (b: HTMLElement) => { const c = b.dataset.pkHave!; paintHeap(b.querySelector("canvas")!, c, zoom, have.includes(c)); };
+  const howMany = () => (have.length === COLOURS.length ? `Du har alle de ${COLOURS.length} fargene.` : `Du har ${have.length} farger.`);
+  function box(): void {
+    const on = (document.activeElement as HTMLElement | null)?.dataset.pkHave;
+    if (view !== "farger") { cameFrom = view === "front" ? "front" : strip === "c" ? "strip" : "desk"; stop(); strip = null; }
+    view = "farger"; plate = null;
+    draw(`<header class="pk-head"><div class="pk-title"><h2 class="pk-h">Fargene mine</h2><p class="pk-hint">Trykk på fargene du har. Når du skriver et program, kan du velge mellom dem.</p></div>
+        <div class="pk-acts"><button class="pk-btn pk-btn--keep" type="button" data-pk-act="ready">${I.done}Ferdig</button></div></header>
+      <div class="pk-box" role="group" aria-label="Fargene mine">${COLOURS.map((c) => `<button class="pk-have" type="button" data-pk-have="${c}" aria-pressed="${have.includes(c)}"><canvas aria-hidden="true"></canvas><span><i>${I.done}</i>${colourWord(c, 1)}</span></button>`).join("")}</div>
+      <p class="pk-says" data-pk-says role="status">${howMany()}</p>`);
+    fit();
+    ($(`[data-pk-have="${on}"]`) ?? $("[data-pk-have]"))?.focus();
+  }
+  function toggle(c: string): void {
+    const next = COLOURS.filter((x) => (x === c) !== have.includes(x)), b = $(`[data-pk-have="${c}"]`)!;
+    if (next.length < MIN_COLOURS) { say("Du trenger minst to farger til et mønster."); return; }
+    use(next);
+    desk.colours = [...next]; desk.owed = true; saveDesk(desk);
+    b.setAttribute("aria-pressed", String(have.includes(c)));
+    heap(b);
+    say(howMany());
+    void tell();
+  }
+  let telling = false;
+  /** The server hears of her colours: one question at a time, and the last choice is the one that counts. */
+  async function tell(): Promise<void> {
+    if (telling) return;
+    telling = true;
+    let sent: string, a: Awaited<ReturnType<typeof keepColours>>;
+    do { sent = String(desk.colours); a = await keepColours(desk.colours ?? []); } while (a.ok && sent !== String(desk.colours));
+    telling = false;
+    if (a.ok) { desk.owed = false; saveDesk(desk); }
+    else if (!closed && view === "farger") say("Hylla svarer ikke nå. Fargene du valgte, er trygge her så lenge.");
+  }
+  function ready(): void {
+    if (cameFrom === "front") { front(); $("[data-pk-act=colours]")?.focus(); return; }
+    toDesk();
+    if (cameFrom === "strip" && ed.lines[ed.at]?.c) openStrip("c");
+  }
+
   // ── the desk ──────────────────────────────────────────────────────
+  /** What «Noe er galt» was meant to be. */
+  let goal: Cells = emptyBoard();
   function open(key: string): void {
     from = key; gone = null; strip = null; naming = false; view = "desk";
     desk.last = key; saveDesk(desk);
@@ -172,12 +241,12 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   }
 
   function drawDesk(): void {
-    const n = COLOURS.map((c) => `<li data-pk-count="${c}">${bead(c)}<span><b>0</b><small>${colourWord(c, 0)}</small></span></li>`).join("");
+    if (from === "galt") goal = chessCells(ed.lines, have);
     draw(`<header class="pk-head" data-pk-head></header>
       <section class="pk-paper" aria-label="Programmet"><div class="pk-scroll" data-pk-lines></div><div class="pk-tools" data-pk-tools role="toolbar" aria-label="Linja som lyser"></div></section>
       <div class="pk-dock" data-pk-dock></div>
       <div class="pk-side"><div class="pk-plate" data-pk-plate><canvas class="pk-still" role="img"></canvas><canvas class="pk-air" aria-hidden="true"></canvas></div>
-        <div class="pk-tray"><ul aria-label="Perler på plata">${n}</ul>${from === "galt" ? `<div class="pk-goal"><small>Slik skulle det bli</small>${smallOf("chess", 100, "Et sjakkbrett")}</div>` : ""}</div>
+        <div class="pk-tray"><ul aria-label="Perler på plata"></ul>${from === "galt" ? `<div class="pk-goal"><small>Slik skulle det bli</small>${smallOf("chess", 100, "Et sjakkbrett")}</div>` : ""}</div>
         <p class="pk-says" data-pk-says role="status"></p></div>
       <div class="pk-run"><button class="pk-kjor" type="button" data-pk-act="kjor"></button>
         <button class="pk-btn pk-btn--big" type="button" data-pk-act="steg">${I.step}Steg <kbd>S</kbd></button>
@@ -186,18 +255,19 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     fit();
     drawPaper();
     drawAround();
-    count(); buttons();
+    buttons();
   }
 
   /** Everything that follows from the program and from what the board shows, but the paper itself. */
-  function drawAround(): void { drawHead(); drawDock(); drawTools(); glow(); }
+  function drawAround(): void { drawHead(); drawDock(); drawTools(); count(); glow(); }
 
+  const helped = () => hint(from, ed.lines, ed.at, fresh(), base("stripete"));
   const changed = () => !same(ed.lines, base(from));
   const fresh = () => shown !== null && same(shown, ed.lines) && !live;
   function drawHead(): void {
     const host = $("[data-pk-head]"), mine = kept(from), on = (document.activeElement as HTMLElement | null)?.dataset;
     if (!host || naming) return;
-    const h = hint(from, ed.lines, ed.at, fresh());
+    const h = helped();
     const btn = (act: string, pic: string, text: string, key = "", more = "") => `<button class="pk-btn${more}" type="button" data-pk-act="${act}">${pic}${text}${key ? ` <kbd>${key}</kbd>` : ""}</button>`;
     host.innerHTML = `<div class="pk-title">${mine ? `<h2 class="pk-h"><button class="pk-name" type="button" data-pk-act="name" aria-label="${esc(mine.name)}. Gi det et annet navn"><span>${esc(mine.name)}</span>${I.pen}</button></h2>` : `<h2 class="pk-h">${esc(nameOf(from))}</h2>`}
         <p class="pk-hint" role="status">${esc(h.text)}</p></div>
@@ -248,8 +318,12 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     if (!host) return;
     if (strip && l?.[strip] === undefined) strip = null;
     host.dataset.strip = strip ?? "";
+    // The colours she has, the line's own one even if she has it no more, and the way to her box.
+    const some = strip === "c" ? COLOURS.filter((c) => have.includes(c) || c === l!.c) : [], tiles = some.length + 1, two = tiles > 8;
+    host.toggleAttribute("data-two", strip === "c" && two);
+    host.style.setProperty("--cols", String(two ? Math.ceil(tiles / 2) : tiles));
     host.innerHTML = strip === "n" ? Array.from({ length: SIZE }, (_, k) => `<button class="pk-pick" type="button" data-pk-num="${k + 1}"${l!.n === k + 1 ? ` aria-pressed="true"` : ""}>${k + 1}</button>`).join("")
-      : strip === "c" ? COLOURS.map((c) => `<button class="pk-pick pk-pick--c" type="button" data-pk-col="${c}"${l!.c === c ? ` aria-pressed="true"` : ""}>${bead(c)}<span>${colourWord(c, l!.n ?? 1)}</span></button>`).join("")
+      : strip === "c" ? some.map((c) => `<button class="pk-pick pk-pick--c" type="button" data-pk-col="${c}"${l!.c === c ? ` aria-pressed="true"` : ""}>${bead(c)}<span>${soft(colourWord(c, l!.n ?? 1))}</span></button>`).join("") + `<button class="pk-pick pk-pick--c" type="button" data-pk-act="colours">${I.box}<span>Fargene mine</span></button>`
       : words.map((w) => `<button class="pk-add" type="button" data-pk-word="${w.id}"><span class="pk-add__pic">${WORD[w.id].pic}</span><b>${WORD[w.id].name}</b></button>`).join("");
   }
 
@@ -257,7 +331,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   function glow(): void {
     el.querySelectorAll(".is-glow").forEach((x) => x.classList.remove("is-glow"));
     if (live || strip) return;
-    const g: Glow = hint(from, ed.lines, ed.at, fresh()).glow;
+    const g: Glow = helped().glow;
     if (!g) return;
     const s = g.on === "slot" ? `[data-pk-line="${g.line}"][data-part="${g.slot}"]` : g.on === "word" ? `[data-pk-word="${g.id}"]` : g.on === "end" ? ".pk-end" : g.on === "take" ? "[data-pk-tool=take]" : "[data-pk-act=kjor]";
     $(s)?.classList.add("is-glow");
@@ -300,6 +374,8 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   function openStrip(slot: "n" | "c"): void {
     strip = slot;
     drawDock(); glow();
+    // Two rows of colours take a little of the paper.
+    rowEls[ed.at]?.scrollIntoView({ block: "nearest" });
     $("[data-pk-dock] [aria-pressed=true]")?.focus();
   }
   function digit(d: number): void {
@@ -341,7 +417,13 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   }
   const inView = (at: number) => { const s = $("[data-pk-lines]"); if (s && s.scrollHeight > s.clientHeight + 4) rowEls[at]?.scrollIntoView({ block: "nearest" }); };
   function count(): void {
-    const n = countColours(cells);
+    const n = countColours(cells), host = $(".pk-tray ul");
+    // The colours of the program, and those that lie there from the one before.
+    const some = COLOURS.filter((c) => n[c] || ed.lines.some((l) => l.c === c)), which = some.join(" ");
+    if (host && host.dataset.which !== which) {
+      host.dataset.which = which; host.toggleAttribute("data-tight", some.length > 8);
+      host.innerHTML = some.map((c) => `<li data-pk-count="${c}">${bead(c)}<span><b>0</b><small>${colourWord(c, 0)}</small></span></li>`).join("");
+    }
     el.querySelectorAll<HTMLElement>("[data-pk-count]").forEach((li) => {
       const c = li.dataset.pkCount!, k = n[c] ?? 0, b = li.querySelector("b")!;
       if (b.textContent === String(k)) return;
@@ -492,11 +574,11 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   }
   function drawPerle(): void {
     view = "perle"; plate = null;
-    const { rows, row } = perle, end = row >= rows.length;
+    const { rows, row } = perle, end = row >= rows.length, lack = Object.keys(countColours(perle.cells)).filter((c) => !have.includes(c));
     // A narrow pattern is drawn larger, and all its rows alike.
     const k = Math.min(1.3, 1560 / Math.max(...rows.map((r) => r.reduce((w, g) => w + g.n * 96 + 14, 0))));
-    const group = (g: (typeof rows)[number][number]) => `<div class="pk-group${g.c ? "" : " pk-group--gap"}" style="--n:${g.n}"><div>${Array.from({ length: g.n }, () => (g.c ? bead(g.c) : `<i class="pk-pin"></i>`)).join("")}</div><b>${groupWords(g)}</b></div>`;
-    draw(`<header class="pk-head"><div class="pk-title"><h2 class="pk-h">Perle den</h2><p class="pk-hint">${end ? "" : "Legg perlene fra venstre på plata di, én rad om gangen."}</p></div></header>
+    const group = (g: (typeof rows)[number][number]) => `<div class="pk-group${g.c ? "" : " pk-group--gap"}" style="--n:${g.n}"><div>${Array.from({ length: g.n }, () => (g.c ? bead(g.c) : `<i class="pk-pin"></i>`)).join("")}</div><b>${soft(groupWords(g))}</b></div>`;
+    draw(`<header class="pk-head"><div class="pk-title"><h2 class="pk-h">Perle den</h2><p class="pk-hint">${end ? "" : `Legg perlene fra venstre på plata di, én rad om gangen.${lack.length > 3 ? " Du har ikke krysset av for alle fargene i mønsteret." : lack.length ? ` Du har ikke krysset av for ${colourList(lack)}.` : ""}`}</p></div></header>
       <p class="pk-rowno" role="status" aria-label="${esc(end ? "Ferdig" : rowWords(rows[row], row + 1))}">${end ? "Ferdig" : `Rad ${row + 1} <small>av ${rows.length}</small>`}</p>
       <div class="pk-row" style="--k:${k.toFixed(3)}">${end ? `<p>Nå ligger alle perlene på plass. Be en voksen om å stryke dem.</p>` : rows[row].length ? rows[row].map(group).join("") : `<p>Ingen perler på denne raden. Hopp over den.</p>`}</div>
       <div class="pk-steps"><span class="pk-mini">${smallOf("row", 284, "Hele mønsteret")}</span>
@@ -521,7 +603,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
 
   // ── what she presses ──────────────────────────────────────────────
   const ACTS: Record<string, () => void> = {
-    kjor, steg, keep: behold, copy, away, back, name, perle: bead1,
+    kjor, steg, keep: behold, copy, away, back, name, perle: bead1, colours: box, ready,
     undo: () => { change(E.undo(ed)); },
     again: () => { change(E.replace(ed, base(from))); },
     next: () => turn(1), prev: () => turn(-1), desk: () => toDesk("perle"),
@@ -538,6 +620,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     else if (d.pkTool) move(d.pkTool as Move);
     else if (d.pkNum) pick("n", Number(d.pkNum));
     else if (d.pkCol) pick("c", d.pkCol);
+    else if (d.pkHave) toggle(d.pkHave);
     else if (d.pkLine) {
       const p = d.part!, again = strip === p && ed.at === Number(d.pkLine);
       light(Number(d.pkLine), p);
@@ -551,7 +634,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   // And one on a button that cannot be used now takes the light nowhere.
   el.addEventListener("focusout", (e) => {
     if (e.relatedTarget) return;
-    setTimeout(() => { if (!closed && document.activeElement === document.body) (view === "desk" ? (naming ? $("#pk-name") : partEl()) : $(view === "perle" ? ".pk-next" : "[data-pk-open]"))?.focus(); });
+    setTimeout(() => { if (!closed && document.activeElement === document.body) (view === "desk" ? (naming ? $("#pk-name") : partEl()) : $(view === "perle" ? ".pk-next" : view === "farger" ? "[data-pk-have]" : "[data-pk-open]"))?.focus(); });
   });
   // The arrows move in her name, and not in the room.
   el.addEventListener("keydown", (e) => { if (e.target instanceof HTMLInputElement && e.key.startsWith("Arrow")) e.stopPropagation(); });
@@ -588,6 +671,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     }
     if (k === "Escape") {
       if (view === "perle") { toDesk("perle"); return true; }
+      if (view === "farger") { ready(); return true; }
       if (view === "desk") {
         if (strip) { const s = strip; strip = null; drawDock(); glow(); focusLine(s); return true; }
         stop(); front(from); return true;
@@ -604,12 +688,13 @@ function room(el: HTMLElement, _h: RoomHost): Board {
       if (k === "Enter" && !act?.dataset.pkAct) { turn(1); return true; }
       return k === "Tab";
     }
-    if (view === "front") {
-      if (low === "z" && gone) { back(); return true; }
+    if (view === "front" || view === "farger") {
+      if (view === "front" && low === "z" && gone) { back(); return true; }
+      if (view === "front" && low === "f") { box(); return true; }
       if (k.startsWith("Arrow")) { nearest(k); return true; }
       return k === "Tab";
     }
-    const letter: Record<string, () => void> = { k: kjor, s: steg, z: ACTS.undo, b: behold, p: bead1, c: copy, n: name, t: () => move("take"), x: () => move("remove"), Delete: () => move("remove"), Backspace: () => move("remove") };
+    const letter: Record<string, () => void> = { k: kjor, s: steg, z: ACTS.undo, b: behold, p: bead1, c: copy, n: name, f: box, t: () => move("take"), x: () => move("remove"), Delete: () => move("remove"), Backspace: () => move("remove") };
     if (letter[low]) { letter[low](); return true; }
     if (/^\d$/.test(k)) { digit(Number(k)); return true; }
     if (k === "Tab") { move(e.shiftKey ? "out" : "into"); return true; }
@@ -645,7 +730,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   front();
   return {
     key,
-    way: () => (view === "front" ? null : view === "perle" ? "Koden" : "Hylla"),
+    way: () => (view === "front" ? null : view === "perle" || (view === "farger" && cameFrom !== "front") ? "Koden" : "Hylla"),
     close: () => { closed = true; stop(); size.disconnect(); },
   };
 }

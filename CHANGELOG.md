@@ -5,6 +5,41 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.66] — 2026-12-25
+
+### Added
+- **"Fargene mine" in Perlekoden.** A box of beads with a room for each of 16 colours (eight new: oransje, lysegrønn,
+  turkis, lyseblå, lilla, beige, lysebrun, grå). She taps the colours she has at home, and only those are offered when she
+  writes a program. The three cards use her colours too. A pattern with a colour she has taken away still opens and runs,
+  and "Perle den" says which colour she has not ticked. The choice is kept on the server with her shelf.
+- **Mål og les av** (off until you turn it on in /admin, under "Nye spill"): read a ruler, a kitchen scale, a measuring jug
+  and a thermometer, from 2. to 7. trinn. When she has answered, the drawing counts the spaces for her.
+- **Kodeknekkeren** (off until you turn it on): some guesses with their answers in words, and one code that fits them all.
+  Five levels, a notebook to think in, and help that shows where to look and then why. A wrong try costs nothing, and only
+  asking for the answer counts as a miss. A long code she leaves waits for her.
+- **Hvem eier hva?** (off until you turn it on): short stories where she reads the clues and works out who has what, on
+  four levels. She can ask which sentence helps now, and what it says. Only asking for the whole answer counts as a miss,
+  and a story she leaves waits for her.
+- **A "Hint" button in the English games**, with a short line in Norwegian: for the words of 2. to 4. trinn, and for every
+  sentence. It costs nothing to use. The key is H, and ↓ where she writes.
+- **A gamepad steers all of his page.** The cross or the stick moves, the lower and the right button choose, Select goes one
+  step back, the two others pause, and the shoulders are the volume, within his limit. It never reaches the parent's
+  settings, and it does nothing when the screen has gone dark, so a pad in a drawer cannot start a record. The pad must
+  first be paired with the laptop.
+
+### Changed
+- In Øv og lek the thinking games have a column of their own when there are more than two, so the page fits her screen
+  without scrolling.
+- In Perlekoden the count beside the board shows only the colours the program uses.
+- After a wrong answer in the English games, a line that helps her remember stands under the right one.
+
+### Fixed
+- In "Noe er galt" a chessboard is right whichever colour is in the corner. Mending the first pair of lines instead of the
+  last was not seen as right.
+- In the games room a stick that rests to one side no longer moves the light by itself or stops the rest of the pad, and a
+  sensor that calls itself a joystick is not listened to.
+- In Perlekoden a line with 14 beads deep inside repeats no longer pushes the program under the buttons.
+
 ## [0.9.65] — 2026-12-25
 
 ### Added

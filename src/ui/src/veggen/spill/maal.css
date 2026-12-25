@@ -1,1 +1,88 @@
-/* Mål og les av (note 28 §3.1). */
+/* Mål og les av (note 28 §3.1). The things keep their own colours in both lights (maalbilder.ts);
+   the kitchen, the sky and the table they stand on are made from her wall's. */
+.mb {
+  --mb-vegg: color-mix(in oklab, var(--aura-1) 55%, var(--wall)); --mb-benk: color-mix(in oklab, var(--aura-3) 62%, var(--pal)); --mb-trekk: #3d2a14;
+  --mb-himmel: #cfe8f7; --mb-aas: #8fc07a; --mb-aas-bak: #b3d6a0; --mb-gran: #3f7a4c; --mb-snoe: #fff; --mb-sol: #ffd45e;
+  --mb-spiss: #33302e; --mb-stilk: #8a6a35; --mb-blaa: #2f62b8;
+  display: block; height: auto; font-family: Lexend, sans-serif; user-select: none;
+}
+:root[data-lys="kveld"] .mb { --mb-himmel: #35506e; --mb-aas: #3f6b45; --mb-aas-bak: #35583f; --mb-gran: #24472f; --mb-snoe: #c9d6e6; --mb-sol: #e8c56a; --mb-spiss: #c3c9d2; --mb-stilk: #c09a5c; --mb-blaa: #6b9bea; }
+.mb text { text-anchor: middle; dominant-baseline: central; font-variant-numeric: tabular-nums; }
+.mb-vegg { fill: var(--mb-vegg); }
+.mb-flis { stroke: color-mix(in oklab, var(--ink) 9%, transparent); stroke-width: 2; }
+.mb-benk { fill: var(--mb-benk); }
+.mb-benk__kant { fill: color-mix(in oklab, var(--ink) 16%, transparent); }
+.mb-skygge { fill: var(--hang); }
+
+/* Marks and numbers stand on the thing itself, which is light in both lights: so they are dark in both. */
+.mb-m { stroke: var(--mb-trekk); stroke-linecap: butt; }
+.mb-m--stor { stroke-width: 2.8; }
+.mb-m--mid { stroke-width: 2.2; }
+.mb-m--liten { stroke-width: 1.7; }
+.mb-m--null { stroke: #2f62b8; stroke-width: 4.5; }
+.mb-tall { fill: #33240f; font-size: 25px; font-weight: 700; }
+/* The needle goes behind the number it points past, so she can read both. */
+.mb-tall--skive { font-size: 20px; stroke: #fdf9ef; stroke-width: 6; stroke-linejoin: round; paint-order: stroke; }
+.mb text.mb-tall--start, .mb text.mb-paa--start { text-anchor: start; }
+.mb-tall--grad { font-size: 21px; }
+.mb text.mb-tall--grad { text-anchor: end; }
+.mb-tall--null { fill: #2f62b8; font-weight: 800; }
+.mb-enhet { fill: #6b5a3c; font-size: 19px; font-weight: 600; }
+.mb-aare { stroke: #b07c3c; stroke-width: 1.6; fill: none; opacity: .32; }
+/* From each end of the thing straight down to the ruler: what she follows with a finger. */
+.mb-sikte { stroke: var(--ink); stroke-width: 2.2; stroke-dasharray: 5 5; opacity: .62; }
+
+/* The explanation: there from the start, so nothing moves, and seen when she has answered. */
+.mb-svar { visibility: hidden; }
+.is-right .mb-svar, .is-wrong .mb-svar { visibility: visible; animation: fade .3s ease-out; }
+.mb-lapp { fill: #2f7d47; }
+.mb-lapp--rest { fill: #57a06c; }
+.mb-lapp__t { fill: #fff; font-size: 21px; font-weight: 700; }
+.mb-lapp__t--liten { font-size: 19px; }
+.mb-paa { fill: #1d5230; font-size: 19px; font-weight: 700; }
+.mb-paa--plate { font-size: 21px; }
+.mb-bue { fill: none; stroke: #57a06c; stroke-width: 7; }
+
+/* Out of the window. */
+.mb-himmel { fill: var(--mb-himmel); }
+.mb-sol { fill: var(--mb-sol); }
+.mb-aas { fill: var(--mb-aas); }
+.mb-aas--bak { fill: var(--mb-aas-bak); }
+.mb-gran { fill: var(--mb-gran); }
+.mb-snoe { fill: var(--mb-snoe); }
+.mb-ute--kald { --mb-himmel: #b9d0e6; --mb-aas: #f4f8fc; --mb-aas-bak: #dfe9f3; --mb-gran: #4a7462; }
+:root[data-lys="kveld"] .mb-ute--kald { --mb-himmel: #2c4260; --mb-aas: #9fb2c9; --mb-aas-bak: #6d829d; --mb-gran: #24453a; }
+.mb-skilt { fill: var(--ink); }
+.mb-skilt__t { fill: var(--pal); font-size: 20px; font-weight: 700; }
+
+/* The plank, and the lengths written beside it. */
+.mb-maal { stroke: var(--ink); stroke-width: 2.4; }
+.mb-maal__t { fill: var(--ink); font-size: 25px; font-weight: 700; }
+.mb-bak { fill: var(--mb-ark); }
+.mb-hull { fill: var(--mb-ark); }
+.mb-kapp { opacity: .42; }
+.is-right .mb-spm, .is-wrong .mb-spm { visibility: hidden; }
+
+/* Where they lie: the ruler and the plank on a sheet over the question, with the choices in one row under it;
+   the rest on the left, as tall as the card, with the question on the right. Rows are as tall as what is in
+   them (the room's own shrink to a least height), and all of it fits over the player. */
+.sp:has(.mb), .sp-q:has(.mb) { grid-auto-rows: max-content; }
+.sp-q:has(.mb) .sp-said { gap: 10px; }
+.sp-q:has(.mb) .sp-fact b { white-space: nowrap; }
+.sp-q:has(.mb) .sp-why { text-wrap: balance; }
+.sp-q:has(.mb) .sp-box { min-width: 210px; }
+.sp-q:has(.mb--linjal) { padding: 24px 40px; gap: 22px; }
+.sp-visual:has(.mb--linjal) { --mb-ark: color-mix(in oklab, var(--wall) 38%, var(--pal)); width: 100%; padding: 10px 24px; border-radius: 20px; background: var(--mb-ark); }
+.mb--linjal { width: min(1000px, 100%); }
+/* The line over the second time round takes its height from the page, so nothing scrolls. */
+.sp:has(.sp-ask--second):has(.mb--linjal) { padding-bottom: 44px; }
+@media (max-height: 820px) { .mb--linjal { width: min(740px, 100%); } }
+.sp-q:has(.mb--linjal) .sp-prompt { font-size: clamp(28px, 2.1vw, 38px); }
+.sp-q:has(.mb--linjal) .sp-choices { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sp-q:has(.mb--linjal) .sp-fb { min-height: 152px; }
+.sp-q:has(.mb--side) { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 1fr max-content minmax(180px, 1fr); column-gap: 44px; align-content: stretch; padding: 28px 44px 28px 28px; }
+.sp-q:has(.mb--side) > * { grid-column: 2; }
+.sp-q > .sp-visual:has(.mb--side) { grid-column: 1; grid-row: 1 / 4; }
+.sp-q:has(.mb--side) > .sp-prompt { align-self: end; font-size: clamp(28px, 2.2vw, 38px); }
+.mb--side { height: max(440px, min(584px, 100vh - 286px)); width: auto; }
+.sp-q:has(.mb--side) .sp-input { width: 250px; }

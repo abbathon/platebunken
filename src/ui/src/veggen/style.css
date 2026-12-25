@@ -1227,6 +1227,12 @@ kbd {
 .sp-ask { margin: 8px 0 0; font: 600 22px/1.2 Lexend, sans-serif; }
 
 .sp-hub { width: min(1500px, 100%); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+/* Four columns, where the screen is wide enough: less air round the text, and it fits hers without scrolling. */
+@media (min-width: 1600px) {
+  .sp-hub--four { width: min(1580px, 100%); grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; }
+  .sp-hub--four .sp-card { padding: 16px 20px; }
+  .sp-hub--four .sp-cards { gap: 10px; }
+}
 .sp-subject { display: grid; align-content: start; gap: 14px; }
 .sp-subject__h { margin: 0 4px; font: 700 15px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .08em; }
 .sp-cards { display: grid; gap: 12px; }
@@ -1293,6 +1299,11 @@ kbd {
 /* Room for the answer's line from the start, so nothing moves under her when it comes. */
 .sp-fb { min-height: 122px; display: grid; place-content: start center; justify-items: center; }
 .sp-hint { margin: 0; font-size: 19px; color: var(--ink-2); }
+/* The hint she asks for: a quiet way to it, and then the line, which takes the same room. */
+.sp-hint + .sp-helpbtn, .sp-hint + .sp-help { margin-top: 12px; }
+.sp-helpbtn { display: inline-flex; align-items: center; gap: 10px; height: 52px; padding: 0 24px; border-radius: 999px; color: var(--ink-2); font: 600 19px/1 Lexend, sans-serif; box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--ink) 18%, transparent); }
+.sp-helpbtn:focus { color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink), 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
+.sp-help { margin: 0; min-height: 52px; display: grid; place-items: center; padding: 8px 26px; border-radius: 18px; background: color-mix(in oklab, var(--wall) 55%, var(--pal)); color: var(--ink); font: 500 22px/1.35 Lexend, sans-serif; text-wrap: balance; }
 .sp-visual { display: grid; place-items: center; }
 .sp-clock { width: 260px; height: 260px; }
 .sp-clock__rim { fill: color-mix(in oklab, var(--pal) 70%, var(--wall)); stroke: color-mix(in oklab, var(--ink) 18%, transparent); stroke-width: 1.2; }
@@ -1432,6 +1443,11 @@ kbd {
 /* Norsk has six cards now: the stars stand beside the name, so a column with stars in every one still fits. */
 .sp-card { position: relative; }
 .sp-card > .sp-card__stars { position: absolute; right: 22px; top: 22px; margin: 0; }
+@media (min-width: 1600px) {
+  .sp-hub--four .sp-card > .sp-card__stars { right: 18px; top: 19px; gap: 8px; }
+  .sp-hub--four .sp-card__stars i { width: 17px; height: 17px; }
+  .sp-hub--four .sp-card__stars .sp-stars { gap: 2px; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

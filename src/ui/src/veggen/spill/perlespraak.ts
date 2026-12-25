@@ -25,8 +25,12 @@ import { endOf } from "./programliste.ts";
 const COLOUR_WORD: Record<string, readonly [string, string]> = {
   rosa: ["rosa", "rosa"], hvit: ["hvit", "hvite"], rod: ["rød", "røde"], gul: ["gul", "gule"],
   gronn: ["grønn", "grønne"], bla: ["blå", "blå"], brun: ["brun", "brune"], svart: ["svart", "svarte"],
+  oransje: ["oransje", "oransje"], lysegronn: ["lysegrønn", "lysegrønne"], turkis: ["turkis", "turkise"], lysebla: ["lyseblå", "lyseblå"],
+  lilla: ["lilla", "lilla"], beige: ["beige", "beige"], lysebrun: ["lysebrun", "lysebrune"], gra: ["grå", "grå"],
 };
 export const colourWord = (c: string, n: number): string => COLOUR_WORD[c][n === 1 ? 0 : 1];
+/** "lilla", "lilla og grå", "lilla, turkis og grå". */
+export const colourList = (cs: readonly string[]): string => cs.map((c) => colourWord(c, 1)).join(", ").replace(/, (?=[^,]*$)/, " og ");
 export const beads = (n: number): string => (n === 1 ? "1 perle" : `${n} perler`);
 export const times = (n: number): string => (n === 1 ? "gang" : "ganger");
 

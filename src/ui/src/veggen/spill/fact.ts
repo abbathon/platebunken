@@ -16,6 +16,9 @@ const inner = (s: string) => s.replace(/^«(.*)»$/s, "$1");
 
 const GENDER: Record<string, string> = { substantiv: "et", verb: "et", adjektiv: "et", pronomen: "et", adverb: "et", determinativ: "et", tallord: "et", preposisjon: "en", konjunksjon: "en", subjunksjon: "en", interjeksjon: "en" };
 
+/** The number with its unit: a choice has it already, a written answer has it beside the box. */
+const med = (a: string, unit: string) => (/\d$/.test(a) ? `${a} ${unit}` : a);
+
 type Rule = [RegExp, (m: RegExpExecArray, a: string) => Fact];
 /** By the words of the prompt, the first that fits. `a` is the right answer as she sees it. */
 const RULES: Rule[] = [
@@ -24,6 +27,16 @@ const RULES: Rule[] = [
   [/^x \+ (\d+) = (\d+)\.\s+x =$/, (m, a) => ["", a, ` + ${m[1]} = ${m[2]}`]],
   [/^(.+), …\s+Hva kommer nå\?$/, (m, a) => [`${m[1]}, `, a, ""]],
   [/^Hvilket av tallene er (et partall|et oddetall)\?/, (m, a) => ["", a, ` er ${m[1]}`]],
+  // Mål og les av (maal.ts): the thing with its measure, "Blyanten er 8 cm"
+  [/Hvor (?:lang|langt) er (\p{L}+)\?/u, (m, a) => [`${cap(m[1])} er `, med(a, "cm"), ""]],
+  [/Hvor mange (kilo|gram) veier (\p{L}+)\?/u, (m, a) => [`${cap(m[2])} veier `, med(a, m[1] === "kilo" ? "kg" : "g"), ""]],
+  [/Du skal ha (1 liter|\d kilo) (\p{L}+)\. .+ Hvor mange (desiliter|gram) mangler\?$/u, (m, a) => ["Det mangler ", med(a, m[3] === "gram" ? "g" : "dl"), ` ${m[2]} på ${m[1]}`]],
+  [/Hvor mange (gram|desiliter|liter) (\p{L}+) er det(?: i (skåla|målet))?\?$/u, (m, a) => ["Det er ", med(a, { gram: "g", desiliter: "dl" }[m[1]] ?? m[1]), ` ${m[2]} i ${m[3] ?? "målet"}`]],
+  [/Hvor mange desiliter (blir det|er igjen)\?$/, (m, a) => [m[1] === "blir det" ? "Det blir " : "Det er ", med(a, "dl"), m[1] === "blir det" ? "" : " igjen"]],
+  [/^(En planke er .+) meter lang\. Du sager av (.+)\. Hvor mange centimeter er igjen\?$/, (m, a) => [`${m[1].replace("En planke er ", "")} m − ${m[2]} = `, med(a, "cm"), ""]],
+  [/^Hvor mange grader viser termometeret\?$/, (_, a) => ["Termometeret viser ", med(a, "grader"), ""]],
+  [/^Hvor mange grader (varmere|kaldere) er det (blitt|ved sjøen)/, (m, a) => [m[2] === "blitt" ? "Det er blitt " : "Det er ", med(a, "grader"), ` ${m[1]}${m[2] === "blitt" ? "" : " ved sjøen"}`]],
+  [/^I (?:natt|morgen) blir det (.+)\. Hvor mange grader er det da\?$/, (m, a) => [`${cap(m[1])}: da er det `, med(a, "grader"), ""]],
   // Klokka og kalender
   [/^En digital klokke viser ([\d:]+)\. Hva er klokka\?$/, (m, a) => [`${m[1]} er `, a, ""]],
   [/^Hva er klokka\?$/, (_, a) => ["Klokka er ", a, ""]],

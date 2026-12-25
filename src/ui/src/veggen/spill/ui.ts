@@ -14,8 +14,8 @@
  * otherwise not there.
  *
  * Keys: arrows move · Enter chooses or answers · 1–4 pick a choice · Backspace undoes in an
- * order question · Esc goes back. The trackpad and a finger work for all of it: a tap on what she has
- * set in an order question takes it back.
+ * order question · H (↓ where she writes) shows the hint, where there is one · Esc goes back. The
+ * trackpad and a finger work for all of it: a tap on what she has set in an order question takes it back.
  */
 import { check, roomScale, roundLine, sizeOf, type Board, type Game } from "./engine.ts";
 import { GAMES, SUBJECT_NAME } from "./games.ts";
@@ -49,6 +49,8 @@ interface Play {
   picked: string[];
   /** A word is shown and not yet hidden (se, skjul, skriv). */
   looking: boolean;
+  /** She has asked for the hint (Question.help). */
+  helped: boolean;
   answered: null | { ok: boolean; given: string | number | string[] };
 }
 
@@ -140,7 +142,7 @@ function start(game: Game, level: number): void {
   // Lesedetektiven picks its own seed: texts she did not just read.
   const first = seed();
   const { qs, gone } = buildRound(game, level, game.seed?.(level, first) ?? first, host?.practice().again[`${game.id}:${level}`]);
-  screen = { at: "play", game, level, qs, i: 0, second: false, asked: qs.length, right: 0, missed: [], known: gone, spent: 0, since: Date.now(), picked: [], looking: looks(qs[0]), answered: null };
+  screen = { at: "play", game, level, qs, i: 0, second: false, asked: qs.length, right: 0, missed: [], known: gone, spent: 0, since: Date.now(), picked: [], looking: looks(qs[0]), helped: false, answered: null };
   draw();
 }
 
@@ -172,7 +174,7 @@ function count(s: Play): void {
 function next(): void {
   if (screen.at !== "play") return;
   count(screen);
-  const to = (over: Partial<Play>) => { const s = { ...(screen as Play), picked: [], answered: null, ...over }; screen = { ...s, looking: looks(s.qs[s.i]) }; draw(); };
+  const to = (over: Partial<Play>) => { const s = { ...(screen as Play), picked: [], helped: false, answered: null, ...over }; screen = { ...s, looking: looks(s.qs[s.i]) }; draw(); };
   if (screen.i + 1 < screen.qs.length) return to({ i: screen.i + 1 });
   if (!screen.second && screen.missed.length && !screen.game.once) return to({ second: true, qs: onceMore(screen.missed, seed()), i: 0 });
   finish(screen);
@@ -202,15 +204,16 @@ function draw(): void {
       return `<button class="sp-card" type="button" data-sp-nav data-sp-game="${g.id}"${g.id === lastGame ? " data-sp-first" : ""}>
             <b>${esc(g.name)}</b><small>${esc(g.about)}</small>${best.stars ? `<span class="sp-card__stars">${starRow(best.stars)}<span>${levelName(g, best.level)}</span></span>` : ""}</button>`;
     };
+    // One or two puzzles stand under the shortest column; more than that have a column of their own.
+    const own = nuts.length > 2, nutty = nuts.length ? `<section class="sp-subject sp-subject--nuts"><h3 class="sp-subject__h">Nøtter og koding</h3><div class="sp-cards">${nuts.map(card).join("")}</div></section>` : "";
     html = `<header class="sp-head"><h2 class="sp-h">Øv og lek</h2><p class="sp-sub">Velg et spill. Du bestemmer selv hvilket trinn.</p></header>
       ${week.length ? `<section class="sp-ukas" aria-label="Ukas øving"><h3 class="sp-subject__h">Ukas øving · uke ${host.practice().ukas!.week}</h3>
         <div class="sp-ukas__cards">${week.map((g) => `<button class="sp-card" type="button" data-sp-nav data-sp-game="${g.id}"${g.id === lastGame ? " data-sp-first" : ""}>
           <b>${esc(g.name)}</b><small>${esc(g.about)}</small></button>`).join("")}</div></section>` : ""}
-      <div class="sp-hub">${subjects.map((sub, k) => `<div class="sp-col"><section class="sp-subject sp-subject--${sub}">
+      <div class="sp-hub${own ? " sp-hub--four" : ""}">${subjects.map((sub, k) => `<div class="sp-col"><section class="sp-subject sp-subject--${sub}">
         <h3 class="sp-subject__h">${esc(SUBJECT_NAME[sub])}</h3>
         <div class="sp-cards">${all.filter((g) => g.subject === sub && !g.group).map(card).join("")}</div></section>${
-        // The puzzles stand under the shortest column, the last: there is room for them, and nothing scrolls.
-        nuts.length && k === subjects.length - 1 ? `<section class="sp-subject sp-subject--nuts"><h3 class="sp-subject__h">Nøtter og koding</h3><div class="sp-cards">${nuts.map(card).join("")}</div></section>` : ""}</div>`).join("")}</div>`;
+        !own && k === subjects.length - 1 ? nutty : ""}</div>`).join("")}${own ? `<div class="sp-col">${nutty}</div>` : ""}</div>`;
   } else if (screen.at === "levels") {
     const g = screen.game, cur = levelOf(g), fit = fits(g);
     html = `<header class="sp-head"><p class="sp-kicker">${esc(SUBJECT_NAME[g.subject])}</p><h2 class="sp-h">${esc(g.name)}</h2><p class="sp-sub">${esc(g.about)}</p></header>
@@ -241,7 +244,7 @@ function draw(): void {
         ${q.kind === "order" ? `<div class="sp-order"><div class="sp-picked${a ? (a.ok ? " is-right" : " is-mine") : ""}" aria-live="polite">${a && !a.ok ? `<em>Du satte</em>` : ""}${sc.picked.map((p, k) => `<span${a ? "" : ` data-sp-picked="${k}"`}>${esc(p.replace(/\u200b/g, ""))}</span>`).join("") || `<span class="sp-picked__empty">Trykk i riktig rekkefølge</span>`}</div>
           ${a && !a.ok ? `<div class="sp-picked is-right"><em>Riktig</em>${q.answer.map((p) => `<span>${esc(p.replace(/\u200b/g, ""))}</span>`).join("")}</div>`
             : `<div class="sp-items">${q.items.map((it, k) => `<button class="sp-item" type="button" data-sp-nav data-sp-item="${k}"${k === 0 ? " data-sp-first" : ""}${sc.picked.includes(it) || a ? " disabled" : ""}><kbd>${k + 1}</kbd>${esc(it.replace(/\u200b/g, ""))}</button>`).join("")}</div>`}</div>` : ""}
-        <div class="sp-fb">${looking ? `<button class="sp-go" type="button" data-sp-nav data-sp-hide data-sp-first>Skjul ordet <kbd>Enter</kbd></button>` : q.hint && !a ? `<p class="sp-hint">${esc(q.hint)}</p>` : ""}${a ? `<div class="sp-said">
+        <div class="sp-fb">${looking ? `<button class="sp-go" type="button" data-sp-nav data-sp-hide data-sp-first>Skjul ordet <kbd>Enter</kbd></button>` : q.hint && !a ? `<p class="sp-hint">${esc(q.hint)}</p>` : ""}${q.help && !a && !looking ? helpLine(q.help, sc.helped, q.kind === "type") : ""}${a ? `<div class="sp-said">
           ${a.ok ? `<p class="sp-said--right">Riktig!</p>` : ""}${factLine(q, a)}${!a.ok && q.why ? `<p class="sp-why">${esc(q.why)}</p>` : ""}
           ${a.ok && q.kind !== "board" ? "" : `<button class="sp-go" type="button" data-sp-nav data-sp-next data-sp-first>${sc.i + 1 < sc.qs.length || (sc.missed.length && !sc.second && !sc.game.once) ? "Neste" : "Ferdig"} <kbd>Enter</kbd></button>`}</div>` : ""}</div>
       </div>`;
@@ -291,6 +294,21 @@ function draw(): void {
   else (root.querySelector<HTMLElement>("[data-sp-first]:not([disabled])") ?? root.querySelector<HTMLElement>("[data-sp-nav]:not([disabled])"))?.focus();
 }
 
+/** The hint, or the way to it. Where she writes, H is a letter, so there the key is the arrow down. */
+const helpLine = (help: string, shown: boolean, writes: boolean) =>
+  shown ? `<p class="sp-help" role="status">${esc(help)}</p>` : `<button class="sp-helpbtn" type="button" data-sp-nav data-sp-help>Hint <kbd>${writes ? "↓" : "H"}</kbd></button>`;
+/** Shows it in the button's place, and leaves what she has written alone. False: there is nothing to show. */
+function showHelp(): boolean {
+  const btn = host?.root.querySelector<HTMLElement>("[data-sp-help]");
+  if (!btn || screen.at !== "play") return false;
+  const had = document.activeElement === btn || document.activeElement === document.body;
+  screen.helped = true;
+  btn.outerHTML = helpLine(screen.qs[screen.i].q.help!, true, false);
+  const to = host!.root.querySelector<HTMLElement>("#sp-input") ?? (had ? host!.root.querySelector<HTMLElement>("[data-sp-nav]:not([disabled])") : null);
+  to?.focus();
+  return true;
+}
+
 /** What she wrote, or what is right, in a box of its own where the field was. */
 const box = (which: "mine" | "right", label: string, value: string, unit?: string) =>
   `<p class="sp-box sp-box--${which}"><em>${label}</em><b>${esc(value)}</b>${unit && !value.toLowerCase().endsWith(unit) ? `<span class="sp-unit">${esc(unit)}</span>` : ""}</p>`;
@@ -305,7 +323,7 @@ function factLine(q: Asked["q"], a: { ok: boolean; given: string | number | stri
 // ── input ───────────────────────────────────────────────────────────
 export function spillClick(e: MouseEvent): boolean {
   if (!host) return false;
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-sp-game],[data-sp-level],[data-sp-choice],[data-sp-item],[data-sp-picked],[data-sp-next],[data-sp-hide],[data-sp-again],[data-sp-levels],[data-sp-hub]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-sp-game],[data-sp-level],[data-sp-choice],[data-sp-item],[data-sp-picked],[data-sp-next],[data-sp-hide],[data-sp-help],[data-sp-again],[data-sp-levels],[data-sp-hub]");
   if (!t) return true;
   if (t.dataset.spGame) {
     const g = findGame(t.dataset.spGame);
@@ -316,6 +334,7 @@ export function spillClick(e: MouseEvent): boolean {
     return true;
   }
   if (t.dataset.spHide !== undefined && screen.at === "play") { screen.looking = false; draw(); return true; }
+  if (t.dataset.spHelp !== undefined) { showHelp(); return true; }
   if (t.dataset.spLevel && screen.at === "levels") { start(screen.game, Number(t.dataset.spLevel)); return true; }
   if (t.dataset.spChoice) { answer(Number(t.dataset.spChoice)); return true; }
   if (t.dataset.spItem && screen.at === "play") { pickItem(Number(t.dataset.spItem)); return true; }
@@ -371,6 +390,7 @@ export function spillKey(e: KeyboardEvent): void {
     const { q } = screen.qs[screen.i];
     // The right answer stays until she presses Enter anew: the Enter still held from answering is not that.
     if (screen.answered && (!screen.answered.ok || q.kind === "board") && e.key === "Enter") { e.preventDefault(); if (!e.repeat) next(); return; }
+    if ((q.kind === "type" ? e.key === "ArrowDown" : e.key.toLowerCase() === "h" && !e.ctrlKey && !e.metaKey && !e.altKey) && showHelp()) { e.preventDefault(); return; }
     // Typing: Enter submits the form.
     if (act?.id === "sp-input") return;
     // A tap beside the field took the keys from it: what she writes still goes there, and Enter answers.
