@@ -142,6 +142,46 @@
     mode: "0644"
   register: audio_wp_synth
 
+# ── a socket that does not notice its plug, and a microphone that stays off ──
+# files/analog-output-speaker.conf and files/analog-input-internal-mic.conf say what and why. PipeWire
+# reads them when WirePlumber starts.
+- name: Where PipeWire looks for a changed input or output first
+  when: audio_jack_is_the_speaker or audio_no_internal_mic
+  ansible.builtin.file:
+    path: /etc/alsa-card-profile/mixer/paths
+    state: directory
+    mode: "0755"
+
+- name: The headphone socket is the speaker
+  when: audio_jack_is_the_speaker
+  ansible.builtin.copy:
+    src: analog-output-speaker.conf
+    dest: /etc/alsa-card-profile/mixer/paths/analog-output-speaker.conf
+    mode: "0644"
+  register: audio_jack_on
+
+- name: Or the laptop's own outputs, as they come
+  when: not audio_jack_is_the_speaker
+  ansible.builtin.file:
+    path: /etc/alsa-card-profile/mixer/paths/analog-output-speaker.conf
+    state: absent
+  register: audio_jack_off
+
+- name: PipeWire keeps the built-in microphone off
+  when: audio_no_internal_mic
+  ansible.builtin.copy:
+    src: analog-input-internal-mic.conf
+    dest: /etc/alsa-card-profile/mixer/paths/analog-input-internal-mic.conf
+    mode: "0644"
+  register: audio_mic_off
+
+- name: Or lets it be
+  when: not audio_no_internal_mic
+  ansible.builtin.file:
+    path: /etc/alsa-card-profile/mixer/paths/analog-input-internal-mic.conf
+    state: absent
+  register: audio_mic_free
+
 # ── the kiosk user's session exists from boot ──
 - name: Is the kiosk user already lingering?
   ansible.builtin.stat:
@@ -218,14 +258,66 @@
   ansible.builtin.command: "{{ audio_user_systemctl }} restart pipewire.service wireplumber.service pipewire-pulse.service"
   changed_when: true
 
-- name: A changed MIDI setting or synth rule needs WirePlumber restarted
+- name: A changed MIDI setting, synth rule, output or microphone needs WirePlumber restarted
   # Only WirePlumber, and only when the clock change above has not just restarted it. The
   # sound drops out for a moment while it brings the card back.
   when: >-
-    (audio_wp_midi_on.changed or audio_wp_midi_off.changed or audio_wp_synth.changed)
+    (audio_wp_midi_on.changed or audio_wp_midi_off.changed or audio_wp_synth.changed
+    or audio_jack_on.changed or audio_jack_off.changed or audio_mic_off.changed or audio_mic_free.changed)
     and not audio_pipewire_conf.changed and not ansible_check_mode
   ansible.builtin.command: "{{ audio_user_systemctl }} restart wireplumber.service"
   changed_when: true
+
+- name: The socket's output stands at full
+  # The volume is Music Assistant's, under the child's ceiling. WirePlumber remembers this level for the
+  # output, so once is enough; it was 0 % on the kiosk that needed this, and the speaker was silent.
+  # Plays nothing. Tried again for a while: WirePlumber may have been restarted a moment ago.
+  when: audio_jack_is_the_speaker and not ansible_check_mode
+  ansible.builtin.shell: |
+    pa() { runuser -u {{ kiosk_user }} -- env LC_ALL=C XDG_RUNTIME_DIR=/run/user/{{ audio_kiosk_uid }} pactl "$@"; }
+    sink=$(pa list sinks | awk '$1 == "Name:" { n = $2 } /Active Port: analog-output-speaker$/ { print n; exit }')
+    [ -n "$sink" ] || { echo "no output is on analog-output-speaker"; exit 1; }
+    if pa get-sink-volume "$sink" | grep -o '[0-9]*%' | grep -qvx '100%'; then
+      pa set-sink-volume "$sink" 100% && echo "set to full"
+    fi
+  register: audio_jack_level
+  until: audio_jack_level.rc == 0
+  retries: 5
+  delay: 3
+  changed_when: "'set to full' in audio_jack_level.stdout"
+
+- name: And this is what Debian puts back
+  # alsactl keeps the mixer in /var/lib/alsa/asound.state and puts it back at boot and when a sound card
+  # comes. With a file from before, plugging in a microphone moved the sound to the laptop's loudspeakers,
+  # and PipeWire took it for someone turning the knobs: it was muted after the next boot. A built-in
+  # microphone would come on again the same way. The file does not mend itself: `alsactl store` at shutdown
+  # gives up on every card when one control of one card cannot be read, as on the kiosks' USB microphone.
+  # So it is saved here, this card alone, and only when the mixer is right.
+  when: (audio_jack_is_the_speaker or audio_no_internal_mic) and not ansible_check_mode
+  ansible.builtin.shell: |
+    set -eu
+    card={{ audio_builtin_card }}; kept=/var/lib/alsa/asound.state
+    {% if audio_jack_is_the_speaker %}
+    amixer -q -c "$card" sset Speaker 0% mute
+    for c in Master Headphone; do
+      amixer -c "$card" sget "$c" | grep -q '\[100%\].*\[on\]' || { echo "$c is not at full, so nothing is saved"; exit 1; }
+    done
+    {% endif %}
+    {% if audio_no_internal_mic %}
+    amixer -q -c "$card" sset Capture 0 nocap
+    amixer -q -c "$card" sset "Internal Mic Boost" 0 2>/dev/null || true
+    sleep 1
+    if amixer -c "$card" sget Capture | grep -q '\[on\]'; then echo "the built-in microphone came on again, so nothing is saved"; exit 1; fi
+    {% endif %}
+    now=$(mktemp); trap 'rm -f "$now"' EXIT
+    alsactl -f "$now" store "$card"
+    of() { sed -n "/^state\.$card {/,/^}/p" "$1" 2>/dev/null; }
+    [ "$(of "$now")" = "$(of "$kept")" ] || { alsactl store "$card"; echo "saved"; }
+  register: audio_mixer_kept
+  until: audio_mixer_kept.rc == 0
+  retries: 3
+  delay: 2
+  changed_when: "'saved' in audio_mixer_kept.stdout"
 
 # ── squeezelite as the kiosk user's service ──
 - name: Our squeezelite user unit

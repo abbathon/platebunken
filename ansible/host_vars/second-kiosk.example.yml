@@ -21,6 +21,10 @@ kiosk_url: "https://platebunken.example/?profile=<profile id>&korarti=1"
 # HttpOnly cookie her chat needs. Never commit it; this file's real copy is gitignored.
 kiosk_device_secret: ""
 
+# Her speaker stands in the headphone socket, and the laptop does not notice the plug (README.md, "A socket
+# that does not notice its plug").
+# audio_jack_is_the_speaker: true
+
 # This laptop has a keyboard she can reach, so DevTools must not be reachable from it: true
 # sets Chromium's DeveloperToolsAvailability to 2 and turns the debug port OFF on this kiosk,
 # whatever kiosk_remote_debugging_port says in group_vars. Chromium has no setting that keeps

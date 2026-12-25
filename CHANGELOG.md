@@ -5,6 +5,14 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+### Fixed
+- **Her speaker has its sound after a restart.** Her laptop does not notice the plug in its headphone socket. It played
+  through its own loudspeakers, and after a restart it could be silent. The socket is now simply her speaker, set at boot by
+  the sound system itself (`audio_jack_is_the_speaker` in the kiosk's `host_vars`; off on other kiosks).
+- **The laptops' built-in microphones stay off.** They were switched off at boot, and the sound system switched them on
+  again a second later. Nothing listened to them. Now the sound system itself keeps them off, on both kiosks. The USB
+  microphones work as before.
+
 ## [0.9.63] — 2026-12-25
 
 Christmas Eve on both kiosks: what was mended while the children played, and what was built that night.

@@ -111,7 +111,7 @@ class Tasks(unittest.TestCase):
             self.assertNotIn("when:", self.task(name), name)
 
     def test_a_new_rule_restarts_wireplumber_and_nothing_else_does(self):
-        t = self.task("A changed MIDI setting or synth rule needs WirePlumber restarted")
+        t = self.task("A changed MIDI setting, synth rule, output or microphone needs WirePlumber restarted")
         self.assertIn("audio_wp_synth.changed", t)
         self.assertIn("restart wireplumber.service", t)
 

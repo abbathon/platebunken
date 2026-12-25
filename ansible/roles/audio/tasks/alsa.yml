@@ -58,6 +58,8 @@
         - /etc/pipewire/pipewire.conf.d/50-platebunken.conf
         - /etc/wireplumber/wireplumber.conf.d/50-platebunken-studio.conf
         - /etc/wireplumber/wireplumber.conf.d/51-platebunken-synth.conf
+        - /etc/alsa-card-profile/mixer/paths/analog-output-speaker.conf
+        - /etc/alsa-card-profile/mixer/paths/analog-input-internal-mic.conf
         - /usr/local/bin/platebunken-synth-check
 
     - name: Did the pipewire path turn on lingering?

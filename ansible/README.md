@@ -104,6 +104,24 @@ drop-in, and turns lingering off again if this playbook was what turned it on. T
 system service back and starts it. The PipeWire packages stay installed and inert; to remove
 them too, `apt purge pipewire-pulse wireplumber pipewire-jack` afterwards.
 
+## A socket that does not notice its plug (`audio_jack_is_the_speaker`)
+
+Some laptops never see the plug in their headphone socket (`amixer -c PCH contents` keeps the socket's `Jack` control
+at `off`), and PipeWire then plays through the laptop's own loudspeakers. If the child's speaker always stands in that
+socket, set `audio_jack_is_the_speaker: true` in the kiosk's `host_vars` (pipewire only) and apply the `audio` tag. What
+PipeWire calls "Speakers" is then the socket, and the laptop's own loudspeakers are off, also after a restart or a new USB
+sound card. Check it without a sound: `amixer -c PCH sget Headphone` is at 100 % and on, `Speaker` is off. Use the card's
+name, not `-c 0`: the numbers can change at boot.
+
+The role also saves these levels where Debian keeps the mixer (`/var/lib/alsa/asound.state`). Debian puts that file back
+when a sound card comes, and an old one would undo all this the next time the microphone is plugged in.
+
+The built-in microphone is kept off the same way, on every pipewire kiosk (`kiosk_disable_internal_mic`, on by default):
+`amixer -c PCH sget Capture` says `[off]`. The unit `platebunken-no-internal-mic` being active is no proof. USB
+microphones are not touched.
+
+With nothing in the socket the kiosk is silent. To undo it, take the line away and apply again.
+
 ## Karaoke (`kiosk_karaoke`)
 
 Off by default. `kiosk_karaoke: true` in the host's `host_vars` lets the page open a USB microphone
@@ -179,8 +197,8 @@ synth's USB number (`4c4a:c755`) and nothing else, and restarts WirePlumber once
    ansible-playbook site.yml --tags audio,kiosk --limit <host>
    ```
 
-4. **Listen to a record.** WirePlumber has been restarted, and a laptop that does not notice the plug in its headphone
-   socket may have gone back to its own speakers: set the mixer again as you did the last time.
+4. **Listen to a record.** WirePlumber has been restarted. If the sound comes from the laptop and not from the speaker,
+   see "A socket that does not notice its plug".
 5. Restart Chromium on the wall's kiosk, so that it reads the new policy.
 
 The run ends by checking that PipeWire has every sound card it had before, and not the synth, and says what it found. The same check on the kiosk, as the kiosk's user:

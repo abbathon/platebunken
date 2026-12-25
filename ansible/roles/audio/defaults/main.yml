@@ -44,3 +44,15 @@ audio_studio_midi: "{{ kiosk_studio | default(false) | bool }}"
 # which is normally the Wi-Fi card's MAC address. Two kiosks must never share one.
 # Empty changes nothing.
 squeezelite_mac: ""
+
+# For a laptop that never notices the plug in its headphone socket, with the child's speaker always plugged
+# in there (pipewire only). true: what PipeWire calls "Speakers" is the socket, and the laptop's own
+# loudspeakers are off (files/analog-output-speaker.conf). With nothing plugged in the kiosk is then silent.
+# Without it such a laptop plays through its own loudspeakers after every boot.
+audio_jack_is_the_speaker: false
+# The built-in card's name (`cat /proc/asound/cards`). Never its number: that can change at boot.
+audio_builtin_card: "{{ internal_mic_card | default('PCH') }}"
+
+# The laptop's built-in microphone is off (pipewire; files/analog-input-internal-mic.conf). It follows the
+# base role's kiosk_disable_internal_mic, whose unit alone does not hold: PipeWire starts after it.
+audio_no_internal_mic: "{{ kiosk_disable_internal_mic | default(true) | bool }}"
