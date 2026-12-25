@@ -5,6 +5,26 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.64] — 2026-12-25
+
+### Added
+- **The home's own dashboard can look after the kiosks.** With a key of its own (`KIOSK_ADMIN_TOKEN`) it sees how each
+  laptop is and can reload the page, restart the browser or the laptop, and turn the screen on. The key opens nothing else,
+  and the answers do not say whose kiosk it is. Off until the key is set.
+- **She sees what plays, and can turn it down, everywhere.** A slim strip at the bottom of Platebutikken, Samlekort, the
+  games, Synge, Synthen, Verden rundt, Meldinger, the search and every other page shows the record, pause, next and the
+  volume. The rooms end above it, so nothing is hidden, and it never takes the keys from a game. The laptop's own volume
+  keys now work in every room.
+- **The globe can be spun.** In Verden rundt she turns it with a finger, the mouse button held, or two fingers on the
+  trackpad. A flick keeps it turning, a touch stops it, and when it has slowed it settles on the nearest country and shows
+  its records. It only took taps before. The arrow keys and a tap on a flag work as they did.
+- **Klokka has a real digital clock.** Every task that names a digital time shows it on a lit display, as on an oven or a
+  train: "Hva er klokka?", the time between two clocks, and when the film ends. Where she writes the time herself the
+  display is empty, and her keys light it, in whichever way she writes a time. Once she has answered it shows the right one.
+- **The volume limit is set in /admin, for each kiosk.** "Høyeste volum" stands under the speaker: 10 to 100, or the
+  server's own limit. A lower one holds at once, also for what is playing. It takes the parent's login, and the page says
+  what it is there for. The child's own page shows the new steps without being reloaded.
+
 ### Fixed
 - **Her speaker has its sound after a restart.** Her laptop does not notice the plug in its headphone socket. It played
   through its own loudspeakers, and after a restart it could be silent. The socket is now simply her speaker, set at boot by

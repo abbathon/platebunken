@@ -8,6 +8,7 @@
  * "Hjem" goes back to the wall. Arrows or the d-pad move; Tab is not needed.
  */
 import { PAD_ICON, arcade, consoleArt, consoleName, playHref, type ArcadeGame } from "../games/room.ts";
+import { roomHeight } from "./nowbar.ts";
 
 export interface ArcadeHost {
   setInert(on: boolean): void;
@@ -60,8 +61,8 @@ export function initArcade(h: ArcadeHost, el: HTMLElement): void {
 }
 
 function fit(): void {
-  const z = Math.min(innerWidth / W, innerHeight / H), st = root.querySelector<HTMLElement>(".ar-stage")!;
-  st.style.transform = `translate(${(innerWidth - W * z) / 2}px, ${(innerHeight - H * z) / 2}px) scale(${z})`;
+  const z = Math.min(innerWidth / W, roomHeight() / H), st = root.querySelector<HTMLElement>(".ar-stage")!;
+  st.style.transform = `translate(${(innerWidth - W * z) / 2}px, ${(roomHeight() - H * z) / 2}px) scale(${z})`;
 }
 
 function paintConsoles(): void {

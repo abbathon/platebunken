@@ -52,6 +52,7 @@ import { MAKEUP_BACK, Voice, type Say } from "../studio/games/voice.ts";
 import { EFFECTS, mostUsed, pitchHeight, type EffectId } from "../studio/games/voicefx.ts";
 import { oneAtATime } from "./logic.ts";
 import { HOWL_MS, LOOK_AGAIN_MS, SongClock, TAKE_MAX_S, TAKE_RATE, comingUp, faceFor, howlBin, howlDown, howlForgive, lineView, mixTake, pickMics, readPlace, songEnding, spaceHere, takeClock, type Face } from "./syngeLogic.ts";
+import { roomHeight } from "./nowbar.ts";
 
 export interface SyngeHost {
   now(): NowPlaying;
@@ -398,8 +399,8 @@ function guard(): void {
 
 // ── the room ──────────────────────────────────────────────────────────
 function fit(): void {
-  const z = Math.min(innerWidth / W, innerHeight / H), st = $<HTMLElement>(".sy-stage");
-  st.style.transform = `translate(${(innerWidth - W * z) / 2}px, ${(innerHeight - H * z) / 2}px) scale(${z})`;
+  const z = Math.min(innerWidth / W, roomHeight() / H), st = $<HTMLElement>(".sy-stage");
+  st.style.transform = `translate(${(innerWidth - W * z) / 2}px, ${(roomHeight() - H * z) / 2}px) scale(${z})`;
   const cv = $<HTMLCanvasElement>("[data-sy-canvas]");
   cv.width = cv.clientWidth; cv.height = cv.clientHeight;
 }

@@ -97,3 +97,41 @@ test("the parent's volume from the phone tops out at each room's own ceiling", a
   assert.equal(his.level, 50);
   assert.deepEqual(sent.at(-1), { player_id: "his-speaker", volume_level: 50 });
 });
+
+/* The parent's own limit, from /admin (settings.ts `volumeLimit`). Before .env, and only the parent's. */
+test("the parent's limit comes before the server's, for that kiosk alone, and null gives the server's back", async (t) => {
+  const { db } = await serve(t);
+  const { save, wireSettings } = await import("./settings.ts");
+  save(db, { volumeLimit: 80 }, SIS);
+  assert.deepEqual([ceilingFor(db, SIS), ceilingFor(db, KID)], [80, 50]);
+  const hers = wireSettings(db, SIS);
+  assert.deepEqual([hers.volumeLimit, hers.volumeCeiling, hers.volumeServer, hers.volumeStart], [80, 80, 30, 40]);
+  save(db, { volumeLimit: 20 });
+  assert.deepEqual([ceilingFor(db), wireSettings(db).volumeStart, ceilingFor(db, SIS)], [20, 20, 80], "his own, and the start is under it");
+  save(db, { volumeLimit: null }, SIS);
+  assert.equal(ceilingFor(db, SIS), 30);
+  for (const odd of [0, 9, 101, 1000, 55.5, "80", true, {}, NaN]) {
+    save(db, { volumeLimit: odd }, SIS);
+    assert.equal(ceilingFor(db, SIS), 30, `${JSON.stringify(odd)} is not a limit`);
+  }
+});
+
+test("only the parent's login sets the limit; every press then goes by it, and both pages are told", async (t) => {
+  const { db, call } = await serve(t);
+  const base = async (path: string, headers: Record<string, string>, body?: unknown) => {
+    const server: Server = createServer(createApp(db, {} as never));
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    try {
+      const r = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, {
+        method: body ? "PUT" : "GET", headers: { "content-type": "application/json", ...headers }, body: body ? JSON.stringify(body) : undefined });
+      return { status: r.status, json: await r.json() };
+    } finally { server.closeAllConnections(); server.close(); }
+  };
+  assert.equal((await base("/api/settings", { "x-platebunken-profile": SIS }, { volumeLimit: 100 })).status, 401);
+  assert.equal(ceilingFor(db, SIS), 30, "her own kiosk cannot raise it");
+  const ok = await base(`/api/settings?profile=${SIS}`, { "x-platebunken-pin": PIN, "x-platebunken-profile": SIS }, { volumeLimit: 100 });
+  assert.deepEqual([ok.status, ok.json.volumeLimit, ok.json.volumeCeiling], [200, 100, 100]);
+  assert.equal((await call("/api/speaker/config", { profile: SIS })).json.ceiling, 100);
+  assert.equal((await call("/api/speaker/config")).json.ceiling, 50);
+  assert.equal((await call("/api/speaker/position")).json.ceiling, 50);
+});

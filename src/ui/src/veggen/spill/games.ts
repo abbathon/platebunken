@@ -114,6 +114,9 @@ const hm = (h: number, m: number) => `${String(h).padStart(2, "0")}:${String(m).
 /** The ways to type a time that are all right: 09:10, 9:10, 09.10, 0910 … */
 const typed = (t: string) => [...new Set([t, t.replace(/^0/, "")])].flatMap((x) => [x, x.replace(":", "."), x.replace(":", ""), x.replace(":", " ")]);
 
+/** Two clocks side by side: the face and the one she fills in, or from and to. */
+const pair = (a: string, b: string): string => `<div class="sp-pair">${a}<span class="sp-pair__to" aria-hidden="true">→</span>${b}</div>`;
+
 /** Klokka: read the analog clock, then time spans. KV1021 (analog og digital klokke), KV1024 (oppgaver om tid). */
 const klokke: Game = {
   id: "klokke", subject: "matte", name: "Klokka", about: "Les klokka, og regn med tid",
@@ -125,25 +128,27 @@ const klokke: Game = {
       if (level === 4 && h < 12 && r.next() < 0.5) {
         // The same face, read on the 24-hour clock: afternoon until six, then evening. Twelve is neither.
         const right = hm(h + 12, m);
-        return type(`Det er ${h < 6 ? "ettermiddag" : "kveld"}. Hva viser klokka, digitalt?`, right, { visual: clockFace(h, m), accept: typed(right), hint: "Skriv som 15:30", about: `klokke ${h}:${m}` });
+        return type(`Det er ${h < 6 ? "ettermiddag" : "kveld"}. Hva viser klokka, digitalt?`, right, { visual: pair(clockFace(h, m), digitalClock(right, true)), accept: typed(right), hint: "Skriv som 15:30", about: `klokke ${h}:${m}` });
       }
       // The usual mistake is always there: the hour the short hand has passed ("halv tre" for half past three), or på for over.
       const must = m === 0 ? words(h, 30) : m < 20 ? words(h - 1, 60 - m) : words(h - 1, m);
       const wrong = [words(h + 1, m), words(h - 1, m), words(h, (60 - m) % 60), words(h, (m + 30) % 60), words(h + 1, (60 - m) % 60)];
       const about = `klokke ${h}:${m}`;
       // KV1021 asks for the digital clock too.
-      if (level < 4 && r.next() < 0.35) return choose(`En digital klokke viser ${hm(h, m)}. Hva er klokka?`, words(h, m), wrong, r, { about }, must);
+      if (level < 4 && r.next() < 0.35) return choose(`En digital klokke viser ${hm(h, m)}. Hva er klokka?`, words(h, m), wrong, r, { visual: digitalClock(hm(h, m)), about }, must);
       return choose("Hva er klokka?", words(h, m), wrong, r, { visual: clockFace(h, m), about }, must);
     }
     // 5–7: how long between two times; 7 also in hours and minutes. Always the same day.
     if (level === 7 && r.next() < 0.5) {
       const startH = r.int(10, 19), startM = r.int(0, 11) * 5, t = r.int(1, 3), min = r.int(1, 11) * 5;
       const end = (startH + t) * 60 + startM + min, right = hm(Math.floor(end / 60), end % 60);
-      return type(`Filmen begynner ${hm(startH, startM)} og varer i ${t} t ${min} min. Når er den ferdig?`, right, { accept: typed(right), hint: "Skriv som 18:45" });
+      return type(`Filmen begynner ${hm(startH, startM)} og varer i ${t} t ${min} min. Når er den ferdig?`, right,
+        { visual: pair(digitalClock(hm(startH, startM)), digitalClock(right, true)), accept: typed(right), hint: "Skriv som 18:45" });
     }
     const span = level === 5 ? r.pick([15, 30, 45, 60, 90]) : level === 6 ? r.int(2, 30) * 5 : r.int(6, 50) * 5;
     const startH = r.int(7, level === 7 ? 18 : 14), startM = r.int(0, 11) * 5, end = startH * 60 + startM + span;
-    return type(`Fra ${hm(startH, startM)} til ${hm(Math.floor(end / 60), end % 60)}. Hvor mange minutter?`, span, { unit: "min" });
+    const from = hm(startH, startM), to = hm(Math.floor(end / 60), end % 60);
+    return type(`Fra ${from} til ${to}. Hvor mange minutter?`, span, { visual: pair(digitalClock(from), digitalClock(to)), unit: "min" });
   },
 };
 
@@ -577,4 +582,5 @@ export const GAMES: Game[] = [regn, klokke, tall, kalender, stav, rim, ordklasse
 // ── Lesing ──────────────────────────────────────────────────────────
 // Lesedetektiven has files of its own: les.ts, lesetekster.ts (the texts), lesebilder.ts.
 import { les } from "./les.ts";
+import { digitalClock } from "./digital.ts";
 GAMES.push(les);

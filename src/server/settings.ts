@@ -17,7 +17,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { settings as readDefault, setSettings as writeDefault } from "../store/crate.ts";
 import { profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { config } from "./config.ts";
-import { ceilingFor, startFor } from "./ceiling.ts";
+import { ceilingFor, serverCeiling, startFor, volumeLimitOf } from "./ceiling.ts";
 import { isVoiceName, speakerNumber } from "./speech.ts";
 import { CRATE_THEMES, WALL_THEMES } from "./themeNames.ts";
 
@@ -168,6 +168,11 @@ export interface StoredSettings {
    */
   gamesEnabled: boolean;
   sources: { listenbrainz: boolean; lastfm: boolean; deezer: boolean; charts: boolean };
+  /**
+   * The parent's own volume limit for this kiosk, 10 to 100 (ceiling.ts), set in /admin. Null
+   * means what the server's .env says. The parent's alone (PARENT_SETTINGS).
+   */
+  volumeLimit: number | null;
   /** The MA player the crate plays to. Null means "whatever .env says". */
   playerId: string | null;
   /** That player's display name, cached at the moment it was chosen. See `setTarget`. */
@@ -227,6 +232,7 @@ export const DEFAULTS: StoredSettings = {
   videoHours: null,
   gamesEnabled: false,
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
+  volumeLimit: null,
   playerId: null,
   playerName: null,
   ttsVoice: null,
@@ -310,6 +316,7 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
       deezer: bool(src.deezer, true),
       charts: bool(src.charts, false),
     },
+    volumeLimit: volumeLimitOf(s.volumeLimit),
     playerId: typeof s.playerId === "string" && s.playerId ? s.playerId : null,
     playerName: typeof s.playerName === "string" && s.playerName ? s.playerName : null,
     ttsVoice: isVoiceName(s.ttsVoice) ? s.ttsVoice : null,
@@ -326,7 +333,7 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
  */
 export const PARENT_SETTINGS: readonly (keyof StoredSettings)[] = [
   "videosEnabled", "videoHours", "gamesEnabled", "studioGames", "studioSets", "studioLight", "studioMic", "studioKnobs",
-  "studioPadLights", "studioPadLightLevel", "ttsVoice", "ttsSpeaker",
+  "studioPadLights", "studioPadLightLevel", "ttsVoice", "ttsSpeaker", "volumeLimit",
 ];
 
 /** Only known keys are written. An unknown key in a PUT is dropped, not stored. */
@@ -342,10 +349,12 @@ export function save(db: DatabaseSync, patch: Record<string, unknown>, profileId
 export function wireSettings(db: DatabaseSync, profileId?: string) {
   return {
     ...load(db, profileId),
-    /** Read-only. Shown so the screen stops disagreeing with what the speaker actually does. */
+    /** What holds now: the parent's `volumeLimit`, or the server's. Never written by this name. */
     volumeCeiling: ceilingFor(db, profileId),
     volumeStart: startFor(db, profileId),
-    /** Tells the page to render those two as facts rather than as controls. */
+    /** What the limit is when the parent has set none here (.env). */
+    volumeServer: serverCeiling(db, profileId),
+    /** Tells the kiosk's own settings page to show those two as facts: the limit is set in /admin. */
     volumeReadOnly: true,
     marks: FAVOURITE_MARKS,
     /**

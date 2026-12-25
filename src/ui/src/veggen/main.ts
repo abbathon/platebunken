@@ -287,6 +287,7 @@ app.innerHTML = `<div class="vg" id="vg" data-rest="awake">
   <div id="vg-synge-host"></div>
   <div id="vg-arcade-host"></div>
   <div id="vg-synthen-host"></div>
+  <div class="vg-now" id="vg-now" role="region" aria-label="Det som spilles" hidden></div>
   <div class="vg-dusk" id="vg-dusk" aria-hidden="true"><i class="vg-dusk__veil"></i><i class="vg-dusk__moon" id="vg-moon" hidden></i></div>
   <div class="vg-dawn" id="vg-dawn" aria-hidden="true" hidden><i class="vg-dawn__veil"></i><i class="vg-dawn__glow"></i></div>
   <div id="vg-wake-host"></div>
@@ -301,6 +302,7 @@ const home = document.getElementById("vg-home")!;
 const grid = document.getElementById("vg-grid")!;
 const lower = document.getElementById("vg-lower")!;
 const dock = document.getElementById("vg-dock")!;
+const nowHost = document.getElementById("vg-now")!;
 const palHost = document.getElementById("vg-pal-host")!;
 const lyttHost = document.getElementById("vg-lytt")!;
 const temaHost = document.getElementById("vg-tema-host")!;
@@ -918,6 +920,7 @@ function renderDock(): void {
           ${sing ? singButton(mic ? "Syng" : "Syng med") : ""}
           ${volumeControl("vol")}`;
     });
+    renderNowBar();
     paintVolume();
     markPlaying();
     renderLytt();
@@ -928,6 +931,34 @@ function renderDock(): void {
   synthenNow();
   tick();
 }
+
+// ── the strip under every room (nowbar.ts) ───────────────────────────
+/** For the trackpad alone: nothing in it takes the focus, so a game or a search keeps the keys. */
+function renderNowBar(): void {
+  const np = shown(), idle = np.state === "idle";
+  nowHost.dataset.state = np.state;
+  nowHost.innerHTML = `${idle ? `<span class="vg-now__idle">Stille</span>` : `
+    <span class="vg-now__art">${stationArt(np, "small")}</span>
+    <span class="vg-now__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small></span>
+    <button class="vg-dock__btn vg-dock__btn--main" type="button" tabindex="-1" data-toggle
+      aria-label="${np.state === "paused" ? "Spill" : "Pause"}">${np.state === "paused" ? I.play : I.pause}</button>
+    ${np.duration ? `<button class="vg-dock__btn" type="button" tabindex="-1" data-next aria-label="Neste">${I.next}</button>` : ""}`}
+    ${volumeControl("nv").replace('tabindex="0" data-nav data-key="nv" ', 'tabindex="-1" ')}
+    ${np.duration && !idle ? `<span class="vg-now__bar"><i data-np-bar></i></span>` : ""}`;
+}
+/** Up while something lies over the wall, except what is playing now's own page, which has it all, and her present. */
+function placeNowBar(): void {
+  const up = dock.inert && sheet?.kind !== "now" && !giftUp();
+  if (up === !nowHost.hidden) return;
+  nowHost.hidden = !up;
+  document.documentElement.toggleAttribute("data-now", up);
+  if (up) { paintVolume(); tick(); }
+  // The rooms drawn to a stage measure themselves again (arcade.ts, synge.ts, synthen.ts, verden.ts).
+  dispatchEvent(new Event("resize"));
+}
+nowHost.addEventListener("pointerdown", (e) => e.preventDefault());
+new MutationObserver(placeNowBar).observe(dock, { attributes: true, attributeFilter: ["inert"] });
+new MutationObserver(placeNowBar).observe(sheetHost, { childList: true });
 
 /** Ten seconds back or forward, for a story (a podcast, a hørespill, a book). Keys: , and . */
 const seekButton = (by: -10 | 10, key: string, cls: string) =>
@@ -963,6 +994,7 @@ async function poll(): Promise<void> {
     state.polledAt = state.answeredAt = now;
     // Until it does what she asked: a record being fetched is not a paused one.
     if (state.hope && np.uri === state.hope.np.uri && np.state === state.hope.np.state) state.hope = null;
+    if (np.ceiling) ceilingNow = np.ceiling / 100;
     const step = stepFromSpeaker(state.step, np, api.VOLUME_STEPS, now - volumeAt > GRACE_MS);
     if (step !== state.step) { state.step = step; paintVolume(); }
   }
@@ -1718,6 +1750,8 @@ document.addEventListener("keydown", (e) => {
   if (!sceneOn() && wakeFromSleep()) { e.preventDefault(); herInput(); return; }
   herInput();
   if (alarmKey(e)) return;
+  // The laptop's own volume keys, in every room. "+" and "−" are each room's own: in a game they are typed.
+  if (e.key === "AudioVolumeUp" || e.key === "AudioVolumeDown") { e.preventDefault(); setStep(e.key === "AudioVolumeUp" ? 1 : -1); return; }
   // Her first visit (forste.ts): the shop's round, and the starter pack over the shop or the wall.
   if (firstKey(e)) return;
   // Meldinger's drawer has the keys while it is open (chat.ts).

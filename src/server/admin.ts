@@ -988,6 +988,9 @@ const ADMIN_HTML = `<!doctype html>
           <button class="btn" type="button" id="kset-made-clear">Slett alt han har laget i studioet</button>
         </div>
       </div>
+      <label for="kset-limit">Høyeste volum</label>
+      <select id="kset-limit"></select>
+      <p class="hint" id="kset-limit-hint"></p>
       <p class="kset-fact" id="kset-volume"></p>
       <p class="plan-status" id="kset-status" role="status"></p>
       <button class="btn" type="button" id="kset-reload" hidden>Last siden på nytt nå</button>
@@ -2765,13 +2768,28 @@ const ADMIN_HTML = `<!doctype html>
     paintGames(s);
     paintLetters(s);
     paintGear(s);
+    paintLimit(s);
     var v = $("kset-volume");
     v.textContent = "";
     v.appendChild(document.createTextNode("Volum: starter på "));
     v.appendChild(el("b", null, s.volumeStart));
     v.appendChild(document.createTextNode(" og går aldri over "));
     v.appendChild(el("b", null, s.volumeCeiling));
-    v.appendChild(document.createTextNode(" av 100. Det er en sikkerhetsgrense satt på serveren, og den endres ikke herfra."));
+    v.appendChild(document.createTextNode(" av 100. Det gjelder platene, vekkerklokka og alt annet som spiller her."));
+  }
+  /* The parent's volume limit for this kiosk (ceiling.ts): the server's own first, then the steps. */
+  function paintLimit(s) {
+    var box = $("kset-limit"), steps = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+    if (s.volumeLimit && steps.indexOf(s.volumeLimit) < 0) { steps.push(s.volumeLimit); steps.sort(function (a, b) { return a - b; }); }
+    box.textContent = "";
+    [0].concat(steps).forEach(function (n) {
+      var o = el("option", null, n === 0 ? "Serverens grense (" + s.volumeServer + ")" : n === 100 ? "100, ingen grense" : String(n));
+      o.value = String(n);
+      box.appendChild(o);
+    });
+    box.value = String(s.volumeLimit || 0);
+    $("kset-limit-hint").textContent = (s.volumeCeiling > 50 ? "Over 50 kan bli for høyt for barneører. " : "Grensen er der for hørselen. ")
+      + "Hør på høyeste trinn selv, der barnet sitter. Volumknappen har sju trinn opp til grensen.";
   }
   /* His present (kioskGift.ts): what is ticked is switched off when it is wrapped, and on when
    * he opens it. His kiosk asks every half minute and shows the present the moment the pad is
@@ -3343,6 +3361,10 @@ const ADMIN_HTML = `<!doctype html>
   kset.player.addEventListener("change", function () {
     var name = kset.player.options[kset.player.selectedIndex].textContent;
     putKset({ playerId: kset.player.value }, "Spiller nå på " + name + ".", false).then(loadKset);
+  });
+  $("kset-limit").addEventListener("change", function () {
+    var n = Number($("kset-limit").value);
+    putKset({ volumeLimit: n || null }, n === 100 ? "Ingen volumgrense nå." : n ? "Høyeste volum: " + n + "." : "Serverens grense gjelder.", false);
   });
   kset.theme.addEventListener("change", function () {
     if (!kset.theme.value) return;

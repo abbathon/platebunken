@@ -307,6 +307,11 @@ export const config = {
    */
   notePin: str("NOTE_PIN"),
   /**
+   * The home dashboard's key to the kiosks' state and commands (kioskAdmin.ts), at least 32
+   * characters. A secret, sent only by the dashboard's server. Unset: those two routes are 404.
+   */
+  kioskAdminToken: str("KIOSK_ADMIN_TOKEN"),
+  /**
    * Her chat's bot (telegram.ts): the adults on her list write to it, and only this server talks
    * to it. Optional: empty, the worker is off and Pappa writes from /admin alone. A secret, kept
    * in Bitwarden and in the server's `.env`; never sent to a browser, never logged.

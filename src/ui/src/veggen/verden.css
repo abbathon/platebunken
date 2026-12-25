@@ -47,7 +47,8 @@
   background: radial-gradient(circle, rgb(90 170 255 / .36) 38%, rgb(90 170 255 / .1) 44%, transparent 62%);
 }
 .vd-globe { position: absolute; z-index: 3; left: 80px; top: 118px; width: 600px; height: 600px; border-radius: 50%; transition: opacity .3s; }
-.vd-globe canvas { display: block; cursor: pointer; }
+.vd-globe canvas { display: block; cursor: grab; touch-action: none; border-radius: 50%; }
+.vd-globe canvas.is-held { cursor: grabbing; }
 .vd-shine {
   position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
   background: radial-gradient(circle at 33% 27%, rgb(255 255 255 / .38), rgb(255 255 255 / .08) 22%, transparent 42%),

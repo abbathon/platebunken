@@ -37,6 +37,7 @@ import { createLyrics } from "./lyrics.ts";
 import { LEARN_WORDS } from "../ui/src/studio/games/learn/words.ts";
 import { announce, createSpeech, noteLevel, type SpeechVoice } from "./speech.ts";
 import { createPinGuard } from "./pinGuard.ts";
+import { createKioskAdmin, isKioskAdminRoute, orderKiosk } from "./kioskAdmin.ts";
 import { handleChat, isChatRoute, wakeFor } from "./chatRoutes.ts";
 import { handleVideos, isVideoChildRoute, type VideoFeature } from "./videoRoutes.ts";
 import { handleGames, isGamesChildRoute } from "./gamesRoutes.ts";
@@ -86,7 +87,7 @@ import { ADMIN_COOKIE, createAdminSessions, newSecret } from "./adminSession.ts"
 import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
 import { CHECK_HEADER, CHIME_PATH, createChime, type Chime } from "./chime.ts";
 import { alarmChoice, alarmParent, isMediaUri, RING_MINUTES, setAlarmChoice, setAlarmParent } from "../alarm/store.ts";
-import { cancelCommand, commandState, isKioskCommand, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
+import { commandState, isKioskName, queueCommand, takeCommand } from "./kioskCommands.ts";
 import { createWeather, type Weather } from "./weather.ts";
 import { createHaLights } from "./haLights.ts";
 import { createRoomLight, type RoomLight } from "./roomLight.ts";
@@ -260,6 +261,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   /** "Premiere" never twice in a row: the server remembers when it last ran. */
   let lastPremiereAt = 0;
   const notePin = createPinGuard(config.notePin);
+  const kioskAdmin = createKioskAdmin(config.kioskAdminToken);
   /*
    * The parent's login (adminSession.ts). The signing secret lives in the store, created on
    * first use, under a key outside settings DEFAULTS: no route can read or write it.
@@ -397,6 +399,10 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        * her plays never land in his numbers.
        */
       const surface = surfaceOf(route);
+
+      // The home dashboard's kiosk routes, behind a key of their own (kioskAdmin.ts). Before the
+      // parent's login, which neither opens them nor is opened by them.
+      if (isKioskAdminRoute(route)) return await kioskAdmin(req, res, route, method);
 
       /* ── the parent's login ──────────────────────────────────────────
        * Every parent route (`needsLogin`) takes the /admin session cookie, or NOTE_PIN in
@@ -560,15 +566,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, takeCommand(kiosk) ?? { command: null });
       }
       if (route === "/api/review/kiosk-command" && method === "POST") {
-        const p = await body(req);
-        if (!isKioskName(p.kiosk) || !machinesNow().some((m) => m.kiosk === p.kiosk)) {
-          return json(res, 400, { ok: false, error: "unknown kiosk" });
-        }
-        if (typeof p.cancel === "string") {
-          return json(res, 200, cancelCommand(p.kiosk, p.cancel) ? { ok: true } : { ok: false, error: "the kiosk already took it" });
-        }
-        if (!isKioskCommand(p.command)) return json(res, 400, { ok: false, error: "command must be reload, restart, reboot or wake" });
-        return json(res, 200, { ok: true, ...queueCommand(p.kiosk, p.command) });
+        const out = orderKiosk(await body(req));
+        return json(res, out.status, out.body);
       }
 
       /**
@@ -1242,6 +1241,11 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           }
         }
         save(db, patch, profileId);
+        // A lower limit holds from now, not from the next press.
+        if ("volumeLimit" in patch) {
+          const out = player(), at = speaker.volumeNow(out);
+          if (at !== null && at > ceiling()) await speaker.setPlayerVolume(out, ceiling()).catch((e) => console.error(`[volume] limit: ${(e as Error).message}`));
+        }
         // A speaker that changed hands: what was open on the old one is closed as its owner's.
         if (typeof patch.playerId === "string" && patch.playerId) speaker.reassignListens();
         // A studio switch or a new mode puts the record back at once, rather than leaving it
@@ -1415,7 +1419,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         const out = player();
         const client = out ? await maOrNull() : null;
         const url = client ? await speech.audioUrl(PREMIERE_TEXT, voiceOf(profileId)) : null;
-        const ok = url !== null && client !== null && await announce(client, out, url, noteLevel(null, 7, config.volume.ceiling));
+        const ok = url !== null && client !== null && await announce(client, out, url, noteLevel(null, 7, ceiling()));
         if (s.studioLight) void studioLight.party(s.studioLight);
         return json(res, 200, { ok });
       }
@@ -1601,6 +1605,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         return json(res, 200, {
           position: speaker.position(out),
           volume: speaker.volumeNow(out),
+          // The parent can change it while his page is open (/admin): his blocks are a share of it.
+          ceiling: ceiling(),
           alarm: alarm.ringing(profileId),
         });
       }

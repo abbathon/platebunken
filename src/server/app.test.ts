@@ -109,7 +109,7 @@ test("his progress bar and her now-playing bar have separate routes", async (t) 
 test("his position answer also carries the speaker's level and whether his alarm rings", async (t) => {
   // The page asks one thing every two seconds; the blocks and the alarm ride along with it.
   const { call } = await serve(t);
-  assert.deepEqual((await call("/api/speaker/position")).json, { position: null, volume: null, alarm: false });
+  assert.deepEqual((await call("/api/speaker/position")).json, { position: null, volume: null, ceiling: config.volume.ceiling, alarm: false });
   const cfg = (await call("/api/speaker/config")).json;
   assert.equal(cfg.level, null, "no Music Assistant: no level known, and the page starts from VOLUME_START");
 });

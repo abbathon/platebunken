@@ -23,6 +23,7 @@ import { buildRound, onceMore, type Asked } from "./round.ts";
 import { weekGames } from "./ukas.ts";
 import { after, NONE, nextStar, STAR_NAME, startLevel, type Standing } from "../../../../store/stars.ts";
 import type { Practice, SpillRound } from "../api.ts";
+import { lightLive, shownFor } from "./digital.ts";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 const LEVEL_KEY = "veggen.spill.level.";
@@ -251,6 +252,9 @@ function draw(): void {
   }
   room.innerHTML = html;
   const input = root.querySelector<HTMLInputElement>("#sp-input");
+  // The clock she fills in (digital.ts): it follows her keys, and shows the right time once she has answered.
+  if (input) input.addEventListener("input", () => lightLive(root, shownFor(input.value)));
+  else if (screen.at === "play" && screen.answered) { const q = screen.qs[screen.i].q; if (q.kind === "type") requestAnimationFrame(() => lightLive(root, q.answer)); }
   if (input && !input.disabled) input.focus();
   // (focus() answers nothing, so a `??` after it always ran, and the first control won over the marked one.)
   else (root.querySelector<HTMLElement>("[data-sp-first]:not([disabled])") ?? root.querySelector<HTMLElement>("[data-sp-nav]:not([disabled])"))?.focus();

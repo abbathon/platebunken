@@ -24,6 +24,8 @@ import { ownedOn } from "./logic.ts";
 import * as S from "./butikkSound.ts";
 import { Globe } from "./verdenGlobe.ts";
 import { parseLast, roomCountries, startIndex, stepCountry, stepRecord, worldFrom, type RoomCountry } from "./verdenData.ts";
+import { roomHeight } from "./nowbar.ts";
+import { TAP_PX } from "./globeSpin.ts";
 
 export interface VerdenHost {
   /** Her wall as the page has it, pins a moment old included. */
@@ -146,6 +148,8 @@ export function openVerden(): void {
     globe = new Globe(GLOBE, flag);
     $("[data-vd-globe]").prepend(globe.canvas);
     globe.onArrive = () => chime();
+    globe.onSettle = (cc) => pick(countries.findIndex((c) => c.cc === cc));
+    byHand(globe.canvas);
     paintStars();
   }
   globe.setCountries(countries);
@@ -178,11 +182,11 @@ export function pauseVerden(): void { globe?.stop(); }
 
 /** The room laid out at 1707×960, scaled as one to the screen. */
 function fit(): void {
-  const z = Math.min(innerWidth / W, innerHeight / H);
+  const z = Math.min(innerWidth / W, roomHeight() / H);
   const st = $(".vd-stage");
   st.style.setProperty("--vz", String(z));
   st.style.left = `${(innerWidth - W * z) / 2}px`;
-  st.style.top = `${(innerHeight - H * z) / 2}px`;
+  st.style.top = `${(roomHeight() - H * z) / 2}px`;
 }
 
 /** The stars, painted once into a picture: no second canvas on the page. */
@@ -349,7 +353,44 @@ function wakeChime(): void {
 }
 
 // ── input ─────────────────────────────────────────────────────────────
+/** The pointer that holds the globe, and whether it has moved far enough to be more than a tap. */
+let held: { id: number; x: number; y: number; far: number; caught: boolean } | null = null, spun = false, wheelIdle = 0;
+/** Spinning it: a finger, the mouse button held, or two fingers on the trackpad (globeSpin.ts). */
+function byHand(el: HTMLCanvasElement): void {
+  const scale = () => GLOBE / el.getBoundingClientRect().width;
+  el.addEventListener("pointerdown", (e) => {
+    if (busy || held || !globe || (e.pointerType === "mouse" && e.button !== 0)) return;
+    // A touch on a turning globe only stops it, as a hand on a real one does.
+    held = { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0, caught: globe.spinning }; spun = held.caught;
+    if (held.caught) globe.grab(e.timeStamp);
+    el.setPointerCapture(e.pointerId); wakeChime(); S.wake();
+  });
+  el.addEventListener("pointermove", (e) => {
+    if (!held || e.pointerId !== held.id || !globe) return;
+    const k = scale(), dx = (e.clientX - held.x) * k, dy = (e.clientY - held.y) * k;
+    held.far += Math.hypot(dx, dy); held.x = e.clientX; held.y = e.clientY;
+    if (!spun && held.far < TAP_PX) return;
+    if (!spun) { spun = true; el.classList.add("is-held"); globe.grab(e.timeStamp); }
+    globe.drag(dx, dy, e.timeStamp);
+  });
+  const done = (e: PointerEvent) => {
+    if (!held || e.pointerId !== held.id) return;
+    held = null; el.classList.remove("is-held");
+    if (spun) globe?.letGo(e.timeStamp);
+  };
+  el.addEventListener("pointerup", done);
+  el.addEventListener("pointercancel", done);
+  el.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (busy || held || !globe) return;
+    const k = scale(); globe.drag(-e.deltaX * k, -e.deltaY * k, e.timeStamp);
+    clearTimeout(wheelIdle); wheelIdle = window.setTimeout(() => globe?.letGo(performance.now()), 90);
+  }, { passive: false });
+}
+
 function onClick(e: MouseEvent): void {
+  // The click that ends a spin is not a choice of country.
+  if (spun && e.target === globe?.canvas) { spun = false; return; }
   if (!open || busy) return;
   wakeChime(); S.wake();
   const t = (e.target as HTMLElement).closest<HTMLElement>("[data-vd],[data-vd-pick],[data-vd-rec],canvas");

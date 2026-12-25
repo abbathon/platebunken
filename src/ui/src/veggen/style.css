@@ -874,7 +874,7 @@ kbd {
 /* ── sheets: a record's own page, and what is playing now (main.ts) ── */
 .vg-sheet {
   position: fixed; z-index: 90; left: 50%; top: 50%; translate: -50% -50%;
-  width: min(1180px, calc(calc(100vw / var(--room, 1)) - 96px)); max-height: calc(calc(100vh / var(--room, 1)) - 120px);
+  width: min(1180px, calc(calc(100vw / var(--room, 1)) - 96px)); max-height: calc(calc(var(--page-h, 100vh) / var(--room, 1)) - 120px);
   display: grid; grid-template-columns: min(calc(40vh / var(--room, 1) * 1.1), 440px) minmax(0, 1fr); gap: 44px; align-items: start;
   padding: 40px; border-radius: 22px; background: var(--pal); color: var(--ink); overflow: hidden;
   box-shadow: 0 4px 10px rgb(10 18 32 / .15), 0 40px 80px -20px rgb(10 18 32 / .55);
@@ -895,7 +895,7 @@ kbd {
 .vg-sheet__art .vg-sleeve--small { font-size: 72px; }
 .vg-sheet__art--round { border-radius: 50%; }
 .vg-sheet__art--book { aspect-ratio: 2 / 3; width: 72%; justify-self: center; border-radius: 3px 8px 8px 3px; }
-.vg-sheet__main { min-width: 0; display: grid; align-content: start; max-height: calc(calc(100vh / var(--room, 1)) - 200px); padding-top: 6px; }
+.vg-sheet__main { min-width: 0; display: grid; align-content: start; max-height: calc(calc(var(--page-h, 100vh) / var(--room, 1)) - 200px); padding-top: 6px; }
 .vg-sheet__kind { margin: 0 0 10px; font: 600 14px/1 Lexend, sans-serif; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; }
 .vg-sheet__h { margin: 0; padding-right: 90px; font: 800 clamp(30px, 2.4vw, 46px)/1.08 Lexend, sans-serif; letter-spacing: -.025em; text-wrap: balance; }
 .vg-sheet__sub { margin: 10px 0 0; font: 400 clamp(17px, 1.2vw, 22px)/1.3 Lexend, sans-serif; color: var(--ink-2); }
@@ -981,7 +981,7 @@ kbd {
    short lines, two on screen, never hyphenated. */
 .vg-sheet--lyrics {
   grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 0; align-items: stretch;
-  width: min(1560px, calc(calc(100vw / var(--room, 1)) - 96px)); height: calc(calc(100vh / var(--room, 1)) - 96px); max-height: none; padding: 30px 44px 30px;
+  width: min(1560px, calc(calc(100vw / var(--room, 1)) - 96px)); height: calc(calc(var(--page-h, 100vh) / var(--room, 1)) - 96px); max-height: none; padding: 30px 44px 30px;
 }
 .vg-lyrhead { display: flex; align-items: center; gap: 20px; padding-right: 110px; }
 .vg-lyrhead__art { flex: none; width: 84px; height: 84px; border-radius: 6px; overflow: hidden; box-shadow: 0 8px 16px -8px var(--hang-far); }
@@ -1133,7 +1133,7 @@ kbd {
 
 .vg-sheet--day { grid-template-columns: minmax(0, 1fr); width: min(1320px, calc(calc(100vw / var(--room, 1)) - 96px)); }
 .vg-sheet--history { grid-template-columns: minmax(0, 1fr); width: min(760px, calc(calc(100vw / var(--room, 1)) - 96px)); }
-.vg-day { display: grid; gap: 22px; min-width: 0; max-height: calc(calc(100vh / var(--room, 1)) - 200px); }
+.vg-day { display: grid; gap: 22px; min-width: 0; max-height: calc(calc(var(--page-h, 100vh) / var(--room, 1)) - 200px); }
 .vg-daytabs { display: flex; gap: 6px; padding: 4px; width: max-content; border-radius: 999px; background: color-mix(in oklab, var(--ink) 7%, transparent); }
 .vg-daytabs button { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px 0 20px; border-radius: 999px; font: 600 16px/1 Lexend, sans-serif; color: var(--ink-2); }
 .vg-daytabs button[aria-selected="true"] { background: var(--pal); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .12); }
@@ -1291,6 +1291,15 @@ kbd {
 .sp-clock__h { stroke: #2f62b8; stroke-width: 5; stroke-linecap: round; }
 .sp-clock__m { stroke: #d2463a; stroke-width: 3.2; stroke-linecap: round; }
 .sp-clock__pin { fill: var(--ink); }
+/* The digital clock (spill/digital.ts): a display of its own, dark in every colour of the wall. */
+.sp-dig { width: 300px; height: auto; }
+.sp-dig__body { fill: #10161c; stroke: rgb(255 255 255 / .12); stroke-width: 1; }
+.sp-dig path { fill: none; stroke: #7dffb2; stroke-width: 4.6; stroke-linecap: round; opacity: .09; transition: opacity .16s ease-out; }
+.sp-dig path[data-lit] { opacity: 1; }
+.sp-dig__colon { fill: #7dffb2; animation: sp-colon 2s steps(1) infinite; }
+@keyframes sp-colon { 50% { opacity: .15; } }
+.sp-pair { display: flex; align-items: center; justify-content: center; gap: 34px; }
+.sp-pair__to { font: 700 40px/1 Lexend, sans-serif; color: var(--ink-2); }
 .sp-tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .sp-tiles span {
   display: grid; place-items: center; width: 64px; height: 72px; border-radius: 12px; background: var(--wall);
@@ -1577,7 +1586,7 @@ kbd {
 /* ── record pages show their songs (0.9.24) ───────────────────────── */
 /* A record's page and the now sheet: the head, the play row, then the songs, which take the
    room that is left and scroll inside it; what she can do with the record waits under them. */
-.vg-sheet__main--record { display: flex; flex-direction: column; max-height: calc(calc(100vh / var(--room, 1)) - 200px); }
+.vg-sheet__main--record { display: flex; flex-direction: column; max-height: calc(calc(var(--page-h, 100vh) / var(--room, 1)) - 200px); }
 .vg-sheet__main--record > * { flex: none; }
 .vg-sheet__main--record > .vg-tracks { flex: 1 1 auto; min-height: 132px; margin-top: 22px; }
 .vg-sheet__main--record > .vg-acts:first-of-type { margin-top: 18px; }
@@ -1609,7 +1618,7 @@ kbd {
 .vg-top10__by > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .vg-top10__by .vg-kind { height: 18px; padding: 0 6px; font-size: 11px; border-radius: 5px; color: var(--ink); }
 /* A record's page: the sleeve, its story and what she can do with it on the left. */
-.vg-sheet__side { min-width: 0; display: flex; flex-direction: column; max-height: calc(calc(100vh / var(--room, 1)) - 200px); overflow-y: auto; scrollbar-width: none; padding: 6px; margin: -6px; }
+.vg-sheet__side { min-width: 0; display: flex; flex-direction: column; max-height: calc(calc(var(--page-h, 100vh) / var(--room, 1)) - 200px); overflow-y: auto; scrollbar-width: none; padding: 6px; margin: -6px; }
 .vg-sheet__side > * { flex: none; }
 .vg-sheet__side > .bk-story { margin-top: 22px; }
 .vg-sheet__side > .vg-acts--shelves { margin-top: 18px; }
@@ -1786,7 +1795,7 @@ kbd {
 /* Under a page over the wall, the wall's name stands where the button is: it steps back. */
 .vg[data-way] .vg-titlebox { visibility: hidden; }
 /* The words' page is nearly as wide as the screen: it keeps under the button. */
-.vg-sheet--lyrics { top: calc(50% + 44px); max-height: calc(calc(100vh / var(--room, 1)) - 128px); height: calc(calc(100vh / var(--room, 1)) - 128px); }
+.vg-sheet--lyrics { top: calc(50% + 44px); max-height: calc(calc(var(--page-h, 100vh) / var(--room, 1)) - 128px); height: calc(calc(var(--page-h, 100vh) / var(--room, 1)) - 128px); }
 /* In a room laid out as one scaled stage (Synge, Verden rundt, Spillrommet) the space is counted in its own pixels. */
 .vg-way-room { flex: none; width: calc(var(--way-w) * 1.12); }
 /* The listening scene's time and weather share that corner half the time: under the button there. */
@@ -1833,3 +1842,23 @@ kbd {
 }
 /* A record's page: the sleeve leaves room for every button under it (the last is "Mer fra ..."). */
 .vg-sheet__side > .vg-sheet__art { width: min(100%, calc(34vh / var(--room, 1))); }
+
+/* ── The strip under every room (nowbar.ts) ──────────────────────────
+   What plays, pause and the volume, where a room covers the dock. The rooms end above it. */
+html[data-now] { --now-h: 64px; --page-h: calc(100vh - var(--now-h)); }
+.vg-now {
+  position: fixed; inset: auto 0 0; z-index: 105; height: var(--now-h, 64px); display: flex; align-items: center; gap: 14px;
+  padding: 0 clamp(24px, 4vw, 64px); background: var(--dock); color: var(--dock-ink); box-shadow: 0 -1px 0 rgb(255 255 255 / .08);
+}
+.vg-now[hidden] { display: none; }
+.vg-now__art { width: 44px; height: 44px; flex: none; border-radius: 7px; overflow: hidden; }
+.vg-now__txt { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; }
+.vg-now__txt b { font: 600 18px/1.25 Lexend, sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-now__txt small { flex: 0 1 auto; min-width: 0; font-size: 16px; color: var(--dock-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vg-now__idle { flex: 1; font-size: 18px; color: var(--dock-ink-2); }
+.vg-now__bar { position: absolute; inset: 0 0 auto; height: 3px; background: rgb(255 255 255 / .1); overflow: hidden; }
+.vg-now__bar i { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); background: var(--dock-key, #fff); opacity: .75; transition: transform 1s linear; }
+html[data-now] :is(.sp, .bk-shop, .bk-binder, .bk-layer, .vd, .ar, .sy, .sn, .fs-pack) { bottom: var(--now-h); }
+html[data-now] .vg-chat { bottom: calc(var(--now-h) / var(--room, 1)); }
+html[data-now] :is(.vg-sheet, .bk-detail) { top: calc(50% - var(--now-h) / 2 / var(--room, 1)); }
+.vg[data-rest="drift"] .vg-now { visibility: hidden; }

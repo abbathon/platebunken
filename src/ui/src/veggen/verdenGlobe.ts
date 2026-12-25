@@ -11,6 +11,7 @@ import { geoDistance, geoGraticule10, geoContains, geoOrthographic, geoPath } fr
 import { feature } from "topojson-client";
 import world from "world-atlas/countries-110m.json";
 import { SWAY_S, swayAt, type Place } from "./verdenData.ts";
+import { Spin, dragged, type Turn } from "./globeSpin.ts";
 
 export interface GlobeCountry { cc: string; place: Place }
 
@@ -55,6 +56,12 @@ export class Globe {
   private dirty = true;
   /** The still frame after the sway has been drawn. */
   private still = false;
+  /** By hand: held, or turning on by itself after a flick (globeSpin.ts). Null: it flies where it was told, or rests. */
+  private hand: "held" | "free" | null = null;
+  private spin = new Spin();
+  private stepped = 0;
+  /** It has slowed after a spin: the country nearest the middle, for the room to pick. */
+  onSettle?: (cc: string) => void;
   /** Called once each time the globe comes to rest on a country. */
   onArrive?: (cc: string) => void;
 
@@ -100,6 +107,7 @@ export class Globe {
   flyTo(cc: string, ms = 1300): void {
     const c = this.countries.find((x) => x.cc === cc);
     if (!c) return;
+    this.hand = null;
     this.selected = cc;
     this.from = [...this.rot] as [number, number];
     this.to = [-c.place.at[0], -c.place.at[1] * 0.85];
@@ -122,8 +130,10 @@ export class Globe {
     this.dirty = true;
     const tick = (now: number) => {
       this.raf = requestAnimationFrame(tick);
-      if (now - this.last < FRAME_MS) return;
+      // Under her finger every frame counts; on its own thirty a second are plenty.
+      if (!this.hand && now - this.last < FRAME_MS) return;
       this.last = now;
+      if (this.hand) { this.byHand(now); return; }
       const k = Math.min(1, (now - this.t0) / this.dur);
       const restS = (now - this.t0 - this.dur) / 1000;
       const sway = k < 1 ? 0 : swayAt(restS);
@@ -137,6 +147,37 @@ export class Globe {
       if (k >= 1 && !this.arrived) { this.arrived = true; this.onArrive?.(this.selected); }
     };
     this.raf = requestAnimationFrame(tick);
+  }
+
+  /** She has hold of it: where it is now, it stops. */
+  grab(now: number): void {
+    this.hand = "held"; this.spin.hold(); this.spin.note(now, this.rot); this.still = false; this.dirty = true;
+  }
+  /** Moved by so many of the canvas's own pixels. */
+  drag(dx: number, dy: number, now: number): void {
+    if (this.hand !== "held") this.grab(now);
+    this.selected = "";
+    this.rot = dragged(this.rot, dx, dy, this.size / 2 - 2);
+    this.spin.note(now, this.rot); this.dirty = true;
+  }
+  /** Let go: it turns on by itself, and settles. */
+  letGo(now: number): void { if (this.hand === "held") { this.spin.release(now); this.hand = "free"; this.stepped = now; } }
+  /** Is it in her hand, or still turning after it? A touch then stops it, and is not a choice of country. */
+  get spinning(): boolean { return this.hand !== null; }
+
+  private byHand(now: number): void {
+    if (this.hand === "free") {
+      this.rot = this.spin.step(this.rot, Math.min(0.05, Math.max(0, (now - this.stepped) / 1000)));
+      this.stepped = now; this.dirty = true;
+      if (!this.spin.turning) { const cc = this.nearest(); if (cc) { this.hand = null; this.onSettle?.(cc); } return; }
+    }
+    if (this.dirty) { this.draw(); this.dirty = false; }
+  }
+  /** The country of the room's nearest the middle of the view, as flyTo would show it. */
+  private nearest(): string | null {
+    const at: Turn = [-this.rot[0], -this.rot[1]]; let best: string | null = null, d = Infinity;
+    for (const c of this.countries) { const x = geoDistance([c.place.at[0], c.place.at[1] * 0.85], at); if (x < d) { d = x; best = c.cc; } }
+    return best;
   }
 
   stop(): void { cancelAnimationFrame(this.raf); this.raf = 0; }

@@ -147,6 +147,8 @@ export interface SpeakerNow {
   position: SpeakerPosition | null;
   /** The speaker's level (MA's 0-100), or null when unknown. */
   volume: number | null;
+  /** The kiosk's volume limit now; the blocks are a share of it. Absent from an older server. */
+  ceiling?: number;
   /** His alarm is ringing: any press on his screen stops it. */
   alarm: boolean;
 }
@@ -157,7 +159,11 @@ export async function speakerNow(): Promise<SpeakerNow | undefined> {
     const res = await fetch("/api/speaker/position", { signal: AbortSignal.timeout(ASK_MS) });
     if (!res.ok) return undefined;
     const d = (await res.json()) as Partial<SpeakerNow>;
-    return { position: d.position ?? null, volume: typeof d.volume === "number" ? d.volume : null, alarm: d.alarm === true };
+    return {
+      position: d.position ?? null, volume: typeof d.volume === "number" ? d.volume : null, alarm: d.alarm === true,
+      // Kept, or a limit changed in /admin reached his page only when it was loaded again.
+      ...(typeof d.ceiling === "number" && d.ceiling > 0 ? { ceiling: d.ceiling } : {}),
+    };
   } catch { return undefined; }
 }
 

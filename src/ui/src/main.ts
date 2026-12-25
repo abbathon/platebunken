@@ -1617,6 +1617,7 @@ async function pollPosition(): Promise<void> {
   // while the record is turned down under him on purpose (duck), nor just after, while it comes
   // back up. In the other modes nothing but a hand moves the volume, in the studio too (review E8).
   const ducked = (state.settings.studioRecordMode ?? "mix") === "duck" && (studioActive() || Date.now() - duckedAt < 6000);
+  if (SPEAKER && r.ceiling && r.ceiling !== SPEAKER.ceiling) { SPEAKER = { ...SPEAKER, ceiling: r.ceiling }; syncStudioVolume(); }
   if (settled && r.volume !== null && SPEAKER && SPEAKER.ceiling > 0 && !ducked) {
     const blocks = blocksFor(r.volume, SPEAKER.ceiling, VOL_STEPS);
     if (blocks !== state.volume) { state.volume = blocks; redraw = true; syncStudioVolume(); }

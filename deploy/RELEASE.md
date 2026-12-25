@@ -6,6 +6,31 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.64
+
+Tagged 2026-12-25. The owner asked for it (2026-12-25). The home's own dashboard can look after the kiosks,
+the volume limit is set per kiosk in /admin, and the two kiosk fixes of Christmas morning are in a tagged version.
+Her page has a strip with what plays and the volume under every room, a real digital clock in Klokka, and a globe
+that can be spun.
+
+- **Routine: no**, because of one new `.env` key. The owner approved it for this version (2026-12-25).
+  No schema migration (the store stays at v13), no compose change.
+- **New `.env` key:** `KIOSK_ADMIN_TOKEN` (Bitwarden `mgmt`, same name), at least 32 characters. It opens
+  `GET /api/kiosks` and `POST /api/kiosks/command` in the header `x-platebunken-kiosk-token`, and nothing
+  else; neither `NOTE_PIN` nor the /admin login opens them. Without it both answer 404, and with a shorter
+  one the boot log says so and they stay 404.
+- **New traffic:** inbound, the dashboard's server asks those two routes. Nothing outbound.
+- **After deploy:** with the token `GET /api/kiosks` answers 200, without it 401. The list is empty until
+  the kiosks have reported, up to 15 minutes. The crate line in the boot log is unchanged. Both
+  kiosks need one page reload: hers for the strip, his to follow a changed volume limit.
+- **Kiosks (Ansible, tag `audio`):** already applied on both 2026-12-25: `audio_jack_is_the_speaker` where the
+  laptop does not notice the plug, and the built-in microphone kept off by PipeWire. Nothing to do.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.63`, `docker compose up -d`. The key is then ignored, and the dashboard's
+  kiosk panel says that it gets no answer. A volume limit set in /admin is ignored too: `VOLUME_CEILING` and
+  `VOLUME_CEILING__<PROFILE ID>` in `.env` decide again, so look at hers before going back.
+- **Volume:** with nothing set in /admin (`volumeLimit`) the limits are what `.env` says, as before. Set there, it
+  comes first.
+
 ## v0.9.63
 
 Tagged 2026-12-25. The owner asked for it (2026-12-24: "release and deploy the new build when ready").
