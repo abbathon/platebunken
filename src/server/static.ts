@@ -25,6 +25,7 @@ const TYPES: Record<string, string> = {
   ".ttf": "font/ttf",
   ".txt": "text/plain; charset=utf-8",
   ".wav": "audio/wav",
+  ".webmanifest": "application/manifest+json; charset=utf-8",
 };
 
 /**

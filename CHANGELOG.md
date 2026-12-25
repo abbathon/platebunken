@@ -5,6 +5,17 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.69] — 2026-12-25
+
+### Added
+- **The older child's wall on her tablet**, at `/nettbrett`: her covers, and Øv og lek with every game she has. Laid out for
+  a finger, upright and lying; four of the puzzles are wide, and ask her to turn the tablet. The music comes from her own
+  speaker, so a tap on a cover opens the record and plays nothing, and the button says "Spill på høyttaleren".
+  - Bedtime holds there as on her laptop, and her stars are the same.
+  - Not there: the shop, search, the globe, retro games, Synthen, Synge, messages, the light and the alarm.
+  - The page reaches this server and nothing else, and says so to the browser (a content security policy).
+  - The kiosks' own pages are the same files as before, to the byte.
+
 ## [0.9.68] — 2026-12-25
 
 ### Added

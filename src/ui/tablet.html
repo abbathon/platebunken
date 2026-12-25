@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="nb">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The keyboard makes the page shorter, so the question stays over it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
+    <title>Platebunken</title>
+    <!-- The older child's wall on a tablet (docs/plans/2026-12-25-tablet.md): her covers and the learning
+         games. Served at /nettbrett, to her profile only (src/server/home.ts). It asks no other host for
+         anything, and the policy the server sends with it says so. -->
+    <link rel="preload" href="/fonts/lexend-600-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon-180.png" />
+    <link rel="manifest" href="/nettbrett.webmanifest" />
+    <link rel="stylesheet" href="./src/veggen/style.css" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./src/veggen/tablet.ts"></script>
+  </body>
+</html>

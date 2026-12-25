@@ -43,7 +43,9 @@ reward for browsing.
 **Success, at six months:** the child plays music without asking anyone, and at least once a month
 plays something nobody put in front of him.
 
-**Explicit non-goals.** Not a learning app. Not a streaming client. Not a tablet. Not a
+**Explicit non-goals.** Not a learning app. Not a streaming client. Not a tablet: the kiosk is the
+place, and the older child's own tablet has a small part of her wall and no more
+(docs/plans/2026-12-25-tablet.md). Not a
 general-purpose computer. Not a screen to look at — the screen exists to help you choose, then
 gets out of the way.
 

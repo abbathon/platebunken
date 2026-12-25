@@ -67,7 +67,7 @@ import { ceilingFor, startFor } from "./ceiling.ts";
 import { machineNow, machinesNow, parseKiosk, parseMachineReport, recordMachine } from "./machine.ts";
 import { assignments, ownerOf, takenMessage } from "./assignments.ts";
 import type { MassClient } from "../ma/client.ts";
-import { HOME_FILE, homeFor } from "./home.ts";
+import { HOME_FILE, TABLET_FILE, TABLET_PATH, TABLET_POLICY, homeFor } from "./home.ts";
 import { admit, openSearchAll } from "./openSearch.ts";
 import { EMPTY_SHELVES } from "./listenShelves.ts";
 import { createPlayGate, type PlayGate } from "./playGate.ts";
@@ -1785,17 +1785,22 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (method === "GET" || method === "HEAD") {
         // A kiosk launched at /?profile=<id> is bound to that profile from here on (profile.ts).
         // The existing kiosk's URL has no query, so for it this sets nothing.
-        if (route === "/" || route === "/index.html") {
+        if (route === "/" || route === "/index.html" || route === TABLET_PATH) {
           const bind = bindingCookie(req.url);
-          // Her kiosk's device secret, for her chat (device.ts): only with the right secret in the URL.
-          const device = deviceCookie(db, req.url);
+          // Her kiosk's device secret, for her chat (device.ts): only with the right secret in the URL, and never a tablet.
+          const device = route === TABLET_PATH ? null : deviceCookie(db, req.url);
           const cookies = [bind, device].filter((x): x is string => !!x);
           if (cookies.length) res.setHeader("set-cookie", cookies);
           // Which home this kiosk gets (home.ts). The crate unless the bound profile is hers;
           // an unknown id gets the crate too, whose every call then answers 404 (sleepy).
           const id = requestedProfile(req, "child");
           const home = homeFor(!id || id === config.profile.id ? defaultProfile() : getProfile(db, id));
-          if (home !== "crate" && await serveStatic(HOME_FILE[home], res)) return;
+          if (route === TABLET_PATH && home === "veggen") {
+            res.setHeader("content-security-policy", TABLET_POLICY);
+            res.setHeader("referrer-policy", "no-referrer");
+            if (await serveStatic(TABLET_FILE, res)) return;
+          }
+          if ((home !== "crate" || route === TABLET_PATH) && await serveStatic(HOME_FILE[home], res)) return;
         }
         if (await serveStatic(route, res)) {
           if (route === CHIME_PATH && method === "GET" && !req.headers[CHECK_HEADER]) chime.served();

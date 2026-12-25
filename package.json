@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node --env-file=.env scripts/dev.ts",
-    "build": "vite build src/ui",
+    "build": "vite build src/ui && vite build src/ui -c src/ui/vite.tablet.config.ts",
     "serve": "node --env-file=.env src/server/index.ts",
     "start": "node src/server/index.ts",
     "prototype": "node --env-file=.env scripts/dev.ts",
@@ -29,5 +29,5 @@
     "vite": "^6.0.0",
     "world-atlas": "^2.0.2"
   },
-  "version": "0.9.68"
+  "version": "0.9.69"
 }

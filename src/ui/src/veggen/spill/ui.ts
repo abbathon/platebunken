@@ -416,6 +416,8 @@ export function spillKey(e: KeyboardEvent): void {
 }
 
 export const spillOpen = () => host !== null;
+/** One step back, as Esc: for a page with a button for it (tablet.ts). A board that is inside something goes out of that first. */
+export function spillBack(): void { if (host && !(board && board.key(new KeyboardEvent("keydown", { key: "Escape" })))) back(); }
 /** Where Esc leads inside a room of its own (engine.ts, Board.way). */
 export const spillWay = () => board?.way?.() ?? null;
 /** Which of its screens is up: what the way back says (logic.ts, wayBack). */

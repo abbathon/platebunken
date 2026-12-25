@@ -21,3 +21,16 @@ export const homeFor = (p: Pick<Profile, "gate" | "text" | "search"> | null): Ho
   p && p.gate === "open-with-review" && p.text && p.search ? "veggen" : "crate";
 
 export const HOME_FILE: Readonly<Record<Home, string>> = { crate: "/index.html", veggen: "/her.html" };
+
+/**
+ * Her wall on a tablet (docs/plans/2026-12-25-tablet.md): `/nettbrett`, for a profile that has the wall.
+ * Any other profile gets its own page there, as at `/`.
+ *
+ * The page needs this server and nothing else, and the policy holds it to that: no script, picture,
+ * font or call from another host, and no frame round it. What the browser itself may open is the
+ * tablet's and the network's to say; a page cannot.
+ */
+export const TABLET_PATH = "/nettbrett";
+export const TABLET_FILE = "/tablet.html";
+export const TABLET_POLICY = ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
+  "font-src 'self' data:", "connect-src 'self'", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join("; ");

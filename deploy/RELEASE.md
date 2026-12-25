@@ -6,6 +6,24 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.69
+
+Tagged 2026-12-25. The owner asked for it (2026-12-25). The older child's covers and learning games on her own tablet, as a
+page of its own.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none to the internet. A tablet with the page open asks this server what a kiosk asks: what plays every
+  2.5 seconds, the bedtime every 20.
+- **Routes.** New: `GET /nettbrett` (and `/tablet.html`, `/nettbrett.webmanifest`), with a content policy that lets the page
+  reach this server only. Any profile without the wall gets its own page there. The address takes no device secret, so a
+  tablet never has the chat.
+- **Not behind a switch:** the page is there for whoever has the address, as the kiosks' pages are. Nothing on the kiosks
+  changes: their files are the same as in 0.9.68, so they need not load again.
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`. `/nettbrett?profile=<id>` answers with the title "Platebunken" and
+  a `content-security-policy` header. With `&skjerm` it writes the page's size in the corner, for setting up a tablet.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.68`, `docker compose up -d`. The tablet's address then answers 404; nothing is lost.
+
 ## v0.9.68
 
 Tagged 2026-12-25. The owner asked for it (2026-12-25). Bedtime for each child, set in /admin: from a time in the evening

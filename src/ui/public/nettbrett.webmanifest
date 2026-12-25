@@ -1,0 +1,15 @@
+{
+  "name": "Platebunken",
+  "short_name": "Platebunken",
+  "lang": "nb",
+  "id": "/nettbrett",
+  "start_url": "/nettbrett",
+  "scope": "/nettbrett",
+  "display": "standalone",
+  "background_color": "#222a36",
+  "theme_color": "#222a36",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icon-180.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}

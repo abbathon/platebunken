@@ -1,0 +1,169 @@
+/* Her wall on a tablet (tablet.ts). The paint, the type and the games' own look come from style.css.
+   Made for a Galaxy Tab A 10.1 from 2019: about 800 × 1200 upright and 1280 × 720 lying, 2 GB of
+   memory. So nothing here moves by itself, there is no blur, and the shadows are small.
+   Everything a finger presses is 56 px or more. */
+.tb {
+  position: relative; height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--wall); color: var(--ink);
+}
+.tb [hidden] { display: none; }
+/* The page's own signs, and not the drawings in the games. */
+.tb :is(.tb-top, .tb-now, .tb-rec, .tb-cover__on) svg { width: 26px; height: 26px; fill: currentColor; flex: none; }
+.tb button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+/* The keys' names are for her laptop. */
+.tb kbd { display: none; }
+
+.tb-top { display: flex; align-items: center; gap: 20px; padding: 14px 24px 12px; min-height: 84px; }
+.tb-title { flex: 1; min-width: 0; margin: 0; font: 800 30px/1.1 Lexend, sans-serif; letter-spacing: -.03em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-tabs { display: flex; gap: 6px; padding: 5px; border-radius: 999px; background: var(--chip); box-shadow: inset 0 0 0 1px var(--chip-line); }
+.tb-tabs button { display: inline-flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px 0 18px; border-radius: 999px; font: 700 19px/1 Lexend, sans-serif; color: var(--ink-2); }
+.tb-tabs button[aria-pressed="true"] { background: var(--ink); color: var(--wall); }
+.tb-tabs .is-asleep { opacity: .7; }
+.tb-back { display: inline-flex; align-items: center; gap: 10px; height: 60px; padding: 0 26px 0 18px; border-radius: 999px; background: var(--dock); color: var(--dock-ink); font: 700 19px/1 Lexend, sans-serif; }
+/* Inside a game the way back stands alone: the room is the game's. */
+.tb:not([data-at="wall"], [data-at="hub"]) :is(.tb-title, .tb-tabs) { display: none; }
+
+.tb-main { position: relative; min-height: 0; }
+.tb-wall { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 8px 24px 28px; }
+.tb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 26px 20px; }
+.tb-none { grid-column: 1 / -1; margin: 18vh auto 0; max-width: 24em; text-align: center; font: 600 22px/1.4 Lexend, sans-serif; color: var(--ink-2); }
+.tb-cover { display: flex; flex-direction: column; justify-content: flex-start; min-width: 0; text-align: left; content-visibility: auto; contain-intrinsic-size: auto 180px auto 236px; }
+.tb-cover__art { position: relative; display: block; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: var(--chip); box-shadow: 0 3px 8px var(--hang); }
+.tb .vg-img, .tb .vg-sleeve { width: 100%; height: 100%; filter: brightness(var(--cover-light)); }
+.tb-kind { position: absolute; left: 8px; top: 8px; padding: 5px 9px 6px; border-radius: 7px; background: rgb(10 14 22 / .72); color: #fff; font: 700 13px/1 Lexend, sans-serif; }
+.tb-cover__on { display: none; position: absolute; right: 8px; bottom: 8px; width: 46px; height: 46px; place-items: center; border-radius: 50%; background: var(--dock); color: var(--dock-key); }
+.tb-cover[data-playing] .tb-cover__on { display: grid; }
+/* Inside the cover: what is outside a cover is cut (content-visibility). */
+.tb-cover[data-playing] .tb-cover__art::after { content: ""; position: absolute; inset: 0; border-radius: 6px; box-shadow: inset 0 0 0 6px var(--ring); }
+.tb-cover b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 10px; font: 700 17px/1.2 Lexend, sans-serif; letter-spacing: -.01em; }
+.tb-cover small { display: block; margin-top: 3px; font: 400 16px/1.25 Lexend, sans-serif; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-cover:active .tb-cover__art, .tb-play:active, .tb-key:active { transform: scale(.97); }
+
+/* What plays: along the bottom, on every screen but the one with a keyboard on it. */
+.tb-now { display: flex; align-items: center; gap: 14px; padding: 10px 24px; background: var(--dock); color: var(--dock-ink); }
+.tb-now__art { width: 64px; height: 64px; flex: none; border-radius: 8px; overflow: hidden; }
+.tb-now .vg-sleeve { padding: 6px; font-size: 11px; }
+.tb-now__txt { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.tb-now__txt b, .tb-now__txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-now__txt b { font: 700 19px/1.2 Lexend, sans-serif; }
+.tb-now__txt small { font: 400 16px/1.2 Lexend, sans-serif; color: var(--dock-ink-2); }
+.tb-key { display: grid; place-items: center; width: 56px; height: 56px; flex: none; border-radius: 50%; background: rgb(255 255 255 / .1); }
+.tb-key--main { width: 64px; height: 64px; background: var(--dock-key); color: var(--dock); }
+.tb-vol { display: flex; align-items: center; gap: 10px; margin-left: 10px; }
+.tb-vol__bars { display: flex; align-items: flex-end; gap: 4px; height: 30px; }
+.tb-vol__bars i { width: 9px; height: calc(12px + var(--k, 0) * 3px); border-radius: 3px; background: rgb(255 255 255 / .18); }
+.tb-vol__bars i:nth-child(2) { --k: 1; } .tb-vol__bars i:nth-child(3) { --k: 2; } .tb-vol__bars i:nth-child(4) { --k: 3; }
+.tb-vol__bars i:nth-child(5) { --k: 4; } .tb-vol__bars i:nth-child(6) { --k: 5; } .tb-vol__bars i:nth-child(7) { --k: 6; }
+.tb-vol__bars i.on { background: var(--dock-key); }
+
+/* A record. */
+.tb-over { position: absolute; inset: 0; z-index: 110; display: grid; place-items: center; padding: 24px; background: var(--scrim); }
+.tb-rec {
+  position: relative; display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 20px 30px;
+  width: min(940px, 100%); max-height: 100%; padding: 30px; border-radius: 26px; background: var(--pal); overflow: hidden;
+}
+.tb-x { position: absolute; z-index: 1; right: 14px; top: 14px; width: 60px; height: 60px; display: grid; place-items: center; border-radius: 50%; background: var(--pal); color: var(--ink-2); }
+.tb-rec__art { grid-row: 1 / 3; align-self: start; aspect-ratio: 1; border-radius: 10px; overflow: hidden; box-shadow: 0 6px 16px var(--hang); }
+.tb-rec__head { padding-right: 60px; }
+.tb-rec__line { margin: 2px 0 8px; font: 600 16px/1.3 Lexend, sans-serif; color: var(--ink-2); }
+.tb-rec h2 { margin: 0; font: 800 32px/1.12 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
+.tb-rec__by { margin: 6px 0 18px; font: 400 20px/1.3 Lexend, sans-serif; color: var(--ink-2); }
+.tb-play { display: inline-flex; align-items: center; gap: 12px; height: 66px; padding: 0 30px 0 22px; border-radius: 999px; background: var(--ink); color: var(--pal); font: 700 20px/1 Lexend, sans-serif; }
+.tb-songs { margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.tb-songs button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 14px 8px 6px; border-radius: 14px; font: 500 19px/1.25 Lexend, sans-serif; }
+.tb-songs i { width: 40px; flex: none; text-align: center; font: 600 17px/1 Lexend, sans-serif; color: var(--ink-2); }
+.tb-songs li + li { box-shadow: inset 0 1px 0 var(--pal-line); }
+.tb-songs [data-playing] { background: var(--chip-focus); font-weight: 700; }
+
+.tb-turn { display: none; position: absolute; inset: 0; z-index: 102; place-content: center; justify-items: center; gap: 22px; padding: 24px; background: var(--wall); text-align: center; font: 700 28px/1.3 Lexend, sans-serif; text-wrap: balance; }
+.tb-turn svg { width: 132px; height: 132px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tb-turn small { font: 400 20px/1.4 Lexend, sans-serif; color: var(--ink-2); }
+.tb-size { position: absolute; z-index: 130; right: 8px; bottom: 96px; margin: 0; padding: 8px 12px; border-radius: 8px; background: #000; color: #fff; font: 600 18px/1.2 Lexend, sans-serif; pointer-events: none; }
+.tb-say { position: fixed; z-index: 120; left: 50%; bottom: 118px; translate: -50% 0; width: max-content; max-width: calc(100vw - 48px); margin: 0; padding: 16px 24px; border-radius: 16px; background: var(--dock); color: var(--dock-ink); font: 600 19px/1.35 Lexend, sans-serif; text-align: center; box-shadow: 0 10px 24px rgb(10 18 32 / .4); }
+
+/* ── the games (style.css, .sp), between the top row and what plays ── */
+/* --page-h is what the drawings measure themselves by: the room between the two rows. */
+.tb-games { height: 100%; --page-h: calc(100dvh - var(--top, 88px) - var(--bar, 0px)); }
+.tb:has(.tb-now:not([hidden])) .tb-games { --bar: 84px; }
+/* Rows as tall as what is in them: on a low screen a card would else be squeezed to its least height, and its answers stand outside it. */
+.tb .sp { position: absolute; background: var(--wall); animation: none; overscroll-behavior: contain; grid-auto-rows: max-content; }
+/* The four whole boards say themselves how they stand in the room (spill/*.css). */
+.tb .sp:not(:has(.kk, .he, .ps, .pk)) { padding: 12px 24px 28px; gap: 22px; }
+.tb .sp:has(.sp-ukas) { padding-top: 12px; padding-bottom: 28px; }
+.tb .sp-hub { gap: 18px; }
+.tb[data-at="hub"] .sp { align-content: start; }
+.tb[data-at="hub"] .sp-head .sp-h { display: none; }
+.tb .sp-card { padding: 16px 18px; box-shadow: 0 1px 3px var(--hang); }
+.tb .sp-card b { font-size: 20px; }
+.tb .sp-q:not(:has(.kk, .he, .ps)) { min-height: min(560px, var(--page-h) - 110px); padding: 28px 24px; }
+.tb .sp-q:has(.he) :is(.sp-go, .he-stille) { padding-inline: 14px; }
+.tb .he-hjelp { flex-wrap: wrap; row-gap: 6px; }
+.tb .sp-q { box-shadow: 0 2px 6px var(--hang); }
+.tb .sp-q.is-right { box-shadow: 0 0 0 4px #3f9a5b; }
+.tb .sp-q.is-wrong { box-shadow: 0 0 0 4px #e8a817; }
+/* The light on what the keys would choose says nothing to a finger, until a key is used. */
+:root:not([data-keys]) .tb .sp-card:focus { transform: none; box-shadow: 0 1px 3px var(--hang); }
+:root:not([data-keys]) .tb .sp-level:focus { transform: none; box-shadow: 0 1px 2px var(--hang), 0 14px 30px -18px var(--hang-far); }
+:root:not([data-keys]) .tb :is(.sp-choice, .sp-item):focus { box-shadow: inset 0 -4px 0 color-mix(in oklab, var(--ink) 12%, transparent); }
+
+.tb .sp-pair { gap: 22px; }
+.tb .sp-pair .sp-clock { width: min(250px, 32vw); height: min(250px, 32vw); }
+.tb .sp-pair .sp-dig { width: min(290px, 36vw); }
+/* Lesedetektiven: the text scrolls by itself, and the question stays beside it. */
+.tb .sp-q:has(.sp-read) { min-height: 0; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 28px; row-gap: 14px; padding: 16px 24px 16px 16px; align-content: start; }
+.tb .sp-q > .sp-visual:has(.sp-read) { overflow-y: auto; overscroll-behavior: contain; max-height: calc(var(--page-h) - 118px); min-height: 0; }
+.tb .sp-q:has(.sp-read) .sp-prompt { padding-top: 8px; font-size: 25px; }
+.tb .sp-read { padding: 16px 22px; }
+.tb .sp-q:has(.sp-read) .sp-fb { min-height: 0; }
+
+@media (max-width: 1000px) {
+  .tb .sp-q:has(.sp-read) { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 16px; }
+  .tb .sp-q:has(.sp-read) > *, .tb .sp-q > .sp-visual:has(.sp-read) { grid-column: 1; grid-row: auto; }
+  .tb .sp-q > .sp-visual:has(.sp-read) { max-height: none; }
+  .tb .sp-q:has(.mb--side) { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
+  .tb .sp-q:has(.mb--side) > *, .tb .sp-q > .sp-visual:has(.mb--side) { grid-column: 1; grid-row: auto; }
+  .tb .mb--side { height: 420px; }
+  .tb .sp-type { flex-wrap: wrap; justify-content: center; }
+  .tb .sp-box { min-width: 200px; }
+  /* Four of the games are a board as wide as the tablet is long. */
+  .tb:has(.kk, .he, .ps, .pk) .tb-turn { display: grid; }
+  .tb-grid { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); }
+  /* Three narrow columns: a card's stars stand under its name, not over it. */
+  .tb .sp-card > .sp-card__stars { position: static; margin-top: 4px; }
+  /* Upright: the song has the room, and the volume is two buttons. */
+  .tb-vol__bars { display: none; }
+  .tb-vol { gap: 8px; margin-left: 0; }
+  .tb-rec { grid-template-columns: minmax(0, 230px) minmax(0, 1fr); gap: 24px 26px; }
+  .tb-rec__art { grid-row: auto; }
+  .tb-songs { grid-column: 1 / -1; }
+}
+/* Lying: less air, so a clock and its four answers are there at once. */
+@media (min-width: 1001px) and (max-height: 800px) {
+  /* In a game the way back stands in the same row as the game's own name, and the game has the height. */
+  .tb:not([data-at="wall"], [data-at="hub"]) { grid-template-rows: 0 minmax(0, 1fr) auto; --top: 0px; }
+  .tb:not([data-at="wall"], [data-at="hub"]) .tb-top { position: relative; z-index: 101; min-height: 0; padding: 0; }
+  .tb:not([data-at="wall"], [data-at="hub"]) .tb-back { position: absolute; left: 20px; top: 12px; }
+  .tb .sp-head--play { min-height: 58px; align-content: center; gap: 10px; }
+  /* The four that are a whole board: also the row of what plays. The music is one press on the way back from there. */
+  .tb:has(.kk, .he, .ps, .pk) .tb-now { display: none; }
+  .tb:has(.kk, .he, .ps, .pk) .tb-games { --bar: 0px; }
+  .tb .sp:not(:has(.kk, .he, .ps, .pk)) { gap: 14px; padding-top: 2px; padding-bottom: 16px; }
+  .tb .sp-q:not(:has(.kk, .he, .ps)) { min-height: min(440px, var(--page-h) - 90px); gap: 16px; padding: 18px 24px; }
+  .tb .mb--side { height: max(300px, min(584px, var(--page-h) - 150px)); }
+  .tb .sp-q:has(.mb--linjal) .sp-fb { min-height: 90px; }
+  .tb .sp-q .sp-clock { width: 196px; height: 196px; }
+  .tb .sp-fb { min-height: 84px; }
+}
+/* The tablet's keyboard is up: only the question. */
+@media (max-height: 520px) {
+  .tb-now { display: none; }
+  .tb-top { min-height: 0; padding: 6px 16px 4px; }
+  .tb-back { height: 48px; }
+  .tb .sp:not(:has(.kk, .he, .ps, .pk)) { padding: 4px 16px 10px; gap: 8px; }
+  .tb .sp-head { display: none; }
+  .tb .sp-q:not(:has(.kk, .he, .ps)) { min-height: 0; padding: 12px 18px; gap: 10px; }
+  .tb .sp-prompt { font-size: 26px; }
+  .tb .sp-fb { min-height: 0; }
+  .tb .sp-input { height: 64px; font-size: 32px; }
+  .tb .sp-clock { width: 170px; height: 170px; }
+  .tb .sp-dig { width: 190px; }
+}
