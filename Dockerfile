@@ -84,6 +84,8 @@ COPY src/ukeplan ./src/ukeplan
 COPY src/alarm ./src/alarm
 # The learning games' words: the server says these and no others (app.ts /api/studio/word).
 COPY src/ui/src/studio/games/learn/words.ts ./src/ui/src/studio/games/learn/words.ts
+# Where the way back out of a game may go: one rule, for the play page and for the server.
+COPY src/ui/src/games/hold.ts ./src/ui/src/games/hold.ts
 COPY src/cli.ts ./src/cli.ts
 COPY --from=build /app/dist/public ./dist/public
 

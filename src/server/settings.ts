@@ -167,6 +167,10 @@ export interface StoredSettings {
    * game route answers 404 and neither kiosk draws anything of it.
    */
   gamesEnabled: boolean;
+  /** Which of the games this child has, by RomM's ids. Null: all of them. The parent's alone. */
+  gamesShown: number[] | null;
+  /** The ones the parent has marked as good for two: a small mark on the box. */
+  gamesForTwo: number[];
   sources: { listenbrainz: boolean; lastfm: boolean; deezer: boolean; charts: boolean };
   /**
    * The parent's own volume limit for this kiosk, 10 to 100 (ceiling.ts), set in /admin. Null
@@ -231,6 +235,8 @@ export const DEFAULTS: StoredSettings = {
   videosEnabled: false,
   videoHours: null,
   gamesEnabled: false,
+  gamesShown: null,
+  gamesForTwo: [],
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   volumeLimit: null,
   playerId: null,
@@ -310,6 +316,8 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
     videosEnabled: s.videosEnabled === true,
     videoHours: videoHours(s.videoHours),
     gamesEnabled: s.gamesEnabled === true,
+    gamesShown: gameIds(s.gamesShown),
+    gamesForTwo: gameIds(s.gamesForTwo) ?? [],
     sources: {
       listenbrainz: bool(src.listenbrainz, true),
       lastfm: bool(src.lastfm, true),
@@ -324,6 +332,10 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
   };
 }
 
+/** RomM's ids, each once, or null when it is no list. */
+export const gameIds = (x: unknown): number[] | null =>
+  Array.isArray(x) ? [...new Set(x.filter((n): n is number => Number.isInteger(n) && n > 0))].slice(0, 1000) : null;
+
 /**
  * The switches only a logged-in parent may write. /api/settings is a child route (his kiosk
  * saves the theme and the mix without a login), so without this list anything on the network
@@ -332,7 +344,7 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
  * screen writes (the theme, the studio switch and its record mode, the sources) is not here.
  */
 export const PARENT_SETTINGS: readonly (keyof StoredSettings)[] = [
-  "videosEnabled", "videoHours", "gamesEnabled", "studioGames", "studioSets", "studioLight", "studioMic", "studioKnobs",
+  "videosEnabled", "videoHours", "gamesEnabled", "gamesShown", "gamesForTwo", "studioGames", "studioSets", "studioLight", "studioMic", "studioKnobs",
   "studioPadLights", "studioPadLightLevel", "ttsVoice", "ttsSpeaker", "volumeLimit",
 ];
 

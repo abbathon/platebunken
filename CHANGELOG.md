@@ -5,6 +5,30 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.67] — 2026-12-25
+
+### Added
+- **The games in Spillrommet have a player of their own** (still off until you turn it on in /admin). A game starts in
+  about a second, straight on the page, with no menus and no English around it. Esc, or Select and Start held on a pad,
+  goes home; the space bar or a tap pauses. The arrows, Z, X and Enter play without a pad, and two pads are two players.
+- **The place in a game is kept by itself**, for each child: on the way out, at a pause, and every two minutes. Next time
+  the game goes on where it was. "Start på nytt" on the pause page begins it again.
+- **The box shows where they were**, on a small screen in front of it, and her games room has a shelf of its own for the
+  games she played last.
+- **A list for each child** in /admin, under Spillrommet: tick the games they should have, and the ones that are good for
+  two, which get a small mark on the box. All games stand there until you choose.
+- **The sound follows the kiosk's own volume and limit**, from the first note.
+- After ten minutes with nobody there, the game keeps the place and goes home, and the screen may go dark.
+
+### Changed
+- Only games that will start stand on the shelf. /admin says which ones RomM has no file for, and how many are for
+  consoles we cannot play yet (Nintendo 64 and PlayStation).
+- On a pad, both the lower and the right button choose in her games room, and Select goes back.
+
+### Fixed
+- When a game cannot be read, or RomM is away, there is a sleeping picture and the way home, instead of code, a black
+  page or an English menu.
+
 ## [0.9.66] — 2026-12-25
 
 ### Added

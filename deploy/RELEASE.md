@@ -6,6 +6,28 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.67
+
+Tagged 2026-12-25. The owner asked for it (2026-12-25). The games room gets a player of its own in place of RomM's page
+in a frame. It stays **off until the parent ticks Spillrommet in /admin**, for each child.
+
+- **Routine: no.** A schema migration, v13 to v14: one new table, `game_save` (where each child is in each game). No row
+  that is there is touched. No compose change, no new or changed `.env` key. `ROMM_PUBLIC_URL` is no longer read and may
+  stay or go.
+- **New traffic:** none to the internet. Only while Spillrommet is on for somebody, or a parent looks at Oppsett: this
+  server asks RomM for each game's file (a HEAD, four at a time, every half hour), and fetches a game and the emulator's
+  files from RomM when a child starts one. The emulator is not in this image.
+- **Routes.** New, all 404 while Spillrommet is off: `GET /api/games/<id>`, `GET` and `PUT /api/games/<id>/save`,
+  `GET /games/rom/<id>`, `GET /games/emu/<name>`, `GET /games/picture/<id>`. `GET /api/games` no longer gives `player`.
+  `GET /games/play` sends the child back instead of 404 when it is off, and has a content policy instead of COOP and COEP.
+  `PUT /api/review/games` also takes `shown` and `two`.
+- **Not behind a switch:** nothing the children see.
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`. `GET /api/review/games` says 22 games, none missing, 11 for
+  other consoles, and Spillrommet as it was for each child. A kiosk needs one reload for the new shelf; ask first.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.66`, `docker compose up -d`. 0.9.66 opens the v14 store as it is (tried), and the
+  places in the games are there again when the version comes back.
+
 ## v0.9.66
 
 Tagged 2026-12-25. The owner asked for it (2026-12-25). Three new games for her, each **off until the parent ticks it in

@@ -1,14 +1,19 @@
-/* The play page (play.ts, PROTOTYPE). Black around the game; the way back is the only thing of ours on top. */
+/* The play page (play.ts, PROTOTYPE). Black around the game; the way home is the only thing of ours on top of it. */
 html, body { margin: 0; height: 100%; background: #07070c; overflow: hidden; }
-#play { position: fixed; inset: 0; }
-#play svg { display: block; }
+#app { position: fixed; inset: 0; color: #fff; font: 600 20px/1.2 Lexend, sans-serif; user-select: none; }
+#app svg { display: block; }
+#app [hidden] { display: none; }
+#app.is-playing:not(.is-paused):not(.has-mouse) { cursor: none; }
 
-.game { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #07070c; opacity: 0; transition: opacity .35s ease; }
-.is-playing .game { opacity: 1; }
+.screen { position: absolute; inset: 0; opacity: 0; transition: opacity .35s ease; }
+/* The core listens for fingers on its canvas and swallows them: it gets none, so that a tap is ours. */
+.screen canvas { display: block; width: 100%; height: 100%; outline: 0; pointer-events: none; }
+.is-playing .screen { opacity: 1; }
+.is-paused .screen { opacity: .28; }
 
-/* While RomM's player loads: the box he chose, breathing. */
+/* While it loads: the box he chose, breathing. */
 .splash { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity .35s ease; }
-.is-playing .splash { opacity: 0; pointer-events: none; }
+.is-playing .splash, .is-asleep .splash { opacity: 0; pointer-events: none; }
 .splash__cover { max-width: 46vw; max-height: 64vh; border-radius: 8px; box-shadow: 0 30px 80px rgb(0 0 0 / .7), 0 0 0 1px rgb(255 255 255 / .08);
   animation: breathe 1.8s ease-in-out infinite alternate; }
 .splash__dots { position: absolute; bottom: 12vh; display: flex; gap: 14px; }
@@ -17,11 +22,45 @@ html, body { margin: 0; height: 100%; background: #07070c; overflow: hidden; }
 @keyframes breathe { from { transform: scale(.97); } to { transform: scale(1.02); } }
 @keyframes dot { 0%, 100% { opacity: .25; } 40% { opacity: 1; } }
 
+/* The pause: three pictures over the dimmed game, and the keys the game has. */
+.pause { position: absolute; inset: 0; z-index: 1; display: grid; align-content: center; justify-items: center; gap: 7vh; animation: in .18s ease; }
+.pause__row { display: flex; gap: clamp(28px, 4vw, 64px); align-items: flex-start; }
+.pause button, .asleep button { position: relative; box-sizing: border-box; width: clamp(140px, 14vw, 220px); aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%;
+  background: #1d1b2c; color: #fff; font: inherit; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; box-shadow: 0 12px 40px rgb(0 0 0 / .5); transition: background .15s, box-shadow .15s; }
+.pause button > svg:not(.ring), .asleep button > svg { position: absolute; inset: 27%; width: 46%; height: 46%; fill: currentColor; }
+.pause button:focus, .asleep button:focus { outline: 0; background: #ffd23f; color: #17131f; box-shadow: 0 0 0 9px #ffd23f, 0 12px 40px rgb(0 0 0 / .5); }
+.pause button > span { position: absolute; top: calc(100% + 18px); left: -30%; right: -30%; color: #fff; text-align: center; }
+.pause button small { display: block; margin-top: 2px; font-size: .75em; font-weight: 400; opacity: .75; }
+.pause button:focus .ring__bg { stroke: rgb(0 0 0 / .12); }
+.pause button:focus .ring__fg { stroke: #17131f; }
+.pause button > span, .asleep p { display: none; }
+.has-words .pause button > span, .has-words .asleep p { display: block; }
+@keyframes in { from { opacity: 0; } }
+
+.keys { display: flex; align-items: center; gap: 48px; margin-top: 4vh; opacity: .85; }
+.keys kbd { display: grid; place-items: center; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0 10px; border-radius: 9px; background: #2a273d; box-shadow: inset 0 -4px 0 #171525; font: 600 18px Lexend, sans-serif; }
+.keys__cross { display: grid; grid-template-columns: repeat(3, 44px); gap: 5px; }
+.keys__cross kbd:first-child { grid-column: 2; } .keys__cross kbd:nth-child(2) { grid-column: 1; }
+.keys__two { display: flex; gap: 10px; }
+.keys__two kbd { width: 56px; height: 56px; border-radius: 50%; background: #c8332b; box-shadow: inset 0 -4px 0 #8e1f19; }
+
+.asleep { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: 24px; cursor: pointer; }
+.asleep > svg { width: min(38vw, 420px); }
+.asleep button { width: 112px; margin-top: 12px; }
+.asleep p { margin: 0; font-size: 26px; }
+
+.vol { position: absolute; z-index: 3; left: 50%; bottom: 5vh; display: flex; gap: 8px; align-items: flex-end; padding: 16px 22px; border-radius: 18px; background: rgb(7 7 12 / .8); transform: translateX(-50%); opacity: 0; transition: opacity .2s; pointer-events: none; }
+.vol.is-on { opacity: 1; }
+.vol i { width: 20px; height: 30px; border-radius: 5px; background: rgb(255 255 255 / .18); }
+.vol i[data-on] { background: #ffd23f; }
+
 /* The ring both ways back fill: --p from 0 to 1. */
 .ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 .ring circle { fill: none; stroke-width: 8; }
 .ring__bg { stroke: rgb(255 255 255 / .18); }
-.ring__fg { stroke: #ffd23f; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--p, 0)); }
+.ring__fg { opacity: 0; stroke: #ffd23f; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--p, 0)); }
+
+.is-held .ring__fg, .is-on .ring__fg { opacity: 1; }
 
 /* The house: small and quiet in the corner, so a game's own buttons are never under a thumb by
    mistake; it must be held, so a brush past it does nothing. */
@@ -29,6 +68,7 @@ html, body { margin: 0; height: 100%; background: #07070c; overflow: hidden; }
   background: rgb(10 10 18 / .55); color: #fff; opacity: .55; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent;
   transition: opacity .2s, transform .2s; }
 .home > svg:last-child { position: absolute; inset: 21px; width: 34px; height: 34px; fill: currentColor; }
+.is-asleep .home, .is-paused .home { display: none; }
 .home.is-held { opacity: 1; transform: scale(1.18); background: rgb(10 10 18 / .8); }
 .home:focus-visible { outline: 4px solid #ffd23f; outline-offset: 4px; opacity: 1; }
 
@@ -41,4 +81,4 @@ html, body { margin: 0; height: 100%; background: #07070c; overflow: hidden; }
 .padhold__keys svg { position: absolute; left: 75px; top: 148px; width: 90px; height: 45px; fill: rgb(255 255 255 / .7); }
 
 .is-leaving { opacity: 0; transition: opacity .18s; }
-@media (prefers-reduced-motion: reduce) { .splash__cover, .splash__dots b { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .splash__cover, .splash__dots b, .pause { animation: none; } }

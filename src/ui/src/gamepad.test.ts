@@ -26,8 +26,9 @@ test("each button is its key, once, and is let go", () => {
   }
   const hers = rig(HER_PAD);
   hers([pad()]);
-  assert.equal(hers([pad([1])]), "Escape");
-  assert.equal(hers([pad([3])], 100), "^Escape", "a button that is nothing in her room");
+  assert.equal(hers([pad([1])]), "Enter", "A is the lower or the right one, by who made the pad: both choose");
+  assert.equal(hers([pad([3])], 100), "^Enter", "a button that is nothing in her room");
+  assert.equal(hers([pad([8])], 100), "Escape");
 });
 
 test("held: a direction and the volume go on, and nothing else does", () => {

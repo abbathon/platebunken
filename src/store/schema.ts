@@ -651,4 +651,21 @@ export const MIGRATIONS: readonly string[] = [
     PRIMARY KEY (profile_id, letter)
   ) STRICT;
   `,
+
+  /* v14 ────────────────────────────────────────────────────────────────── */ `
+  -- Where a child is in a game from the games room (2026-12-25, docs/plans/2026-12-25-own-player.md).
+  -- Additive only: one new table. One row for each child and game, replaced each time it is kept.
+  -- data is what the play page packed (gzip: the console's whole memory and the cartridge's own
+  -- battery); core is the emulator that made it, because no other can read it. picture is a small
+  -- webp of what was on the screen, for the box on the shelf.
+  CREATE TABLE game_save (
+    profile_id TEXT NOT NULL REFERENCES profile(id) ON DELETE CASCADE,
+    game_id    INTEGER NOT NULL,
+    core       TEXT NOT NULL CHECK (length(core) BETWEEN 1 AND 60),
+    data       BLOB NOT NULL,
+    picture    BLOB,
+    saved_at   TEXT NOT NULL,
+    PRIMARY KEY (profile_id, game_id)
+  ) STRICT;
+  `,
 ];

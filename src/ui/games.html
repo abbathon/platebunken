@@ -6,16 +6,15 @@
     <!-- Served at /games/play: the build's relative ./assets/ paths must resolve from the root. -->
     <base href="/" />
     <title>Platebunken</title>
-    <!-- The games room's play page (PROTOTYPE, src/server/gamesRoutes.ts). Served only at
-         /games/play?rom=<id>, the one page with COOP same-origin + COEP require-corp, so RomM's
-         player framed in it is cross-origin isolated. It loads nothing from another origin but
-         the frame. -->
+    <!-- The games room's play page (PROTOTYPE, src/ui/src/games/play.ts). Served only at
+         /games/play?rom=<id>, with a policy that lets it reach this server and nothing else. The
+         stage is called #app as on his page: kiosk-1's freeze watch looks for it. -->
     <link rel="stylesheet" href="/fonts/fonts.css" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./src/games/play.css" />
   </head>
   <body>
-    <div id="play"></div>
+    <div id="app"></div>
     <script type="module" src="./src/games/play.ts"></script>
   </body>
 </html>

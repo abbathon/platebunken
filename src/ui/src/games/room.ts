@@ -4,13 +4,15 @@
  * Off until a parent turns it on for this kiosk's profile in /admin: the server answers 404 and
  * neither page draws a thing. Asked once a minute, so the switch needs no reload.
  *
- * Choosing a game leaves the page for /games/play, which frames RomM's player and is the only
- * cross-origin isolated page (gamesRoutes.ts). Its way back returns to this page's own URL with
- * `#spill`, and the page opens the room again (`cameBack`).
+ * Choosing a game leaves the page for /games/play, our own player (play.ts): the emulator gets a page
+ * of its own, and all it took is given back when that page goes. Its way back returns to this page's
+ * own URL with `#spill`, and the page opens the room again (`cameBack`).
  */
 import { drop } from "../drop.ts";
 
-export type ArcadeGame = { id: number; name: string; platform: string; platformName: string; cover: string | null };
+export type ArcadeGame = { id: number; name: string; platform: string; platformName: string; cover: string | null;
+  /** When this child last played it, a picture of where they were, and the parent's mark: good for two. */
+  played: string | null; picture: string | null; two: boolean };
 
 export const arcade = { on: false, list: [] as ArcadeGame[] };
 let key = "";
@@ -26,7 +28,7 @@ export async function refreshArcade(): Promise<boolean> {
     else { on = true; list = ((await r.json()) as { games: ArcadeGame[] }).games ?? []; }
   } catch { return false; }
   list = sortGames(list);
-  const k = JSON.stringify([on, list.map((g) => [g.id, g.cover])]);
+  const k = JSON.stringify([on, list.map((g) => [g.id, g.cover, g.picture, g.two])]);
   arcade.on = on; arcade.list = list;
   if (k === key) return false;
   key = k;
@@ -68,6 +70,12 @@ export const consoleArt = (p: string) => CONSOLE_ART[p] ?? { color: "#666", svg:
 
 /** A controller: the games room's mark, on his rail and on her door. */
 export const PAD_ICON = `<svg viewBox="0 0 24 24"><path d="M7.5 6h9A5.5 5.5 0 0 1 22 11.5v3.3a3.2 3.2 0 0 1-5.6 2.1L14.6 15H9.4l-1.8 1.9A3.2 3.2 0 0 1 2 14.8v-3.3A5.5 5.5 0 0 1 7.5 6ZM7 9v2H5v2h2v2h2v-2h2v-2H9V9Zm9.5.2a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Zm-2.2 2.4a1.3 1.3 0 1 0 0 2.6 1.3 1.3 0 0 0 0-2.6Z"/></svg>`;
+
+/** Two at once: the parent's mark on a box. */
+export const TWO_ICON = `<svg viewBox="0 0 40 24" aria-hidden="true"><circle cx="13" cy="7" r="5"/><path d="M3 23c0-6 4-9 10-9s10 3 10 9z"/><circle cx="29" cy="8" r="4.4"/><path d="M25.4 14.6c7-1.6 12 2 12 8.4H25.6c0-3.300-.6-5.900-.2-8.400z"/></svg>`;
+/** On the box: where they were, on a small screen, and the mark for two. */
+export const boxMarks = (g: ArcadeGame): string =>
+  `${g.picture ? `<img class="game-was" src="${g.picture}" alt="" decoding="async" draggable="false">` : ""}${g.two ? `<i class="game-two" aria-hidden="true">${TWO_ICON}</i>` : ""}`;
 
 /** Where a game is played, and where it comes back to: this very page, as the kiosk opened it. */
 export const playHref = (id: number): string =>

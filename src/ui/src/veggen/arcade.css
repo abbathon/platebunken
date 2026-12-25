@@ -44,6 +44,12 @@
 .ar-game__box img { max-width: 100%; max-height: 100%; border-radius: 4px; box-shadow: 0 16px 22px -8px rgb(0 0 0 / .85), 0 0 0 1px rgb(255 255 255 / .06); }
 .ar-game__none { display: grid; place-items: center; width: 180px; height: 230px; border-radius: 6px; background: rgb(255 255 255 / .07); }
 .ar-game__none svg { width: 70px; fill: rgb(255 247 234 / .5); }
+/* Where she was, on a small screen in front of the box, and the mark for two. */
+.ar-game__box { position: relative; }
+.ar-game__box img.game-was { position: absolute; left: 0; bottom: -4px; width: 112px; height: 84px; object-fit: cover; box-sizing: border-box; border: 3px solid #14121c; border-radius: 8px; box-shadow: 0 0 0 2px rgb(255 247 234 / .7), 0 10px 18px rgb(0 0 0 / .7); }
+.ar-game:focus-visible .ar-game__box img.game-was { box-shadow: 0 0 0 2px var(--paper), 0 10px 18px rgb(0 0 0 / .7); }
+.ar-game__box .game-two { position: absolute; right: 0; top: 4px; width: 46px; padding: 6px 9px; border-radius: 99px; background: rgb(20 18 28 / .86); box-shadow: 0 0 0 2px rgb(255 247 234 / .25); }
+.game-two svg { display: block; width: 100%; fill: #ffd23f; }
 .ar-game__name { position: absolute; left: -10px; right: -10px; bottom: 0; height: 40px; display: grid; place-items: center; text-align: center; font-size: 17px; font-weight: 600; line-height: 1.1;
   color: rgb(255 247 234 / .55); transition: color .2s; }
 .ar-game__go { position: absolute; bottom: 52px; right: 2px; z-index: 2; width: 48px; height: 48px; padding: 12px; border-radius: 50%; background: #ffd23f; color: #14121c;

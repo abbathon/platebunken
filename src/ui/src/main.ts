@@ -27,7 +27,7 @@ import type { GameId } from "./studio/games/games.ts";
 import type { Bank } from "./studio/midi.ts";
 import { ScreenState, entersStudio, mixFromKnob, recordDisplay, stepBackTo, studioKey, type Panel } from "./studio/screen-state.ts";
 import { createStudioScreen, type StudioScreen } from "./studio/screen.ts";
-import { PAD_ICON, arcade, cameBack, consoleArt, playHref, watchArcade, type ArcadeGame } from "./games/room.ts";
+import { PAD_ICON, arcade, boxMarks, cameBack, consoleArt, playHref, watchArcade, type ArcadeGame } from "./games/room.ts";
 import { HIS_PAD, padKeys } from "./gamepad.ts";
 import { JUMP_SEC, createPlayer, refreshVideos, startPreview, stopPreview, tileHtml, videoForRecord, videos, watchVideos, type Player, type Video, type VideoRecord } from "./videoRoom.ts";
 import { DIR_OF, KeyLight, pressable, type Dir } from "./keynav.ts";
@@ -1107,8 +1107,8 @@ function arcadeWall(): HTMLElement {
     const art = consoleArt(g.platform);
     const pic = g.cover ? `<img class="gtile__bg" src="${esc(g.cover)}" alt="" decoding="async" draggable="false"><img class="gtile__box" src="${esc(g.cover)}" alt="" decoding="async" draggable="false">`
       : `<span class="gtile__none">${PAD_ICON}</span>`;
-    const b = el(`<button class="cover cover--game" aria-label="${esc(g.name)}"><span class="gtile" style="--console:${art.color}">${pic}<span class="gtile__console" aria-hidden="true">${art.svg}</span><span class="gtile__go" aria-hidden="true">${ICON.play}</span></span></button>`);
-    b.querySelectorAll("img").forEach((img) => img.addEventListener("error", () => { b.querySelector(".gtile")!.classList.add("gtile--nopic"); }, { once: true }));
+    const b = el(`<button class="cover cover--game" aria-label="${esc(g.name)}"><span class="gtile" style="--console:${art.color}">${pic}${boxMarks(g)}<span class="gtile__console" aria-hidden="true">${art.svg}</span><span class="gtile__go" aria-hidden="true">${ICON.play}</span></span></button>`);
+    b.querySelectorAll<HTMLElement>("img").forEach((img) => img.addEventListener("error", () => { if (img.matches(".game-was")) img.remove(); else b.querySelector(".gtile")!.classList.add("gtile--nopic"); }, { once: true }));
     onPress(b, () => { state.cursor = state.page * per + i; launchGame(g); });
     const slot = el(`<div class="slot slot--game"></div>`);
     slot.append(b, frameEl(THEME));

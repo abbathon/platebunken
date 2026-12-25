@@ -24,11 +24,13 @@ export interface Press { type: "keydown" | "keyup"; key: string; repeat: boolean
 /** Which key each button is, by its number in the standard layout (0 is the lower one, 1 the right). */
 export type PadMap = Readonly<Record<number, string>>;
 
-const CROSS: PadMap = { 12: "ArrowUp", 13: "ArrowDown", 14: "ArrowLeft", 15: "ArrowRight" };
+export const CROSS: PadMap = { 12: "ArrowUp", 13: "ArrowDown", 14: "ArrowLeft", 15: "ArrowRight" };
 /** His whole page. Both the buttons a thumb rests on choose, as he knows no letters; the shoulders are the volume, within his limit. */
 export const HIS_PAD: PadMap = { ...CROSS, 0: "Enter", 1: "Enter", 9: "Enter", 8: "Escape", 2: " ", 3: " ", 4: "-", 6: "-", 5: "+", 7: "+" };
-/** Her games room. */
-export const HER_PAD: PadMap = { ...CROSS, 0: "Enter", 9: "Enter", 1: "Escape" };
+/** Her games room. The lower and the right button both choose: A is printed on one or the other, by who made the pad. Select goes back, as on his. */
+export const HER_PAD: PadMap = { ...CROSS, 0: "Enter", 1: "Enter", 9: "Enter", 8: "Escape" };
+/** While a game is paused (games/play.ts): any of the four chooses, Start plays on. */
+export const PAUSE_PAD: PadMap = { ...CROSS, 0: "Enter", 1: "Enter", 2: "Enter", 3: "Enter", 9: " " };
 
 const FIRST_MS = 420, REPEAT_MS = 260, MOST_REPEATS = 40;
 /** The second of two directions waits this long after the first is let go: a thumb that rolls means it, one that lifts does not. */

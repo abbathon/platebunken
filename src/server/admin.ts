@@ -456,6 +456,8 @@ const ADMIN_HTML = `<!doctype html>
   .note-row input, .note-row select { flex: 1 1 160px; width: auto; }
   .note-row select { flex: 1 1 100%; min-width: 0; }
   .note-row input[type=number] { flex: 0 1 150px; }
+  .gm-row { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-top: 1px solid var(--line, rgb(128 128 128 / .25)); }
+  .gm-row .check:last-child { flex: none; }
   .note .check { display: flex; align-items: center; gap: 8px; font-weight: 400; color: var(--dim); font-size: 13.5px; }
   .note .check input { width: auto; padding: 0; margin: 0; accent-color: var(--yes); }
   .note-count { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
@@ -1051,8 +1053,13 @@ const ADMIN_HTML = `<!doctype html>
     </form>
     <div class="note" id="gm-box" hidden>
       <label class="check"><input type="checkbox" id="gm-on"> <span id="gm-label">Spillrommet på denne kiosken</span></label>
-      <p class="hint">Prototype. Tv-spillene i RomM-samlingen vises som omslag i Platebunken; et trykk åpner RomM sin spiller i fullskjerm. Ut igjen: hold Select+Start på håndkontrollen, eller hold huset øverst i hjørnet. Av: ingenting av det vises på kiosken.</p>
+      <p class="hint">Prototype. Tv-spillene i RomM-samlingen vises som omslag i Platebunken; et trykk starter spillet rett på siden, uten menyer. Hjem igjen: Esc, hold Select+Start på håndkontrollen, eller hold huset øverst i hjørnet. Mellomrom er pause. Lyden følger volumgrensen. Plassen i spillet lagres, også når ingen har rørt noe på ti minutter og spillet går hjem av seg selv. Av: ingenting av det vises på kiosken.</p>
       <p class="plan-status" id="gm-status" role="status"></p>
+      <details id="gm-pick" hidden>
+        <summary id="gm-pick-h">Velg spill</summary>
+        <p class="hint">Kryss av for spillene dette barnet skal ha. «For to» setter et lite merke på esken, så de ser hvilke de kan spille sammen.</p>
+        <div id="gm-list" role="group" aria-labelledby="gm-pick-h"></div>
+      </details>
     </div>
     <div class="note" id="sp-box" hidden>
       <label class="check"><input type="checkbox" id="sp-on"> Spillene på veggen hennes sover fra 19 til 7</label>
@@ -4947,8 +4954,37 @@ const ADMIN_HTML = `<!doctype html>
     $("gm-label").textContent = me.home === "veggen" ? "Spillrommet på veggen hennes" : "Spillrommet i bunken hans";
     var r = o.romm || {};
     $("gm-status").textContent = r.error ? "RomM svarer ikke: " + r.error + (r.count !== null ? " (viser de " + r.count + " sist leste)" : "")
-      : r.count === null ? "Ikke lest fra RomM ennå." : r.count + " spill i samlingen.";
+      : r.count === null ? "Ikke lest fra RomM ennå." : r.count + " spill på hylla." + (r.missing && r.missing.length ? " " + r.missing.length + " vises ikke, fordi RomM ikke finner fila: " + r.missing.join(", ") + "." : "")
+        + (r.other ? " " + r.other + " er for konsoller som ikke kan spilles her ennå." : "");
+    paintGames(o, me);
   }
+  /* Which games this child has, and which are good for two. All of them until a parent has chosen. */
+  function paintGames(o, me) {
+    var list = (o.games || []).slice().sort(function (a, b) { return a.platformName.localeCompare(b.platformName) || a.name.localeCompare(b.name, "nb"); });
+    var box = $("gm-list"), has = function (id) { return !me.shown || me.shown.indexOf(id) >= 0; };
+    $("gm-pick").hidden = !list.length;
+    $("gm-pick-h").textContent = "Velg spill (" + list.filter(function (g) { return has(g.id); }).length + " av " + list.length + ")";
+    box.textContent = "";
+    list.forEach(function (g) {
+      var row = el("div", "gm-row"), tick = function (cls, on, text, name) {
+        var l = el("label", "check"), c = document.createElement("input");
+        c.type = "checkbox"; c.className = cls; c.checked = on; c.value = g.id; c.setAttribute("aria-label", name);
+        l.appendChild(c); l.appendChild(document.createTextNode(" " + text)); row.appendChild(l);
+      };
+      tick("gm-show", has(g.id), g.name + " (" + g.platformName + ")", g.name + " vises");
+      tick("gm-two", (me.two || []).indexOf(g.id) >= 0, "For to", g.name + " er for to");
+      box.appendChild(row);
+    });
+  }
+  $("gm-list").addEventListener("change", function () {
+    var ids = function (cls) { return Array.prototype.slice.call(document.querySelectorAll("#gm-list ." + cls)); };
+    var on = function (l) { return l.filter(function (c) { return c.checked; }).map(function (c) { return Number(c.value); }); };
+    var all = ids("gm-show"), shown = on(all);
+    fetch("/api/review/games", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: gmProfile(), shown: shown.length === all.length ? null : shown, two: on(ids("gm-two")) }) })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); $("gm-pick-h").textContent = "Velg spill (" + shown.length + " av " + all.length + ")"; toast("Lagret", { ms: 1500 }); })
+      .catch(function (e) { $("gm-status").textContent = sayError("Ikke lagret. ", e.message); return loadArcade(); });
+  });
   function loadArcade() {
     return getJSON("/api/review/games").then(paintArcade).catch(function () { $("gm-box").hidden = true; });
   }
