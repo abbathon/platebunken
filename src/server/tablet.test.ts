@@ -44,11 +44,17 @@ test("the tablet page is hers: with her profile in the address, and by the cooki
   assert.equal((await title("/", cookie)).is, "veggen", "her laptop's page is the same as before");
 });
 
-test("his kiosk, a request without a profile and an unknown one get the crate there", async () => {
+test("without her profile it says that the tablet is not set up, and never shows the crate", async () => {
   for (const path of ["/nettbrett", `/nettbrett?profile=${config.profile.id}`, "/nettbrett?profile=nobody"]) {
     const got = await title(path);
-    assert.deepEqual([got.status, got.is], [200, "crate"], path);
+    assert.deepEqual([got.status, got.is], [404, "Platebunken"], path);
   }
+  assert.equal((await title("/")).is, "crate", "his kiosk's own address is as it was");
+});
+
+test("the tablet's cookie comes along when the page is opened from the home screen; the kiosks' is as it was", async () => {
+  assert.match((await title("/nettbrett?profile=child_b")).cookies[0]!, /^pb_profile=child_b; .*SameSite=Lax/);
+  assert.match((await title("/?profile=child_b")).cookies[0]!, /^pb_profile=child_b; .*SameSite=Strict/);
 });
 
 test("the page may reach this server and nothing else", async () => {

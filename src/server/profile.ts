@@ -50,9 +50,13 @@ export function requestedProfile(req: IncomingMessage, surface: Surface): string
  *
  * Not HttpOnly: nothing secret is in it, and a later page may want to know whose wall it is.
  * A year, because the kiosk re-sets it on every launch anyway.
+ *
+ * `icon`: for the tablet's page, which is opened from the home screen without the profile in its
+ * address. A browser counts that as coming from outside and leaves a Strict cookie at home; a Lax
+ * one it brings when a page is opened, and still not with anything another site sends here.
  */
-export function bindingCookie(url: string | undefined): string | null {
+export function bindingCookie(url: string | undefined, icon = false): string | null {
   const id = clean(new URL(url ?? "/", "http://localhost").searchParams.get("profile"));
   if (!id || !PROFILE_ID.test(id)) return null;
-  return `${PROFILE_COOKIE}=${id}; Path=/; SameSite=Strict; Max-Age=31536000`;
+  return `${PROFILE_COOKIE}=${id}; Path=/; SameSite=${icon ? "Lax" : "Strict"}; Max-Age=31536000`;
 }

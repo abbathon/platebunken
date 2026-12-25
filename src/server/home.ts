@@ -24,7 +24,8 @@ export const HOME_FILE: Readonly<Record<Home, string>> = { crate: "/index.html",
 
 /**
  * Her wall on a tablet (docs/plans/2026-12-25-tablet.md): `/nettbrett`, for a profile that has the wall.
- * Any other profile gets its own page there, as at `/`.
+ * Anybody else is told that the tablet is not set up, and never shown the crate: a record pressed
+ * there would play in her brother's room (seen 2026-12-25, opened from the home screen).
  *
  * The page needs this server and nothing else, and the policy holds it to that: no script, picture,
  * font or call from another host, and no frame round it. What the browser itself may open is the
@@ -34,3 +35,6 @@ export const TABLET_PATH = "/nettbrett";
 export const TABLET_FILE = "/tablet.html";
 export const TABLET_POLICY = ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data:",
   "font-src 'self' data:", "connect-src 'self'", "manifest-src 'self'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join("; ");
+export const TABLET_UNKNOWN = `<!doctype html><html lang="nb"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Platebunken</title>
+<body style="margin:0;min-height:100vh;display:grid;place-content:center;padding:32px;box-sizing:border-box;text-align:center;background:#222a36;color:#eceff4;font:600 28px/1.4 system-ui,sans-serif">
+<p style="margin:0">Nettbrettet er ikke satt opp.</p><p style="margin:12px 0 0;font-weight:400;font-size:20px">Be en voksen åpne siden med hele adressen én gang.</p>`;

@@ -347,6 +347,8 @@ document.addEventListener("visibilitychange", () => {
 
 void (async () => {
   const p = await api.profile();
+  // The cookie is gone while the page was open: the server says so, and shows her nobody else's records.
+  if (p && !(p.gate === "open-with-review" && p.text && p.search)) { location.replace("/nettbrett"); return; }
   if (p) document.querySelector(".tb-title")!.textContent = document.title = wallTitle(p.label);
   const cfg = await api.speakerConfig();
   if (cfg && cfg.ceiling > 0) step = Math.max(1, Math.round((cfg.start / cfg.ceiling) * api.VOLUME_STEPS));

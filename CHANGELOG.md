@@ -5,6 +5,15 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.70] — 2026-12-25
+
+### Fixed
+- The tablet's icon on the home screen opened the younger child's page, and a record pressed there would have played in his
+  room. It opens her page now. A tablet that has not been set up says so, and never shows anybody else's records.
+
+### Changed
+- Lying down, the tablet shows her covers seven in a row, so a small wall is seen whole.
+
 ## [0.9.69] — 2026-12-25
 
 ### Added

@@ -6,6 +6,20 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.70
+
+Tagged 2026-12-25. The owner asked for it (2026-12-25). The tablet's icon opens the right child's page.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none.
+- **Routes.** `GET /nettbrett` sets the profile cookie as `SameSite=Lax`; `/` sets it as Strict, as before. Without a profile
+  that has the wall, `/nettbrett` answers 404 with a short page of its own, no longer the crate.
+- **Not behind a switch:** nothing on the kiosks changes, their files are the same.
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`. **Open the full address once on the tablet**
+  (`/nettbrett?profile=<id>`), so it gets the new cookie; then try the icon.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.69`, `docker compose up -d`.
+
 ## v0.9.69
 
 Tagged 2026-12-25. The owner asked for it (2026-12-25). The older child's covers and learning games on her own tablet, as a
