@@ -92,16 +92,20 @@
 .tb:has(.tb-now:not([hidden])) .tb-games { --bar: 84px; }
 /* Rows as tall as what is in them: on a low screen a card would else be squeezed to its least height, and its answers stand outside it. */
 .tb .sp { position: absolute; background: var(--wall); animation: none; overscroll-behavior: contain; grid-auto-rows: max-content; }
-/* The four whole boards say themselves how they stand in the room (spill/*.css). */
-.tb .sp:not(:has(.kk, .he, .ps, .pk)) { padding: 12px 24px 28px; gap: 22px; }
+/* The whole boards say themselves how they stand in the room (spill/*.css). */
+.tb .sp:not(:has(.kk, .he, .ps, .pk, .gl, .tm, .kr)) { padding: 12px 24px 28px; gap: 22px; }
 .tb .sp:has(.sp-ukas) { padding-top: 12px; padding-bottom: 28px; }
 .tb .sp-hub { gap: 18px; }
 .tb[data-at="hub"] .sp { align-content: start; }
 .tb[data-at="hub"] .sp-head .sp-h { display: none; }
 .tb .sp-card { padding: 16px 18px; box-shadow: 0 1px 3px var(--hang); }
 .tb .sp-card b { font-size: 20px; }
-.tb .sp-q:not(:has(.kk, .he, .ps)) { min-height: min(560px, var(--page-h) - 110px); padding: 28px 24px; }
+.tb .sp-q:not(:has(.kk, .he, .ps, .kr)) { min-height: min(560px, var(--page-h) - 110px); padding: 28px 24px; }
 .tb .sp-q:has(.he) :is(.sp-go, .he-stille) { padding-inline: 14px; }
+/* Many long sentences: they scroll, and the help stays where it is. */
+.tb .he:not(.is-done) .he-setninger { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.tb .he[data-n="5"] .he-hjelp :is(.sp-go, .he-stille) { padding-inline: 11px; font-size: 16px; }
+.tb .he :is(.he-si, .he-hjelp) { flex: none; }
 .tb .he-hjelp { flex-wrap: wrap; row-gap: 6px; }
 .tb .sp-q { box-shadow: 0 2px 6px var(--hang); }
 .tb .sp-q.is-right { box-shadow: 0 0 0 4px #3f9a5b; }
@@ -131,7 +135,7 @@
   .tb .sp-type { flex-wrap: wrap; justify-content: center; }
   .tb .sp-box { min-width: 200px; }
   /* Four of the games are a board as wide as the tablet is long. */
-  .tb:has(.kk, .he, .ps, .pk) .tb-turn { display: grid; }
+  .tb:has(.kk, .he, .ps, .pk, .gl, .tm) .tb-turn { display: grid; }
   .tb-grid { grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); }
   /* Three narrow columns: a card's stars stand under its name, not over it. */
   .tb .sp-card > .sp-card__stars { position: static; margin-top: 4px; }
@@ -150,11 +154,11 @@
   .tb:not([data-at="wall"], [data-at="hub"]) .tb-top { position: relative; z-index: 101; min-height: 0; padding: 0; }
   .tb:not([data-at="wall"], [data-at="hub"]) .tb-back { position: absolute; left: 20px; top: 12px; }
   .tb .sp-head--play { min-height: 58px; align-content: center; gap: 10px; }
-  /* The four that are a whole board: also the row of what plays. The music is one press on the way back from there. */
-  .tb:has(.kk, .he, .ps, .pk) .tb-now { display: none; }
-  .tb:has(.kk, .he, .ps, .pk) .tb-games { --bar: 0px; }
-  .tb .sp:not(:has(.kk, .he, .ps, .pk)) { gap: 14px; padding-top: 2px; padding-bottom: 16px; }
-  .tb .sp-q:not(:has(.kk, .he, .ps)) { min-height: min(440px, var(--page-h) - 90px); gap: 16px; padding: 18px 24px; }
+  /* Those that are a whole board: also the row of what plays. The music is one press on the way back from there. */
+  .tb:has(.kk, .he, .ps, .pk, .gl, .tm, .kr) .tb-now { display: none; }
+  .tb:has(.kk, .he, .ps, .pk, .gl, .tm, .kr) .tb-games { --bar: 0px; }
+  .tb .sp:not(:has(.kk, .he, .ps, .pk, .gl, .tm, .kr)) { gap: 14px; padding-top: 2px; padding-bottom: 16px; }
+  .tb .sp-q:not(:has(.kk, .he, .ps, .kr)) { min-height: min(440px, var(--page-h) - 90px); gap: 16px; padding: 18px 24px; }
   .tb .mb--side { height: max(300px, min(584px, var(--page-h) - 150px)); }
   .tb .sp-q:has(.mb--linjal) .sp-fb { min-height: 90px; }
   .tb .sp-q .sp-clock { width: 196px; height: 196px; }
@@ -165,9 +169,9 @@
   .tb-now { display: none; }
   .tb-top { min-height: 0; padding: 6px 16px 4px; }
   .tb-back { height: 48px; }
-  .tb .sp:not(:has(.kk, .he, .ps, .pk)) { padding: 4px 16px 10px; gap: 8px; }
+  .tb .sp:not(:has(.kk, .he, .ps, .pk, .gl, .tm, .kr)) { padding: 4px 16px 10px; gap: 8px; }
   .tb .sp-head { display: none; }
-  .tb .sp-q:not(:has(.kk, .he, .ps)) { min-height: 0; padding: 12px 18px; gap: 10px; }
+  .tb .sp-q:not(:has(.kk, .he, .ps, .kr)) { min-height: 0; padding: 12px 18px; gap: 10px; }
   .tb .sp-prompt { font-size: 26px; }
   .tb .sp-fb { min-height: 0; }
   .tb .sp-input { height: 64px; font-size: 32px; }

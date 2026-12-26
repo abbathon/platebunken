@@ -58,7 +58,7 @@ export const rule = (r: Rules): string => `Finn koden: ${TALL[r.n]} perler på r
 
 export const kode: Game = {
   id: "kode", subject: "matte", name: "Kodeknekkeren", about: "Les svarene og finn den hemmelige koden",
-  levels: [1, 2, 3, 4, 5], size: (level) => (level === 1 ? 4 : level === 2 ? 3 : 1), steps: true, group: "nøtter", once: true,
+  levels: [1, 2, 3, 4, 5], size: (level) => (level === 1 ? 4 : level === 2 ? 3 : 1), steps: true, group: "nøtter", once: true, thing: "en kode",
   make(level, r) {
     const { code, ...data } = dealt(r.pick(OPPGAVER[level]), level, r);
     return { kind: "board", prompt: rule(data), answer: code.join(""), data: data satisfies Data };

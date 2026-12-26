@@ -10,6 +10,9 @@
  * stars only ever go up, and what they mean is one rule (store/stars.ts). The round is sent to the
  * server for her stars and the parent's week (store/practice.ts).
  *
+ * "Neste" is what comes first when something is over: the next question, her stars after the last one, and there the
+ * next round. Her stars say why: what each of the three takes, how this round was, and what is missing (stars.ts, ladder).
+ *
  * "Ukas øving" is at the top while there is a week a parent has confirmed (ukas.ts), and is
  * otherwise not there.
  *
@@ -21,9 +24,10 @@ import { check, roomScale, roundLine, sizeOf, type Board, type Game } from "./en
 import { GAMES, SUBJECT_NAME } from "./games.ts";
 import { NYE } from "./nye.ts";
 import { fact, factText } from "./fact.ts";
-import { buildRound, onceMore, type Asked } from "./round.ts";
+import { buildRound, onceMore, ukensNeste, type Asked } from "./round.ts";
 import { weekGames } from "./ukas.ts";
-import { after, NONE, nextStar, STAR_NAME, startLevel, type Standing } from "../../../../store/stars.ts";
+import { ukebilde } from "./ukebilder.ts";
+import { after, counts, ladder, NONE, STAR_NAME, startLevel, type Standing } from "../../../../store/stars.ts";
 import type { Practice, SpillRound } from "../api.ts";
 import { lightLive, shownFor } from "./digital.ts";
 
@@ -72,6 +76,8 @@ let screen: Screen = { at: "hub" };
 let lastGame: string | null = null;
 /** The drawing she is working on (Game.board or Game.room), while there is one. */
 let board: Board | null = null;
+/** What was drawn last: a new place fades in, the same one drawn anew does not. */
+let drawnAt: string | null = null;
 
 /** The games she has: those that are always there, and the new ones a parent has turned on. */
 const games = (): Game[] => { const on = host?.practice().on ?? []; return [...GAMES, ...NYE.filter((g) => on.includes(g.id))]; };
@@ -96,7 +102,9 @@ function bestOf(g: Game): { stars: number; level: number } {
   for (const level of g.levels) { const { stars } = standingAt(g, level); if (stars && stars >= best.stars) best = { stars, level }; }
   return best;
 }
-const theWeek = () => weekGames(host?.practice().ukas);
+const theWeek = () => weekGames(host?.practice().ukas, host?.practice().on);
+/** The games a parent has put on the week's shelf: they are hers anyway, and stand there this week instead of below. */
+const shelfGames = () => { const ids = host?.practice().ukas?.games ?? []; return games().filter((g) => ids.includes(g.id)); };
 const findGame = (id: string) => [...games(), ...theWeek()].find((g) => g.id === id);
 /** Today where she is, "2026-12-24": the server says the same (store/practice.ts, day). */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -111,6 +119,7 @@ export function openSpill(h: SpillHost): void {
 export function closeSpill(): void {
   board?.close?.();
   board = null;
+  drawnAt = null;
   host = null;
   removeEventListener("resize", fit);
 }
@@ -198,29 +207,31 @@ function draw(): void {
   const root = host.root;
   let html = "";
   if (screen.at === "hub") {
-    const all = games(), nuts = all.filter((g) => g.group), subjects = [...new Set(GAMES.map((g) => g.subject))], week = theWeek();
-    const card = (g: Game) => {
-      const best = bestOf(g);
+    // What stands on the week's shelf does not stand below as well: two cards for one game is one too many.
+    const week = theWeek(), shelf = shelfGames(), all = games().filter((g) => !shelf.includes(g)), nuts = all.filter((g) => g.group === "nøtter"), kropp = all.filter((g) => g.group === "kropp"), subjects = [...new Set(all.filter((g) => !g.group).map((g) => g.subject))], row = [...week, ...shelf], full = shelf.length > 0 || week.some((g) => g.room);
+    const card = (g: Game, pic = "") => {
+      const best = g.week || g.room ? { stars: 0, level: 0 } : bestOf(g);
       return `<button class="sp-card" type="button" data-sp-nav data-sp-game="${g.id}"${g.id === lastGame ? " data-sp-first" : ""}>
-            <b>${esc(g.name)}</b><small>${esc(g.about)}</small>${best.stars ? `<span class="sp-card__stars">${starRow(best.stars)}<span>${levelName(g, best.level)}</span></span>` : ""}</button>`;
+            ${pic}<b>${esc(g.name)}</b><small>${esc(g.about)}</small>${best.stars ? `<span class="sp-card__stars">${starRow(best.stars)}<span>${levelName(g, best.level)}</span></span>` : ""}</button>`;
     };
     // One or two puzzles stand under the shortest column; more than that have a column of their own.
-    const own = nuts.length > 2, nutty = nuts.length ? `<section class="sp-subject sp-subject--nuts"><h3 class="sp-subject__h">Nøtter og koding</h3><div class="sp-cards">${nuts.map(card).join("")}</div></section>` : "";
+    const own = nuts.length > 2, nutty = nuts.length ? `<section class="sp-subject sp-subject--nuts"><h3 class="sp-subject__h">Nøtter og koding</h3><div class="sp-cards">${nuts.map((g) => card(g)).join("")}</div></section>` : "";
+    // What is for the body stands under the last subject, which is the shortest column.
+    const kroppen = kropp.length ? `<section class="sp-subject sp-subject--kropp"><h3 class="sp-subject__h">Kropp</h3><div class="sp-cards">${kropp.map((g) => card(g)).join("")}</div></section>` : "";
     html = `<header class="sp-head"><h2 class="sp-h">Øv og lek</h2><p class="sp-sub">Velg et spill. Du bestemmer selv hvilket trinn.</p></header>
-      ${week.length ? `<section class="sp-ukas" aria-label="Ukas øving"><h3 class="sp-subject__h">Ukas øving · uke ${host.practice().ukas!.week}</h3>
-        <div class="sp-ukas__cards">${week.map((g) => `<button class="sp-card" type="button" data-sp-nav data-sp-game="${g.id}"${g.id === lastGame ? " data-sp-first" : ""}>
-          <b>${esc(g.name)}</b><small>${esc(g.about)}</small></button>`).join("")}</div></section>` : ""}
+      ${row.length ? `<section class="sp-ukas" aria-label="${full ? "Ukas hylle" : "Ukas øving"}"><h3 class="sp-subject__h">${full ? "Ukas hylle" : "Ukas øving"} · uke ${host.practice().ukas!.week}</h3>
+        <div class="sp-ukas__cards">${row.map((g) => card(g, ukebilde(g.id))).join("")}</div></section>` : ""}
       <div class="sp-hub${own ? " sp-hub--four" : ""}">${subjects.map((sub, k) => `<div class="sp-col"><section class="sp-subject sp-subject--${sub}">
         <h3 class="sp-subject__h">${esc(SUBJECT_NAME[sub])}</h3>
-        <div class="sp-cards">${all.filter((g) => g.subject === sub && !g.group).map(card).join("")}</div></section>${
-        !own && k === subjects.length - 1 ? nutty : ""}</div>`).join("")}${own ? `<div class="sp-col">${nutty}</div>` : ""}</div>`;
+        <div class="sp-cards">${all.filter((g) => g.subject === sub && !g.group).map((g) => card(g)).join("")}</div></section>${
+        k === subjects.length - 1 ? `${own ? "" : nutty}${kroppen}` : ""}</div>`).join("")}${own ? `<div class="sp-col">${nutty}</div>` : ""}</div>`;
   } else if (screen.at === "levels") {
     const g = screen.game, cur = levelOf(g), fit = fits(g);
     html = `<header class="sp-head"><p class="sp-kicker">${esc(SUBJECT_NAME[g.subject])}</p><h2 class="sp-h">${esc(g.name)}</h2><p class="sp-sub">${esc(g.about)}</p></header>
       <p class="sp-ask">${g.steps ? "Velg nivået du vil prøve." : "Velg trinnet du vil øve på."}</p>
       <div class="sp-levels">${g.levels.map((l) => `<button class="sp-level" type="button" data-sp-nav data-sp-level="${l}"${l === cur ? " data-sp-first" : ""}>
         ${l === fit && !g.steps ? `<em class="sp-fits">Passer nå</em>` : ""}${g.steps ? `<small>nivå</small><b>${l}</b>` : `<b>${l}.</b><small>trinn</small>`}${starRow(standingAt(g, l).stars)}</button>`).join("")}</div>
-      <p class="sp-nextstar" data-sp-nextstar aria-live="polite">&nbsp;</p>`;
+      <div class="sp-stige" data-sp-stige aria-live="polite">${stige(g, cur)}</div>`;
   } else if (screen.at === "room") {
     html = `<div class="sp-room" data-sp-board></div>`;
   } else if (screen.at === "play") {
@@ -246,18 +257,20 @@ function draw(): void {
             : `<div class="sp-items">${q.items.map((it, k) => `<button class="sp-item" type="button" data-sp-nav data-sp-item="${k}"${k === 0 ? " data-sp-first" : ""}${sc.picked.includes(it) || a ? " disabled" : ""}><kbd>${k + 1}</kbd>${esc(it.replace(/\u200b/g, ""))}</button>`).join("")}</div>`}</div>` : ""}
         <div class="sp-fb">${looking ? `<button class="sp-go" type="button" data-sp-nav data-sp-hide data-sp-first>Skjul ordet <kbd>Enter</kbd></button>` : q.hint && !a ? `<p class="sp-hint">${esc(q.hint)}</p>` : ""}${q.help && !a && !looking ? helpLine(q.help, sc.helped, q.kind === "type") : ""}${a ? `<div class="sp-said">
           ${a.ok ? `<p class="sp-said--right">Riktig!</p>` : ""}${factLine(q, a)}${!a.ok && q.why ? `<p class="sp-why">${esc(q.why)}</p>` : ""}
-          ${a.ok && q.kind !== "board" ? "" : `<button class="sp-go" type="button" data-sp-nav data-sp-next data-sp-first>${sc.i + 1 < sc.qs.length || (sc.missed.length && !sc.second && !sc.game.once) ? "Neste" : "Ferdig"} <kbd>Enter</kbd></button>`}</div>` : ""}</div>
+          ${a.ok && q.kind !== "board" ? "" : `<button class="sp-go" type="button" data-sp-nav data-sp-next data-sp-first>Neste <kbd>Enter</kbd></button>`}</div>` : ""}</div>
       </div>`;
   } else {
     // ── the end of a round: her stars here, what they are called, and what the next one takes ──
     const s = screen, now = standingAt(s.game, s.level), more = now.stars - s.had;
     s.drawn = JSON.stringify(now);
+    // The next round of the same. In the week's practice that would be the same words over again, so there it is the next of the week.
+    const week = s.game.week ? ukensNeste(theWeek(), s.game.id) : null, again = s.game.week ? `<button class="sp-go${week ? " sp-go--quiet" : ""}" type="button" data-sp-nav data-sp-again${week ? "" : " data-sp-first"}>Øv igjen</button>` : "";
     const words = s.right === s.asked ? (s.asked === 1 ? "Riktig!" : "Alle riktige!") : s.right * 10 >= s.asked * 8 ? "Så bra!" : "Godt øvd!";
     html = `<div class="sp-done">${s.game.week ? "" : `${starRow(now.stars)}<p class="sp-starname">${STAR_NAME[now.stars]}</p>`}<h2 class="sp-h">${esc(words)}</h2>
       <p class="sp-sub">${esc(roundLine(s.right, s.asked))}</p>
-      ${s.game.week ? "" : `<p class="sp-nextstar">${more > 0 ? `<b>${more === 1 ? "Du fikk en ny stjerne." : "Du fikk to nye stjerner."}</b> ` : ""}${esc(nextStar(now, sizeOf(s.game, s.level)))}</p>`}
+      ${s.game.week ? "" : `${more > 0 ? `<p class="sp-nystjerne">${more === 1 ? "Du fikk en ny stjerne." : `Du fikk ${more === 2 ? "to" : "tre"} nye stjerner.`}</p>` : ""}<div class="sp-stige">${stige(s.game, s.level, s)}</div>`}
       <div class="sp-done__btns">
-        <button class="sp-go" type="button" data-sp-nav data-sp-again data-sp-first>${s.game.week ? "Øv igjen" : "Spill igjen"}</button>
+        ${s.game.week ? `${week ? `<button class="sp-go" type="button" data-sp-nav data-sp-game="${week.id}" data-sp-first>Neste: ${esc(week.name)} <kbd>Enter</kbd></button>` : ""}${again}` : `<button class="sp-go" type="button" data-sp-nav data-sp-again data-sp-first>Neste <kbd>Enter</kbd></button>`}
         ${s.game.week ? "" : `<button class="sp-go sp-go--quiet" type="button" data-sp-nav data-sp-levels>${s.game.steps ? "Bytt nivå" : "Bytt trinn"}</button>`}
         <button class="sp-go sp-go--quiet" type="button" data-sp-nav data-sp-hub>Andre spill</button>
       </div></div>`;
@@ -267,16 +280,20 @@ function draw(): void {
   if (!room) {
     root.innerHTML = `<div class="sp" role="dialog" aria-modal="true" aria-label="Øv og lek"></div>`;
     room = root.querySelector<HTMLElement>(".sp")!;
-    // What the next star takes, for the level the light is on.
+    // What the stars take, for the level the light is on.
     room.addEventListener("focusin", (e) => {
-      const level = Number((e.target as HTMLElement).dataset.spLevel), line = room!.querySelector("[data-sp-nextstar]");
-      if (line && level && screen.at === "levels") line.textContent = nextStar(standingAt(screen.game, level), sizeOf(screen.game, level));
+      const level = Number((e.target as HTMLElement).dataset.spLevel), line = room!.querySelector("[data-sp-stige]");
+      if (line && level && screen.at === "levels") line.innerHTML = stige(screen.game, level);
     });
     fit();
   }
   board?.close?.();
   board = null;
   room.innerHTML = html;
+  // From one place to another it comes up softly; the room round it stands. Not between two questions, and not on opening, when all of it fades (style.css, .sp).
+  const at = screen.at === "room" || screen.at === "levels" ? `${screen.at}:${screen.game.id}` : screen.at, moved = drawnAt !== null && drawnAt !== at;
+  drawnAt = at;
+  if (moved && !matchMedia("(prefers-reduced-motion: reduce)").matches) for (const c of Array.from(room.children)) c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
   const own = room.querySelector<HTMLElement>("[data-sp-board]");
   if (own && screen.at === "room") board = screen.game.room!(own, { close: () => { screen = { at: "hub" }; draw(); } });
   else if (own && screen.at === "play") {
@@ -292,6 +309,14 @@ function draw(): void {
   else if (own && own.contains(document.activeElement)) return;
   // (focus() answers nothing, so a `??` after it always ran, and the first control won over the marked one.)
   else (root.querySelector<HTMLElement>("[data-sp-first]:not([disabled])") ?? root.querySelector<HTMLElement>("[data-sp-nav]:not([disabled])"))?.focus();
+}
+
+/** The three stars at a level: what each of them takes, and how she stands. After a round, `round` says what it was. */
+function stige(g: Game, level: number, round?: { right: number; asked: number }): string {
+  const rungs = ladder(standingAt(g, level), round?.asked ?? sizeOf(g, level), { board: g.board && (g.thing ?? "et brett"), today: today(), round }), next = rungs.findIndex((x) => !x.got);
+  return `<h3 class="sp-stige__h">Stjernene på ${esc(levelName(g, level).toLocaleLowerCase("nb"))}</h3>
+    <ol>${rungs.map((x, k) => `<li class="${x.got ? "is-got" : k === next ? "is-next" : ""}"><span class="sp-stars" role="img" aria-label="${x.got ? "Du har den" : "Du har den ikke ennå"}"><i${x.got ? " class=on" : ""}></i></span><b>${esc(x.name)}</b><span class="sp-stige__krav">${esc(x.takes)}.${x.now ? ` <em>${esc(x.now)}</em>` : ""}</span></li>`).join("")}</ol>
+    <p>${esc(counts(!!g.board, g.help))}</p>`;
 }
 
 /** The hint, or the way to it. Where she writes, H is a letter, so there the key is the arrow down. */

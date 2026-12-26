@@ -12,9 +12,10 @@
  */
 import type { Board, BoardHost, Game, Question } from "./engine.ts";
 import { colsOf, groupOf, holds, known, nextStep, sier, type Form, type Sier, type Steg } from "./eierlogikk.ts";
-import { historie, lag, LEVELS, TRINN, type Brett } from "./eierbrett.ts";
+import { emne, emner, historie, lag, LEVELS, runde, TRINN, type Brett } from "./eierbrett.ts";
 import { kolonne, kolonneOrd, type Historie } from "./eierspraak.ts";
-import { bilde, portrett, scene, type Rute } from "./eierbilder.ts";
+import { portrett, scene, type Rute } from "./eierbilder.ts";
+import { bilde } from "./eierting.ts";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
@@ -58,17 +59,18 @@ export function hvorfor(f: Form, h: Historie, b: Pick<Brett, "clues">, s: Steg):
   if (s.how === "ikkeMed") return `${X} og ${Y} hører ikke sammen. Det er ja på ${Y} ${hos(h, [from[0]])}, så det må være nei på ${X} der.`;
   if (s.how === "nabo") return s.ja ? `Det er ja på ${Y} ${hos(h, [from[0]])}. Da må det være ja på ${X} ${there}.` : `Det er ja på ${Y} ${hos(h, [from[0]])}. Da kan ikke ${X} være ${hos(h, rows, "eller")}.`;
   // There is no place for the other one.
-  const here = hos(h, [rows[0]]), place = here.split(" ").slice(1).join(" "), right = back ? "venstre" : "høyre";
-  if (!s.fordi.length) return `Det er ingenting til ${right} for ${place}. Da kan ikke ${X} være der.`;
-  if (rel === "foran") return `${Y} kan ikke være til ${right} for ${place}. Da kan ikke ${X} være ${here}.`;
-  if (rel === "skilt") return `${Y} kan bare være ved siden av ${place}. Da kan ikke ${X} være ${here}.`;
+  const here = hos(h, [rows[0]]), place = here.split(" ").slice(1).join(" "), { vei } = h.rad!, side = back ? 0 : 1;
+  if (!s.fordi.length) return `${vei.tomt[side]} ${place}. Da kan ikke ${X} være der.`;
+  if (rel === "foran") return `${Y} kan ikke være ${vei.side[side]} ${place}. Da kan ikke ${X} være ${here}.`;
+  if (rel === "skilt") return `${Y} kan bare være ${vei.inntil} ${place}. Da kan ikke ${X} være ${here}.`;
   if (rel === "to") return `${X} og ${Y} har én plass mellom seg. ${Y} kan ikke være ${hos(h, from, "eller")}, så ${X} kan ikke være ${here}.`;
   return `${Y} kan ikke være ${hos(h, from, "eller")}. Da kan ikke ${X} være ${here}.`;
 }
 /** Where to look, before why. */
 export function hvor(f: Form, h: Historie, s: Steg, struck: boolean): string {
   const w = wide(f), x = s.cells[0], c = x % w, r = Math.floor(x / w);
-  if (s.clue >= 0) return struck ? `Setning ${s.clue + 1} er strøket ut, men den sier noe nytt nå.` : `Les setning ${s.clue + 1}. Den sier noe nytt nå.`;
+  const nært = s.par?.[2] === "foran" ? ` ${h.rad!.vei.nært}` : "";
+  if (s.clue >= 0) return struck ? `Setning ${s.clue + 1} er strøket ut, men den sier noe nytt nå.${nært}` : `Les setning ${s.clue + 1}. Den sier noe nytt nå.${nært}`;
   if (s.how === "kolonne") return `Se på kolonnen «${kolonneOrd(f, h, c)}». Der er det noe du kan finne ut nå.`;
   return `Se på raden ${h.rad ? `til ${h.rad.i(r).split(" ").slice(1).join(" ")}` : `til ${h.navn[r]}`}${f.g > 1 ? `, under «${gruppe(f, h, groupOf(f, c))}»` : ""}. Der er det noe du kan finne ut nå.`;
 }
@@ -107,21 +109,26 @@ function kept(level: number): Kept | null {
 function keep(level: number, k: Kept | null): void {
   try { if (k) localStorage.setItem(KEPT_KEY + level, JSON.stringify(k)); else localStorage.removeItem(KEPT_KEY + level); } catch { /* this visit only */ }
 }
+/** What her last stories at a level were about, the newest first: the next one is about something else, as long as there is something else. */
+const HATT_KEY = "veggen.spill.eier.hatt.";
+const hatt = (level: number): string[] => { try { const x: unknown = JSON.parse(localStorage.getItem(HATT_KEY + level) ?? "[]"); return Array.isArray(x) ? x.filter((s) => typeof s === "string") : []; } catch { return []; } };
+/** So many are remembered: half of what there is to draw from. */
+const HUSK: Record<number, number> = Object.fromEntries(LEVELS.map((l) => [l, Math.floor(TRINN[l].reduce((n, t) => n + t.tema.length, 0) / (l === 1 ? 4 : 2))]));
+function husk(level: number, om: string): void {
+  try { localStorage.setItem(HATT_KEY + level, JSON.stringify([om, ...hatt(level).filter((s) => s !== om)].slice(0, HUSK[level]))); } catch { /* this visit only */ }
+}
 /** The levels where she has been told that a ja fills its lines. */
 const told = new Set<number>();
 
 const spørsmål = (b: Brett): Question => ({ kind: "board", prompt: b.start, about: `${b.start} ${b.tekst.join(" ")}`, answer: b.row.join(""), data: b });
 export const eier: Game = {
   id: "eier", subject: "norsk", name: "Hvem eier hva?", about: "Les ledetrådene, og finn ut hvem som har hva",
-  levels: LEVELS, size: (level) => TRINN[level].length, steps: true, group: "nøtter", once: true,
+  levels: LEVELS, size: (level) => TRINN[level].length, steps: true, group: "nøtter", once: true, thing: "en historie",
   make: (level, r) => spørsmål(lag(level, 0, r)),
-  // The three boards of level 1 are a stair, and no kind of thing comes twice in them.
-  round(level, r) {
-    const used: string[] = [];
-    return TRINN[level].map((_, step) => { const b = lag(level, step, r, used); used.push(...b.slag); return spørsmål(b); });
-  },
+  round: (level, r) => runde(level, r).map(spørsmål),
   seed(level, first) {
-    const s = kept(level)?.seed ?? first;
+    let s = kept(level)?.seed ?? first;
+    if (!kept(level)) { const last = hatt(level); for (let k = 0; k < 60 && emner(level, s).some((om) => last.includes(om)); k++) s = (s + 1) >>> 0; }
     seeds.set(level, s);
     return s;
   },
@@ -161,10 +168,11 @@ function draw(el: HTMLElement, q: Question & { kind: "board" }, h: BoardHost): B
   const bildet = (r: Rute[], slutt = false) => {
     const s = scene(b.rad, b.slag, r), top = n > 4 && !slutt ? 30 : 0, lag = (inside: string, cls = "") => `<svg class="he-scene${cls}" viewBox="0 ${top} ${s.w} ${s.h - top}" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${inside}</svg>`;
     return lag(s.bak) + (slutt ? lag(s.slutt, " he-slutt") : "") + lag(s.plasser.map((p, i) => `<g transform="translate(${i * 200} 0)"><g class="he-plass" style="--i:${i}">${p}</g></g>`).join(""))
-      + (f.rad && !slutt ? `<span class="he-lr" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12H5M11 5.5L4.5 12L11 18.5"/></svg>venstre</span><span class="he-lr he-lr--h" aria-hidden="true">høyre<svg viewBox="0 0 24 24"><path d="M4 12H19M13 5.5L19.5 12L13 18.5"/></svg></span>` : "");
+      + (f.rad && !slutt ? `<span class="he-lr" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 12H5M11 5.5L4.5 12L11 18.5"/></svg>${hist.rad!.vei.pil[0]}</span><span class="he-lr he-lr--h" aria-hidden="true">${hist.rad!.vei.pil[1]}<svg viewBox="0 0 24 24"><path d="M4 12H19M13 5.5L19.5 12L13 18.5"/></svg></span>` : "");
   };
   const skall = (venstre: string, side: string, extra = "") => `<div class="he${extra}" data-n="${n}" data-g="${g}"${f.rad ? " data-rad" : ""}><div class="he-v">${venstre}</div><div class="he-side">${side}</div></div>`;
   if (h.answered) { ferdig(); return { key: () => false }; }
+  husk(b.level, emne(b));
 
   // ── what she does ─────────────────────────────────────────────────
   let mine = Array<number>(rutene).fill(TOM), strøket = new Set<number>();
@@ -190,6 +198,9 @@ function draw(el: HTMLElement, q: Question & { kind: "board" }, h: BoardHost): B
   const shown: string[] = [];
   let places: string[] = [];
 
+  /** Before her first mark: which end is which, how to mark, and what is easily read wrong in these sentences. The biggest boards have room for one of the two last. */
+  const nært = hist.rad && b.clues.some((u) => u.k === "foran") ? hist.rad.vei.nært : "", trykk = "Trykk på en rute: én gang er nei, to ganger er ja.";
+  const velkommen = [hist.rad && `${radNavn(0)} er ${hist.rad.vei.ende[0]}.`, (n < 5 || !nært) && trykk, nært].filter(Boolean).join(" ");
   function show(): void {
     vis = synlig(f, mine);
     const wrong = brudd(f, vis, clues), step = help?.why ? help.step : null, asked = new Set(help && help.feil >= 0 ? [help.feil] : step?.cells);
@@ -214,7 +225,7 @@ function draw(el: HTMLElement, q: Question & { kind: "board" }, h: BoardHost): B
     const left = w - mine.filter((v) => v === JA).length;
     const line = asking ? { text: "Vil du se hele svaret? Da er denne historien ferdig." }
       : said ?? helpLine() ?? (wrong.linje ? { sign: "!" as const, text: linjeFeil(wrong.linje) } : wrong.setninger.length ? { sign: "!" as const, text: brutt(wrong.setninger) }
-      : mine.every((v) => !v) ? { text: `${hist.rad ? `${radNavn(0)} er lengst til venstre. ` : ""}Trykk på en rute: én gang er nei, to ganger er ja.` } : { text: left === 1 ? "Ett ja igjen." : `${left} ja igjen.` });
+      : mine.every((v) => !v) ? { text: velkommen } : { text: left === 1 ? "Ett ja igjen." : `${left} ja igjen.` });
     say.querySelector("span")!.textContent = line.text;
     say.querySelector("i")!.textContent = "sign" in line && line.sign ? line.sign : "";
     const more = help && !help.why && help.step ? (help.step.clue >= 0 ? "Hva sier den?" : "Hvorfor?") : "Vis meg hvor";
@@ -423,7 +434,7 @@ function draw(el: HTMLElement, q: Question & { kind: "board" }, h: BoardHost): B
       const under = b.navn.map((navn, r) => {
         const mine = Array.from({ length: g }, (_, k) => kolonne(f, hist, colsOf(f, k).find((c) => b.row[c] === r)!));
         const hvem = mine.flatMap((x) => ("venn" in x ? [x.venn] : []))[0] ?? navn;
-        return `<span style="--i:${r}"><b>${esc(hvem)}</b>${mine.map((x) => ("ting" in x ? `<small>${esc(x.ting.u)}</small>` : "")).join("")}</span>`;
+        return `<span style="--i:${r}"><b>${esc(hvem)}</b>${mine.map((x) => ("ting" in x ? `<small>${esc(x.slag.under?.(x.ting) ?? x.ting.u)}</small>` : "")).join("")}</span>`;
       }).join("");
       el.innerHTML = `<div class="he is-over is-done" data-n="${n}"${f.rad ? " data-rad" : ""}><figure class="he-foto"><div class="he-bilde">${bildet(alle, true)}</div><figcaption>${under}</figcaption></figure><p class="he-end">Nå er alt på plass.</p></div>`;
       return;

@@ -105,3 +105,24 @@ test("after an ungroup, a play that hangs still holds until MA answers (2026-12-
   assert.ok((await p) instanceof MaTimeout);
   assert.equal(plays(ma).length, 2);
 });
+
+test("a list of songs: three start the music, the rest come behind in order, and a newer choice ends it", async () => {
+  const uris = Array.from({ length: 30 }, (_, i) => `qobuz://track/${i}`), ma = new FakeMa([]);
+  await ma.playSongs("p1", uris);
+  assert.deepEqual(plays(ma).map((c) => [c.args.option, (c.args.media as string[]).length]), [["replace", 3], ["add", 12], ["add", 12], ["add", 3]]);
+  assert.deepEqual(plays(ma).flatMap((c) => c.args.media), uris);
+  const other = new FakeMa([]);
+  await other.playSongs("p1", uris, () => plays(other).length >= 2);
+  assert.equal(plays(other).length, 2);
+});
+
+test("a list whose later songs cannot be added plays on with those it has", async () => {
+  const ma = new (class extends FakeMa {
+    override async command<T = unknown>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+      if (args.option === "add") throw new Error("not found");
+      return super.command<T>(cmd, args);
+    }
+  })([]);
+  await ma.playSongs("p1", ["qobuz://track/1", "qobuz://track/2", "qobuz://track/3", "qobuz://track/4"]);
+  assert.equal(plays(ma).length, 1);
+});

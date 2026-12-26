@@ -1,0 +1,14 @@
+/* A page from the week's shelf (hylle.ts): calm paper, a line no longer than she can follow, and nothing beside it. */
+.sp:has(.hy) { display: block; padding: 0; }
+.hy { box-sizing: border-box; padding: 104px 24px 110px; }
+.hy-ark {
+  box-sizing: border-box; max-width: 900px; margin: 0 auto; padding: 44px clamp(24px, 5vw, 76px) 60px; border-radius: 26px;
+  background: color-mix(in oklab, var(--pal) 88%, #fff3d6); color: var(--ink); font: 450 26px/1.62 Lexend, sans-serif; box-shadow: 0 18px 44px -22px var(--hang-far);
+}
+:root[data-lys="kveld"] .hy-ark { background: color-mix(in oklab, var(--pal) 92%, #ffe7bd); }
+.hy-ark:focus { outline: none; box-shadow: 0 0 0 4px var(--ring), 0 18px 44px -22px var(--hang-far); }
+.hy-ark h2 { margin: 0 0 18px; font: 800 46px/1.15 Lexend, sans-serif; letter-spacing: -.025em; }
+.hy-ark h3 { margin: 34px 0 8px; font: 750 30px/1.25 Lexend, sans-serif; letter-spacing: -.015em; }
+.hy-ark p { margin: 0 0 18px; } .hy-ark ul { margin: 0 0 18px; padding-left: 1.2em; } .hy-ark li { margin: 0 0 8px; }
+.hy-ark .hy-slutt { margin-top: 38px; padding-top: 24px; border-top: 2px solid color-mix(in oklab, var(--ink) 14%, transparent); font-weight: 650; }
+.hy-ark .hy-av { margin: 0; font-size: 18px; color: var(--ink-2); }

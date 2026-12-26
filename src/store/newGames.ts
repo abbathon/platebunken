@@ -6,14 +6,19 @@
 import type { DatabaseSync } from "node:sqlite";
 import { profileSettings, setProfileSettings } from "./profiles.ts";
 
-export interface NewGame { id: string; name: string; /** For the parent: what she does, in one line. */ about: string }
+export interface NewGame { id: string; name: string; /** For the parent: what she does, in one line. */ about: string; /** What a parent should know before it is turned on. */ note?: readonly string[] }
 
 export const NEW_GAMES: readonly NewGame[] = [
   { id: "maal", name: "Mål og les av", about: "Linjal, vekt, litermål og termometer: les av, og regn med det du leser." },
   { id: "kode", name: "Kodeknekkeren", about: "Les svarene på noen forsøk, og finn den ene koden som passer." },
   { id: "eier", name: "Hvem eier hva?", about: "Les ledetrådene, og finn ut hvem som eier hva." },
   { id: "perlesudoku", name: "Perlesudoku", about: "Sudoku med perler i farger og tall." },
+  { id: "kryssord", name: "Kryssord", about: "Små kryssord med gåtene fra «Stav ordet», og med ukas øveord. Hun kan alltid få en bokstav." },
   { id: "perlekoden", name: "Perlekoden", about: "Hun skriver et lite program som legger et perlemønster. Ingen poeng eller stjerner." },
+  { id: "glasset", name: "Glasset", about: "Hva flyter på hva? Hun heller vann, saltvann og olje i et glass, gjetter og slipper ting i. Ingen poeng eller stjerner." },
+  { id: "turnmatta", name: "Turnmatta", about: "Hjulet i fire steg: en figur viser det, og hun øver på gulvet med én ting å tenke på. Ingen poeng, kamera eller lyd.",
+    note: ["Til deg: fri plass på omtrent fire ganger to meter, bare føtter, og ei matte som ligger fast. Stopp for i dag når noe gjør vondt eller armene bøyer seg. Er et håndledd ømt dagen etter, spør legen. Ta en prøvetime, eller la en trener se på, før beina skal høyt.",
+      "Ingen trener har sett på figuren. Hjulet er regnet ut etter målinger av voksne (mocap.cs.cmu.edu, støttet av NSF EIA-0196217). Det lave hjulet og de tre øvelsene er tegnet av oss."] },
   { id: "kloden", name: "Verden rundt: landene", about: "Alle land svarer med navn, flagg, klokke og fakta, og spillet «Finn landet». Verden rundt må også være på." },
 ];
 

@@ -448,7 +448,7 @@ const ADMIN_HTML = `<!doctype html>
   .plan-up { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 0 0; }
   .plan-up .btn { cursor: pointer; }
   .plan-status { color: var(--dim); font-size: 13.5px; line-height: 1.5; }
-  .note { display: grid; gap: 8px; margin: 18px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  .note { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 18px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
   .note label { font-weight: 600; font-size: 14px; }
   .note textarea, .note input, .note select { font: inherit; color: inherit; background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; box-sizing: border-box; }
   .note textarea { resize: vertical; min-height: 64px; }
@@ -493,6 +493,12 @@ const ADMIN_HTML = `<!doctype html>
   .pr-line.say { color: var(--ink); }
   .pr-stars { color: #e8a817; letter-spacing: .1em; margin-left: 8px; font-size: 14px; }
   .ukas-tables { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* The shelf: a meaning may be a whole sentence, and an article is read in a box of its own, with its buttons in sight. */
+  #hylle-box .fchip { min-height: 44px; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; line-height: 1.35; padding: 8px 14px; }
+  #hylle-box summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+  #hylle-box summary::before { content: "▸"; margin-right: 8px; } #hylle-box details[open] > summary::before { content: "▾"; }
+  .hylle-text { max-height: min(46vh, 420px); overflow-y: auto; padding-right: 8px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .hylle-text p { margin: 8px 0; }
   .ukas-tables .fchip { min-width: 44px; min-height: 44px; font-size: 15px; font-variant-numeric: tabular-nums; }
   .week-row .meta { flex: 1 1 140px; }
   .week-btns { display: flex; gap: 6px; flex: none; }
@@ -832,6 +838,7 @@ const ADMIN_HTML = `<!doctype html>
 <section id="view-week" role="tabpanel" aria-labelledby="tab-week" hidden>
   <div id="week-todos"></div>
   <div id="ukas-box"></div>
+  <div id="hylle-box"></div>
   <p class="week-help">Det hun har øvd på, satt på veggen og spilt de siste 7 dagene. En blokkering gjelder for begge barna, og kan oppheves.</p>
   <div id="week-body"><p class="empty">Laster…</p></div>
 
@@ -5028,7 +5035,8 @@ const ADMIN_HTML = `<!doctype html>
           .then(function () { box.disabled = false; });
       });
       label.appendChild(box); label.appendChild(document.createTextNode(" " + g.name));
-      row.appendChild(label); row.appendChild(about); host.appendChild(row);
+      row.appendChild(label); row.appendChild(about); if (g.note) { var note = el("div"); note.id = about.id + "-note"; g.note.forEach(function (t) { var p = el("p", "hint", t); p.style.marginTop = "8px"; note.appendChild(p); }); box.setAttribute("aria-describedby", about.id + " " + note.id); row.appendChild(note); }
+      host.appendChild(row);
     });
   }
   function loadSpill() { return askSpill("GET").catch(function () { $("sp-box").hidden = true; }); }
@@ -5338,7 +5346,7 @@ const ADMIN_HTML = `<!doctype html>
     loadNote();
     loadChat();
     loadPlan();
-    loadUkas();
+    loadUkas(); loadHylle();
     loadAlarm();
     loadLight();
     shelfResults.textContent = ""; shelfStatus.textContent = ""; $("shelf-hits-h").hidden = true;
@@ -5420,6 +5428,7 @@ const ADMIN_HTML = `<!doctype html>
       askUkas(payload).then(function (weeks) {
         var now = weeks.filter(function (x) { return x.monday === w.monday; })[0];
         if (now && card.parentNode) card.parentNode.replaceChild(ukasCard(now, first), card);
+        loadHylle();
         toast(said, { ms: 3500 });
       })
         .catch(function (e) { status.textContent = sayError("Ikke lagret. ", e.message); });
@@ -5434,6 +5443,173 @@ const ADMIN_HTML = `<!doctype html>
     if (has) {
       var no = button("btn", "Ta bort");
       no.addEventListener("click", function () { save({ monday: w.monday, tables: [], words: [] }, "Ukas øving er tatt bort for uke " + w.week); });
+      btns.appendChild(no);
+    }
+    card.appendChild(btns); card.appendChild(status);
+    return card;
+  }
+
+  /**
+   * "Ukas hylle" (hylleRoutes.ts): what stands beside the practice at the top of her games. The plan's topics
+   * are found by the server's own table; the encyclopedia and the dictionary are asked only by the buttons here.
+   * An article is on the shelf only after its text has been shown to the parent.
+   */
+  var hylleBox = $("hylle-box"), hylleFor = null;
+  function askHylle(path, payload, method) {
+    return fetch(plPath("/api/review/hylle" + path), {
+      method: method || (payload ? "POST" : "GET"), headers: payload ? { "content-type": "application/json" } : { accept: "application/json" }, body: payload ? JSON.stringify(payload) : undefined
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; });
+    }).then(function (o) { if (!o.ok) throw new Error(o.error || "Det gikk ikke."); return o; });
+  }
+  function loadHylle() {
+    if (hylleBox.querySelector("[data-touched]") && hylleFor === weekProfile) return;
+    var who = weekProfile;
+    askHylle("").then(function (o) {
+      if (who !== weekProfile) return;
+      hylleBox.textContent = ""; hylleFor = who;
+      o.weeks.forEach(function (w, i) { hylleBox.appendChild(hylleCard(w, o, i === 0)); });
+    }).catch(function () { if (hylleFor !== who) hylleBox.textContent = ""; });
+  }
+  function hylleCard(w, all, first) {
+    var has = w.shelf, card = el("div", "note ukas"), games = has ? has.games.slice() : [], articles = has ? has.articles.slice() : [], meanings = {};
+    if (has) Object.keys(has.meanings).forEach(function (k) { meanings[k] = has.meanings[k]; });
+    var status = el("p", "plan-status", has ? "Lagret " + shortDate(has.at) + ". Hun har det " + (first ? "denne uka" : "neste uke") + "." : "Ingenting er lagret. Hun ser ikke noe av dette.");
+    status.setAttribute("role", "status"); status.style.margin = "0";
+    function touched() { card.setAttribute("data-touched", ""); }
+    function name(id) { return id.replace(/_/g, " "); }
+    card.appendChild(el("b", null, "Ukas hylle · uke " + w.week + (first ? "" : " (neste uke)")));
+    card.appendChild(el("p", "hint", "Noe å lese og spill som passer til uka, øverst i spillene hennes. To eller tre ting er nok."));
+
+    var chips = {};
+    function gameChip(id) {
+      var g = all.games.filter(function (x) { return x.id === id; })[0], b = button("fchip", "Spill: " + (g ? g.navn : id));
+      function paint() { b.setAttribute("aria-pressed", games.indexOf(id) >= 0 ? "true" : "false"); }
+      (chips[id] = chips[id] || []).push(paint); paint();
+      b.addEventListener("click", function () {
+        var at = games.indexOf(id);
+        if (at >= 0) games.splice(at, 1); else if (games.length >= all.max.games) { status.textContent = "Høyst " + all.max.games + " spill. Ta bort et først."; return; } else games.push(id);
+        chips[id].forEach(function (p) { p(); }); touched();
+      });
+      return b;
+    }
+
+    var chosen = el("div"), preview = el("div");
+    function paintChosen() {
+      chosen.textContent = "";
+      articles.forEach(function (a) {
+        var row = el("div", "note-row"), off = button("btn", "Ta av"), read = button("btn", "Les");
+        row.appendChild(el("b", null, "Artikkel: " + a.tittel));
+        read.addEventListener("click", function () { show(a, read); });
+        off.addEventListener("click", function () { articles = articles.filter(function (x) { return x.id !== a.id; }); paintChosen(); touched(); status.textContent = "Tatt av. Husk å lagre."; q.focus(); });
+        row.appendChild(read); row.appendChild(off); chosen.appendChild(row);
+      });
+    }
+    /** The whole text, as she would get it, and the button that puts it on the shelf. */
+    function show(a, from) {
+      preview.textContent = "";
+      var box = el("div", "note"), on = articles.some(function (x) { return x.id === a.id; });
+      box.appendChild(el("b", null, a.tittel + (a.nynorsk ? " (nynorsk)" : "")));
+      var text = el("div", "hylle-text"); text.tabIndex = 0;
+      a.tekst.forEach(function (l) { text.appendChild(l.indexOf("# ") === 0 ? el("b", null, l.slice(2)) : el("p", null, l)); });
+      text.appendChild(el("p", "hint", "Lille norske leksikon" + (a.av.length ? ", " + a.av.join(", ") : "") + ". Lisens: " + (a.lisens || "ikke oppgitt") + ". Bare til bruk hjemme."));
+      var btns = el("div", "note-row"), shut = button("btn", "Lukk");
+      if (!on) {
+        var put = button("btn yes", "Legg på hylla");
+        put.addEventListener("click", function () {
+          if (articles.length >= all.max.articles) { status.textContent = "Høyst " + all.max.articles + " artikler. Ta av en først."; return; }
+          articles.push(a); preview.textContent = ""; paintChosen(); touched(); status.textContent = "Lagt til. Husk å lagre."; yes.focus(); yes.scrollIntoView({ block: "nearest" });
+        });
+        btns.appendChild(put);
+      }
+      shut.addEventListener("click", function () { preview.textContent = ""; if (from && from.isConnected) from.focus(); else q.focus(); });
+      btns.appendChild(shut); box.appendChild(btns); box.appendChild(text); preview.appendChild(box);
+      btns.firstChild.focus({ preventScroll: true }); preview.scrollIntoView({ block: "nearest" });
+    }
+    function readChip(id, label) {
+      var b = button("fchip", label);
+      b.addEventListener("click", function () {
+        status.textContent = "Henter artikkelen …";
+        askHylle("/les", { id: id }).then(function (o) { status.textContent = "Les den før du legger den på hylla."; show(o.article, b); }).catch(function (e) { status.textContent = sayError("", e.message); });
+      });
+      return b;
+    }
+
+    if (w.found.length) {
+      card.appendChild(el("div", "field-label", "Fra ukeplanen"));
+      w.found.forEach(function (f) {
+        var row = el("div", "ukas-tables");
+        row.appendChild(el("span", "hint", (f.fag ? f.fag + ": " : "") + "«" + f.linje + "»"));
+        if (f.artikkel) row.appendChild(readChip(f.artikkel, "Les: " + name(f.artikkel)));
+        f.spill.forEach(function (g) { row.appendChild(gameChip(g)); });
+        card.appendChild(row);
+      });
+    } else card.appendChild(el("p", "hint", w.planned ? "Ukeplanen har ingen emner vi kjenner igjen. Søk selv, eller la det være." : "Ukeplanen dekker ikke denne uka. Søk selv, eller la det være."));
+
+    var form = el("form", "note-row"), q = el("input"), go = el("button", "btn", "Søk i leksikonet"), hits = el("div", "ukas-tables"), label = el("label", null, "Finn en artikkel");
+    q.type = "search"; q.maxLength = 60; label.htmlFor = q.id = "hylle-q-" + w.monday; go.type = "submit";
+    form.appendChild(q); form.appendChild(go);
+    form.addEventListener("submit", function (e) {
+      e.preventDefault(); if (q.value.trim().length < 2) return;
+      hits.textContent = "Søker …";
+      askHylle("/finn", { q: q.value }).then(function (o) {
+        hits.textContent = o.hits.length ? "" : "Ingen treff i Lille norske leksikon.";
+        o.hits.forEach(function (h) { hits.appendChild(readChip(h.id, "Les: " + h.tittel + (h.usikker ? " (usikkert treff)" : ""))); });
+      }).catch(function (e) { hits.textContent = sayError("", e.message); });
+    });
+    card.appendChild(label); card.appendChild(form); card.appendChild(hits); card.appendChild(preview); card.appendChild(chosen); paintChosen();
+
+    var more = el("details"), sum = el("summary", null, "Alle spillene"), rest = el("div", "ukas-tables");
+    all.games.forEach(function (g) { rest.appendChild(gameChip(g.id)); });
+    more.appendChild(sum); more.appendChild(rest); card.appendChild(more);
+
+    if (w.words.length) {
+      card.appendChild(el("div", "field-label", "Hva øveordene betyr"));
+      card.appendChild(el("p", "hint", "Står som hjelp når hun skriver ordet. Rett på dem eller la dem stå tomme. Forslagene er våre egne gåter, og Bokmålsordboka (ordbøkene.no, CC BY 4.0)."));
+      if (all.games.some(function (g) { return g.id === "kryssord"; })) card.appendChild(el("p", "hint", "Ordene kommer også i «Ukas kryssord», når minst tre kan være med. Et ord er med når det har en forklaring uten ordet selv i, eller når vi har en gåte for det, og det er på 2 til 10 bokstaver."));
+      var list = el("div"), fetchAll = button("btn", "Hent forslag fra ordboka"), fields = {};
+      w.words.forEach(function (word) {
+        var row = el("div"), l = el("label", null, word), i = el("input"), alt = el("div", "ukas-tables");
+        i.type = "text"; i.maxLength = 160; i.value = meanings[word] || ""; l.htmlFor = i.id = "hylle-w-" + w.monday + "-" + word.replace(/\s/g, "_");
+        function chosen() { [].forEach.call(alt.children, function (b) { b.setAttribute("aria-pressed", b.textContent.slice(0, 160) === i.value ? "true" : "false"); }); }
+        i.addEventListener("input", function () { meanings[word] = i.value; chosen(); touched(); });
+        fields[word] = { input: i, alt: alt, chosen: chosen };
+        row.appendChild(l); row.appendChild(i); row.appendChild(alt); list.appendChild(row);
+      });
+      fetchAll.addEventListener("click", function () {
+        if (fetchAll.getAttribute("aria-disabled") === "true") return;
+        fetchAll.setAttribute("aria-disabled", "true"); status.textContent = "Slår opp " + w.words.length + " ord. Det tar litt tid …";
+        askHylle("/ord", { words: w.words }).then(function (o) {
+          w.words.forEach(function (word) {
+            var f = fields[word], found = o.meanings[word] || [];
+            f.alt.textContent = found.length ? "" : "Fant ikke ordet i ordboka.";
+            found.forEach(function (m) {
+              var b = button("fchip", m);
+              b.addEventListener("click", function () { f.input.value = meanings[word] = m.slice(0, 160); f.chosen(); touched(); });
+              f.alt.appendChild(b);
+            });
+            if (found.length) f.chosen();
+          });
+          status.textContent = "Trykk på forklaringen som passer.";
+        }).catch(function (e) { status.textContent = sayError("", e.message); }).then(function () { fetchAll.removeAttribute("aria-disabled"); });
+      });
+      card.appendChild(fetchAll); card.appendChild(list);
+    }
+
+    var btns = el("div", "note-row"), yes = button("btn yes", has ? "Lagre endringen" : "Lagre og vis henne");
+    function save(payload, said) {
+      status.textContent = "Lagrer …";
+      askHylle("", payload, "PUT").then(function (o) {
+        var now = o.weeks.filter(function (x) { return x.monday === w.monday; })[0];
+        if (now && card.parentNode) { var fresh = hylleCard(now, o, first); card.parentNode.replaceChild(fresh, card); var on = fresh.querySelector(".btn.yes"); if (on) on.focus({ preventScroll: true }); }
+        toast(said, { ms: 3500 });
+      }).catch(function (e) { status.textContent = sayError("Ikke lagret. ", e.message); });
+    }
+    yes.addEventListener("click", function () { save({ monday: w.monday, articles: articles.map(function (a) { return a.id; }), games: games, meanings: meanings }, "Ukas hylle er lagret for uke " + w.week); });
+    btns.appendChild(yes);
+    if (has) {
+      var no = button("btn", "Tøm hylla");
+      no.addEventListener("click", function () { save({ monday: w.monday, articles: [], games: [], meanings: {} }, "Ukas hylle er tømt for uke " + w.week); });
       btns.appendChild(no);
     }
     card.appendChild(btns); card.appendChild(status);
@@ -5520,11 +5696,11 @@ const ADMIN_HTML = `<!doctype html>
 
   var GAME_NAME = { regn: "Regnestjerner", klokke: "Klokka", tall: "Tallmønster", kalender: "Kalender", stav: "Stav ordet", rim: "Rim og stavelser",
     ordklasse: "Ordklasser", tegn: "Skilletegn", ordbok: "Ordbok", ord: "Words", spell: "Spell it", setning: "Sentence builder",
-    les: "Lesedetektiven", maal: "Mål og les av", kode: "Kodeknekkeren", eier: "Hvem eier hva?", perlesudoku: "Perlesudoku", perlekoden: "Perlekoden",
-    kloden: "Finn landet", "ukas-gange": "Ukas øving: gangetabellen", "ukas-ord": "Ukas øving: øveord" };
+    les: "Lesedetektiven", maal: "Mål og les av", kode: "Kodeknekkeren", eier: "Hvem eier hva?", perlesudoku: "Perlesudoku", kryssord: "Kryssord", perlekoden: "Perlekoden", glasset: "Glasset", turnmatta: "Turnmatta",
+    kloden: "Finn landet", "ukas-gange": "Ukas øving: gangetabellen", "ukas-ord": "Ukas øving: øveord", "ukas-kryss": "Ukas øving: kryssord" };
   /* Their levels are steps of the game's own, not school grades. */
-  var OWN_STEPS = { kode: 1, eier: 1, perlesudoku: 1, kloden: 1 };
-  var SUBJECT = { matte: "Matte", norsk: "Norsk", engelsk: "Engelsk", naturfag: "Naturfag", samfunnsfag: "Samfunnsfag" };
+  var OWN_STEPS = { kode: 1, eier: 1, perlesudoku: 1, kryssord: 1, kloden: 1 };
+  var SUBJECT = { matte: "Matte", norsk: "Norsk", engelsk: "Engelsk", naturfag: "Naturfag", samfunnsfag: "Samfunnsfag", "kroppsøving": "Kroppsøving" };
 
   /**
    * Øv og lek (plan §8): minutes per subject, and per game and trinn the rounds, how many were right

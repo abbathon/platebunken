@@ -12,7 +12,7 @@ import * as S from "./butikkSound.ts";
 import type { Asked } from "./spill/round.ts";
 import { buildRound, onceMore } from "./spill/round.ts";
 import { roundLine } from "./spill/engine.ts";
-import { after, nextStar, STAR_NAME, type Standing } from "../../../store/stars.ts";
+import { after, counts, ladder, STAR_NAME, type Standing } from "../../../store/stars.ts";
 import { NEIGHBOURS } from "./verdenLand.ts";
 import { PLACES } from "./verdenData.ts";
 import { Borders, nearer, zoomFor, type Dir, type LonLat } from "./klodeGeo.ts";
@@ -225,7 +225,7 @@ export class Finn {
         <p class="kl-lead">Du får et navn eller et flagg. Snu kloden, og trykk på landet. Bommer du, sier kloden hvor langt unna du er.</p>
         <div class="kl-levels">${this.#game.levels.map((l) => `<button type="button" class="kl-level" data-kl-nav data-kl-go="level" data-level="${l}" tabindex="-1"${l === last ? " data-kl-first" : ""}>
           <b>${l}</b><span>${LEVEL_WORDS[l - 1]}</span>${stars(this.#standing(l).stars)}</button>`).join("")}</div>
-        <p class="kl-star" data-kl-star>${esc(nextStar(this.#standing(last), 8))}</p>`;
+        <div class="kl-stige" data-kl-star>${this.#rungs(last)}</div>`;
       this.#r.hints(`<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> nivå</span><span><kbd>Enter</kbd> spill</span>`);
       return;
     }
@@ -233,8 +233,8 @@ export class Finn {
       const now = this.#standing(s.level), more = now.stars - s.had, words = s.right === s.asked ? "Du fant alle på første forsøk." : s.right * 10 >= s.asked * 8 ? "Du kjenner kloden godt." : "Nå kjenner du kloden litt bedre.";
       p.innerHTML = `<div class="kl-end">${stars(now.stars)}<p class="kl-end__name">${STAR_NAME[now.stars]}</p><h2 class="kl-h">${words}</h2><p class="kl-lead">${roundLine(s.right, s.asked)}</p>
         <div class="kl-end__flags" role="img" aria-label="Du fant ${esc(list(s.found.map((k) => this.#r.land(k)?.name ?? "")))}">${s.found.map((k) => `<img src="${esc(flagUrl(this.#r.land(k)?.cc))}" alt="">`).join("")}</div>
-        <p class="kl-star">${more > 0 ? `<b>${more === 1 ? "Du fikk en ny stjerne." : "Du fikk to nye stjerner."}</b> ` : ""}${esc(nextStar(now, 8))}</p>
-        <div class="kl-do"><button type="button" class="kl-btn is-main" data-kl-nav data-kl-go="again" data-kl-first tabindex="-1"><span>Spill igjen</span></button><button type="button" class="kl-btn" data-kl-nav data-kl-go="levels" tabindex="-1"><span>Bytt nivå</span></button><button type="button" class="kl-btn" data-kl-nav data-kl-go="pass" tabindex="-1"><span>Se i passet</span></button></div></div>`;
+        ${more > 0 ? `<p class="kl-star"><b>${more === 1 ? "Du fikk en ny stjerne." : `Du fikk ${more === 2 ? "to" : "tre"} nye stjerner.`}</b></p>` : ""}<div class="kl-stige">${this.#rungs(s.level, s)}</div>
+        <div class="kl-do"><button type="button" class="kl-btn is-main" data-kl-nav data-kl-go="again" data-kl-first tabindex="-1"><span>Neste</span><kbd>Enter</kbd></button><button type="button" class="kl-btn" data-kl-nav data-kl-go="levels" tabindex="-1"><span>Bytt nivå</span></button><button type="button" class="kl-btn" data-kl-nav data-kl-go="pass" tabindex="-1"><span>Se i passet</span></button></div></div>`;
       this.#r.hints(`<span><kbd>←</kbd><kbd>→</kbd> velg</span><span><kbd>Enter</kbd> gå videre</span>`);
       return;
     }
@@ -247,9 +247,14 @@ export class Finn {
         ${s.said ? `<p class="kl-said">${esc(s.said.is)} ${esc(s.said.far)}</p>${s.said.feel ? `<p class="kl-feel"${s.said.heat === null ? "" : ` style="--heat:${HEAT[s.said.heat]}"`}><i aria-hidden="true"></i>${esc(s.said.feel)}</p>` : ""}` : `<p class="kl-said is-first">${kind === "nabo" ? "Finn et land som ligger inntil. Det kan være flere riktige." : "Hvor på kloden er det?"}</p>`}
         ${s.tries.length > 1 ? `<ol class="kl-tries" aria-label="Det du har prøvd">${s.tries.slice(-6).map((t) => `<li style="--heat:${HEAT[heatOf(t.km)]}">${flagUrl(this.#r.land(t.key)?.cc) ? `<img src="${esc(flagUrl(this.#r.land(t.key)?.cc))}" alt="">` : ""}<span>${esc(t.name)}</span></li>`).join("")}</ol>` : ""}
         <p class="kl-tip" data-kl-tip aria-live="polite">${HELP_WORDS[s.help]}</p>`}</div>
-      <div class="kl-do">${s.end ? `<button type="button" class="kl-btn is-main" data-kl-nav data-kl-go="next" data-kl-first tabindex="-1"><span>${s.i + 1 < s.qs.length || (!s.second && s.again.length) ? "Neste" : "Ferdig"}</span><kbd>Enter</kbd></button>`
+      <div class="kl-do">${s.end ? `<button type="button" class="kl-btn is-main" data-kl-nav data-kl-go="next" data-kl-first tabindex="-1"><span>Neste</span><kbd>Enter</kbd></button>`
         : `<button type="button" class="kl-btn" data-kl-nav data-kl-go="help" tabindex="-1"><span>${s.help >= 4 ? "Vis meg landet" : "Hjelp meg litt"}</span><kbd>H</kbd></button>`}</div>`;
     this.#r.hints(s.end ? `<span><kbd>Enter</kbd> neste</span>` : `<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> gå til et land</span><span><kbd>Enter</kbd> svar</span><span><kbd>+</kbd><kbd>−</kbd> nærmere og lenger unna</span>`);
+  }
+  /** The three stars at a level, what each of them takes and what is missing: the same words as in Øv og lek (stars.ts, ladder). */
+  #rungs(level: number, round?: { right: number; asked: number }): string {
+    const all = ladder(this.#standing(level), round?.asked ?? 8, { today: today(), round }), next = all.findIndex((x) => !x.got);
+    return `<ol>${all.map((x, k) => `<li class="${x.got ? "is-got" : k === next ? "is-next" : ""}"><span class="sp-stars" role="img" aria-label="${x.got ? "Du har den" : "Du har den ikke ennå"}"><i${x.got ? " class=on" : ""}></i></span><span><b>${esc(x.name)}</b> ${esc(x.takes)}.${x.now ? ` <em>${esc(x.now)}</em>` : ""}</span></li>`).join("")}</ol><p>${esc(counts(false))}</p>`;
   }
   #endWords(s: Play, name: string, fact?: string): string {
     const { q } = s.qs[s.i]!, { kind, about, right } = asked(q), rest = right.map((cc) => this.#atlas.name(cc)).filter((n) => n !== name);
@@ -288,7 +293,7 @@ export class Finn {
     const n = inPanel ? this.#r.host.nearest(d, this.#r.panel, on!) : this.#r.panel.querySelector<HTMLElement>("[data-kl-nav]");
     n?.focus();
     const line = this.#r.panel.querySelector("[data-kl-star]"), level = Number(n?.dataset.level);
-    if (line && level) line.textContent = nextStar(this.#standing(level), 8);
+    if (line && level) line.innerHTML = this.#rungs(level);
   }
 }
 const fresh = () => ({ tries: [] as Try[], help: 0 as Help, said: null, end: null, cursor: null });

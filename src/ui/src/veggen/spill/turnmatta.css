@@ -1,0 +1,68 @@
+/* Turnmatta (notes 38 and 39). One stage, 1707 wide, scaled whole to the screen (turnmatta.ts, fit): a gym hall, the
+   four steps to the left, the mat in the middle, and what moves the figure on the floor under it. */
+.sp:has(.tm) { display: block; padding: 0; overflow-x: clip; }
+.tm {
+  --vegg: color-mix(in oklab, var(--pal) 74%, #cfe3e6); --vegg-2: color-mix(in oklab, var(--pal) 60%, #a9c9cf); --gulv: #d9b382; --gulv-2: #b98a56; --kort: color-mix(in oklab, var(--pal) 88%, #fff);
+  position: relative; width: 1707px; height: var(--h); margin: 0 auto; padding: 20px 48px 22px; box-sizing: border-box;
+  display: grid; grid-template: 104px minmax(0, 1fr) / 400px 1179px; gap: 8px 32px; color: var(--ink); font: 500 20px/1.35 Lexend, sans-serif;
+}
+/* The hall: a wall with wall bars, and a wooden floor. It reaches the edges of the screen, whatever its shape. */
+.tm::before { content: ""; position: absolute; inset: 0 -50vw; z-index: -1; background:
+  linear-gradient(to bottom, transparent calc(100% - 306px), rgb(255 255 255 / .4) calc(100% - 306px), rgb(255 255 255 / 0) calc(100% - 298px)),
+  repeating-linear-gradient(to right, rgb(90 50 15 / .16) 0 2px, transparent 2px 150px) 0 100% / 100% 306px no-repeat,
+  linear-gradient(var(--gulv), var(--gulv-2)) 0 100% / 100% 306px no-repeat,
+  linear-gradient(to bottom, transparent calc(100% - 322px), color-mix(in oklab, var(--vegg-2) 70%, #6d7f86) calc(100% - 322px)),
+  radial-gradient(closest-side, var(--lys), transparent) 62% 30% / 1300px 900px no-repeat,
+  repeating-linear-gradient(to right, var(--stolpe) 0 12px, transparent 12px 210px),
+  repeating-linear-gradient(to bottom, transparent 0 30px, var(--stav) 30px 40px),
+  linear-gradient(var(--vegg), var(--vegg-2)); --stav: rgb(120 82 40 / .055); --stolpe: rgb(120 82 40 / .07); --lys: rgb(255 255 255 / .75); }
+:root[data-lys="kveld"] .tm { --vegg: color-mix(in oklab, var(--pal) 84%, #2b4a57); --vegg-2: color-mix(in oklab, var(--pal) 74%, #3a6270); --gulv: #7a5835; --gulv-2: #4c331b; --kort: color-mix(in oklab, var(--pal) 82%, #fff); }
+:root[data-lys="kveld"] .tm::before { --stav: rgb(255 220 170 / .035); --stolpe: rgb(255 220 170 / .04); --lys: rgb(255 226 170 / .13); }
+.tm button { border: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--ink); font: 700 22px/1 Lexend, sans-serif; background: var(--kort); }
+.tm button:focus { outline: none; box-shadow: 0 0 0 4px var(--kort), 0 0 0 9px var(--ring); position: relative; z-index: 1; }
+.tm button:not(:disabled):active { transform: translateY(2px); }
+
+.tm-head { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; align-content: center; padding-left: 432px; }
+.tm-steg { grid-column: 1; margin: 0; font: 650 21px/1.2 Lexend, sans-serif; color: var(--ink-2); }
+.tm-cue { grid-column: 1; margin: 0; font: 800 62px/1.08 Lexend, sans-serif; letter-spacing: -.035em; }
+.tm-hand { grid-area: 1 / 2 / 3 / 3; display: flex; align-items: center; gap: 14px; font: 600 19px/1 Lexend, sans-serif; } .tm-hand[hidden] { display: none; }
+
+/* Two or three that belong together: one of them is on. */
+.tm-valg { display: inline-flex; gap: 6px; padding: 6px; border-radius: 22px; background: color-mix(in oklab, var(--kort) 58%, transparent); }
+.tm .tm-valg button { height: 64px; padding: 0 22px; border-radius: 17px; background: transparent; font-size: 20px; white-space: nowrap; }
+.tm .tm-valg button[aria-pressed="true"] { background: var(--ink); color: var(--pal); }
+
+/* The four steps. The one she is on says what to do. */
+.tm-side { display: grid; align-content: space-between; gap: 14px; min-height: 0; }
+.tm-kort { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; align-content: start; }
+.tm-kort li { border-radius: 24px; background: color-mix(in oklab, var(--kort) 72%, transparent); }
+.tm-kort button { width: 100%; height: 92px; display: grid; grid-template-columns: 100px 1fr; align-items: center; gap: 12px; padding: 0 16px 0 10px; border-radius: 24px; background: none; text-align: left; }
+.tm-kort canvas { width: 92px; height: 76px; justify-self: center; }
+.tm-kort small { display: block; font: 600 16px/1.2 Lexend, sans-serif; color: var(--ink-2); } .tm-kort b { font: 750 23px/1.2 Lexend, sans-serif; letter-spacing: -.01em; }
+.tm-kort li:has([aria-pressed="true"]) { background: var(--kort); box-shadow: 0 10px 24px -14px rgb(30 20 8 / .5); }
+/* The light goes round the whole card, not across what it says. */
+.tm .tm-kort button:focus { box-shadow: none; } .tm-kort li:has(button:focus) { box-shadow: 0 0 0 4px var(--kort), 0 0 0 9px var(--ring); }
+.tm-mer { padding: 0 22px 20px 26px; display: grid; gap: 10px; } .tm-mer:empty { display: none; }
+.tm-mer p { margin: 0; font: 500 20px/1.35 Lexend, sans-serif; text-wrap: pretty; } .tm-mer .tm-videre { padding-top: 10px; border-top: 2px solid color-mix(in oklab, var(--ink) 13%, transparent); font-size: 18px; color: var(--ink-2); }
+.tm .tm-ut { height: 88px; border-radius: 24px; background: var(--ink); color: var(--pal); font-size: 28px; box-shadow: 0 8px 20px -10px rgb(30 20 8 / .6); }
+
+.tm-midt { display: grid; grid-template-rows: var(--ch) 88px; gap: 20px; }
+.tm-film { position: relative; } .tm-film canvas { position: absolute; inset: 0; width: 1179px; height: var(--ch); }
+.tm-styr { display: flex; align-items: center; gap: 12px; }
+.tm .tm-knapp { height: 76px; border-radius: 22px; box-shadow: 0 4px 12px -5px rgb(30 20 8 / .5); } .tm .tm-gå { width: 142px; font-size: 25px; } .tm .tm-pil { width: 76px; padding: 0; display: grid; place-items: center; }
+.tm svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.tm-fart { background: var(--kort); margin-left: 8px; box-shadow: 0 4px 12px -5px rgb(30 20 8 / .5); } .tm .tm-fart button { padding: 0 18px; }
+.tm-hoyre { margin-left: auto; } .tm-hoyre .tm-valg { background: var(--kort); box-shadow: 0 4px 12px -5px rgb(30 20 8 / .5); }
+/* The four that land: each has its colour, and is filled with it when it has. */
+.tm-slag { display: flex; gap: 10px; }
+.tm .tm-slag button { width: 126px; height: 76px; border-radius: 22px; font-size: 25px; box-shadow: inset 0 -8px 0 var(--f), 0 4px 12px -5px rgb(30 20 8 / .5); transition: background-color .12s; }
+.tm .tm-slag button:focus { box-shadow: inset 0 -8px 0 var(--f), 0 0 0 4px var(--kort), 0 0 0 9px var(--ring); }
+.tm .tm-slag button[data-nå] { background: var(--f); color: #fff; --kbd: rgb(255 255 255 / .28); } .tm .tm-slag button[data-tm-slag="1"][data-nå] { color: #2b1d00; --kbd: rgb(0 0 0 / .14); }
+.tm-slag kbd { margin-left: 9px; font-size: 15px; }
+
+/* Only the cue, to be read from the mat. */
+.tm-stor { position: absolute; inset: 0 -50vw; z-index: 5; display: grid; grid-template-rows: 1fr auto; justify-items: center; padding: 40px 50vw 44px; background: #14223b; color: #fff; } .tm-stor[hidden] { display: none; }
+.tm-stor p { align-self: center; margin: 0; font: 850 278px/1.02 Lexend, sans-serif; letter-spacing: -.045em; text-align: center; white-space: nowrap; }
+.tm-stor span { color: color-mix(in oklab, var(--f) 62%, #fff); }
+.tm .tm-stor button { height: 76px; padding: 0 30px 0 20px; display: flex; align-items: center; gap: 10px; border-radius: 22px; background: rgb(255 255 255 / .14); color: #fff; font-size: 24px; } .tm .tm-stor button:focus { box-shadow: 0 0 0 5px #ffd75e; }
+@media (prefers-reduced-motion: reduce) { .tm .tm-slag button { transition: none; } }

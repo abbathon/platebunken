@@ -29,8 +29,11 @@ import { pdfText } from "../ukeplan/pdftext.ts";
 import { parseUkeplan } from "../ukeplan/parse.ts";
 import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
 import { NEW_GAMES, newGamesOn, setNewGame } from "../store/newGames.ts";
+import { listUris } from "../store/songLists.ts";
 import { playedAt, practiceState, practiceSummary, recordLeft, recordRound, type Round } from "../store/practice.ts";
-import { confirmWeek, ukasNow, weeksToConfirm } from "../store/ukas.ts";
+import { confirmWeek, weeksToConfirm } from "../store/ukas.ts";
+import { weekNow } from "../store/hylle.ts";
+import { handleHylle, isHylleRoute } from "./hylleRoutes.ts";
 import { staticServer } from "./static.ts";
 import { cover, wireCrate } from "./crate.ts";
 import { listenHistory, playedOften } from "../store/history.ts";
@@ -802,7 +805,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       // `sleeps`: a page from before bedtime.ts, not loaded again yet, puts the games to sleep at 19 unless told not to.
       if (route === "/api/spill" && method === "GET") {
         if (profile.gate !== "open-with-review") return json(res, 200, { stars: {} });
-        return json(res, 200, { ...practiceState(db, profile.id), sleeps: false, ukas: ukasNow(db, profile.id), on: newGamesOn(db, profile.id) });
+        return json(res, 200, { ...practiceState(db, profile.id), sleeps: false, ukas: weekNow(db, profile.id), on: newGamesOn(db, profile.id) });
       }
       if ((route === "/api/spill/round" || route === "/api/spill/left") && method === "POST") {
         if (profile.gate !== "open-with-review") return json(res, 409, { ok: false });
@@ -1131,6 +1134,11 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           if (!said.ok) return json(res, 400, said);
         }
         return json(res, 200, { ok: true, weeks: weeksToConfirm(db, profileId) });
+      }
+      /* "Ukas hylle" (hylleRoutes.ts): what the parent puts beside the week's practice. */
+      if (isHylleRoute(route)) {
+        if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "the shelf is only on her wall" });
+        return handleHylle({ db, req, res, route, method, profileId });
       }
       /* Synge (synge.ts), karaoke on her wall: off until a parent turns it on, and her recordings. */
       if (route === "/api/review/synge") {
@@ -1698,6 +1706,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (route.startsWith("/api/speaker/") && method === "POST") {
         const out = player();
         let payload: Record<string, unknown> | null = null;
+        let songs: string[] | undefined;
         /**
          * The play gate, checked before anything else — before "is there a speaker", so a
          * refusal never depends on whether the room happens to be reachable. Both profiles:
@@ -1707,9 +1716,14 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
          */
         if (route === "/api/speaker/play") {
           payload = await body(req);
+          // One of her own lists: only songs of records that hang on her wall come out of it (store/songLists.ts).
+          if (payload.list !== undefined) {
+            songs = homeFor(profile) === "veggen" ? listUris(db, profileId, payload.list, payload.from) : [];
+            if (!songs.length) return json(res, 409, { error: "nothing in that list" });
+          }
           const uri = String(payload.uri ?? "");
-          if (!uri) return json(res, 400, { error: "no album uri" });
-          if (!(await gate.mayStart(profile, uri))) {
+          if (!uri && !songs) return json(res, 400, { error: "no album uri" });
+          if (!songs && !(await gate.mayStart(profile, uri))) {
             return json(res, 403, { error: policy.gate === "approval" ? "not in this crate" : "not allowed on this wall" });
           }
         }
@@ -1723,7 +1737,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
               // Validate before touching the room. A malformed request must not move a real
               // speaker's volume on its way to being rejected.
               const uri = String(payload.uri ?? "");
-              if (!uri) return json(res, 400, { error: "no album uri" });
+              if (!uri && !songs) return json(res, 400, { error: "no album uri" });
               const resume = payload.resume === true;
               const played = await speaker.play({
                 uri,
@@ -1734,6 +1748,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
                 // His Play on a paused record: carried on only if the speaker still holds it.
                 resume,
                 trackUris: resume ? storedTracks(db, uri).map((t) => t.uri) : undefined,
+                songs,
               }, out, ceiling());
               // `level` as it always was; `resumed` says the record was carried on, not started.
               return json(res, 200, { ok: true, ...played });

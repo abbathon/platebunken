@@ -11,14 +11,15 @@
  * Keys on the desk: ↑ ↓ line · ← → its number and colour, then the tools and Kjør · digits set the number ·
  * Enter on a line goes to the words, on a number or a colour to the strip · Tab and Shift+Tab into and
  * out of a repeat · Shift+↑ ↓ moves the line · T a repeat takes the line above in · Delete or X removes ·
- * Z undoes · K runs, and again shows it all · S one step · B keeps it on the shelf · P Perle den ·
+ * Z undoes · K runs, and again shows it all · S one step · G lays row 1 as she thinks it will be (perlegjett.ts) · B keeps it on the shelf · P Perle den ·
  * N name · C copy · F her colours · Esc one step back. Everything is a button too, and nothing needs a drag.
  */
 import { roomScale, type Board, type Game, type RoomHost } from "./engine.ts";
 import { COLOURS, MAX_LINES, MIN_COLOURS, NAME_MAX, patternName, PERLEORD, SIZE, START_COLOURS, type Line, type Word } from "../../../../store/perleprogram.ts";
 import { boardAt, colourList, colourWord, beads, countColours, emptyBoard, groupWords, lineWords, rowsToLay, rowWords, run, runLine, times, timing, type Cells, type Run, type Step } from "./perlespraak.ts";
 import { editor, endOf, same, start, typed, type Ed } from "./programliste.ts";
-import { CARDS, chessCells, hint, inColours, type Card, type Glow } from "./perlekort.ts";
+import { CARDS, FAULTS, faultOf, hint, inColours, isMended, meantCells, type Card, type Glow } from "./perlekort.ts";
+import { gjettFarger, gjettLinje, gjettOrd, legg as leggGjett, type Gjett } from "./perlegjett.ts";
 import { beadUrl, paintBoard, paintHeap, Plate } from "./perlebilde.ts";
 import { bringBack, keep, keepColours, readDesk, readShelf, saveDesk, takeAway, type Pattern, type Shelf } from "./perlehylle.ts";
 
@@ -83,7 +84,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     have = colours;
     words = PERLEORD.map((w) => (w.c ? { ...w, c: have } : w));
     E = editor(words);
-    cards = CARDS.map((c) => ({ ...c, lines: inColours(c.lines, have) }));
+    cards = [...CARDS, ...FAULTS.slice(1).map((f) => ({ id: f.id, name: CARDS[1].name, about: "", lines: f.lines }))].map((c) => ({ ...c, lines: inColours(c.lines, have) }));
   }
   use(desk.colours ?? START_COLOURS);
   let shelf = known;
@@ -101,8 +102,11 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   const $ = <T extends HTMLElement>(s: string) => el.querySelector<T>(s);
   const kept = (key: string) => shelf?.items.find((p) => `p${p.id}` === key) ?? null;
   const base = (key: string): readonly Line[] => cards.find((c) => c.id === key)?.lines ?? kept(key)?.lines ?? [];
-  const nameOf = (key: string) => CARDS.find((c) => c.id === key)?.name ?? kept(key)?.name ?? "";
+  const nameOf = (key: string) => cards.find((c) => c.id === key)?.name ?? kept(key)?.name ?? "";
   const programOf = (key: string): readonly Line[] => desk.drafts[key] ?? base(key);
+  /** The card on the front a piece of work lies behind: «Noe er galt» has four programs. */
+  const cardOf = (key: string) => (faultOf(key) ? "galt" : key);
+  const mended = (key: string) => { const f = faultOf(key); return !!f && isMended(f, programOf(key)); };
 
   // ── the stage ─────────────────────────────────────────────────────
   let zoom = 1;
@@ -116,12 +120,14 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     const head = Math.max(80, Math.ceil(98 / (zoom * s)) - 32);
     stage.style.setProperty("--h", `${high}px`); stage.style.setProperty("--head", `${head}px`);
     zoom *= s * devicePixelRatio;
-    plate?.fit((high - head - AROUND) * zoom, RIM * zoom);
+    plate?.fit((high - head - AROUND - (gjett ? GJETT : 0)) * zoom, RIM * zoom);
     el.querySelectorAll<HTMLCanvasElement>("canvas[data-pk-small]").forEach(small);
     el.querySelectorAll<HTMLElement>("[data-pk-have]").forEach(heap);
   }
   /** What stands over and under the board on the desk besides the head, and the board's own rim (perlekoden.css, --board and .pk-plate). */
-  const AROUND = 196, RIM = 20;
+  const AROUND = 196, RIM = 20, GJETT = 70;
+  /** Row 1 as she thinks it will be, while she lays it (`lages`) and after the run; it belongs to the program as it is, and goes when that changes. */
+  let gjett: { rad: Gjett; lages: boolean } | null = null;
   let plate: Plate | null = null;
   /** The small drawings: a card's, a pattern's, the chessboard it was meant to be. */
   function small(c: HTMLCanvasElement): void {
@@ -138,17 +144,17 @@ function room(el: HTMLElement, _h: RoomHost): Board {
 
   // ── the front ─────────────────────────────────────────────────────
   function front(light?: string): void {
-    view = "front"; plate = null;
+    view = "front"; plate = null; gjett = null;
     use(desk.colours ?? START_COLOURS);
     draw(`<header class="pk-head"><div class="pk-title"><h2 class="pk-h">Perlekoden</h2><p class="pk-hint">Skriv et program, og se perlene legge seg.</p></div>
         <div class="pk-acts"><button class="pk-btn" type="button" data-pk-act="colours">${I.box}Fargene mine <kbd>F</kbd></button></div></header>
-      <div class="pk-cards">${cards.map((c) => `<button class="pk-card" type="button" data-pk-open="${c.id}">
+      <div class="pk-cards">${cards.slice(0, CARDS.length).map((c) => `<button class="pk-card" type="button" data-pk-open="${c.id}">
         <span class="pk-mini">${smallOf(c.id, 240, c.name)}</span>
-        <span class="pk-card__txt"><b>${esc(c.name)}</b><small>${esc(desk.drafts[c.id] ? "Fortsett der du slapp." : c.about)}</small></span></button>`).join("")}</div>
+        <span class="pk-card__txt"><b>${esc(c.name)}</b><small>${esc(Object.keys(desk.drafts).some((k) => cardOf(k) === c.id) ? "Fortsett der du slapp." : c.about)}</small></span></button>`).join("")}</div>
       <section class="pk-hylle"><h3>Hylla mi</h3><p class="pk-says" data-pk-says role="status"></p><div data-pk-shelf></div></section>`);
     drawShelf();
     fit();
-    ($(`[data-pk-open="${light ?? desk.last}"]`) ?? $("[data-pk-open]"))?.focus();
+    ($(`[data-pk-open="${cardOf(light ?? desk.last)}"]`) ?? $("[data-pk-open]"))?.focus();
   }
   function drawShelf(): void {
     const host = $("[data-pk-shelf]");
@@ -187,7 +193,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   function box(): void {
     const on = (document.activeElement as HTMLElement | null)?.dataset.pkHave;
     if (view !== "farger") { cameFrom = view === "front" ? "front" : strip === "c" ? "strip" : "desk"; stop(); strip = null; }
-    view = "farger"; plate = null;
+    view = "farger"; plate = null; gjett = null;
     draw(`<header class="pk-head"><div class="pk-title"><h2 class="pk-h">Fargene mine</h2><p class="pk-hint">Trykk på fargene du har. Når du skriver et program, kan du velge mellom dem.</p></div>
         <div class="pk-acts"><button class="pk-btn pk-btn--keep" type="button" data-pk-act="ready">${I.done}Ferdig</button></div></header>
       <div class="pk-box" role="group" aria-label="Fargene mine">${COLOURS.map((c) => `<button class="pk-have" type="button" data-pk-have="${c}" aria-pressed="${have.includes(c)}"><canvas aria-hidden="true"></canvas><span><i>${I.done}</i>${colourWord(c, 1)}</span></button>`).join("")}</div>
@@ -223,10 +229,12 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   }
 
   // ── the desk ──────────────────────────────────────────────────────
-  /** What «Noe er galt» was meant to be. */
+  /** What the program in «Noe er galt» was meant to be. */
   let goal: Cells = emptyBoard();
   function open(key: string): void {
-    from = key; gone = null; strip = null; naming = false; view = "desk";
+    // The card «Noe er galt» opens the first one she has not mended.
+    if (key === "galt" && view === "front") key = FAULTS.find((f) => !mended(f.id))?.id ?? key;
+    from = key; gone = null; strip = null; naming = false; view = "desk"; gjett = null;
     desk.last = key; saveDesk(desk);
     const lines = programOf(key);
     ed = start(lines, 0);
@@ -241,12 +249,13 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   }
 
   function drawDesk(): void {
-    if (from === "galt") goal = chessCells(ed.lines, have);
+    const fault = faultOf(from);
+    if (fault) goal = meantCells(fault, ed.lines, have);
     draw(`<header class="pk-head" data-pk-head></header>
       <section class="pk-paper" aria-label="Programmet"><div class="pk-scroll" data-pk-lines></div><div class="pk-tools" data-pk-tools role="toolbar" aria-label="Linja som lyser"></div></section>
       <div class="pk-dock" data-pk-dock></div>
-      <div class="pk-side"><div class="pk-plate" data-pk-plate><canvas class="pk-still" role="img"></canvas><canvas class="pk-air" aria-hidden="true"></canvas></div>
-        <div class="pk-tray"><ul aria-label="Perler på plata"></ul>${from === "galt" ? `<div class="pk-goal"><small>Slik skulle det bli</small>${smallOf("chess", 100, "Et sjakkbrett")}</div>` : ""}</div>
+      <div class="pk-side"><div class="pk-gjett" data-pk-gjett role="status"></div><div class="pk-plate" data-pk-plate><canvas class="pk-still" role="img"></canvas><canvas class="pk-air" aria-hidden="true"></canvas><button class="pk-tror" type="button" data-pk-act="gjett" hidden>Hva tror du rad 1 blir? <kbd>G</kbd></button></div>
+        <div class="pk-tray"><ul aria-label="Perler på plata"></ul>${fault ? `<ol class="pk-fire"><li>Hva skulle skje?</li><li>Hva skjedde?</li><li>Hvilken linje?</li><li>Endre én ting.</li></ol><div class="pk-goal"><small>Slik skulle det bli</small>${smallOf("chess", 100, "Slik skulle det bli")}</div>` : ""}</div>
         <p class="pk-says" data-pk-says role="status"></p></div>
       <div class="pk-run"><button class="pk-kjor" type="button" data-pk-act="kjor"></button>
         <button class="pk-btn pk-btn--big" type="button" data-pk-act="steg">${I.step}Steg <kbd>S</kbd></button>
@@ -267,13 +276,14 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   function drawHead(): void {
     const host = $("[data-pk-head]"), mine = kept(from), on = (document.activeElement as HTMLElement | null)?.dataset;
     if (!host || naming) return;
-    const h = helped();
+    const h = helped(), four = faultOf(from) ? `<span class="pk-fires" role="group" aria-label="Fire programmer">${FAULTS.map((f, k) => `<button class="pk-nr" type="button" data-pk-open="${f.id}" aria-pressed="${f.id === from}" aria-label="Program ${k + 1}${mended(f.id) ? ", feilen er funnet" : ""}">${mended(f.id) ? I.done : k + 1}</button>`).join("")}</span>` : "";
     const btn = (act: string, pic: string, text: string, key = "", more = "") => `<button class="pk-btn${more}" type="button" data-pk-act="${act}">${pic}${text}${key ? ` <kbd>${key}</kbd>` : ""}</button>`;
-    host.innerHTML = `<div class="pk-title">${mine ? `<h2 class="pk-h"><button class="pk-name" type="button" data-pk-act="name" aria-label="${esc(mine.name)}. Gi det et annet navn"><span>${esc(mine.name)}</span>${I.pen}</button></h2>` : `<h2 class="pk-h">${esc(nameOf(from))}</h2>`}
+    host.innerHTML = `<div class="pk-title">${mine ? `<h2 class="pk-h"><button class="pk-name" type="button" data-pk-act="name" aria-label="${esc(mine.name)}. Gi det et annet navn"><span>${esc(mine.name)}</span>${I.pen}</button></h2>` : `<h2 class="pk-h">${esc(nameOf(from))}${four}</h2>`}
         <p class="pk-hint" role="status">${esc(h.text)}</p></div>
       <div class="pk-acts">${changed() ? btn("again", "", mine ? "Slik det var" : "Begynn på nytt") : ""}${mine ? btn("copy", "", "Ta kopi", "C") + btn("away", "", "Ta av hylla") : ""}
         ${btn("perle", bead("rosa"), "Perle den", "P")}${mine && !changed() ? btn("keep", I.done, "På hylla", "B", " is-kept") : btn("keep", I.shelf, "Behold", "B", " pk-btn--keep")}</div>`;
     if (on?.pkAct) host.querySelector<HTMLElement>(`[data-pk-act="${on.pkAct}"]`)?.focus();
+    else if (on?.pkOpen) host.querySelector<HTMLElement>(`[data-pk-open="${on.pkOpen}"]`)?.focus();
   }
 
   function part(l: Line, i: number): string {
@@ -317,6 +327,13 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     const host = $("[data-pk-dock]"), l = ed.lines[ed.at];
     if (!host) return;
     if (strip && l?.[strip] === undefined) strip = null;
+    if (gjett?.lages) {
+      const some = gjettFarger(ed.lines), full = gjett.rad.length >= SIZE ? " disabled" : "";
+      host.dataset.strip = "c"; host.toggleAttribute("data-two", false); host.style.setProperty("--cols", String(some.length + 2));
+      host.innerHTML = some.map((c, k) => `<button class="pk-pick pk-pick--c" type="button" data-pk-legg="${c}"${full}>${bead(c)}<span>${soft(colourWord(c, 1))} <kbd>${k + 1}</kbd></span></button>`).join("")
+        + `<button class="pk-pick pk-pick--c" type="button" data-pk-legg=""${full}><i class="pk-pin"></i><span>tom <kbd>${some.length + 1}</kbd></span></button><button class="pk-pick pk-pick--c" type="button" data-pk-act="gjettbort"${gjett.rad.length ? "" : " disabled"}>${I.undo}<span>Ta bort <kbd>⌫</kbd></span></button>`;
+      return;
+    }
     host.dataset.strip = strip ?? "";
     // The colours she has, the line's own one even if she has it no more, and the way to her box.
     const some = strip === "c" ? COLOURS.filter((c) => have.includes(c) || c === l!.c) : [], tiles = some.length + 1, two = tiles > 8;
@@ -331,6 +348,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   function glow(): void {
     el.querySelectorAll(".is-glow").forEach((x) => x.classList.remove("is-glow"));
     if (live || strip) return;
+    if (gjett?.lages) { if (gjett.rad.length >= SIZE) $("[data-pk-act=kjor]")?.classList.add("is-glow"); return; }
     const g: Glow = helped().glow;
     if (!g) return;
     const s = g.on === "slot" ? `[data-pk-line="${g.line}"][data-part="${g.slot}"]` : g.on === "word" ? `[data-pk-word="${g.id}"]` : g.on === "end" ? ".pk-end" : g.on === "take" ? "[data-pk-tool=take]" : "[data-pk-act=kjor]";
@@ -356,7 +374,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   function change(to: Ed, p = "0"): boolean {
     if (to === ed) return false;
     stop();
-    ed = to; strip = null; digits = null;
+    ed = to; strip = null; digits = null; guess(null);
     if (changed()) desk.drafts[from] = [...ed.lines]; else delete desk.drafts[from];
     delete desk.rows[from];
     saveDesk(desk);
@@ -372,6 +390,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   }
   function pick(slot: "n" | "c", v: number | string): void { if (!change(E.set(ed, slot, v), slot)) { strip = null; drawAround(); focusLine(slot); } }
   function openStrip(slot: "n" | "c"): void {
+    if (gjett?.lages) return;
     strip = slot;
     drawDock(); glow();
     // Two rows of colours take a little of the paper.
@@ -387,6 +406,42 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     if (!change(E.set(ed, "n", v, tag), "n")) focusLine("n");
     digits = { digit: d, at: t, tag };
   }
+
+  // ── «Hva skjer nå?»: row 1 as she thinks it will be ────────────────
+  /** Kjør has something new to show, so there is something to guess. */
+  const canGuess = () => view === "desk" && !live && !gjett && !fresh() && ed.lines.some((l) => l.w === "legg");
+  function guess(g: typeof gjett): void {
+    if (!g && !gjett) return;
+    const had = !!gjett;
+    gjett = g;
+    if (view !== "desk") return;
+    $(".pk")?.toggleAttribute("data-gjett", !!g);
+    // Her row takes a little of the board's height, so the two lie bead over bead.
+    if (had !== !!g) fit();
+    drawGuess(); drawDock(); buttons(); glow();
+  }
+  function drawGuess(): void {
+    const host = $("[data-pk-gjett]");
+    if (!host) return;
+    host.innerHTML = gjett ? `<span class="pk-gjett__rad" role="img" aria-label="${gjettOrd(gjett.rad, !gjett.lages)}">${Array.from({ length: SIZE }, (_, i) => { const c = gjett!.rad[i]; return c ? bead(c) : `<i class="pk-pin${gjett!.lages && i === gjett!.rad.length ? " is-next" : ""}"></i>`; }).join("")}</span><b>${gjett.lages ? "Du tror" : "Du trodde"}</b>` : "";
+  }
+  function startGuess(): void {
+    if (gjett?.lages) { guess(null); say(""); focusLine(); return; }
+    if (!canGuess()) { say(ed.lines.length ? "Endre noe i programmet først. Så kan du gjette hva som skjer." : "Programmet er tomt. Trykk på et ord først."); return; }
+    strip = null;
+    guess({ rad: [], lages: true });
+    say("Legg perlene slik du tror rad 1 blir. Så trykker du på Kjør.");
+    $("[data-pk-legg]")?.focus();
+  }
+  function lay(c: string | null | undefined): void {
+    if (!gjett?.lages) return;
+    const was = document.activeElement as HTMLElement | null, on = was?.dataset.pkLegg, taking = c === undefined;
+    guess({ rad: taking ? gjett.rad.slice(0, -1) : leggGjett(gjett.rad, c), lages: true });
+    if (gjett.rad.length >= SIZE) $("[data-pk-act=kjor]")?.focus();
+    else ($(taking ? "[data-pk-act=gjettbort]:not([disabled])" : `[data-pk-legg="${on ?? c ?? ""}"]`) ?? $("[data-pk-legg]"))?.focus();
+  }
+  /** She runs it: what she has laid stands, and nothing laid is no guess. */
+  function guessed(): void { if (gjett?.lages) { guess(gjett.rad.length ? { ...gjett, lages: false } : null); $("[data-pk-act=kjor]")?.focus(); } }
 
   // ── the run ───────────────────────────────────────────────────────
   /** The beads that lie on the board, and the program they are the whole of (null: a part of one, or none). */
@@ -437,8 +492,9 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   function buttons(): void {
     const b = $("[data-pk-act=kjor]"), all = !!live?.whole;
     if (b && b.dataset.all !== String(all)) { b.dataset.all = String(all); b.innerHTML = all ? `${I.all}Vis alt <kbd>K</kbd>` : `${I.play}Kjør <kbd>K</kbd>`; }
-    const u = $("[data-pk-act=undo]") as HTMLButtonElement | null;
+    const u = $("[data-pk-act=undo]") as HTMLButtonElement | null, t = $(".pk-tror");
     if (u) u.disabled = !ed.past.length;
+    if (t) t.hidden = !canGuess();
   }
   function frame(t: number): void {
     if (!live) return;
@@ -464,7 +520,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     live = null; cells = [...r.cells]; shown = lines;
     plate?.show(cells);
     count(); buttons(); stale(); drawHead(); glow();
-    say(runLine(r) || (whole ? "" : "Det var hele programmet."), r.fell);
+    say((!r.fell.length && gjett ? gjettLinje(gjett.rad, cells) : runLine(r)) || (whole ? "" : "Det var hele programmet."), r.fell);
   }
   /** The steps from the k-th on, each with its beads, beginning now. */
   function go(steps: readonly Step[], at: readonly number[], gap: number): void {
@@ -489,12 +545,14 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   }
   function kjor(): void {
     if (live?.whole) { ended(); return; }
+    guessed();
     if (!fromTop(true)) return;
     const { at, bead: gap } = timing(live!.r);
     go(live!.r.steps, at, gap);
   }
   function steg(): void {
     if (live?.whole) { ended(); return; }
+    guessed();
     if (!live && !fromTop(false)) return;
     const { r, k } = live!;
     // The beads of the step before lie down at once.
@@ -568,7 +626,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     if (!rows.length) { say("Programmet legger ingen perler ennå."); return; }
     stop();
     // Back at the desk the whole pattern lies there.
-    cells = [...c]; shown = ed.lines;
+    cells = [...c]; shown = ed.lines; gjett = null;
     Object.assign(perle, { cells: c, rows, row: Math.min(desk.rows[from] ?? 0, rows.length - 1) });
     drawPerle();
   }
@@ -603,7 +661,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
 
   // ── what she presses ──────────────────────────────────────────────
   const ACTS: Record<string, () => void> = {
-    kjor, steg, keep: behold, copy, away, back, name, perle: bead1, colours: box, ready,
+    kjor, steg, gjett: startGuess, gjettbort: () => lay(undefined), keep: behold, copy, away, back, name, perle: bead1, colours: box, ready,
     undo: () => { change(E.undo(ed)); },
     again: () => { change(E.replace(ed, base(from))); },
     next: () => turn(1), prev: () => turn(-1), desk: () => toDesk("perle"),
@@ -616,6 +674,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
     const d = t.dataset;
     if (d.pkOpen) open(d.pkOpen);
     else if (d.pkAct) ACTS[d.pkAct]?.();
+    else if (d.pkLegg !== undefined) lay(d.pkLegg || null);
     else if (d.pkWord) add(d.pkWord);
     else if (d.pkTool) move(d.pkTool as Move);
     else if (d.pkNum) pick("n", Number(d.pkNum));
@@ -673,6 +732,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
       if (view === "perle") { toDesk("perle"); return true; }
       if (view === "farger") { ready(); return true; }
       if (view === "desk") {
+        if (gjett?.lages) { startGuess(); return true; }
         if (strip) { const s = strip; strip = null; drawDock(); glow(); focusLine(s); return true; }
         stop(); front(from); return true;
       }
@@ -694,7 +754,14 @@ function room(el: HTMLElement, _h: RoomHost): Board {
       if (k.startsWith("Arrow")) { nearest(k); return true; }
       return k === "Tab";
     }
-    const letter: Record<string, () => void> = { k: kjor, s: steg, z: ACTS.undo, b: behold, p: bead1, c: copy, n: name, f: box, t: () => move("take"), x: () => move("remove"), Delete: () => move("remove"), Backspace: () => move("remove") };
+    if (gjett?.lages) {
+      const some = gjettFarger(ed.lines), n = Number(k) - 1;
+      if (/^[1-9]$/.test(k)) { if (n < some.length) lay(some[n]); else if (n === some.length) lay(null); return true; }
+      if (k === "Backspace" || k === "Delete" || low === "z") { lay(undefined); return true; }
+      if (k.startsWith("Arrow")) { nearest(k); return true; }
+      if (!["k", "s", "g"].includes(low)) return k !== "Enter";
+    }
+    const letter: Record<string, () => void> = { k: kjor, s: steg, g: startGuess, z: ACTS.undo, b: behold, p: bead1, c: copy, n: name, f: box, t: () => move("take"), x: () => move("remove"), Delete: () => move("remove"), Backspace: () => move("remove") };
     if (letter[low]) { letter[low](); return true; }
     if (/^\d$/.test(k)) { digit(Number(k)); return true; }
     if (k === "Tab") { move(e.shiftKey ? "out" : "into"); return true; }
@@ -730,7 +797,7 @@ function room(el: HTMLElement, _h: RoomHost): Board {
   front();
   return {
     key,
-    way: () => (view === "front" ? null : view === "perle" || (view === "farger" && cameFrom !== "front") ? "Koden" : "Hylla"),
+    way: () => (view === "front" ? null : gjett?.lages || view === "perle" || (view === "farger" && cameFrom !== "front") ? "Koden" : "Hylla"),
     close: () => { closed = true; stop(); size.disconnect(); },
   };
 }

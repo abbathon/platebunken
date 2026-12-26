@@ -6,10 +6,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { check, rng, roundQuestions } from "./engine.ts";
 import { AV_SEG_SELV, brudd, eier, fasit, feil, hvor, hvorfor, JA, linje, NEI, synlig, TOM } from "./eier.ts";
-import { historie, lag, LEVELS, NAVN, SMAL, TRINN, type Brett } from "./eierbrett.ts";
+import { emne, emner, historie, lag, LEVELS, NAVN, SMAL, TRINN, type Brett } from "./eierbrett.ts";
 import { answers, colsOf, dybde, goesWith, groupOf, nextStep, sier, solvable, type Rel, type Utsagn } from "./eierlogikk.ts";
-import { kolonne, si, SLAG, type Historie } from "./eierspraak.ts";
-import { bilde, portrett, scene } from "./eierbilder.ts";
+import { kolonne, RAD, si, SLAG, type Historie } from "./eierspraak.ts";
+import { portrett, scene } from "./eierbilder.ts";
+import { bilde } from "./eierting.ts";
 
 const STEPS = LEVELS.flatMap((level) => TRINN[level].map((_, step) => ({ level, step })));
 /** Boards to try, the same every time; the biggest are fewer, for each of them is 1.7 million answers. */
@@ -185,18 +186,35 @@ function reads(b: Brett, h: Historie, u: Utsagn, t: string): void {
   for (let c = 0; c < f.n * f.g; c++) if (!u.e.includes(c) && !kin.has(groupOf(f, c))) assert.equal(named(b, h, c, t), -1, t);
   if (!f.rad) b.navn.forEach((_, r) => { if (!u.e.includes(-1 - r)) assert.equal(named(b, h, -1 - r, t), -1, t); });
   t = own;
-  assert.equal(has(/(?<!\p{L})ikke(?!\p{L})/u), ["ikke", "ikkeEnde", "skilt"].includes(u.k), t);
-  assert.equal(has(/verken .+ eller /i), u.k === "verken" || u.k === "verkenS", t);
+  const kø = h.rad?.id === "kø", skilt = u.k === "skilt";
+  assert.equal(has(/(?<!\p{L})ikke(?!\p{L})/u), u.k === "ikke" || u.k === "ikkeEnde" || (skilt && !kø), t);
+  assert.equal(has(/verken .+ eller /i), u.k === "verken" || u.k === "verkenS" || (skilt && kø), t);
   assert.equal(has(/enten .+ eller /i), u.k === "enten" || u.k === "entenS", t);
+  if (kø) {
+    // In the queue: number 1 is first, so «foran» is what has the lower number.
+    assert.equal(has(/verken rett foran eller rett bak /), skilt, t);
+    assert.equal(has(/(?<!verken )rett foran eller rett bak /), u.k === "ved", t);
+    assert.equal(has(/ rett foran seg og .+ rett bak seg, eller omvendt\.$/), u.k === "mellom", t);
+    assert.equal(has(/rett (foran|bak) /) && !has(/ eller /), u.k === "venstre", t);
+    assert.equal(has(/et sted (foran|bak) /), u.k === "foran", t);
+    if (u.k === "venstre" || u.k === "foran") assert.equal(has(/ foran /), at[0] < at[1], t);
+    assert.equal(has(/(først|sist) i køen\.$/) && !has(/først eller sist/), place, t);
+    if (place) assert.equal(has(/først i køen/), u.e[1] === -1, t);
+    assert.equal(has(/først eller sist i køen\.$/), u.k === "ytterst", t);
+    assert.equal(has(/noen både foran og bak seg\.$/), u.k === "innerst", t);
+    assert.doesNotMatch(t, /venstre|høyre|ytterste|på hver side|på begge sider/, t);
+  } else {
+  assert.doesNotMatch(t, /(?<!\p{L})(foran|bak|køen)(?!\p{L})/u, t);
   assert.equal(has(/rett til (venstre|høyre) for/), u.k === "venstre", t);
   assert.equal(has(/et sted til (venstre|høyre) for/), u.k === "foran", t);
   if (u.k === "venstre" || u.k === "foran") assert.equal(has(/til venstre for/), at[0] < at[1], t);
   assert.equal(has(/ved siden av /) && !has(/løper alltid/), u.k === "ved" || u.k === "skilt", t);
   assert.equal(has(/lengst til (venstre|høyre)\.$/), place, t);
   if (place) assert.equal(has(/lengst til venstre/), u.e[1] === -1, t);
-  assert.equal(has(/ytterste/), u.k === "ytterst", t);
+  assert.equal(has(/ytterste|ytterst i rekka/), u.k === "ytterst", t);
   assert.equal(has(/på begge sider\.$|på hver side\.$/), u.k === "innerst", t);
   assert.equal(has(/ på den ene siden og .+ på den andre\.$/), u.k === "mellom", t);
+  }
   if (u.k === "mellom") assert.ok(at[0] < at[1] && at[0] < at[2], t);
   if (u.k === "egen") {
     const k = kolonne(f, h, u.ut![0]);
@@ -210,9 +228,11 @@ function reads(b: Brett, h: Historie, u: Utsagn, t: string): void {
 function wellMade(t: string): void {
   assert.match(t, /^[A-ZÆØÅ][^.!?]*\.$/, t);
   assert.doesNotMatch(t, /undefined|null|hverken|  | ,|\bhan\b|\bhun\b/, t);
-  assert.doesNotMatch(t, /(?<!\p{L})(rød|grønn|gul|hvit) (hus|telt)(?!\p{L})|(?<!\p{L})(rødt|blått|grønt|gult|hvitt) (båt|sykkel|lue|ballong|paraply|sekk|genser)(?!\p{L})/u, t);
+  assert.doesNotMatch(t, /(?<!\p{L})(rød|grønn|gul|hvit) (hus|telt|bord)(?!\p{L})|(?<!\p{L})(rødt|blått|grønt|gult|hvitt) (båt|sykkel|lue|ballong|paraply|sekk|genser|drage|koffert|lykt|vogn|rakett)(?!\p{L})/u, t);
   assert.doesNotMatch(t, /(?<!\p{L})(den|det) (rød|grønn|gul|svart|hvit)t? /iu, t);
-  if (/^Den som /.test(t)) assert.match(t, /^Den som [^,]+, (har|spiller|spiser|går|samler|bor|sover|sitter|driver|trener|må|er) /, t);
+  if (/^Den som /.test(t)) assert.match(t, /^Den som [^,]+, (har|spiller|spiser|går|samler|bor|sover|sitter|driver|trener|må|er|leser|skal|dyrker|reiser|står) /, t);
+  // A clause inside the sentence ends with a comma before the verb: «Raketten som skal til Mars, står …».
+  if (/^(?!Den )\p{L}+ (som|til den som) /u.test(t)) assert.match(t, /^\p{L}+ (som|til den som) [^,]+, (står|ligger|sitter|er|har) /u, t);
 }
 
 test("each sentence names what it is about, and says it the right way round", () => {
@@ -264,6 +284,40 @@ test("level 1 is a stair of three with a new kind of thing each time; the others
     assert.equal(new Set(bs.flatMap((b) => b.slag)).size, 4);
   }
   assert.deepEqual([2, 3, 4].map((l) => ((roundQuestions(eier, l, 3)[0] as { data: unknown }).data as Brett).form), [{ n: 4, g: 2, rad: false }, { n: 4, g: 2, rad: true }, { n: 5, g: 3, rad: true }]);
+});
+
+test("the next story is about something else: none of the last ones comes again before the others have been", () => {
+  const store = new Map<string, string>(), had = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) } });
+  try {
+    for (const level of [2, 3, 4]) {
+      const seen: string[] = [], key = `veggen.spill.eier.hatt.${level}`, most = Math.floor(TRINN[level][0].tema.length / 2);
+      for (let k = 0; k < 60; k++) {
+        const s = eier.seed!(level, k * 7919), [om] = emner(level, s);
+        assert.ok(!seen.slice(0, most).includes(om), `${level}: ${om}`);
+        seen.unshift(om);
+        store.set(key, JSON.stringify(seen.slice(0, most)));
+      }
+      assert.ok(new Set(seen).size > TRINN[level][0].tema.length * 0.8, `level ${level}: ${new Set(seen).size}`);
+    }
+    // What is said beforehand is what the board is about, but for the rare draw that gives no clues.
+    for (const level of LEVELS) { let same = 0; for (let k = 0; k < 12; k++) if (emner(level, 50 + k).join() === roundQuestions(eier, level, 50 + k).map((q) => emne((q as { data: unknown }).data as Brett)).join()) same++; assert.ok(same >= 11, `level ${level}: ${same}`); }
+    store.set("veggen.spill.eier.hatt.2", "{");
+    assert.equal(eier.seed!(2, 9), 9, "a broken note is no note");
+  } finally { if (had) Object.defineProperty(globalThis, "localStorage", had); else delete (globalThis as { localStorage?: unknown }).localStorage; }
+});
+
+test("every place has its words, its scene and its evening", () => {
+  const all = Object.values(TRINN).flat().flatMap((t) => t.tema);
+  for (const rad of RAD.keys()) assert.ok(all.filter((t) => t[0] === rad).length >= 2, rad);
+  for (const [id, ...slag] of all) for (const n of [4, 5]) {
+    const rad = { id: id ?? slag.join() }, s = scene(id, slag, Array.from({ length: n }, (_, i) => ({ venn: NAVN[i], har: Object.fromEntries(slag.map((x) => [x, SLAG.get(x)!.ting[i].id])) })));
+    assert.equal(s.w, n * 200);
+    // Every thing that is known can be seen somewhere in its own place: also what is worn, which is part of the friend.
+    s.plasser.forEach((p, i) => { for (const x of slag) assert.ok(["genser", "lue", "kostyme"].includes(x) || p.includes(`"${x}:${SLAG.get(x)!.ting[i].id}"`), `${rad.id} ${x}`); });
+    assert.ok(s.bak.length > 400 && s.slutt.length > 400 && s.bak !== s.slutt, rad.id);
+    assert.doesNotMatch(s.bak + s.slutt + s.plasser.join(""), /undefined|NaN/, rad.id);
+  }
 });
 
 test("ten boards in a row are not alike: the stories and the kinds of sentence change", () => {

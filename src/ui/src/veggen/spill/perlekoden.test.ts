@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { cleanColours, cleanProgram, COLOURS, MAX_DEPTH, MAX_LINES, patternName, PERLEORD, START_COLOURS, type Line } from "../../../../store/perleprogram.ts";
 import { beads, boardAt, colourList, colourWord, countColours, lineWords, rowsToLay, rowWords, run, runLine, times, timing } from "./perlespraak.ts";
 import { editor, endOf, same, start, typed, TYPE_MS, type Ed } from "./programliste.ts";
-import { CARDS, CHESS, chessCells, hint, inColours, isChess } from "./perlekort.ts";
+import { CARDS, CHESS, chessCells, FAULTS, hint, inColours, isChess, isMended, meantCells } from "./perlekort.ts";
+import { gjettFarger, gjettLinje, gjettOrd, legg as leggGjett, type Gjett } from "./perlegjett.ts";
 import { perlekoden } from "./perlekoden.ts";
 
 const legg = (n: number, c: string, d = 0): Line => ({ w: "legg", d, n, c });
@@ -314,4 +315,30 @@ test("the room itself: no levels, stars or questions, under Nøtter", () => {
   assert.equal(perlekoden.group, "nøtter");
   assert.equal(perlekoden.subject, "matte");
   assert.throws(() => perlekoden.make(1, null as never));
+});
+
+test("the four programs in «Noe er galt»: each has one fault, and one press mends it", () => {
+  const press: Record<string, (l: readonly Line[]) => readonly Line[]> = { galt: (l) => E.up(start(l, 7)).lines, galtinn: (l) => E.into(start(l, 4)).lines, galttall: (l) => E.set(start(l, 2), "n", 7).lines, galtspeil: (l) => E.down(start(l, 3)).lines };
+  assert.deepEqual(FAULTS.map((f) => f.id), Object.keys(press));
+  for (const f of FAULTS) {
+    assert.ok(/^[a-z]+$/.test(f.id) && cleanProgram(f.lines) && cleanProgram(f.mended), f.id);
+    assert.ok(!isMended(f, f.lines) && isMended(f, f.mended), f.id);
+    assert.ok(same(press[f.id](f.lines), f.mended), `${f.id}: one press`);
+    assert.ok(run(f.mended).cells.every(Boolean) && !run(f.mended).out, `${f.id}: mended it fills the board, and nothing falls`);
+    assert.equal(hint(f.id, f.lines, 0, true).text, f.says); assert.equal(hint(f.id, f.mended, 0, true).text, f.done);
+    for (const g of FAULTS) if (g !== f) assert.ok(!isMended(f, g.mended), `${f.id} is not ${g.id}`);
+    // With any two colours she has, the picture is of what this very program becomes.
+    for (const have of [["rosa", "rod"], ["lilla", "gra", "beige"]]) { const l = inColours(f.lines, have), m = press[f.id](l); assert.deepEqual(meantCells(f, l, have), run(m).cells, f.id); assert.ok(isMended(f, m)); }
+  }
+});
+
+test("«Hva skjer nå?»: her row stands beside the real one, and nobody says it was wrong", () => {
+  const p = CARDS[0].lines, cells = run([...p]).cells;
+  assert.deepEqual(gjettFarger(p), ["rosa", "hvit"]);
+  let g: Gjett = []; for (let i = 0; i < 16; i++) g = leggGjett(g, i % 2 ? "hvit" : "rosa");
+  assert.equal(g.length, 14, "a row has fourteen pins");
+  assert.equal(gjettLinje(g, cells), "Rad 1 ble slik du trodde.");
+  const other = gjettLinje(["rosa", "rosa"], cells); assert.ok(other.includes("annerledes?") && !/feil|galt/i.test(other));
+  assert.equal(gjettLinje(["rosa", "rosa", null], run([legg(2, "rosa")]).cells), "Rad 1 ble slik du trodde.", "pins left empty at the end need not be laid");
+  assert.equal(gjettOrd(["rosa", null], true), "Du trodde: rosa, tom"); assert.equal(gjettOrd([], false), "Du tror: ingen perler ennå");
 });

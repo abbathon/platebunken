@@ -79,6 +79,9 @@ export function itemIdOf(uri: string): string {
   return i >= 0 ? uri.slice(i + 1) : uri;
 }
 
+/** A list of songs (`playSongs`): how many start it, and how many are added at a time. */
+const SONGS_FIRST = 3, SONGS_MORE = 12;
+
 export class MassClient {
   #ws: WebSocket | null = null;
   #seq = 0;
@@ -290,6 +293,24 @@ export class MassClient {
   // ── playback ──────────────────────────────────────────────────
 
   /**
+   * Play songs one after the other. MA looks up every song before it answers, so the first few start the music
+   * and the rest are added behind it. `wanted`: she has chosen something else meanwhile, and the rest is not sent.
+   */
+  async playSongs(playerId: string, uris: readonly string[], wanted: () => boolean = () => false): Promise<void> {
+    await this.playAlbum(playerId, uris.slice(0, SONGS_FIRST));
+    for (let i = SONGS_FIRST; i < uris.length && !wanted(); i += SONGS_MORE) {
+      try {
+        await this.command("player_queues/play_media", { queue_id: playerId, media: uris.slice(i, i + SONGS_MORE), option: "add" });
+      } catch (e) {
+        // The music plays. A list that ends early is better than one that stops.
+        if (e instanceof MaTimeout) await e.answered;
+        console.warn(`[ma] songs ${i + 1} and on not added: ${(e as Error).message}`);
+        return;
+      }
+    }
+  }
+
+  /**
    * Play an album on a player. This is the entire playback path for the child's UI.
    *
    * Handles the one failure the research says is certain to happen: someone grouped the
@@ -305,7 +326,7 @@ export class MassClient {
    * loaded before (2026-12-02). Should MA refuse the start track anyway, the album plays from
    * the top and jumps to `startIndex` (0-based): a moment of track 1 beats an old queue.
    */
-  async playAlbum(playerId: string, albumUri: string, startItem?: string, startIndex?: number): Promise<void> {
+  async playAlbum(playerId: string, albumUri: string | readonly string[], startItem?: string, startIndex?: number): Promise<void> {
     const player = this.#players.get(playerId);
     if (player?.synced_to || player?.active_group) {
       await this.command("players/cmd/ungroup", { player_id: playerId }).catch(() => {});

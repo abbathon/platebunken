@@ -89,6 +89,9 @@ export function elapsedNow(np: NowPlaying, polledAt: number, now: number): numbe
   return np.duration ? Math.min(np.duration, e) : e;
 }
 
+/** Sent as it happens, with no end to count towards. A record or a song that was just started has no length yet either, and is not live. */
+export const isLive = (np: { uri: string | null; duration: number | null }): boolean => !np.duration && !/:\/\/(album|track)\//.test(np.uri ?? "");
+
 /**
  * Her themes: wall materials, not costumes. Each is a paint a grown-up would put on a real
  * bedroom wall, with its own dusk for after 19:00 (style.css holds both). She picks one herself
@@ -153,7 +156,7 @@ export function restFor(idleMs: number, playing: boolean, busy: boolean): Rest {
  * listening scene shows timed lines only), so that sheet stays while they are up. It ends with
  * the record.
  */
-export type SheetKind = "detail" | "now" | "clock" | "day" | "history" | "shelf" | "light";
+export type SheetKind = "detail" | "now" | "clock" | "day" | "history" | "shelf" | "light" | "song" | "list";
 const RESTING_SHEETS: ReadonlySet<SheetKind> = new Set(["now", "clock", "history", "light"]);
 
 export function restBusy(s: { palette: boolean; tema: boolean; games: boolean; alarm: boolean; sheet: SheetKind | null; readingLyrics: boolean }): boolean {
@@ -199,7 +202,7 @@ export interface WayState {
   /** The round of the shop on her first visit, and the starter pack: both lie over what is under them. */
   first: boolean;
   /** A page over the wall, the shop or Verden rundt. `named`: a shelf's name, asked from a record's page. */
-  sheet: "page" | "named" | null;
+  sheet: "page" | "named" | "now" | "song" | null;
   shop: "shop" | "cards" | "card" | null;
   /** `list`: records come to from the strip of flags; `part`: the game, the passport or the music, beside the globe; `round`: in the game (kloden.ts). */
   verden: "globe" | "records" | "list" | "part" | "round" | null;
@@ -223,7 +226,7 @@ export function wayBack(s: WayState): { to: string; faint: boolean } | null {
   if (s.first || s.chat) return to(room);
   if (s.spill) return to(s.within ?? (s.spill === "hub" ? "Veggen" : s.spill === "play" ? "Trinnene" : s.spill === "step" ? "Nivåene" : "Spillene"));
   if (s.arcade) return to("Veggen");
-  if (s.sheet) return to(s.sheet === "named" ? "Plata" : room);
+  if (s.sheet) return to(s.sheet === "named" ? "Plata" : s.sheet === "now" ? "Spilles nå" : s.sheet === "song" ? "Sangen" : room);
   if (s.shop) return to(s.shop === "card" ? "Kortene" : "Veggen");
   if (s.verden) return to(s.verden === "globe" ? "Veggen" : s.verden === "list" ? "Platene" : s.verden === "round" ? "Nivåene" : "Kloden");
   if (s.synge || s.synthen) return to("Veggen");

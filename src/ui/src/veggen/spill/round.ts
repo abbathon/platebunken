@@ -63,3 +63,9 @@ export function onceMore(missed: readonly Asked[], seed: number): Asked[] {
     return { ...a, q: { ...a.q, choices, answer: choices.indexOf(right) } };
   });
 }
+
+/** The next of the week's own practice after this one, round and round; null when there is no other. The pages to read are not practice. */
+export function ukensNeste(week: readonly Game[], id: string): Game | null {
+  const all = week.filter((g) => !g.room), k = all.findIndex((g) => g.id === id);
+  return k >= 0 && all.length > 1 ? all[(k + 1) % all.length] : null;
+}

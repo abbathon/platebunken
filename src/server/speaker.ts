@@ -252,6 +252,8 @@ export interface PlayRequest {
    */
   resume?: boolean;
   trackUris?: readonly (string | null)[];
+  /** One of her own lists (store/songLists.ts): these songs, in this order, in place of a record. */
+  songs?: readonly string[];
 }
 
 export interface Played { level: number; resumed: boolean }
@@ -302,6 +304,10 @@ async function startRecord(req: PlayRequest, player: string, level: number): Pro
   // Armed on the queue of the player this play goes to, so his press never marks her track
   // as chosen, nor hers his. A player no profile owns arms nothing.
   router.expectDeliberate(player);
+  if (req.songs?.length) {
+    await c.playSongs(player, req.songs, () => playLane.wanted(player));
+    return false;
+  }
   const index = Number(req.startIndex);
   await c.playAlbum(player, req.uri, req.startUri, Number.isFinite(index) ? index : undefined);
 

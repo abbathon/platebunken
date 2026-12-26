@@ -34,7 +34,7 @@ import { stepFromSpeaker } from "./logic.ts";
 import { GRACE_MS } from "../playback.ts";
 import { keepAwake } from "../awake.ts";
 import { dayRange, degrees, favouriteSongs, historyDays, isHearted, weatherWords } from "./logic.ts";
-import { albumOnWall, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
+import { albumOnWall, isLive, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
 import { AWAKE, NIGHT_EVERY_MS, askNight, soonLine, wakeLine, type Night } from "../night.ts";
 import { ghostAsTile, gridColumns, hangable, heartHint, homeworkDue, recentRecords, sectionJump, spaceDoes, wakeSources, wayBack, weeklyHomework, type Light, type WayState } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, saverDay, wallArtists } from "./logic.ts";
@@ -65,7 +65,11 @@ import "./spill/maal.css";
 import "./spill/kode.css";
 import "./spill/eier.css";
 import "./spill/perlesudoku.css";
+import "./spill/kryssord.css";
 import "./spill/perlekoden.css";
+import "./spill/glasset.css";
+import "./spill/turnmatta.css";
+import "./spill/hylle.css";
 import { arcadeChanged, arcadeKey, arcadeOpen, arcadeReady, closeArcade, initArcade, openArcade } from "./arcade.ts";
 import { PAD_ICON, cameBack, watchArcade } from "../games/room.ts";
 import { HER_PAD, padKeys } from "../gamepad.ts";
@@ -94,6 +98,8 @@ const I = {
   quiet: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z"/></svg>`,
   loud: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9.5h3.2L11 5.6v12.8l-4.8-3.9H3zM14.2 8.4a5 5 0 0 1 0 7.2l-1.4-1.4a3 3 0 0 0 0-4.4zM17 5.6a9 9 0 0 1 0 12.8l-1.4-1.4a7 7 0 0 0 0-10z"/></svg>`,
   close: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4z"/></svg>`,
+  list: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11v2H4zM4 11h11v2H4zM4 16h7v2H4zM18 11h2v3h3v2h-3v3h-2v-3h-3v-2h3z"/></svg>`,
+  up: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.6 19.4 13 18 14.4l-5-5V19h-2V9.4l-5 5L4.6 13z"/></svg>`,
   heart: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.3 4.6 13A4.9 4.9 0 0 1 12 6.6 4.9 4.9 0 0 1 19.4 13z"/></svg>`,
   history: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 1 1-7.4 5H7a6 6 0 1 0 1.2-2.3L10 8.5H4v-6l2.8 2.8A8 8 0 0 1 12 4Zm-1 4h2v4.6l3.2 1.9-1 1.7L11 13.7z"/></svg>`,
   bell: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a1.5 1.5 0 0 1 1.5 1.5v.6A6 6 0 0 1 18 11v4.2l1.7 2.3a.8.8 0 0 1-.6 1.3H4.9a.8.8 0 0 1-.6-1.3L6 15.2V11a6 6 0 0 1 4.5-5.9v-.6A1.5 1.5 0 0 1 12 3Zm-2.2 17h4.4a2.2 2.2 0 0 1-4.4 0Z"/></svg>`,
@@ -144,6 +150,9 @@ const state = {
   /** Her own shelves under the wall (store/wallShelves.ts). */
   own: [] as api.OwnShelf[],
   ownMax: 4,
+  /** Her own lists of songs (store/songLists.ts). */
+  lists: [] as api.SongList[],
+  listMax: 8,
   /** "Topplista · Pop" as the server last gave it (server/chart.ts). Empty: no row. */
   chart: [] as api.ChartItem[],
   /** "Spillelister" as the server last gave them (server/playlists.ts). A row with nothing: not drawn. */
@@ -635,8 +644,8 @@ function shelfBody(sh: Extract<Sheet, { kind: "shelf" }>): string {
     <p class="vg-sheet__kind">${have ? "Hylle" : "Ny hylle"}</p>
     <h2 class="vg-sheet__h" id="vg-shelf-h">${have ? "Navnet på hylla" : "Gi hylla et navn"}</h2>
     <input class="vg-shelfform__in" id="vg-shelf-name" type="text" maxlength="24" spellcheck="false" enterkeyhint="done"
-      aria-labelledby="vg-shelf-h" aria-describedby="vg-shelf-hint" value="${esc(have?.name ?? "")}" data-nav data-key="s:name" data-sheet-first>
-    <p class="vg-shelfform__hint" id="vg-shelf-hint">${sh.bad ? "Bruk bokstaver og tall. Navnet kan ha opptil 24 tegn." : "For eksempel Dansemusikk eller Rolig."}</p>
+      aria-labelledby="vg-shelf-h" aria-describedby="vg-shelf-hint"${sh.bad ? ` aria-invalid="true"` : ""} value="${esc(have?.name ?? "")}" data-nav data-key="s:name" data-sheet-first>
+    <p class="vg-shelfform__hint" id="vg-shelf-hint" role="status"${sh.bad ? " data-bad" : ""}>${sh.bad ? BAD_NAME : "For eksempel Dansemusikk eller Rolig."}</p>
     <div class="vg-acts">
       <button class="vg-act vg-act--go" type="submit" data-nav data-key="s:save">${I.check}<span>Lagre</span><kbd>Enter</kbd></button>
       ${have ? `<button class="vg-act" type="button" data-nav data-key="s:rm" data-shelf-remove="${have.id}">${I.down}<span>Ta bort hylla. Platene blir på veggen</span></button>` : ""}
@@ -653,7 +662,7 @@ async function saveShelf(): Promise<void> {
   if (o.reason === "name" || (!o.ok && o.reason !== "full")) {
     // Not a name the wall can keep: the line under the field says what a name is. What she typed stays.
     sheet = { ...sh, bad: true };
-    document.getElementById("vg-shelf-hint")!.textContent = "Bruk bokstaver og tall. Navnet kan ha opptil 24 tegn.";
+    refused("vg-shelf-name", "vg-shelf-hint");
     return;
   }
   if (o.ok && sh.id === null && sh.uri && typeof o.id === "number") {
@@ -675,6 +684,225 @@ function removeShelf(id: number): void {
   state.own = state.own.filter((s) => s.id !== id);
   renderLower();
   if (sh) closeSheet();
+}
+
+// ── her own lists of songs (store/songLists.ts) ──────────────────────
+/** A song as a list names it, with what the chooser writes of it. */
+interface Chosen { album: string; n: number; title: string; artist: string }
+const songKeyOf = (s: { album: string; n: number }) => `${s.album}#${s.n}`;
+const songOf = (key: string): api.SongRef => { const i = key.lastIndexOf("#"); return { album: key.slice(0, i), n: Number(key.slice(i + 1)) }; };
+
+/** Each list a row of its own under Mine sanger: its name, a button that plays all of it, and its songs. */
+function listTiles(): string {
+  const covers = new Map(wallAlbums().map((a) => [a.uri, a]));
+  return state.lists.map((l) => `<div class="vg-lower__row"><section class="vg-sec vg-sec--list" data-section="list:${l.id}" aria-labelledby="vg-h-list-${l.id}">
+    <div class="vg-own__head"><h2 class="vg-h" id="vg-h-list-${l.id}">${esc(l.name)}</h2>
+      <button class="vg-own__edit" type="button" data-nav data-key="list-edit:${l.id}" data-list-edit="${l.id}" aria-label="Endre lista ${esc(l.name)}">${I.pen}</button>
+      ${l.songs.length ? `<button class="vg-act vg-list__play" type="button" data-nav data-key="list-play:${l.id}" data-list-play="${l.id}">${I.play}<span>Spill lista</span></button>` : ""}</div>
+    ${l.songs.length ? `<div class="vg-songs">${l.songs.map((s) => `<button class="vg-song" type="button" data-nav data-key="list:${l.id}:${esc(songKeyOf(s))}" data-list-from="${l.id}" data-list-song="${esc(songKeyOf(s))}">
+        <span class="vg-song__art">${art(covers.get(s.album)?.cover ?? null, s.title, "small")}</span>
+        <span class="vg-song__txt"><b>${esc(s.title)}</b><small>${esc(s.artist)}</small></span></button>`).join("")}</div>`
+      : `<p class="vg-own__empty">Lista er tom. Trykk <kbd>G</kbd> mens en sang spilles, så kan du legge den her.</p>`}
+  </section></div>`).join("");
+}
+
+async function refreshLists(): Promise<void> {
+  const o = await api.songLists();
+  if (o) setLists(o);
+}
+/** The list she just took away, while Z still brings it back (logic.ts, UNDO_MS). The server is told when that time is over. */
+let listUndo: { list: api.SongList; place: number; timer: number } | null = null;
+function setLists(got: api.SongLists): void {
+  const o = listUndo ? { ...got, lists: got.lists.filter((l) => l.id !== listUndo!.list.id) } : got;
+  const same = JSON.stringify(o.lists) === JSON.stringify(state.lists);
+  state.lists = o.lists;
+  state.listMax = o.max;
+  if (same) return;
+  renderLower();
+  if (sheet?.kind === "song" || (sheet?.kind === "list" && sheet.id !== null)) renderSheet();
+}
+
+/** The list from its first song, or from the one she pressed. */
+function playList(id: number, from?: api.SongRef): void {
+  const l = state.lists.find((x) => x.id === id), s = from ? l?.songs.find((x) => x.album === from.album && x.n === from.n) : l?.songs[0];
+  if (!l || !s) return;
+  state.hope = { np: { ...api.IDLE, state: "playing", uri: s.album, title: s.title, sub: s.artist, cover: wallAlbums().find((a) => a.uri === s.album)?.cover ?? null, track: s.n }, until: Date.now() + 8000 };
+  volumeAt = Infinity;
+  renderDock();
+  void api.playList(id, state.step, from).then((ok) => {
+    volumeAt = Date.now();
+    if (ok) void api.played(s.album); else state.hope = null;
+    setTimeout(() => void poll(), 700);
+  });
+}
+
+/** Which song G is about: the one she stands on in a record's list, or the one that plays. null: none a list can take. */
+function songForList(): Chosen | null {
+  const at = (document.activeElement as HTMLElement | null)?.dataset.track, np = shown();
+  const uri = sheet?.kind === "detail" ? sheet.uri : np.state === "idle" ? null : np.uri, n = at ? Number(at) : sheet?.kind === "detail" ? null : np.track;
+  return chosen(uri, n);
+}
+function chosen(uri: string | null, n: number | null): Chosen | null {
+  const a = wallAlbums().find((x) => x.uri === uri), s = a?.tracks?.find((x) => x.n === n);
+  return a && s ? { album: a.uri, n: s.n, title: s.title, artist: a.artist } : null;
+}
+function openChooser(song: Chosen | null): void {
+  if (!song) {
+    const np = shown();
+    toastLine(sheet?.kind === "detail" ? "Gå til en sang i lista, og trykk G" : np.state === "idle" ? "Spill en sang først, så kan du legge den i en liste" : "Bare sanger fra plater på veggen din kan legges i en liste");
+    return;
+  }
+  const back = sheet?.kind === "detail" || sheet?.kind === "now" ? sheet : null;
+  if (sheet) { sheet = { kind: "song", song, back }; renderSheet(); firstInSheet(); } else openSheet({ kind: "song", song, back });
+}
+const firstInSheet = () => sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus();
+
+/** Where a song goes: Mine sanger and her lists, each on or off, and a new one. */
+function songBody(sh: Extract<Sheet, { kind: "song" }>): string {
+  const { song } = sh, heart = isHearted(wallAlbums(), song.album, song.n) === true;
+  const chip = (on: boolean, data: string, key: string, icon: string, name: string, first = false) =>
+    `<button class="vg-act vg-choose__in" type="button" data-nav data-key="${key}" ${data} aria-pressed="${on}"${first ? " data-sheet-first" : ""}>${on ? I.check : icon}<span>${esc(name)}</span></button>`;
+  const lists = state.lists.map((l, i) => chip(l.songs.some((s) => s.album === song.album && s.n === song.n), `data-list-put="${l.id}"`, `s:l${l.id}`, I.list, l.name, i === 0)).join("");
+  return `<div class="vg-choose">
+    <p class="vg-sheet__kind">Legg i liste</p>
+    <h2 class="vg-sheet__h">${esc(song.title)}</h2>
+    <p class="vg-sheet__sub">${esc(song.artist)}</p>
+    <div class="vg-choose__all">${chip(heart, "data-list-heart", "s:lh", I.heart, "Mine sanger")}${lists}
+      ${state.lists.length < state.listMax ? `<button class="vg-act vg-choose__in" type="button" data-nav data-key="s:lnew" data-list-new${state.lists.length ? "" : " data-sheet-first"}>${I.plus}<span>Ny liste</span></button>` : ""}</div>
+  </div>`;
+}
+function putInList(id: number): void {
+  if (sheet?.kind !== "song") return;
+  const { song } = sheet, l = state.lists.find((x) => x.id === id);
+  if (!l) return;
+  const on = !l.songs.some((s) => s.album === song.album && s.n === song.n);
+  // Shown at once; the server's answer is the truth a moment later.
+  state.lists = state.lists.map((x) => x.id !== id ? x : { ...x, songs: on ? [...x.songs, song] : x.songs.filter((s) => !(s.album === song.album && s.n === song.n)) });
+  renderLower();
+  renderSheet();
+  void api.listSong(id, song, on).then((o) => {
+    if (!o) return void refreshLists();
+    if (on && !o.ok) toastLine(`${l.name} er full`);
+    setLists(o);
+  });
+}
+function heartChosen(): void {
+  if (sheet?.kind !== "song") return;
+  const { song } = sheet, t = wallAlbums().find((a) => a.uri === song.album)?.tracks?.find((x) => x.n === song.n);
+  if (!t) return;
+  const on = !t.favouriteManual;
+  t.favouriteManual = on;
+  redrawSongs();
+  void api.favourite(song.album, song.n, on).then((ok) => { if (!ok) { t.favouriteManual = !on; redrawSongs(); } });
+}
+
+/** A list's own sheet: its name, and its songs, which move up or go out. A new one has only the name. */
+function listBody(sh: Extract<Sheet, { kind: "list" }>): string {
+  const have = sh.id === null ? null : state.lists.find((l) => l.id === sh.id) ?? null;
+  return `<form class="vg-shelfform" data-list-form autocomplete="off">
+    <p class="vg-sheet__kind">${have ? "Liste" : "Ny liste"}</p>
+    <h2 class="vg-sheet__h" id="vg-list-h">${have ? "Navnet på lista" : "Gi lista et navn"}</h2>
+    <input class="vg-shelfform__in" id="vg-list-name" type="text" maxlength="24" spellcheck="false" enterkeyhint="done"
+      aria-labelledby="vg-list-h" aria-describedby="vg-list-hint"${sh.bad ? ` aria-invalid="true"` : ""} value="${esc(have?.name ?? "")}" data-nav data-key="s:name" data-sheet-first>
+    <p class="vg-shelfform__hint" id="vg-list-hint" role="status"${sh.bad ? " data-bad" : ""}>${sh.bad ? BAD_NAME : "For eksempel Dansesanger eller Til bilturen."}</p>
+    ${have?.songs.length ? `<ol class="vg-listsongs">${have.songs.map((s, i) => `<li><span class="vg-listsongs__t"><b>${esc(s.title)}</b><small>${esc(s.artist)}</small></span>
+      <button class="vg-act" type="button" data-nav data-key="s:up:${esc(songKeyOf(s))}" data-list-up="${esc(songKeyOf(s))}" aria-label="Flytt ${esc(s.title)} opp"${i ? "" : " disabled"}>${I.up}</button>
+      <button class="vg-act" type="button" data-nav data-key="s:out:${esc(songKeyOf(s))}" data-list-out="${esc(songKeyOf(s))}" aria-label="Ta ut ${esc(s.title)}">${I.close}</button></li>`).join("")}</ol>` : ""}
+    <div class="vg-acts">
+      <button class="vg-act vg-act--go" type="submit" data-nav data-key="s:save">${I.check}<span>Lagre</span><kbd>Enter</kbd></button>
+      ${have ? `<button class="vg-act vg-act--away" type="button" data-nav data-key="s:rm" data-list-remove="${have.id}">${I.close}<span>Ta bort lista. Sangene blir der de er</span></button>` : ""}
+    </div>
+  </form>`;
+}
+const BAD_NAME = "Bruk bokstaver og tall. Navnet kan ha opptil 24 tegn.";
+/** A name the server would not have: the line under the field says so, aloud too, and the field has the keyboard. */
+function refused(field: string, hint: string): void {
+  const f = document.getElementById(field) as HTMLInputElement, h = document.getElementById(hint)!;
+  h.textContent = BAD_NAME;
+  h.toggleAttribute("data-bad", true);
+  f.setAttribute("aria-invalid", "true");
+  f.focus();
+}
+async function saveList(): Promise<void> {
+  if (sheet?.kind !== "list") return;
+  const sh = sheet, name = (document.getElementById("vg-list-name") as HTMLInputElement | null)?.value ?? "";
+  const o = sh.id === null ? await api.listCreate(name, sh.song) : await api.listRename(sh.id, name);
+  if (!o || sheet !== sh) return;
+  if (o.reason === "name") {
+    sheet = { ...sh, bad: true };
+    refused("vg-list-name", "vg-list-hint");
+    return;
+  }
+  setLists(o);
+  leaveList();
+}
+/** From a list's sheet to the song it was made for, from the song to where it was chosen, and else to the wall. */
+function leaveList(): void {
+  const to = sheet?.kind === "list" && sheet.song ? { kind: "song" as const, song: sheet.song, back: sheet.back } : sheet?.kind === "song" ? sheet.back : null;
+  if (!to || (to.kind === "now" && shown().state === "idle")) return closeSheet();
+  const song = sheet?.kind === "song" ? sheet.song : null;
+  sheet = to;
+  renderSheet();
+  // On the record's page she is on the song again, and on "Spilles nå" on the button she came by.
+  const from = song && to.kind !== "song" ? sheetHost.querySelector<HTMLElement>(to.kind === "detail" ? `[data-key="t:${song.n}"]` : `[data-key="s:list"]`) : null;
+  if (from) { from.focus({ preventScroll: true }); from.scrollIntoView({ block: "nearest" }); } else firstInSheet();
+}
+function changeList(key: string, how: "up" | "out"): void {
+  if (sheet?.kind !== "list" || sheet.id === null) return;
+  const song = songOf(key), id = sheet.id;
+  // What she has typed in the name's field stays there while the songs move.
+  const typed = (document.getElementById("vg-list-name") as HTMLInputElement | null)?.value;
+  // The light stays on the song that moved, and on the next one when a song went out; the list stays where she had it.
+  const before = state.lists.find((l) => l.id === id)?.songs.map(songKeyOf) ?? [], at = before.indexOf(key), next = how === "up" ? key : before[at + 1] ?? before[at - 1];
+  const top = sheetHost.querySelector(".vg-listsongs")?.scrollTop ?? 0, stood = listRows();
+  void (how === "up" ? api.listUp(id, song) : api.listSong(id, song, false)).then((o) => {
+    if (!o) return;
+    setLists(o);
+    const field = document.getElementById("vg-list-name") as HTMLInputElement | null, list = sheetHost.querySelector(".vg-listsongs");
+    if (field && typed !== undefined) field.value = typed;
+    if (list) list.scrollTop = top;
+    slideRows(stood);
+    const on = next === undefined ? null : [`s:${how}:${next}`, `s:out:${next}`].map((k) => sheetHost.querySelector<HTMLButtonElement>(`[data-key="${CSS.escape(k)}"]`)).find((b) => b && !b.disabled);
+    if (on) { on.focus({ preventScroll: true }); on.scrollIntoView({ block: "nearest" }); } else if (!sheetHost.contains(document.activeElement)) firstInSheet();
+  });
+}
+/** The songs of the open list, and how high in the list each stands. */
+const listRows = () => new Map(Array.from(sheetHost.querySelectorAll<HTMLElement>(".vg-listsongs li"), (li) => [li.querySelector<HTMLElement>("[data-list-out]")!.dataset.listOut!, li.offsetTop]));
+/** Every song that has another place than it had glides there, so she sees which one passed which. */
+function slideRows(stood: Map<string, number>): void {
+  if (still()) return;
+  sheetHost.querySelectorAll<HTMLElement>(".vg-listsongs li").forEach((li) => {
+    const was = stood.get(li.querySelector<HTMLElement>("[data-list-out]")!.dataset.listOut!);
+    if (was !== undefined && was !== li.offsetTop) li.animate([{ transform: `translateY(${was - li.offsetTop}px)` }, { transform: "none" }], { duration: 160, easing: "cubic-bezier(.16, 1, .3, 1)" });
+  });
+}
+function removeList(id: number): void {
+  const place = state.lists.findIndex((l) => l.id === id);
+  if (place < 0) return;
+  dropListNow();
+  listUndo = { list: state.lists[place], place, timer: window.setTimeout(dropListNow, UNDO_MS) };
+  state.lists = state.lists.filter((l) => l.id !== id);
+  renderLower();
+  closeSheet();
+  toastLine("Lista er tatt bort. Trykk Z for å få den tilbake", UNDO_MS, putListBack);
+}
+/** The time to change her mind is over, or she takes away another: now it goes for good. */
+function dropListNow(): void {
+  if (!listUndo) return;
+  const { list, timer } = listUndo;
+  clearTimeout(timer);
+  void api.listRemove(list.id).then((o) => { if (listUndo?.list.id === list.id) listUndo = null; if (o) setLists(o); });
+}
+function putListBack(): boolean {
+  if (!listUndo) return false;
+  const { list, place, timer } = listUndo;
+  clearTimeout(timer);
+  listUndo = null;
+  document.querySelector(".vg-toast")?.remove();
+  state.lists = [...state.lists.slice(0, place), list, ...state.lists.slice(place)];
+  renderLower();
+  if (!sheet) focus(lower.querySelector<HTMLElement>(`[data-key="${CSS.escape(`list-play:${list.id}`)}"]`));
+  return true;
 }
 
 /** Leaving the wall for the site: the record pauses first, so the two never sing over each other. */
@@ -844,7 +1072,7 @@ function renderLower(): void {
     // An empty Min topp 10 is one small card beside them, not a row of its own (on a short
     // screen that row pushed the radio below the edge).
     const topEmpty = topAlbums().length === 0;
-    lower.innerHTML = row(songsTile(), doorTile(), topEmpty ? top10Tile() : "") + (topEmpty ? "" : row(top10Tile())) + ownTiles() +
+    lower.innerHTML = row(songsTile(), doorTile(), topEmpty ? top10Tile() : "") + listTiles() + (topEmpty ? "" : row(top10Tile())) + ownTiles() +
       row(recentTile(), radio.length ? `<section class="vg-sec vg-sec--radio" data-section="radio" aria-labelledby="vg-h-radio">
         <h2 class="vg-h" id="vg-h-radio">Radio, direkte</h2><div class="vg-radios">${radio.map(radioTile).join("")}</div></section>` : "") +
       (listening.length ? `<section class="vg-sec vg-sec--listen" data-section="listen" aria-labelledby="vg-h-listen">
@@ -924,7 +1152,7 @@ function renderDock(): void {
         : `<button class="vg-dock__open" type="button" data-nav data-key="np" data-open-now aria-label="Det som spilles nå: ${esc(np.title)}">
           <span class="vg-dock__art">${stationArt(np, "small")}</span>
           <span class="vg-dock__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
-            ${np.duration ? `<span class="vg-bar vg-bar--dock"><i data-np-bar></i></span>` : `<span class="vg-dock__live"><i></i>Direkte</span>`}</span>
+            ${!isLive(np) ? `<span class="vg-bar vg-bar--dock"><i data-np-bar></i></span>` : `<span class="vg-dock__live"><i></i>Direkte</span>`}</span>
           <span class="vg-dock__time" data-np-time></span></button>
           ${np.seek ? seekButton(-10, "back", "vg-dock__btn") : ""}
           <button class="vg-dock__btn vg-dock__btn--main" type="button" data-nav data-key="toggle" data-toggle
@@ -1637,7 +1865,7 @@ function paletteKey(e: KeyboardEvent): void {
 
 // ── input ────────────────────────────────────────────────────────────
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-hang],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-pin-top],[data-more-from],[data-open-shop],[data-open-verden],[data-open-synthen],[data-open-cards],[data-card],[data-rank],[data-rank-out],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-detail],[data-play],[data-pin],[data-suggest],[data-toggle],[data-next],[data-prev],[data-vol-by],[data-open-now],[data-open-search],[data-open-tema],[data-close],[data-close-sheet],[data-track],[data-open-clock],[data-door],[data-open-day],[data-day-view],[data-heart],[data-hang],[data-song],[data-open-history],[data-hist],[data-lyrics-toggle],[data-wake],[data-wake-src],[data-alarm-btn],[data-take-down],[data-seek],[data-sleep-toggle],[data-send],[data-shelf-place],[data-shelf-new],[data-shelf-edit],[data-shelf-remove],[data-song-play],[data-artist],[data-pin-top],[data-more-from],[data-open-shop],[data-open-verden],[data-open-synthen],[data-open-cards],[data-card],[data-rank],[data-rank-out],[data-take-home],[data-often-pin],[data-sing],[data-starter],[data-open-light],[data-light-do],[data-light-mood],[data-light-colour],[data-light-white],[data-light-plate],[data-list-edit],[data-list-play],[data-list-song],[data-list-put],[data-list-heart],[data-list-new],[data-list-up],[data-list-out],[data-list-remove],[data-list-for],[data-list-open]");
   if (!t) return;
   if (t.dataset.starter !== undefined) { if (sheet) closeSheet(); return openPack(); }
   if (t.dataset.openShop !== undefined) return goShop(() => openShop());
@@ -1657,6 +1885,17 @@ app.addEventListener("click", (e) => {
   if (t.dataset.shelfNew !== undefined && sheet?.kind === "detail") { sheet = { kind: "shelf", id: null, uri: sheet.uri }; renderSheet(); sheetHost.querySelector<HTMLElement>("[data-sheet-first]")?.focus(); return; }
   if (t.dataset.shelfEdit) return openSheet({ kind: "shelf", id: Number(t.dataset.shelfEdit) });
   if (t.dataset.shelfRemove) return removeShelf(Number(t.dataset.shelfRemove));
+  if (t.dataset.listPlay) return playList(Number(t.dataset.listPlay));
+  if (t.dataset.listSong) return playList(Number(t.dataset.listFrom), songOf(t.dataset.listSong));
+  if (t.dataset.listEdit) return openSheet({ kind: "list", id: Number(t.dataset.listEdit), back: null });
+  if (t.dataset.listPut) return putInList(Number(t.dataset.listPut));
+  if (t.dataset.listHeart !== undefined) return heartChosen();
+  if (t.dataset.listNew !== undefined && sheet?.kind === "song") { sheet = { kind: "list", id: null, song: sheet.song, back: sheet.back }; renderSheet(); firstInSheet(); return; }
+  if (t.dataset.listUp) return changeList(t.dataset.listUp, "up");
+  if (t.dataset.listOut) return changeList(t.dataset.listOut, "out");
+  if (t.dataset.listRemove) return removeList(Number(t.dataset.listRemove));
+  if (t.dataset.listFor) return openChooser(chosen(sheet?.kind === "detail" ? sheet.uri : shown().uri, Number(t.dataset.listFor)));
+  if (t.dataset.listOpen !== undefined) return openChooser(songForList());
   if (t.dataset.sleepToggle !== undefined) return toggleSleep();
   if (t.dataset.seek) return stepStory(t.dataset.seek === "-10" ? -10 : 10);
   if (t.dataset.closeSheet !== undefined) return closeSheet();
@@ -1826,6 +2065,18 @@ document.addEventListener("keydown", (e) => {
     if (t10 && e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); moveTop(t10, e.key === "ArrowLeft" ? -1 : 1); return; }
     if (t10 && (e.key === "x" || e.key === "X" || e.key === "Delete")) { e.preventDefault(); removeTop(t10); return; }
   }
+  // In one of her lists: X or Delete takes the song out of it.
+  {
+    const at = (document.activeElement as HTMLElement | null)?.dataset;
+    if (at?.listSong && (e.key === "x" || e.key === "X" || e.key === "Delete")) {
+      e.preventDefault();
+      const id = Number(at.listFrom), song = songOf(at.listSong), l = state.lists.find((x) => x.id === id);
+      const next = l?.songs[(l.songs.findIndex((s) => songKeyOf(s) === at.listSong) + 1)] ?? l?.songs[l.songs.length - 2];
+      void api.listSong(id, song, false).then((o) => { if (o) { setLists(o); focus(document.querySelector<HTMLElement>(`[data-key="${CSS.escape(next ? `list:${id}:${songKeyOf(next)}` : `list-edit:${id}`)}"]`) ?? firstOnWall()); } });
+      return;
+    }
+  }
+  if (e.key === "g" || e.key === "G") { e.preventDefault(); openChooser(songForList()); return; }
   if (e.key === "l" || e.key === "L") { e.preventDefault(); openGames(); return; }
   if ((e.key === "f" || e.key === "F") && lightView?.lights) { e.preventDefault(); openSheet({ kind: "light" }); return; }
   if (e.key === "h" || e.key === "H") { e.preventDefault(); openHistory(); return; }
@@ -1837,7 +2088,7 @@ document.addEventListener("keydown", (e) => {
     if (key?.startsWith("a:")) { e.preventDefault(); takeRecordDown(key.slice(2)); }
     return;
   }
-  if (e.key === "z" || e.key === "Z") { e.preventDefault(); if (!putTopBack()) hangUp(); return; }
+  if (e.key === "z" || e.key === "Z") { e.preventDefault(); if (!putListBack() && !putTopBack()) hangUp(); return; }
   // M opens Meldinger (owner, 2026-12-12); sleep lives on its dock button only.
   if (e.key === "m" || e.key === "M") { e.preventDefault(); chat.open(); return; }
   if ((plan || wx || chat.hasNewest()) && (e.key === "d" || e.key === "D")) { e.preventDefault(); openSheet({ kind: "day", view: "dag" }); return; }
@@ -2279,7 +2530,7 @@ function renderLytt(): void {
   lyttHost.innerHTML = np.state === "idle" ? "" : `
     <div class="vg-lytt__rec">${np.brand ? stationArt(np, "wall") : art(np.cover, np.title, np.cover ? "wall" : "small")}</div>
     <div class="vg-lytt__txt"><b>${esc(np.title)}</b><small>${esc(np.sub)}</small>
-      ${np.duration ? `<span class="vg-lytt__bar"><i data-lytt-bar></i></span>` : `<span class="vg-lytt__live"><i></i>Direkte</span>`}
+      ${!isLive(np) ? `<span class="vg-lytt__bar"><i data-lytt-bar></i></span>` : `<span class="vg-lytt__live"><i></i>Direkte</span>`}
       ${twoLines(" vg-lytt__lyr")}</div>`;
   paintLyttMode();
   tick();
@@ -2402,7 +2653,10 @@ function paintClock(): void {
 // ── sheets: an album's own page, and what is playing now ─────────────
 type Sheet = { kind: "detail"; uri: string } | { kind: "now" } | { kind: "clock" } | { kind: "day"; view: "dag" | "uke" } | { kind: "history" } | { kind: "light" }
   /** A shelf's name: `id` null makes a new one, and `uri` is the record that then goes on it. */
-  | { kind: "shelf"; id: number | null; uri?: string; bad?: boolean };
+  | { kind: "shelf"; id: number | null; uri?: string; bad?: boolean }
+  /** Where a song goes, and a list's name and songs. `back`: the page it was opened from. */
+  | { kind: "song"; song: Chosen; back: Back } | { kind: "list"; id: number | null; song?: Chosen; back: Back; bad?: boolean };
+type Back = { kind: "detail"; uri: string } | { kind: "now" } | null;
 let sheet: Sheet | null = null;
 
 function openSheet(s: Sheet): void {
@@ -2436,7 +2690,7 @@ function closeSheet(): void {
   focus(back ?? firstOnWall());
 }
 
-const npBlock = (np: NowPlaying) => np.duration
+const npBlock = (np: NowPlaying) => !isLive(np)
   ? `<div class="vg-sheet__prog"><span class="vg-sheet__bar"><i data-np-bar></i></span>
       <span class="vg-sheet__times"><span data-np-at></span><span data-np-left></span></span></div>`
   : `<div class="vg-sheet__prog"><span class="vg-dock__live vg-sheet__live"><i></i>Direkte</span><span class="vg-sheet__times"><span data-np-at></span></span></div>`;
@@ -2519,8 +2773,10 @@ const lyricsShown = (np: NowPlaying) => lyricsOn && !nowTracks && !!np.duration;
 function trackList(a0: WallAlbum): string {
   const a = withTracks(a0);
   if (!a.tracks?.length) return fetchingTracks.has(a.uri) ? `<p class="vg-tracks vg-tracks--wait">Henter sangene …</p>` : "";
+  // With a finger: a plus beside each song of a record of hers. The keyboard has G.
+  const add = (t: api.WallTrack) => onWall(a.uri) && !inRoom() ? `<button class="vg-track__add" type="button" tabindex="-1" data-list-for="${t.n}" aria-label="Legg ${esc(t.title)} i en liste">${I.list}</button>` : "";
   return `<ol class="vg-tracks">${a.tracks.map((t) => `<li><button class="vg-track" type="button" data-nav data-key="t:${t.n}" data-track="${t.n}">
-      <span class="vg-track__n">${t.n}</span><span class="vg-track__t">${esc(t.title)}</span>${t.favouriteManual ? `<span class="vg-track__heart" aria-label="Mine sanger">${I.heart}</span>` : ""}<span class="vg-track__now" aria-hidden="true">${I.eq}</span></button></li>`).join("")}</ol>`;
+      <span class="vg-track__n">${t.n}</span><span class="vg-track__t">${esc(t.title)}</span>${t.favouriteManual ? `<span class="vg-track__heart" aria-label="Mine sanger">${I.heart}</span>` : ""}<span class="vg-track__now" aria-hidden="true">${I.eq}</span></button>${add(t)}</li>`).join("")}</ol>`;
 }
 
 /** What she can do with a record of her own, under its play button. Only for one on her wall. */
@@ -2607,6 +2863,10 @@ function renderSheet(): void {
     body = historyBody();
   } else if (sheet.kind === "shelf") {
     body = shelfBody(sheet);
+  } else if (sheet.kind === "song") {
+    body = songBody(sheet);
+  } else if (sheet.kind === "list") {
+    body = listBody(sheet);
   } else if (sheet.kind === "light") {
     body = lightBody();
   } else if (sheet.kind === "clock") {
@@ -2663,7 +2923,7 @@ function renderSheet(): void {
           ${np.duration ? `<button class="vg-dock__btn vg-sheet__btn" type="button" data-nav data-key="s:next" data-next aria-label="Neste">${I.next}</button>` : ""}
           ${volumeControl("s:vol")}
         </div>
-        <div class="vg-acts">${canHang(np) ? `<button class="vg-act" type="button" data-nav data-key="s:hang" data-hang>${I.plus}<span>Fest på veggen</span></button>` : ""}${toggle}${sleepButton()}</div>
+        <div class="vg-acts">${canHang(np) ? `<button class="vg-act" type="button" data-nav data-key="s:hang" data-hang>${I.plus}<span>Fest på veggen</span></button>` : ""}${isHearted(wallAlbums(), np.uri, np.track) !== null ? `<button class="vg-act" type="button" data-nav data-key="s:list" data-list-open>${I.list}<span>Legg i liste</span><kbd>G</kbd></button>` : ""}${toggle}${sleepButton()}</div>
         ${album ? trackList(album) : ""}
       </div>`;
   } else {
@@ -2711,9 +2971,11 @@ function renderSheet(): void {
   const sheetId = sheet.kind === "detail" ? `d:${sheet.uri}` : sheet.kind;
   const listTop = sheetId === drawnSheet ? sheetHost.querySelector<HTMLElement>(".vg-tracks")?.scrollTop ?? 0 : 0;
   drawnSheet = sheetId;
+  // Already open: it is redrawn where it stands. Only an opening fades in, or every press would make the wall blink through.
+  sheetHost.toggleAttribute("data-redrawn", !!sheetHost.querySelector(".vg-scrim"));
   keepFocus(sheetHost, () => {
     sheetHost.innerHTML = `<div class="vg-scrim" data-close-sheet></div>
-      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsShown(np) ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : sheet!.kind === "shelf" ? "Hylle" : sheet!.kind === "light" ? "Lyset" : "Om"}">
+      <section class="vg-sheet vg-sheet--${sheet!.kind}${sheet!.kind === "now" && lyricsShown(np) ? " vg-sheet--lyrics" : ""}" role="dialog" aria-modal="true" aria-label="${sheet!.kind === "now" ? "Spilles nå" : sheet!.kind === "song" || sheet!.kind === "list" ? "Lister" : sheet!.kind === "clock" ? "Klokka" : sheet!.kind === "day" ? "Hva skjer i dag?" : sheet!.kind === "history" ? "Hva spilte jeg?" : sheet!.kind === "shelf" ? "Hylle" : sheet!.kind === "light" ? "Lyset" : "Om"}">
         <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" || (sheet!.kind === "history" && !historyItems.length) ? " data-sheet-first" : ""}>${I.close}</button>
         ${body}
       </section>`;
@@ -2730,6 +2992,25 @@ function renderSheet(): void {
   tick();
 }
 
+/** ↑ ↓ walk the rows of a list's sheet, ← → the two buttons of a song. */
+function listArrow(e: KeyboardEvent): void {
+  e.preventDefault();
+  const at = document.activeElement as HTMLElement | null, all = Array.from(sheetHost.querySelectorAll<HTMLElement>(".vg-shelfform [data-nav]:not(:disabled), .vg-sheet__x"));
+  const x = all.findIndex((b) => b.classList.contains("vg-sheet__x"));
+  if (x > 0) all.unshift(...all.splice(x, 1));
+  const i = all.indexOf(at!), step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1;
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { focus(all[Math.max(0, Math.min(all.length - 1, i + step))]); return; }
+  // Down a row: the next button that is not on this song's line, the same one of the two if it can be.
+  const row = at?.closest("li") ?? null, kind = at?.dataset.listUp !== undefined ? "listUp" : "listOut";
+  for (let k = i + step; k >= 0 && k < all.length; k += step) {
+    const li = all[k]!.closest("li");
+    if (li && li === row) continue;
+    const twin = li && row ? Array.from(li.querySelectorAll<HTMLElement>("[data-nav]:not(:disabled)")).find((b) => b.dataset[kind] !== undefined) : null;
+    focus(twin ?? all[k]);
+    return;
+  }
+}
+
 /** The shelf-name sheet: the field has the keyboard. Esc goes back, ↑ ↓ walk the field and its buttons. */
 function shelfKey(e: KeyboardEvent, sh: Extract<Sheet, { kind: "shelf" }>): void {
   if (e.key === "Escape") { e.preventDefault(); closeShelf(sh); return; }
@@ -2743,6 +3024,14 @@ function shelfKey(e: KeyboardEvent, sh: Extract<Sheet, { kind: "shelf" }>): void
 
 function sheetKey(e: KeyboardEvent): void {
   if (sheet?.kind === "shelf") return shelfKey(e, sheet);
+  if (sheet?.kind === "list") {
+    if (e.key === "Escape") { e.preventDefault(); leaveList(); return; }
+    // Letters belong to the field; the arrows walk the sheet from there as well.
+    if ((document.activeElement as HTMLElement | null)?.id === "vg-list-name" && e.key !== "ArrowDown") return;
+    if (e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "ArrowLeft" || e.key === "ArrowRight") listArrow(e);
+    return;
+  }
+  if (sheet?.kind === "song" && (e.key === "Escape" || e.key === "g" || e.key === "G")) { e.preventDefault(); leaveList(); return; }
   if (sheet?.kind === "day" && (e.key === "u" || e.key === "U" || e.key === "d" || e.key === "D")) {
     e.preventDefault();
     const want = e.key.toLowerCase() === "u" ? "uke" : "dag";
@@ -2758,6 +3047,7 @@ function sheetKey(e: KeyboardEvent): void {
   if (VOL_UP.has(e.key)) { e.preventDefault(); setStep(1); return; }
   if (VOL_DOWN.has(e.key)) { e.preventDefault(); setStep(-1); return; }
   if (e.key === "j" || e.key === "J") { e.preventDefault(); toggleHeart(); return; }
+  if ((e.key === "g" || e.key === "G") && (sheet?.kind === "now" || sheet?.kind === "detail")) { e.preventDefault(); openChooser(songForList()); return; }
   // P on a record's page: the whole record, from the top ("Spill hele platen").
   if ((e.key === "p" || e.key === "P") && sheet?.kind === "detail") { e.preventDefault(); play(sheet.uri); return; }
   if (e.key === "Backspace" && sheet?.kind === "detail" && onWall(sheet.uri) && !inRoom()) { e.preventDefault(); takeRecordDown(sheet.uri); return; }
@@ -2872,7 +3162,7 @@ function heartBeforeSongs(np: NowPlaying): void {
 function redrawSongs(): void {
   renderLower();
   renderDock();
-  if (sheet && sheet.kind !== "day" && sheet.kind !== "clock" && sheet.kind !== "shelf") renderSheet();
+  if (sheet && sheet.kind !== "day" && sheet.kind !== "clock" && sheet.kind !== "shelf" && sheet.kind !== "list") renderSheet();
 }
 
 function playSong(key: string): void {
@@ -3253,7 +3543,7 @@ function openGames(): void {
     root: spillHost,
     ...herRounds,
     close: closeGames,
-    nearest: (d, scope, from) => nearest(d, scope, from, "[data-sp-nav]"),
+    nearest: (d, scope, from) => nearest(d, scope, from, "[data-sp-nav]:not(:disabled)"),
   });
   void refreshStars();
 }
@@ -3307,7 +3597,11 @@ function closeGames(): void {
 
 spillHost.addEventListener("click", (e) => { spillClick(e); });
 spillHost.addEventListener("submit", (e) => spillSubmit(e));
-sheetHost.addEventListener("submit", (e) => { if ((e.target as HTMLElement).matches("[data-shelf-form]")) { e.preventDefault(); void saveShelf(); } });
+sheetHost.addEventListener("submit", (e) => {
+  const form = e.target as HTMLElement;
+  if (form.matches("[data-shelf-form]")) { e.preventDefault(); void saveShelf(); }
+  if (form.matches("[data-list-form]")) { e.preventDefault(); void saveList(); }
+});
 
 // ── Platebutikken and Samlekort (butikk.ts) ──────────────────────────
 /** Into the shop or the binder: a sheet or the palette closes first, and her place is kept for the way back. */
@@ -3844,7 +4138,8 @@ function wayState(): WayState {
   return {
     none: sceneOn() || giftUp() || vg().hasAttribute("data-asleep"),
     first: guideOpen() || packOpen(), chat: chat.isOpen(), spill: spillAt(), within: spillWay(), arcade: arcadeOpen(),
-    sheet: !sheet ? null : sheet.kind === "shelf" && sheet.uri && byUri.has(sheet.uri) ? "named" : "page",
+    sheet: !sheet ? null : (sheet.kind === "shelf" && sheet.uri && byUri.has(sheet.uri)) || (sheet.kind === "song" && sheet.back?.kind === "detail") ? "named"
+      : sheet.kind === "song" && sheet.back && shown().state !== "idle" ? "now" : sheet.kind === "list" && sheet.song ? "song" : "page",
     shop: shopPlace(), verden: verdenPlace(), synge: syngeOpen(), synthen: synthenOpen(),
     search: !state.open ? null : state.artistView && !state.artistView.from ? "artist" : "search",
     tema: temaOpen, resting: rest !== "awake",
@@ -4002,6 +4297,8 @@ void (async () => {
   setInterval(() => { if (!document.hidden) void refreshHistory(); }, 60_000);
   void refreshOwn();
   setInterval(() => { if (!document.hidden && sheet?.kind !== "shelf") void refreshOwn(); }, 60_000);
+  void refreshLists();
+  setInterval(() => { if (!document.hidden && sheet?.kind !== "list" && sheet?.kind !== "song") void refreshLists(); }, 60_000);
   setInterval(() => { if (!document.hidden) void refreshShelves(); }, 5 * 60_000);
   // Often, though the list changes rarely: asking is also what lets her play it after a restart.
   void refreshChart();

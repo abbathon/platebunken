@@ -5,6 +5,62 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.72] — 2026-12-26
+
+### Added
+- **Her own lists of songs.** The older child puts a song in a list she names herself ("Til bilturen"), beside the heart that
+  puts it in Mine sanger: G on her laptop, for the song that plays or the one she stands on in a record, or a finger on
+  the sign beside a song. Each list is a row under Mine sanger, with "Spill lista", and plays on from the song she presses.
+  The pen beside the name opens the list: another name, songs moved up or taken out, the list taken away.
+  - Up to 8 lists with 60 songs each, from records that hang on her wall.
+- **Ukas hylle.** At the top of Øv og lek, beside the week's practice: one or a few short articles to read, and the games that go with what
+  school does this week. A parent fills it in /admin → Uka: the app finds the topics in the school plan by a table of its own, and
+  nothing is on her page before it is saved. Articles are from Lille norske leksikon, text only, and are read by the parent first.
+  - The practice words can have a short meaning, from Bokmålsordboka or the parent's own, as a hint while she writes the word.
+  - It is on the tablet too.
+- **Glasset** (off until a parent turns it on): a tall glass, water, salt water and oil to pour, and nine things to drop in. She may set a mark
+  where she thinks a thing will stop. No points and nothing that is wrong. Where it is too close to call, it says that it does not know.
+  - A glass she is done with goes to the windowsill. The last six stand there, on that machine only, and a tap has one back on the table.
+  - "Prøv på kjøkkenet": ice in two glasses, one with salt. The page says that it does not know. She marks what she thinks, tries it, and marks
+    what happened; only then comes the reason.
+- **Kryssord** (off until a parent turns it on): small crosswords with the riddles of Stav ordet for clues, 5, 7 or 10 words, and now and then a drawing.
+  The clue she is on stands large beside the board. She writes on the keys, or on letters on the screen that come with the first finger or pen. A word
+  that is right settles. She can always be given a letter, and be shown where a word is wrong. No word comes twice before a deck of crosswords is used up.
+  - **Ukas kryssord**, on the week's shelf: the week's own practice words, on one board or two, when at least three of them have a clue. The clue is what
+    the parent wrote, else our riddle. In /admin → Uka our riddle is now the first suggestion for what a word means.
+- **Turnmatta** (off until a parent turns it on): the way to a cartwheel in four steps, under a new heading, Kropp. A figure shows each movement on a
+  mat, slowly or as it is, and can be stopped and moved a little at a time. Each step has one thing to think of, and the drawing shows it: straight
+  arms are lit, an arrow shows how far to reach, a line follows the foot that kicks. Four keys, hånd, hånd, fot, fot, take her from landing to landing.
+  The left hand first or the right one. "Ut på matta" fills the screen with only the words, to be read from the floor.
+  - No camera, no sound, no points, and nobody is told that she looked. Beside the switch in /admin stands what a parent should know first: the room
+    it needs, when to stop, and that no coach has seen the figure.
+  - The wheel is worked out from measurements of recorded cartwheels. The data used in this project was obtained from mocap.cs.cmu.edu. The database
+    was created with funding from NSF EIA-0196217. No recording is in the repo.
+  - A board she leaves waits for her on that machine. It is on the tablet too, also upright.
+- **Hvem eier hva? has many more stories.** Five new places: a train, rockets, a café, a kitchen garden and the queue for the big wheel, where the clues
+  say «foran» and «bak». New things to have: books, costumes, dinners, planets, vegetables, kites, suitcases and lanterns. Five new friends. From 33 to 78
+  combinations of place and things, about 40 new drawings, and an evening of its own for each place. The next story is about something other than the last ones.
+  - Two AI readers that did not know the game went through it: one read every new kind of sentence, one solved thirty stories from the words alone. What could
+    be read two ways is mended, also in the old stories: it is the wagon, the table and the tent that stand beside each other, and not the friends. The page says at once that «et sted til venstre» may be right beside.
+- **Her stars say why.** After a round, and under the levels, the three stars stand with what each takes, how this round was, and what is missing: «Denne
+  gangen klarte du 7. Du mangler 1.», «1 av 2 dager er klar, og det var i dag. Den andre kan du ta i morgen.» The same on the globe. The rule is as it was.
+- **Perlekoden: "Hva tror du rad 1 blir?"** Before Kjør she may lay row 1 as she thinks it will be (G), and it stays over the real row. No points, and
+  Kjør works as before without it.
+- **Perlekoden: "Noe er galt" has four programs to mend**, each with a fault of its own kind, and the four questions beside the picture of the goal.
+
+### Changed
+- **"Neste" is what comes first when a round is over**, in all the games and on the globe: a new round of the same. It said "Spill igjen". In the week's
+  practice, where the next round would be the same words over again, it is the next of the week's own ("Neste: Øveord").
+
+### Fixed
+- The week's row in Øv og lek has a shelf of its own with a picture on each card, and a game that stands there no longer stands below as well.
+- A page in Øv og lek comes up softly instead of with a cut, and the arrows no longer stop at a button that is switched off.
+- For a moment after she started a record, the bar said "Direkte", as for radio. It says so only for what is live.
+
+### Notes
+- `docs/research/33` to `41`: science play, PhET, sources for the school week, learning to code, gymnastics, making and cooking, crosswords. The plan is
+  `docs/plans/2026-12-26-learning-library.md`.
+
 ## [0.9.71] — 2026-12-26
 
 ### Added

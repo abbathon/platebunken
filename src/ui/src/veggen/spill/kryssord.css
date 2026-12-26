@@ -1,0 +1,141 @@
+/* Kryssord (note 41): the board to the left, and beside it the clue she is on, large. The room's own card is the frame.
+   The squares are paper in both lights, with dark letters; by lamp the paper is a little darker. */
+:root { --kr-papir: #ffffff; --kr-fast: #dfe5e9; --kr-ord: #fbe9b0; --kr-her: #ffd75e; --kr-blekk: #14223b; --kr-blyant: #3b4a66; }
+:root[data-lys="kveld"] { --kr-papir: #ece7dc; --kr-fast: #c9c8c4; --kr-ord: #f0dc9e; --kr-her: #ffcf4a; }
+.sp:has(.kr) { padding-top: 24px; padding-bottom: 20px; gap: 16px; }
+.sp-q:has(.kr) {
+  --room-h: var(--page-h, 100vh); --side: 640px;
+  width: auto; max-width: 100%; min-height: 0; grid-template: minmax(0, 1fr) auto / max-content minmax(0, var(--side)); gap: 16px 44px; padding: 28px 36px; align-content: center; text-align: left; justify-items: start;
+}
+.sp-head:has(+ .sp-q .kr) .sp-progress:has(i:only-child) { display: none; }
+.sp-q:has(.kr) > .sp-board, .kr { display: contents; }
+.sp-q:has(.kr) > .sp-fb { display: none; }
+/* What it asks is seen from the board itself; a reader is told. */
+.sp-q:has(.kr) > .sp-prompt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ── the board ── */
+.kr-brett {
+  --s: clamp(44px, min(calc((var(--room-h) - 250px) / var(--h)), calc((min(100vw, 1800px) - 1010px) / var(--w))), 82px);
+  grid-area: 1 / 1 / 3 / 2; align-self: center; position: relative; display: grid; grid-template: repeat(var(--h), var(--s)) / repeat(var(--w), var(--s)); padding: 14px; border-radius: 26px;
+  background: color-mix(in oklab, var(--wall) 74%, var(--ink)); box-shadow: inset 0 2px 5px var(--hang), 0 1px 0 color-mix(in oklab, var(--pal) 70%, transparent);
+}
+:root[data-lys="kveld"] .kr-brett { background: color-mix(in oklab, var(--wall) 86%, #000); }
+.kr-rute { position: relative; margin: 1.5px; display: grid; place-items: center; border-radius: 10px; background: var(--kr-papir); color: var(--kr-blyant); transition: background-color .12s; }
+.kr-rute small { position: absolute; left: calc(var(--s) * .1); top: calc(var(--s) * .1); font: 600 clamp(11px, calc(var(--s) * .22), 16px)/1 Lexend, sans-serif; color: #47556e; }
+/* Clear of the frame round the square she is at. */
+.kr-rute.er-her small { translate: 3px 3px; }
+/* Hers is pencil until the word is right: then it is print. */
+.kr-rute b { font: 400 calc(var(--s) * .56)/1 Lexend, sans-serif; padding-top: calc(var(--s) * .08); }
+/* Beside its number, not under it. */
+.kr-rute:has(small) b { padding: calc(var(--s) * .16) 0 0 calc(var(--s) * .12); font-size: calc(var(--s) * .52); }
+.kr-rute.er-gitt b, .kr-rute.er-fast b { font-weight: 800; color: var(--kr-blekk); }
+.kr-rute.er-fast { background: var(--kr-fast); }
+.kr-rute.er-gitt::after { content: ""; position: absolute; right: 8px; top: 8px; width: 8px; height: 8px; border-radius: 50%; background: #47556e; }
+.kr-rute.er-ordet { background: var(--kr-ord); }
+.kr-rute.er-her { background: var(--kr-her); }
+.kr-rute.er-feil::after { content: "!"; position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: calc(var(--s) * .32); height: calc(var(--s) * .32); border-radius: 50%; background: var(--kr-blekk); color: #fff; font: 800 calc(var(--s) * .22)/1 Lexend, sans-serif; }
+.kr-rute:focus { outline: none; }
+/* The square she is at: one frame, and it slides. */
+.kr-ring { position: absolute; left: 14px; top: 14px; width: var(--s); height: var(--s); pointer-events: none; transition: translate .12s cubic-bezier(.2, .8, .3, 1); }
+.kr-ring::before { content: ""; position: absolute; inset: 1.5px; border-radius: 10px; box-shadow: inset 0 0 0 clamp(3.5px, calc(var(--s) * .075), 5px) var(--kr-blekk); }
+.kr-brett:not(:focus-within) .kr-ring::before { box-shadow: inset 0 0 0 3.5px color-mix(in oklab, var(--kr-blekk) 55%, transparent); }
+.kr-rute.er-ny { animation: kr-fast .34s cubic-bezier(.2, .8, .3, 1) both; animation-delay: var(--d); }
+@keyframes kr-fast { from { background: var(--kr-her); } 45% { transform: scale(1.05); } }
+
+/* ── beside it ── */
+.kr-side { grid-area: 1 / 2 / 3 / 3; width: 100%; align-self: stretch; display: grid; grid-template-rows: auto auto auto 1fr; align-content: start; gap: 16px; }
+.kr-spor { position: relative; min-height: 146px; display: grid; grid-template: auto 1fr / minmax(0, 1fr) auto; gap: 14px 20px; align-content: start; }
+.kr-nr { grid-area: 1 / 1; margin: 0; display: flex; align-items: center; gap: 16px; font: 600 19px/1.2 Lexend, sans-serif; color: var(--ink-2); }
+.kr-nr b { display: inline-flex; align-items: center; gap: 12px; height: 44px; padding: 0 18px 0 22px; border-radius: 22px; background: var(--ink); color: var(--pal); font: 800 25px/1 Lexend, sans-serif; }
+.kr-pil { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.kr-hint { grid-area: 2 / 1; margin: 0; font: 800 36px/1.2 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
+.kr-bilde { grid-area: 1 / 2 / 3 / 3; width: 146px; height: 146px; padding: 12px; border-radius: 22px; background: #f3f0e8; }
+.kr-bilde svg { display: block; width: 100%; height: 100%; }
+.kr-spor .er-nytt { animation: kr-inn .15s ease-out; }
+@keyframes kr-inn { from { opacity: 0; } }
+.kr-si { margin: 0; min-height: 64px; display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 2px 16px; font: 700 21px/1.3 Lexend, sans-serif; }
+.kr-si small { flex-basis: 100%; font: 500 18px/1.35 Lexend, sans-serif; color: var(--ink-2); }
+.kr-knapper { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.kr-knapper .sp-go { white-space: nowrap; padding-inline: 20px; font-size: 19px; }
+.kr-stille { height: 56px; padding: 0 10px; white-space: nowrap; border-radius: 999px; font: 600 18px/1 Lexend, sans-serif; color: var(--ink-2); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.kr-knapper .kr-stille { margin-left: auto; }
+.kr-si .kr-stille { height: 44px; color: var(--ink); font-weight: 700; }
+.kr-stille kbd { display: inline-block; margin-left: 4px; text-decoration: none; }
+.kr-stille:hover { color: var(--ink); }
+.kr-stille:focus { color: var(--ink); box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); text-decoration: none; }
+
+/* All the clues, for her who has the keys. */
+.kr-ledetråder { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 22px; align-content: start; margin-inline: -10px; }
+.kr-ledetråder section { min-width: 0; }
+.kr-ledetråder h4 { margin: 0 10px 6px; font: 600 16px/1 Lexend, sans-serif; color: var(--ink-2); }
+.kr-ledetråder ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
+.kr-led, .kr-ordene li { width: 100%; display: flex; align-items: flex-start; gap: 10px; padding: 6px 10px; border-radius: 10px; font: 500 18px/1.28 Lexend, sans-serif; text-align: left; }
+.kr-ledetråder i { flex: none; width: 24px; font-style: normal; font-weight: 800; }
+.kr-ledetråder span { flex: 1; min-width: 0; text-wrap: pretty; }
+.kr-ledetråder em { flex: none; width: 28px; height: 28px; margin-block: -2px; padding: 2px; border-radius: 7px; background: #f3f0e8; }
+.kr-ledetråder em svg { display: block; width: 100%; height: 100%; }
+.kr-hake { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.kr-led:hover { background: color-mix(in oklab, var(--wall) 40%, var(--pal)); }
+.kr-led.er-ferdig { color: var(--ink-2); }
+.kr-led.er-ordet { background: var(--kr-ord); color: var(--kr-blekk); }
+.kr-led:focus { box-shadow: 0 0 0 3px var(--ring); }
+
+/* The letters, for her who has a finger or a pen on the screen. */
+.kr-taster { display: none; gap: 8px; align-content: end; }
+.har-taster .kr-taster { display: grid; }
+.har-taster .kr-ledetråder { display: none; }
+.kr-taster div { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 6px; }
+.kr-taster button { display: grid; place-items: center; height: 66px; border-radius: 12px; background: color-mix(in oklab, var(--wall) 42%, var(--pal)); font: 600 27px/1 Lexend, sans-serif; touch-action: manipulation; }
+.kr-taster button:active { background: color-mix(in oklab, var(--wall) 80%, var(--ink)); }
+.kr-taster button:focus { box-shadow: 0 0 0 3px var(--ring); }
+.kr-taster .kr-visk { grid-column: span 4; font-size: 20px; background: color-mix(in oklab, var(--wall) 74%, var(--pal)); }
+
+/* A smaller screen: less air, and the card keeps clear of the way back. */
+@media (max-height: 860px) {
+  .sp:has(.kr) { padding-top: 16px; padding-bottom: 12px; gap: 10px; }
+  .sp-q:has(.kr) { padding: 20px 28px; }
+  .kr-side { gap: 10px; }
+  .kr-spor { min-height: 112px; gap: 10px 18px; }
+  .kr-bilde { width: 112px; height: 112px; padding: 9px; }
+  .kr-nr b { height: 38px; font-size: 22px; }
+  .kr-hint { font-size: 29px; }
+  .kr-knapper { gap: 8px; } .kr-knapper .sp-go { height: 54px; padding-inline: 16px; font-size: 17px; } .kr-stille { font-size: 16px; }
+  .kr-si { min-height: 54px; font-size: 19px; } .kr-si small { font-size: 16px; }
+  .kr-led, .kr-ordene li { padding-block: 4px; font-size: 16px; }
+  .kr-taster button { height: 54px; }
+}
+@media (max-width: 1480px) {
+  .sp:has(.kr) { justify-items: end; padding-inline: 32px; } .sp-head:has(+ .sp-q .kr) { justify-self: center; }
+  .sp-q:has(.kr) { column-gap: 30px; }
+  .kr-brett { --s: clamp(44px, min(calc((var(--room-h) - 210px) / var(--h)), calc((100vw - 690px) / var(--w))), 82px); }
+}
+
+/* ── afterwards ── */
+.sp-q:has(.kr.er-over) > .sp-fb { display: grid; grid-area: 2 / 2; justify-self: start; align-content: center; min-height: 0; }
+.sp-q:has(.kr.er-over) .sp-said { grid-auto-flow: column; align-items: center; gap: 28px; font-size: 32px; }
+.sp-q:has(.kr.er-over) .sp-said--right { animation: none; }
+.kr.er-over .kr-side { grid-area: 1 / 2; grid-template-rows: none; align-content: start; }
+.kr-slutt { margin: 0; font: 800 38px/1.15 Lexend, sans-serif; letter-spacing: -.025em; text-wrap: balance; }
+.kr-etter { margin: 0; font: 500 21px/1.4 Lexend, sans-serif; color: var(--ink-2); text-wrap: pretty; }
+/* The words stay to be read, each with its clue. */
+.kr-ordene { grid-template-columns: 1fr 1fr; } .kr-ordene li { color: var(--ink-2); } .kr-ordene b { color: var(--ink); font-weight: 800; }
+.er-over .kr-rute.er-gitt { background: var(--kr-papir); } .er-over .kr-rute.er-gitt::after { content: none; } .er-over .kr-rute.er-gitt b { font-weight: 400; color: var(--kr-blyant); }
+.er-klart .kr-rute { background: var(--kr-ord); animation: kr-bolge .7s cubic-bezier(.3, 0, .2, 1) both; animation-delay: var(--d); }
+@keyframes kr-bolge { from { background: var(--kr-fast); } 40% { background: var(--kr-her); transform: translateY(-5px); } }
+
+/* ── the tablet, upright: the letters under the board ── */
+@media (max-width: 1000px) {
+  .tb .sp:has(.kr) { justify-items: center; padding: 6px 16px 10px; gap: 10px; }
+  .tb .sp-q:has(.kr) { width: 100%; grid-template: auto auto auto / minmax(0, 1fr); gap: 14px; padding: 16px; justify-items: center; }
+  .tb .kr-brett { grid-area: 1 / 1; padding: 10px; --s: clamp(40px, min(calc((100vw - 84px) / var(--w)), calc((var(--room-h) - 560px) / var(--h))), 82px); }
+  .tb .kr-ring { left: 10px; top: 10px; }
+  .tb .kr-side, .tb .kr.er-over .kr-side { grid-area: 2 / 1; gap: 10px; }
+  .tb .kr-spor { min-height: 104px; gap: 10px 18px; } .tb .kr-bilde { width: 104px; height: 104px; padding: 8px; }
+  .tb .kr-nr b { height: 38px; } .tb .kr-hint { font-size: 29px; }
+  .tb .kr-si { min-height: 50px; font-size: 19px; } .tb .kr-si small { font-size: 16px; }
+  .tb .kr-knapper .sp-go { height: 56px; }
+  .tb .kr-taster { gap: 7px; } .tb .kr-taster button { height: 62px; }
+  .tb .sp-q:has(.kr.er-over) > .sp-fb { grid-area: 3 / 1; }
+}
+
+@media (prefers-reduced-motion: reduce) { .kr-ring, .kr-rute { transition: none; } .kr-rute, .kr-spor .er-nytt, .er-klart .kr-rute { animation: none; } }

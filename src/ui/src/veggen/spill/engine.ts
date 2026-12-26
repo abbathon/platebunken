@@ -96,16 +96,17 @@ export interface Board {
 /** One game on the wall: a subject, the levels it has, and a question at a level. */
 export interface Game {
   id: string;
-  subject: "matte" | "norsk" | "engelsk" | "naturfag" | "samfunnsfag";
+  subject: "matte" | "norsk" | "engelsk" | "naturfag" | "samfunnsfag" | "kroppsøving";
   name: string;
   /** One line, what she practises. */
   about: string;
   levels: readonly number[];
   /** Made from her school plan (ukas.ts): it goes with its week, so it has no trinn and no stars. */
   week?: true;
-  make(level: number, r: Rng): Question;
+  /** `seed` is the round's own, for a game that deals from a deck: it says which one, and the place in it (kryssordlegg.ts). */
+  make(level: number, r: Rng, seed?: number): Question;
   /** Lesedetektiven: a round made whole, where the questions belong together (several about one text). */
-  round?(level: number, r: Rng): Question[];
+  round?(level: number, r: Rng, seed?: number): Question[];
   /** Kind "board": draws the question in `el` and works it. */
   board?(el: HTMLElement, q: Question & { kind: "board" }, h: BoardHost): Board;
   /** A making room instead of rounds (Perlekoden): no questions, no levels, no stars. `make` is then never called. */
@@ -114,10 +115,14 @@ export interface Game {
   size?: number | ((level: number) => number);
   /** The levels are the game's own steps and not school grades: "Nivå 1". */
   steps?: true;
+  /** For a board: what one of them is called, «en historie». */
+  thing?: string;
+  /** For a board: what she is told of help and stars, where it is not only «Vis svaret» that counts (store/stars.ts, counts). */
+  help?: string;
   /** What she missed does not come once more the same day: she has just been shown it. It still comes another day. */
   once?: true;
-  /** Under a heading of its own in the room, below the subjects. */
-  group?: "nøtter";
+  /** Under a heading of its own in the room, and not under its subject. */
+  group?: "nøtter" | "kropp";
   /** Lesedetektiven: the seed to play, from the one drawn: a round of texts she did not just read. */
   seed?(level: number, first: number): number;
 }
@@ -138,11 +143,11 @@ const SAME = 4;
  */
 export function roundQuestions(game: Game, level: number, seed: number): Question[] {
   const r = rng(seed);
-  if (game.round) return game.round(level, r); // Lesedetektiven
+  if (game.round) return game.round(level, r, seed); // Lesedetektiven
   const qs: Question[] = [], had = new Set<string>(), right = new Map<string | number, number>();
   const size = sizeOf(game, level);
   for (let k = 0; qs.length < size && k < size * 50; k++) {
-    const q = game.make(level, r);
+    const q = game.make(level, r, seed);
     if (had.has(gist(q))) continue;
     if (q.kind === "choose") {
       const both = [q.answer, q.choices[q.answer]];
@@ -157,7 +162,7 @@ export function roundQuestions(game: Game, level: number, seed: number): Questio
 
 /** "7 av 10 riktige på første forsøk". `asked` is the round as it was, which a small game can make short. Never how long it took. */
 export function roundLine(right: number, asked: number): string {
-  if (asked === 1) return right ? "Du løste den på egen hånd." : "Denne gangen fikk du se svaret."; // Perlesudoku: a round is one board
+  if (asked === 1) return right ? "Du klarte det på egen hånd." : "Denne gangen fikk du hjelp med svaret."; // Perlesudoku, Kryssord: a round is one board
   return `${right} av ${asked} riktige på første forsøk`;
 }
 

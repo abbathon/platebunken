@@ -1107,3 +1107,12 @@ test("Space pauses and plays on everywhere, types in a field, and does nothing w
   assert.equal(repeatAllowed(" ", false), false, "held down it acts once");
   assert.equal(repeatAllowed(" ", true), true, "held in a text field it types");
 });
+
+import { isLive } from "./logic.ts";
+test("a record that was just started has no length yet, and is not called live", () => {
+  assert.equal(isLive({ uri: "library://radio/4", duration: null }), true);
+  assert.equal(isLive({ uri: "qobuz://album/1", duration: null }), false);
+  assert.equal(isLive({ uri: "qobuz://album/1", duration: 165 }), false);
+  assert.equal(isLive({ uri: "library://track/9", duration: null }), false);
+  assert.equal(isLive({ uri: null, duration: null }), true);
+});

@@ -13,7 +13,7 @@ interface Entry<T> { job: () => Promise<T>; resolve: (v: T | typeof SKIPPED) => 
 
 export function latestWins() {
   const lanes = new Map<string, { running: boolean; waiting: Entry<unknown> | null }>();
-  return function run<T>(key: string, job: () => Promise<T>): Promise<T | typeof SKIPPED> {
+  function run<T>(key: string, job: () => Promise<T>): Promise<T | typeof SKIPPED> {
     let lane = lanes.get(key);
     if (!lane) lanes.set(key, (lane = { running: false, waiting: null }));
     const l = lane;
@@ -34,5 +34,7 @@ export function latestWins() {
       l.waiting?.resolve(SKIPPED);
       l.waiting = entry;
     });
-  };
+  }
+  /** Whether a newer tap waits: a long job may then stop early (speaker.ts, a list's later songs). */
+  return Object.assign(run, { wanted: (key: string): boolean => !!lanes.get(key)?.waiting });
 }

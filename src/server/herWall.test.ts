@@ -565,3 +565,27 @@ test("strict hides an unmarked song; his kiosk gets no songs, no artists and no 
   assert.equal((await call(`/api/search/artist?uri=${encodeURIComponent("qobuz://artist/a1")}`)).status, 403);
   assert.equal(ma.calls.length, before, "and MA is never asked");
 });
+
+/* ── her own lists of songs ─────────────────────────────────────────────── */
+
+test("she makes a list for a song, names it, plays it from a song, and takes it away; his kiosk has none", async (t) => {
+  const { db, call, hang } = await serve(t);
+  const { setTracks } = await import("../store/crate.ts");
+  const uri = await hang(1);
+  setTracks(db, uri, [{ n: 1, title: "One", uri: "qobuz://track/11" }, { n: 2, title: "Two", uri: "qobuz://track/12" }]);
+  const list = (path: string, body?: unknown, profile: string | undefined = SIS) => call(`/api/lists${path}`, { profile, body });
+  assert.deepEqual((await list("")).json, { lists: [], max: 8, maxSongs: 60 });
+  const made = await list("", { name: " Til bilturen ", song: { album: uri, n: 2 } });
+  assert.deepEqual([made.json.ok, made.json.id, made.json.lists[0].name, made.json.lists[0].songs.map((s: { title: string }) => s.title)], [true, 1, "Til bilturen", ["Two"]]);
+  assert.equal((await list("", { name: "<x>" })).json.reason, "name");
+  assert.equal((await list("/song", { id: 1, song: { album: uri, n: 1 }, on: true })).json.lists[0].songs.length, 2);
+  assert.deepEqual((await list("/up", { id: 1, song: { album: uri, n: 1 } })).json.lists[0].songs.map((s: { n: number }) => s.n), [1, 2]);
+  // No Music Assistant here: a list that has songs gets as far as the speaker, an empty or unknown one does not.
+  const play = (body: object, profile: string | undefined = SIS) => call("/api/speaker/play", { profile, body: { step: 1, steps: 7, ...body } });
+  assert.equal((await play({ list: 1, from: { album: uri, n: 2 } })).status, 503);
+  assert.equal((await play({ list: 2 })).status, 409);
+  assert.equal((await play({ list: 1 }, KID)).status, 409);
+  assert.equal((await call("/api/lists")).status, 403);
+  assert.equal((await call("/api/lists", { body: { name: "Hans" } })).status, 403);
+  assert.deepEqual((await list("/remove", { id: 1 })).json.lists, []);
+});

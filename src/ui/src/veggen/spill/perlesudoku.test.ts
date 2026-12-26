@@ -103,7 +103,7 @@ test("the seed turns, mirrors and recolours a board, and it still has one answer
 });
 
 test("a finished board is right; one she gave up is not, whatever she had laid", () => {
-  assert.deepEqual([roundLine(1, 1), roundLine(0, 1)], ["Du løste den på egen hånd.", "Denne gangen fikk du se svaret."]);
+  assert.deepEqual([roundLine(1, 1), roundLine(0, 1)], ["Du klarte det på egen hånd.", "Denne gangen fikk du hjelp med svaret."]);
   for (const { level, n } of LEVELS) {
     const q = perlesudoku.make(level, rng(5));
     assert.ok(q.kind === "board");

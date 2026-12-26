@@ -7,7 +7,10 @@ import { maal } from "./maal.ts";
 import { kode } from "./kode.ts";
 import { eier } from "./eier.ts";
 import { perlesudoku } from "./perlesudoku.ts";
+import { kryssord } from "./kryssord.ts";
 import { perlekoden } from "./perlekoden.ts";
+import { glasset } from "./glasset.ts";
+import { turnmatta } from "./turnmatta.ts";
 
-const all: (Game | null)[] = [maal, kode, eier, perlesudoku, perlekoden];
+const all: (Game | null)[] = [maal, kode, eier, perlesudoku, kryssord, perlekoden, glasset, turnmatta];
 export const NYE: readonly Game[] = all.filter((g): g is Game => g !== null);

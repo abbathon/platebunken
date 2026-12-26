@@ -35,15 +35,38 @@ export const CHESS: readonly Line[] = [
 ];
 export const CARDS: readonly Card[] = [
   { id: "stripete", name: "Stripete", about: "En rad med striper. Hva skjer når du endrer den?", lines: [gjenta(0, 7), legg(1, 1, "rosa"), legg(1, 1, "hvit")] },
-  { id: "galt", name: "Noe er galt", about: "Det skulle bli et sjakkbrett. Finn feilen.", lines: [...CHESS.slice(0, 6), CHESS[7], CHESS[6], CHESS[8]] },
+  { id: "galt", name: "Noe er galt", about: "Fire programmer som ikke gjør det de skulle. Finn feilen.", lines: [...CHESS.slice(0, 6), CHESS[7], CHESS[6], CHESS[8]] },
   { id: "tom", name: "Tom plate", about: "Her lager du ditt eget mønster.", lines: [] },
 ];
 
-/** The board it was meant to be, in the two colours of the program she has. */
-export function chessCells(lines: readonly Line[], have: readonly string[]): Cells {
-  const two = [...new Set(lines.flatMap((l) => l.c ?? []))], [a, b] = two.length === 2 ? two : inColours(CHESS, have).flatMap((l) => l.c ?? []);
-  return run(CHESS).cells.map((c) => (c === "bla" ? a : b));
+/**
+ * The programs in «Noe er galt», behind the one card. Each has one fault, of a kind of its own, and one press mends
+ * it: two lines changed about, a line outside its repeat, a number, a line that comes too early.
+ */
+export interface Fault { id: string; lines: readonly Line[]; mended: readonly Line[]; /** What it should have been, and what kind of fault. */ says: string; done: string }
+const STRIPES = (last: number): readonly Line[] => [gjenta(0, 7), legg(1, 14, "rod"), rad(1), legg(1, 14, "hvit"), rad(last)];
+const SQUARES = (n: number): readonly Line[] => [gjenta(0, 7), legg(1, 7, "gul"), legg(1, n, "gronn"), rad(1), gjenta(0, 7), legg(1, 7, "gronn"), legg(1, 7, "gul"), rad(1)];
+const speil = (d: number): Line => ({ w: "speil", d });
+export const FAULTS: readonly Fault[] = [
+  { id: "galt", lines: CARDS[1].lines, mended: CHESS, says: "Det skulle bli et sjakkbrett. To linjer har byttet plass.", done: "Nå er det et sjakkbrett. Du fant feilen." },
+  { id: "galtinn", lines: STRIPES(0), mended: STRIPES(1), says: "Det skulle bli striper på hele plata. En linje står utenfor gjenta.", done: "Nå er det striper på hele plata. Du fant feilen." },
+  { id: "galttall", lines: SQUARES(5), mended: SQUARES(7), says: "Det skulle bli fire store ruter. Ett tall er feil.", done: "Nå er det fire store ruter. Du fant feilen." },
+  { id: "galtspeil", lines: [gjenta(0, 14), legg(1, 2, "svart"), legg(1, 3, "gul"), speil(1), legg(1, 2, "svart"), rad(1)], mended: [gjenta(0, 14), legg(1, 2, "svart"), legg(1, 3, "gul"), legg(1, 2, "svart"), speil(1), rad(1)],
+    says: "Det skulle bli likt på begge sider, uten hull. En linje kommer for tidlig.", done: "Nå er det likt på begge sider. Du fant feilen." },
+];
+export const faultOf = (id: string): Fault | null => FAULTS.find((f) => f.id === id) ?? null;
+const used = (lines: readonly Line[]): string[] => [...new Set(lines.flatMap((l) => l.c ?? []))];
+/** The board a program was meant to be, in the colours of the program as she has it. */
+export function meantCells(f: Fault, lines: readonly Line[], have: readonly string[]): Cells {
+  const from = used(f.lines), hers = used(lines), to = hers.length === from.length ? hers : used(inColours(f.lines, have));
+  return run(f.mended).cells.map((c) => (c === null ? null : to[from.indexOf(c)]));
 }
+/** The pattern alone, whatever its colours are: each by the order it comes in. */
+const pattern = (cells: Cells): string => { const seen: string[] = []; return cells.map((c) => { if (c === null) return "-"; if (!seen.includes(c)) seen.push(c); return seen.indexOf(c); }).join(); };
+/** It lays the pattern it was meant to, in any colours and by any way that leads there. */
+export const isMended = (f: Fault, lines: readonly Line[]): boolean => pattern(run(lines).cells) === pattern(run(f.mended).cells);
+/** The chessboard it was meant to be, in the two colours of the program she has. */
+export const chessCells = (lines: readonly Line[], have: readonly string[]): Cells => meantCells(FAULTS[0], lines, have);
 /** A chessboard in any two colours, whichever of them is in the corner. */
 export function isChess(lines: readonly Line[]): boolean {
   const { cells } = run(lines), [a, b] = cells;
@@ -58,10 +81,8 @@ const NONE: Hint = { text: "", glow: null };
 /** `at`: the lit line. `fresh`: the board shows this very program. `start`: Stripete as it was dealt, in the colours she has. */
 export function hint(card: string, lines: readonly Line[], at: number, fresh: boolean, start: readonly Line[] = CARDS[0].lines): Hint {
   if (card === "tom") return lines.length ? NONE : { text: "Trykk på et ord nederst for å skrive den første linja.", glow: null };
-  if (card === "galt") {
-    if (isChess(lines)) return { text: fresh ? "Nå er det et sjakkbrett. Du fant feilen." : "Trykk på Kjør og se.", glow: fresh ? null : { on: "kjor" } };
-    return { text: "Det skulle bli et sjakkbrett. To linjer har byttet plass.", glow: null };
-  }
+  const f = faultOf(card);
+  if (f) return isMended(f, lines) ? { text: fresh ? f.done : "Trykk på Kjør og se.", glow: fresh ? null : { on: "kjor" } } : { text: f.says, glow: null };
   if (card !== "stripete") return NONE;
   const g = lines.findIndex((l) => l.w === "gjenta"), c = lines.findIndex((l) => l.w === "legg");
   if (g < 0 || c < 0) return NONE;

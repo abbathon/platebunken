@@ -51,11 +51,12 @@ import { starterItems } from "./starter.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
 import { parseAction, type RoomLight } from "./roomLight.ts";
 import { handlePerler, isPerlerRoute } from "./perler.ts";
+import { handleSongLists, isListRoute } from "./songLists.ts";
 
 /** The routes of this file that are not already under a child prefix app.ts knows (`surfaceOf`). */
 export const isHerRoute = (route: string): boolean =>
   route === "/api/unpin" || route === "/api/cards" || route === "/api/found" || route === "/api/top10" || route === "/api/chart" || route === "/api/playlists" || route === "/api/search/artist" || route === "/api/album-tracks" || route === "/api/send-to-brother" || route === "/api/wall-shelves" || route.startsWith("/api/wall-shelves/")
-    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light" || route === "/api/world" || route === "/api/kloden" || route === "/api/synthen" || isSyngeRoute(route) || isPerlerRoute(route);
+    || route === "/api/onboarding" || route === "/api/starter" || route === "/api/light" || route === "/api/world" || route === "/api/kloden" || route === "/api/synthen" || isSyngeRoute(route) || isPerlerRoute(route) || isListRoute(route);
 
 /** How many records she may send to her brother's review queue in a day. */
 export const SENDS_PER_DAY = 3;
@@ -111,7 +112,7 @@ const worldMade = new Map<string, string | null>();
 /** true when the request was one of these routes and has been answered. */
 export async function handleHer(c: HerCtx): Promise<boolean> {
   const { db, req, res, route, method, profile } = c;
-  if (!MINE.has(`${method} ${route}`) && !isSyngeRoute(route) && !isPerlerRoute(route)) return false;
+  if (!MINE.has(`${method} ${route}`) && !isSyngeRoute(route) && !isPerlerRoute(route) && !isListRoute(route)) return false;
   if (homeFor(profile) !== "veggen") { json(res, 403, { ok: false, error: "only on a wall" }); return true; }
 
   /** Synge, her karaoke (synge.ts): its switch, the song's place, her recordings. */
@@ -123,6 +124,12 @@ export async function handleHer(c: HerCtx): Promise<boolean> {
   /** Perlekoden's shelf (perler.ts): the bead patterns she kept. */
   if (isPerlerRoute(route)) {
     await handlePerler({ db, req, res, route, method, profileId: profile.id });
+    return true;
+  }
+
+  /** Her own lists of songs (songLists.ts). */
+  if (isListRoute(route)) {
+    await handleSongLists({ db, req, res, route, method, profileId: profile.id });
     return true;
   }
 

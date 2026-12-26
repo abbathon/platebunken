@@ -1,8 +1,8 @@
 /* Hvem eier hva? (note 30 §2.4). */
 :root { --he-himmel: #cfe8f7; --he-sky: #ffffff; --he-sol: #ffd45e; --he-aas: #97c582; --he-aas-bak: #b9d9a6; --he-gran: #3f7a4c; --he-vinter: #cddff0; --he-snoe: #ffffff; --he-snoe-bak: #dfeaf5;
-  --he-regn: #b4c4d1; --he-regnsky: #8d9fae; --he-draape: #6f92b3; --he-hav: #6fb2d8; --he-sand: #f0dcaf; --he-sand-m: #d0b27a; --he-vei: #b9b6ae; --he-stripe: #f4f1ea; --he-planke: #c79a63; --he-planke-m: #8a6135; }
+  --he-regn: #b4c4d1; --he-regnsky: #8d9fae; --he-draape: #6f92b3; --he-hav: #6fb2d8; --he-sand: #f0dcaf; --he-sand-m: #d0b27a; --he-vei: #b9b6ae; --he-stripe: #f4f1ea; --he-planke: #c79a63; --he-planke-m: #8a6135; --he-vegg: #f3e3c8; --he-panel: #c98f5f; --he-gulv: #a9774c; }
 :root[data-lys="kveld"] { --he-himmel: #6f94b8; --he-sky: #c3d2e2; --he-sol: #f0ca6c; --he-aas: #5d8a5a; --he-aas-bak: #6f9a74; --he-gran: #2c5a3c; --he-vinter: #7f96b4; --he-snoe: #cfdbea; --he-snoe-bak: #a3b6d0;
-  --he-regn: #74879a; --he-regnsky: #56687a; --he-draape: #b8cfe2; --he-hav: #3f7ba3; --he-sand: #c2a878; --he-sand-m: #977d50; --he-vei: #7b7c85; --he-stripe: #c9c9cf; --he-planke: #9a7449; --he-planke-m: #65482a; }
+  --he-regn: #74879a; --he-regnsky: #56687a; --he-draape: #b8cfe2; --he-hav: #3f7ba3; --he-sand: #c2a878; --he-sand-m: #977d50; --he-vei: #7b7c85; --he-stripe: #c9c9cf; --he-planke: #9a7449; --he-planke-m: #65482a; --he-vegg: #b39c80; --he-panel: #85603f; --he-gulv: #6f4d33; }
 /* The room's own card is the frame, and all of its height is used: the story over it all, the table and the friends to
    the left, the sentences and the help to the right. Her screen has 896 pixels over the strip, and nothing scrolls. */
 .sp:has(.he) { padding: 26px 40px 18px; gap: 0; grid-template-rows: 72px minmax(0, 1fr); align-content: stretch; }
@@ -161,7 +161,10 @@ button.he-setning.is-brukt:not(.is-asked) { background: none; color: color-mix(i
   .he[data-n="5"] .he-hode small { font-size: 12px; letter-spacing: -.04em; }
   .he[data-n="5"] .he-setning { min-height: 44px; padding-block: 2px; }
   .he-setninger { gap: 3px; }
-  .he[data-n="5"] .he-setninger { gap: 2px; }
+  .he[data-n="5"] .he-setninger { gap: 1px; }
+  .sp-q:has(.he[data-n="5"]) { row-gap: 6px; padding-block: 11px; }
+  .sp-q:has(.he[data-n="5"]) > .sp-prompt { font-size: 17px; }
+  .he[data-n="5"] .he-side { gap: 7px; }
   .he[data-n="5"] .he-si { min-height: 44px; font-size: 15.5px; }
   .he-navn { font-size: 16px; }
   .he-rekke u { width: 10px; height: 10px; }
@@ -171,7 +174,11 @@ button.he-setning.is-brukt:not(.is-asked) { background: none; color: color-mix(i
   .sp-q:has(.he) .sp-said .sp-go, .he-svar .he-end { height: 50px; }
   .he-svar .he-end { font-size: 22px; }
   .he-key { font-size: 15px; margin-bottom: 4px; }
-  .he-hjelp .sp-go, .he-stille { height: 48px; font-size: 17px; }
+  .he-hjelp { gap: 8px; }
+  .he-hjelp .sp-go, .he-stille { height: 48px; font-size: 16.5px; }
+  .he-hjelp .sp-go { padding: 0 16px; }
+  .he-stille { padding: 0 10px; }
+  .he[data-n="4"][data-g="2"] .he-hode small { font-size: 14.5px; letter-spacing: -.02em; }
 }
 @media (prefers-reduced-motion: reduce) {
   .he-ting.is-new, .he-rute.is-new svg, .he.is-done .he-venn { animation: none; }

@@ -1,0 +1,85 @@
+/* Glasset (note 33 §3.1). One stage, 1707 wide, scaled whole to the screen (glasset.ts, fit): a kitchen table by a
+   window, the glass in the middle, the things on a wooden shelf to the left and what she can pour to the right. */
+.sp:has(.gl) { display: block; padding: 0; overflow-x: clip; }
+.gl {
+  --vegg: color-mix(in oklab, var(--pal) 78%, #bfe0ee); --bord: #c08a57; --bord-2: #8f5e36; --tre: #d8a873; --tre-2: #a87443;
+  --kort: color-mix(in oklab, var(--pal) 88%, #fff); --mål: #23703c; --rute: color-mix(in oklab, var(--kort) 70%, #fff);
+  position: relative; width: 1707px; height: var(--h); margin: 0 auto; padding: 20px 48px 22px;
+  display: grid; grid-template: 92px minmax(0, 1fr) / 540px minmax(0, 1fr) 380px; gap: 8px 32px; color: var(--ink); font: 500 20px/1.35 Lexend, sans-serif;
+}
+/* The window's light and the table. They reach the edges of the screen, whatever its shape. */
+.gl::before { content: ""; position: absolute; inset: 0 -50vw; z-index: -1; background:
+  linear-gradient(to bottom, transparent calc(100% - 150px), rgb(255 255 255 / .35) calc(100% - 150px), rgb(255 255 255 / 0) calc(100% - 143px)),
+  linear-gradient(to bottom, transparent calc(100% - 150px), var(--bord) calc(100% - 150px), var(--bord-2)),
+  radial-gradient(closest-side, rgb(255 255 255 / .8), rgb(255 255 255 / 0)) 50% 34% / 900px 900px no-repeat, var(--vegg); }
+:root[data-lys="kveld"] .gl { --vegg: color-mix(in oklab, var(--pal) 86%, #24435c); --bord: #6b4526; --bord-2: #3e2614; --tre: #7d5532; --tre-2: #51341c; --kort: color-mix(in oklab, var(--pal) 82%, #fff); --mål: #3b9a5b; --rute: color-mix(in oklab, var(--pal) 91%, #fff); }
+:root[data-lys="kveld"] .gl::before { background:
+  linear-gradient(to bottom, transparent calc(100% - 150px), rgb(255 255 255 / .12) calc(100% - 150px), rgb(255 255 255 / 0) calc(100% - 143px)),
+  linear-gradient(to bottom, transparent calc(100% - 150px), var(--bord) calc(100% - 150px), var(--bord-2)),
+  radial-gradient(closest-side, rgb(255 226 170 / .3), rgb(255 226 170 / 0)) 50% 34% / 900px 900px no-repeat, var(--vegg); }
+.gl button:focus { outline: none; box-shadow: 0 0 0 4px var(--kort), 0 0 0 9px var(--ring); }
+.gl-head { grid-column: 1 / -1; padding: 0 590px 0 286px; }
+.gl-h { margin: 0; font: 800 36px/1.25 Lexend, sans-serif; letter-spacing: -.025em; }
+.gl-si { margin: 0; min-height: 34px; font: 550 25px/1.35 Lexend, sans-serif; color: var(--ink); text-wrap: balance; }
+
+.gl-hylle { align-self: center; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; padding: 14px 14px 0; border-radius: 22px; background: linear-gradient(var(--tre), var(--tre-2)); box-shadow: 0 18px 34px -16px rgb(40 22 8 / .55), inset 0 2px 0 rgb(255 255 255 / .35); }
+.gl-ting { position: relative; display: grid; grid-template-rows: 146px 40px; justify-items: center; height: 200px; margin: 0 5px 12px; padding: 0; border: 0; border-radius: 14px; background: linear-gradient(rgb(60 32 12 / .34), rgb(60 32 12 / .16)); color: inherit; font: inherit; }
+.gl-pic { display: flex; align-items: flex-end; justify-content: center; width: 100%; padding-bottom: 5px; }
+.gl-pic img { max-width: 92%; object-fit: contain; filter: drop-shadow(0 7px 5px rgb(30 14 4 / .45)); transition: transform .16s; }
+.gl-ting b { align-self: stretch; justify-self: stretch; display: grid; place-items: center; border-radius: 0 0 14px 14px; background: var(--kort); color: var(--ink); font: 650 18px/1.1 Lexend, sans-serif; }
+.gl-ting:focus { z-index: 1; } .gl-ting:focus img { transform: translateY(-5px) scale(1.05); }
+.gl-ting[data-tatt] img { opacity: .22; filter: none; }
+
+.gl-midt { position: relative; justify-self: center; align-self: end; width: 520px; height: 780px; margin-bottom: 14px; }
+.gl-glass { display: block; touch-action: manipulation; }
+.gl-navn span { position: absolute; left: 430px; translate: 0 -50%; padding: 4px 13px; border-radius: 99px; background: var(--kort); font: 650 18px/1.25 Lexend, sans-serif; width: max-content; max-width: 122px; border-radius: 16px; box-shadow: 0 2px 7px -2px var(--hang); }
+.gl-hold { position: absolute; left: -4px; top: 340px; display: grid; gap: 14px; } .gl-hold[hidden] { display: none; }
+.gl-pil { width: 84px; height: 84px; border: 0; border-radius: 50%; background: var(--kort); color: var(--ink); box-shadow: 0 5px 14px -5px var(--hang-far); }
+.gl-pil svg { width: 42px; height: 42px; fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The windowsill: the last glasses, small, just as she left them. */
+.gl-vindu { position: absolute; right: 48px; top: 18px; display: flex; justify-content: flex-end; gap: 10px; box-sizing: border-box; width: 520px; height: 146px; padding: 0 16px 14px; }
+.gl-vindu::after { content: ""; position: absolute; inset: auto 0 0; height: 14px; border-radius: 4px; background: linear-gradient(var(--kort), color-mix(in oklab, var(--kort) 74%, #6f8296)); box-shadow: 0 14px 18px -10px rgb(30 50 70 / .4); }
+.gl-minne { flex: none; width: 74px; height: 134px; padding: 0; border: 0; border-radius: 12px; background: none; }
+.gl-minne canvas { display: block; width: 70px; height: 132px; margin: 0 auto; pointer-events: none; transition: transform .16s; }
+.gl-minne:hover canvas { transform: translateY(-3px); } .gl .gl-minne:focus { background: color-mix(in oklab, var(--kort) 70%, transparent); }
+
+.gl-side { align-self: end; margin-bottom: 12px; display: grid; gap: 14px; }
+.gl-hell { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 8px; }
+.gl-mugge { display: grid; justify-items: center; gap: 6px; padding: 14px 4px 12px; border: 0; border-radius: 20px; background: var(--kort); color: var(--ink); box-shadow: 0 4px 12px -5px var(--hang-far); }
+.gl-mugge svg { width: 78px; height: 94px; overflow: visible; } .gl-mugge b { font: 650 19px/1.2 Lexend, sans-serif; }
+.gl-v { fill: var(--v); } .gl-k { fill: rgb(160 190 215 / .2); stroke: color-mix(in oklab, var(--ink) 62%, var(--kort)); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+.gl-mugge--vann { --v: #8fcdeb; } .gl-mugge--salt { --v: #55bdb2; } .gl-mugge--olje { --v: #f2c03c; }
+.gl-btn { height: 76px; border: 0; border-radius: 20px; background: var(--kort); color: var(--ink); font: 700 24px/1 Lexend, sans-serif; box-shadow: 0 4px 12px -5px var(--hang-far); }
+.gl-btn--slipp { height: 92px; background: var(--ink); color: var(--pal); font-size: 29px; --kbd: rgb(255 255 255 / .18); } .gl-btn kbd { margin-left: 10px; font-size: 16px; }
+.gl-btn--kort { gap: 12px; font-size: 22px; } .gl-btn--kort svg { width: 30px; height: 30px; fill: #d6effb; stroke: #3f7ea6; stroke-width: 2; stroke-linecap: round; }
+.gl-btn, .gl-pil { display: flex; align-items: center; justify-content: center; padding: 0; }
+.gl button:disabled { opacity: 1; box-shadow: none; background: color-mix(in oklab, var(--kort) 62%, transparent); color: color-mix(in oklab, var(--ink) 66%, var(--kort)); }
+.gl button:disabled svg, .gl button:disabled kbd { opacity: .5; }
+.gl button:not(:disabled):active { transform: translateY(2px); }
+/* The kitchen card: paper on the table, with what to do to the left and what she thinks to the right. */
+.gl-slør { position: absolute; inset: 0 -50vw; z-index: 4; background: rgb(24 32 48 / .42); } .gl-slør[hidden], .gl-kort[hidden] { display: none; }
+.gl-kort { position: absolute; z-index: 5; left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; width: 1240px; min-height: 640px; padding: 46px 52px; display: grid; grid-template-columns: 470px 1fr; gap: 56px; border-radius: 26px;
+  background: color-mix(in oklab, var(--pal) 84%, #fff1cf); color: var(--ink); box-shadow: 0 40px 80px -30px rgb(20 12 4 / .6); }
+.gl-kort p, .gl-kort h2, .gl-kort h3, .gl-kort ol { margin: 0; }
+.gl-kort__k { font: 650 19px/1.2 Lexend, sans-serif; color: var(--ink-2); } .gl-kort h2 { margin-top: 4px; font: 800 46px/1.1 Lexend, sans-serif; letter-spacing: -.025em; }
+.gl-kort ol { padding: 0; list-style: none; counter-reset: s; display: grid; gap: 20px; margin-top: 28px; font: 500 24px/1.4 Lexend, sans-serif; }
+.gl-kort li { counter-increment: s; display: grid; grid-template-columns: 44px 1fr; gap: 14px; } .gl-kort li::before { content: counter(s); display: grid; place-items: center; width: 44px; height: 44px; margin-top: -4px; border-radius: 50%; background: var(--ink); color: var(--pal); font: 750 22px/1 Lexend, sans-serif; }
+.gl-kort .gl-kort__obs { margin: 24px 0 0 58px; font: 600 20px/1.35 Lexend, sans-serif; }
+.gl-kort__svar { display: grid; align-content: center; gap: 22px; } .gl-kort h3 { padding-right: 60px; font: 750 28px/1.25 Lexend, sans-serif; letter-spacing: -.015em; }
+.gl-valg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.gl-valg__b { display: grid; justify-items: center; align-content: center; gap: 14px; height: 206px; padding: 12px 8px; border: 0; border-radius: 20px; background: var(--rute); color: var(--ink); box-shadow: 0 4px 12px -5px var(--hang-far); }
+.gl-valg__b svg, .gl-kort__to svg { height: 112px; } .gl-valg__b b, .gl-kort__to b { font: 700 20px/1.2 Lexend, sans-serif; }
+.gl .gl-valg__b[aria-pressed="true"]:not(:focus) { box-shadow: inset 0 0 0 5px var(--mål); } .gl-valg__b[aria-pressed="true"] { background: color-mix(in oklab, var(--mål) 16%, var(--kort)); }
+.gl-kort .gl-btn { padding: 0 34px; justify-self: start; } .gl-kort .gl-btn:not(.gl-btn--slipp) { background: var(--rute); }
+.gl-kort__husk { font: 550 20px/1.35 Lexend, sans-serif; } .gl-kort .gl-kort__vet { padding-top: 20px; border-top: 2px solid color-mix(in oklab, var(--ink) 14%, transparent); font: 750 24px/1.35 Lexend, sans-serif; }
+.gl-kort__to { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } .gl-kort__to p { display: grid; justify-items: center; gap: 12px; padding: 18px 12px 20px; border-radius: 20px; background: var(--rute); } .gl-kort__to span { font: 600 18px/1.2 Lexend, sans-serif; color: color-mix(in oklab, var(--ink-2) 55%, var(--ink)); }
+.gl-kort__fordi { font: 500 23px/1.45 Lexend, sans-serif; }
+.gl-kort__x { position: absolute; right: 22px; top: 22px; width: 60px; height: 60px; padding: 14px; border: 0; border-radius: 50%; background: none; color: var(--ink); } .gl-kort__x svg { width: 100%; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+
+.gl-oppdrag { display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 14px; margin: 2px 0 0; padding: 14px 20px; border-radius: 20px; background: color-mix(in oklab, var(--kort) 72%, transparent); font: 600 21px/1.35 Lexend, sans-serif; }
+.gl-oppdrag svg { width: 44px; height: 44px; fill: none; stroke: color-mix(in oklab, var(--ink) 45%, transparent); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; } .gl-oppdrag svg path { stroke-dasharray: 16; stroke-dashoffset: 16; }
+.gl-oppdrag { transition: background .35s ease-out; }
+.gl-oppdrag[data-klart] svg { stroke: var(--mål); } .gl-oppdrag[data-klart] svg path { stroke-dashoffset: 0; transition: stroke-dashoffset .35s ease-out .1s; }
+.gl-oppdrag[data-klart] { background: color-mix(in oklab, var(--mål) 20%, var(--kort)); }
+@media (prefers-reduced-motion: reduce) { .gl-pic img, .gl-minne canvas, .gl-oppdrag, .gl-oppdrag[data-klart] svg path { transition: none; } }

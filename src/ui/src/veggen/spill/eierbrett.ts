@@ -7,12 +7,12 @@
  * because "rett til venstre for" says something about a place: with friends down the side it could not be marked. Level 3
  * is four places, level 4 five places, each with a friend, a colour and a thing.
  */
-import { shuffle, type Rng } from "./engine.ts";
+import { rng, shuffle, type Rng } from "./engine.ts";
 import { colsOf, ledetråder, tilfeldig, type Egenskap, type Form, type Oppsett, type Utsagn } from "./eierlogikk.ts";
 import { RAD, si, SLAG, start, type Historie } from "./eierspraak.ts";
 
 /** Invented, as in note 30; none ends in s, so «til Ada» and nothing else is needed. */
-export const NAVN = ["Ada", "Bo", "Cleo", "Didrik", "Mira", "Noor", "Ola"] as const;
+export const NAVN = ["Ada", "Bo", "Cleo", "Didrik", "Mira", "Noor", "Ola", "Eskil", "Hedda", "Ivar", "Samir", "Tuva"] as const;
 
 const form = (n: number, g: number, rad = false): Form => ({ n, g, rad });
 const T3: Oppsett = { form: form(3, 1), least: 2, most: 3, dypt: 2, vekt: { ikke: 5, verkenS: 2, verken: 2, egen: 3 }, tak: { ikke: 2, verkenS: 1, verken: 1, egen: 1 }, krav: [] };
@@ -32,10 +32,14 @@ const R5: Oppsett = {
 
 /** The place in a line, or none, and what each of them has. */
 type Tema = [rad: string | null, ...slag: string[]];
-const EN: Tema[] = ["dyr", "instrument", "is", "idrett", "skive", "frukt", "samling", "sykkel", "ballong"].map((s) => [null, s]);
-const TO: Tema[] = [[null, "dyr", "sykkel"], [null, "dyr", "paraply"], [null, "instrument", "lue"], [null, "is", "ballong"], [null, "idrett", "sekk"], [null, "frukt", "sekk"], [null, "samling", "lue"], [null, "skive", "genser"], [null, "instrument", "genser"], [null, "idrett", "lue"]];
-const RAD4: Tema[] = [["gate", "dyr"], ["gate", "hus"], ["leir", "telt"], ["leir", "instrument"], ["brygge", "båt"], ["brygge", "fangst"], ["kino", "godbit"], ["kino", "genser"]];
-const RAD5: Tema[] = [["gate", "hus", "dyr"], ["leir", "telt", "instrument"], ["brygge", "båt", "fangst"], ["kino", "genser", "godbit"], ["gate", "hus", "instrument"], ["leir", "telt", "samling"]];
+const EN: Tema[] = ["dyr", "instrument", "is", "idrett", "skive", "frukt", "samling", "sykkel", "ballong", "bok", "kostyme", "middag", "planet", "grønnsak", "drage", "koffert", "lykt"].map((s) => [null, s]);
+const TO: Tema[] = [[null, "dyr", "sykkel"], [null, "dyr", "paraply"], [null, "instrument", "lue"], [null, "is", "ballong"], [null, "idrett", "sekk"], [null, "frukt", "sekk"], [null, "samling", "lue"], [null, "skive", "genser"], [null, "instrument", "genser"], [null, "idrett", "lue"],
+  [null, "kostyme", "ballong"], [null, "kostyme", "godbit"], [null, "bok", "lykt"], [null, "bok", "sekk"], [null, "planet", "koffert"], [null, "planet", "genser"], [null, "middag", "genser"], [null, "grønnsak", "genser"], [null, "dyr", "drage"], [null, "frukt", "drage"], [null, "samling", "koffert"], [null, "is", "drage"]];
+const RAD4: Tema[] = [["gate", "dyr"], ["gate", "hus"], ["leir", "telt"], ["leir", "instrument"], ["brygge", "båt"], ["brygge", "fangst"], ["kino", "godbit"], ["kino", "genser"],
+  ["tog", "vogn"], ["tog", "dyr"], ["tog", "koffert"], ["rom", "rakett"], ["rom", "planet"], ["kafe", "bord"], ["kafe", "middag"], ["hage", "grønnsak"], ["kø", "is"], ["kø", "ballong"], ["kø", "kostyme"], ["leir", "bok"]];
+const RAD5: Tema[] = [["gate", "hus", "dyr"], ["leir", "telt", "instrument"], ["brygge", "båt", "fangst"], ["kino", "genser", "godbit"], ["gate", "hus", "instrument"], ["leir", "telt", "samling"],
+  ["tog", "vogn", "dyr"], ["tog", "vogn", "bok"], ["tog", "koffert", "bok"], ["rom", "rakett", "planet"], ["rom", "koffert", "planet"], ["kafe", "bord", "middag"], ["kafe", "genser", "middag"], ["hage", "genser", "grønnsak"],
+  ["kø", "ballong", "is"], ["kø", "ballong", "kostyme"], ["kø", "genser", "is"], ["leir", "telt", "bok"], ["gate", "hus", "samling"]];
 /** What each board of a round is like. Level 1 has three, the others one. */
 export const TRINN: Record<number, { oppsett: Oppsett; tema: Tema[] }[]> = {
   1: [{ oppsett: T3, tema: EN }, { oppsett: T4, tema: EN }, { oppsett: T33, tema: TO }],
@@ -74,6 +78,20 @@ export function lag(level: number, step: number, r: Rng, not: readonly string[] 
     if (!clues) continue;
     return { level, form: f, rad, navn, slag, ting, row, clues, tekst: ord(f, h, clues, r), start: start(h) };
   }
+}
+
+/** What a story is about, as one word: «tog vogn dyr». */
+export const emne = (b: Pick<Brett, "rad" | "slag">): string => [b.rad ?? "", ...b.slag].join(" ").trim();
+/** What the stories of a round will be about. Only level 1 is made to find out: a big board takes its time, and there the first draw decides (`lag`), but for the rare one that gives no clues. */
+export function emner(level: number, seed: number): string[] {
+  const r = rng(seed);
+  if (level > 1) { const [rad, ...slag] = r.pick(TRINN[level][0].tema); return [emne({ rad, slag })]; }
+  return runde(level, r).map(emne);
+}
+/** The boards of a round. The three of level 1 are a stair, and no kind of thing comes twice in them. */
+export function runde(level: number, r: Rng): Brett[] {
+  const used: string[] = [];
+  return TRINN[level].map((_, step) => { const b = lag(level, step, r, used); used.push(...b.slag); return b; });
 }
 
 /** The sentences. Where there are several ways to say a thing, one that does not begin like the others is best. */

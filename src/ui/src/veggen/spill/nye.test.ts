@@ -6,7 +6,6 @@ import { NYE } from "./nye.ts";
 import { check, ROUND, roundQuestions, sizeOf, type Board } from "./engine.ts";
 import { buildRound } from "./round.ts";
 import { NEW_GAMES } from "../../../../store/newGames.ts";
-import { nextStar } from "../../../../store/stars.ts";
 
 test("every new game has a switch with the same name, and an id of its own", () => {
   for (const g of NYE) {
@@ -33,13 +32,11 @@ test("a round of a new game is full, its own answers pass, and the same seed giv
   }
 });
 
-test("a short round takes back fewer from another day, and says what the next star takes in its own number", () => {
+test("a short round takes back fewer from another day", () => {
   const four = { id: "x", subject: "matte" as const, name: "x", about: "x", levels: [1], size: 4, board: () => ({ key: () => false }) as Board,
     make: (_: number, r: { int(a: number, b: number): number }) => { const n = r.int(1, 1e6); return { kind: "board" as const, prompt: "?", answer: String(n), data: n }; } };
   const old = [5, 6, 7].map((seed) => { const { qs } = buildRound(four, 1, seed); return { seed, i: 0, key: qs[0].key }; });
   const { qs } = buildRound(four, 1, 99, old);
   assert.equal(qs.length, 4);
   assert.equal(qs.filter((q) => old.some((o) => o.key === q.key)).length, 1);
-  assert.equal(nextStar({ stars: 1, nine: null }, 4), "Neste stjerne: alle 4 riktige på første forsøk.");
-  assert.equal(nextStar({ stars: 1, nine: null }), "Neste stjerne: 8 av 10 riktige på første forsøk.");
 });

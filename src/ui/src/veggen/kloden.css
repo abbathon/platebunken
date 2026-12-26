@@ -105,6 +105,12 @@
 .kl .sp-stars { align-self: start; margin-top: 10px; }
 .kl .sp-stars i { background: rgb(255 255 255 / .3); } .kl .sp-stars i.on { background: #ffd05e; }
 .kl-level:focus .sp-stars i { background: rgb(26 20 64 / .2); } .kl-level:focus .sp-stars i.on { background: #a35f00; }
+.kl-stige ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.kl-stige li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; font-size: 18px; line-height: 1.35; color: #a9bbe6; }
+.kl-stige b { color: #fff; } .kl-stige b::after { content: ":"; }
+.kl-stige em { font-style: normal; } .kl-stige .is-next em { color: #ffe066; }
+.kl .kl-stige .sp-stars { margin: 0; } .kl .kl-stige .sp-stars i { width: 26px; height: 26px; }
+.kl-stige > p { margin: 14px 0 0; font-size: 16px; line-height: 1.4; color: #a9bbe6; }
 .kl-star { font-size: 19px; line-height: 1.4; color: #a9bbe6; } .kl-star b { color: #ffe066; }
 
 .kl-pips { display: flex; align-items: center; gap: 9px; height: 26px; }

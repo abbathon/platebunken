@@ -118,7 +118,7 @@ function keep(level: number, k: Kept | null): void {
 
 export const perlesudoku: Game = {
   id: "perlesudoku", subject: "matte", name: "Perlesudoku", about: "Sudoku med perler i farger og tall",
-  levels: [1, 2, 3], size: (level) => (level === 1 ? 3 : 1), steps: true, group: "nøtter", once: true,
+  levels: [1, 2, 3], size: (level) => (level === 1 ? 3 : 1), steps: true, group: "nøtter", once: true, thing: "et perlebrett",
   make(level, r) {
     const { given, answer } = dealt(r.pick(BRETT[level]), r), data: Data = { level, n: level === 1 ? 4 : 6, given };
     return { kind: "board", prompt: "Hver rad, hver kolonne og hver boks skal ha én perle av hver farge.", answer: answer.join(""), data };

@@ -6,6 +6,28 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.72
+
+Tagged 2026-12-26. The owner asked for it (2026-12-26). The older child's own lists of songs, the week's shelf, Glasset, Kryssord and Turnmatta, many more
+stories in Hvem eier hva?, and stars that say why.
+
+- **Routine: yes.** No schema migration (the store stays at v14; the lists are in the profile's settings), no compose change, no
+  new or changed `.env` key.
+- **New traffic, outbound:** `lille.snl.no` and `ord.uib.no` (HTTPS), only when a parent presses a button in /admin → Uka. The topic or the word is all
+  that is sent. Playing a list sends Music Assistant a list of songs instead of a record.
+- **Routes.** New `GET /api/lists`, and `POST /api/lists`, `/rename`, `/remove`, `/song`, `/up`. `POST /api/speaker/play` also takes
+  `list` (its number) and `from` (a song in it), through the same gate, bedtime and loudness limit as a record.
+  New `GET` and `PUT /api/review/hylle`, and `POST /api/review/hylle/finn`, `/les`, `/ord`, behind the parent's login. `GET /api/spill` gives the shelf inside `ukas`.
+- **Not behind a switch:** the lists, and the shelf, which is empty until a parent saves one. **Behind a switch, off:** Glasset, Turnmatta, and Kryssord with Ukas kryssord. Perlekoden has two new things behind the switch it
+  already has: the guess before Kjør, and three more programs to mend. If it is on for her, she sees them at once.
+  Hvem eier hva?, which is on for her, has many more stories, and every round in Øv og lek and on the globe ends with "Neste" and what her stars mean: she sees both at once.
+  A story she left half done in Hvem eier hva? is let go with this version, because the same number now makes another story.
+- **Kiosks:** the younger child's page has no change. The tablet has the shelf, Glasset, Kryssord and Turnmatta, not the lists yet.
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`. `GET /api/lists?profile=<id>` answers with no lists. **Not tried before the
+  release:** a list on a real speaker. Try one when it suits, and see that it goes on to the next song by itself.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.71`, `docker compose up -d`. Her lists stay in the store and come back with 0.9.72.
+
 ## v0.9.71
 
 Tagged 2026-12-26. The owner asked for it (2026-12-26). The learning games on the older child's tablet work in flight mode.

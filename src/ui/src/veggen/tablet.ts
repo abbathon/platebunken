@@ -28,7 +28,11 @@ import "./spill/maal.css";
 import "./spill/kode.css";
 import "./spill/eier.css";
 import "./spill/perlesudoku.css";
+import "./spill/kryssord.css";
 import "./spill/perlekoden.css";
+import "./spill/glasset.css";
+import "./spill/turnmatta.css";
+import "./spill/hylle.css";
 import "./tablet.css";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));

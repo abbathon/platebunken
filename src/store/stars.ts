@@ -47,18 +47,33 @@ export const standing = (rounds: readonly Result[]): Standing => rounds.reduce(a
 /** What her stars are called, by their number. */
 export const STAR_NAME = ["", "Øvd", "Kan det", "Kan det godt"] as const;
 
-/** What the next star takes, in one line she reads herself. `of`: how many a round has. */
-export function nextStar(s: Standing, of = 10): string {
-  if (of < 10 && s.stars < 3 && s.stars > 0) {
-    // A short round (one board, four codes): the same rule, in its own number.
-    const need = (tenths: number) => Math.ceil((of * tenths) / 10), all = (n: number) => (of === 1 ? "løs den på egen hånd" : n === of ? `alle ${of} riktige` : `${n} av ${of} riktige`);
-    if (s.stars === 1) return `Neste stjerne: ${all(need(8))}${of === 1 ? "" : " på første forsøk"}.`;
-    return s.nine ? `Neste stjerne: ${all(need(9))}, en annen dag også.` : `Neste stjerne: ${all(need(9))}, på to forskjellige dager.`;
-  }
-  if (s.stars >= 3) return "Du har alle tre stjernene.";
-  if (s.stars === 2) return s.nine ? "Neste stjerne: 9 av 10 riktige en annen dag også." : "Neste stjerne: 9 av 10 riktige, på to forskjellige dager.";
-  return s.stars === 1 ? "Neste stjerne: 8 av 10 riktige på første forsøk." : "Første stjerne: spill en hel runde.";
+/** One of the three stars as she reads about it: its name, what it takes, how it stands now, and whether she has it. */
+export interface Rung { name: string; takes: string; now: string; got: boolean }
+
+/**
+ * All three stars at one level, so she can see why she has the ones she has and what is missing for the next. The same rule
+ * as `after`, in her own language. `of`: how many a round has. `board`: they are puzzles to solve and not questions to
+ * answer, and this is what one is called («en historie»); what counts is that she did it without being given the answer. `round`: the one she just finished.
+ */
+export function ladder(s: Standing, of: number, o: { board?: string; today: string; round?: { right: number; asked: number } }): Rung[] {
+  const { board, round: r } = o, need = (tenths: number) => Math.ceil((of * tenths) / 10), one = of === 1;
+  const all = (n: number) => (n === of ? `alle ${of}` : `minst ${n} av ${of}`), cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+  const task = (n: number) => (board ? `Løs ${one ? board : all(n)} på egen hånd` : `${cap(all(n))} riktige på første forsøk`);
+  /** What this round was, against what it takes. */
+  const short = (n: number) => (!r || r.right >= n ? "" : one ? "Denne gangen fikk du hjelp med svaret." : `Denne gangen klarte du ${r.right}. Du mangler ${n - r.right}.`);
+  const did = !!r && r.right * 10 >= r.asked * 8;
+  const [eight, nine] = [need(8), need(9)], days = s.nine
+    ? `1 av 2 dager er klar${s.nine === o.today ? ", og det var i dag. Den andre kan du ta i morgen, eller en annen dag." : `. ${short(nine) || "Du mangler én dag."}`}`
+    : s.stars > 0 ? `0 av 2 dager er klare.${s.stars > 1 && short(nine) ? ` ${short(nine)}` : ""}` : "";
+  return [
+    { name: STAR_NAME[1], takes: board && one ? `Gjør ferdig ${board}, med eller uten hjelp` : "Spill en hel runde", now: s.stars > 0 ? "Det har du gjort." : "", got: s.stars > 0 },
+    { name: STAR_NAME[2], takes: task(eight), now: s.stars > 1 ? (did ? (one ? "Det klarte du nå." : `Det klarte du nå, med ${r!.right} av ${r!.asked}.`) : r ? "Det har du klart før." : "Det har du klart.") : short(eight), got: s.stars > 1 },
+    { name: STAR_NAME[3], takes: `${task(nine)}, på to forskjellige dager`, now: s.stars > 2 ? "Det har du klart." : days, got: s.stars > 2 },
+  ];
 }
+/** What counts, in a line under them. `help`: for a puzzle, what a game says about its own help. */
+export const counts = (board: boolean, help = "Hjelp underveis er lov. Bare «Vis svaret» gjør at det ikke teller."): string =>
+  `${board ? help : "Bare det første svaret ditt på hvert spørsmål teller."} Stjerner du har fått, mister du aldri.`;
 
 // ── which level fits her: advice, never a lock ──────────────────────
 /** Before her rounds say anything: she reads well, so Norwegian starts a trinn up. */

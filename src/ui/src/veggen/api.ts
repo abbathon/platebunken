@@ -126,7 +126,8 @@ export interface Practice {
   fits: Record<string, number>;
   /** What she missed another day, per "game:level", the longest ago first. */
   again: Record<string, { seed: number; i: number; key: string }[]>;
-  ukas: { week: number; tables: number[]; words: string[] } | null;
+  /** With what a parent has put beside it (store/hylle.ts): articles to read, games that go with the week, and what the words mean. */
+  ukas: { week: number; tables: number[]; words: string[]; articles?: { id: string; tittel: string; tekst: string[]; av: string[] }[]; games?: string[]; meanings?: Record<string, string> } | null;
   /** The new games a parent has turned on (store/newGames.ts). */
   on: string[];
 }
@@ -511,6 +512,29 @@ export const shelfCreate = (name: string) => shelfPost("", { name });
 export const shelfRename = (id: number, name: string) => shelfPost("/rename", { id, name });
 export const shelfRemove = (id: number) => shelfPost("/remove", { id });
 export const shelfPlace = (uri: string, shelf: number | null) => shelfPost("/place", { uri, shelf });
+
+/** Her own lists of songs (server store/songLists.ts). Every answer is all of them. */
+export interface SongRef { album: string; n: number }
+export interface SongList { id: number; name: string; songs: (SongRef & { title: string; artist: string })[] }
+export interface SongLists { lists: SongList[]; max: number; maxSongs: number; ok?: boolean; reason?: string; id?: number }
+export const songLists = () => get<SongLists | null>("/api/lists", null);
+/** null = unreachable. A refusal still carries the lists, with ok false and maybe a reason ("name", "full"). */
+async function listPost(path: string, body: Record<string, unknown>): Promise<SongLists | null> {
+  try {
+    const r = await fetch(`/api/lists${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: giveUp() });
+    const j = (await r.json().catch(() => null)) as SongLists | null;
+    return j && Array.isArray(j.lists) ? j : null;
+  } catch { return null; }
+}
+const ref = ({ album, n }: SongRef): SongRef => ({ album, n });
+export const listCreate = (name: string, song?: SongRef) => listPost("", { name, ...(song ? { song: ref(song) } : {}) });
+export const listRename = (id: number, name: string) => listPost("/rename", { id, name });
+export const listRemove = (id: number) => listPost("/remove", { id });
+export const listSong = (id: number, song: SongRef, on: boolean) => listPost("/song", { id, song: ref(song), on });
+export const listUp = (id: number, song: SongRef) => listPost("/up", { id, song: ref(song) });
+/** The whole list, or from one of its songs on. */
+export const playList = (id: number, step: number, from?: SongRef) =>
+  post("/api/speaker/play", { list: id, step, steps: VOLUME_STEPS, ...(from ? { from: ref(from) } : {}) }, COMMAND_MS);
 
 export const favourite = (uri: string, track: number, on: boolean) => post("/api/favourite", { uri, track, on });
 /** An album she played, for the parent's weekly digest. Not sent for radio, podcasts or books. */
