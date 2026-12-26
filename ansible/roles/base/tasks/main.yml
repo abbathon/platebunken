@@ -246,3 +246,47 @@
     daemon_reload: "{{ nomic_unit.changed }}"
     state: "{{ 'restarted' if nomic_unit.changed else 'started' }}"
   when: kiosk_disable_internal_mic and not ansible_check_mode
+
+- name: A machine that hangs restarts itself, and tries to say why
+  tags: [hang]
+  when: kiosk_restart_when_hung | bool
+  block:
+    - name: Drop-in directory for the system manager
+      ansible.builtin.file:
+        path: /etc/systemd/system.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: The hardware watchdog restarts a machine that has gone silent
+      # systemd tells it "still here" at least every 30 seconds.
+      ansible.builtin.copy:
+        dest: /etc/systemd/system.conf.d/50-platebunken-watchdog.conf
+        content: |
+          # Managed by Ansible — platebunken/ansible/roles/base.
+          [Manager]
+          RuntimeWatchdogSec=60s
+        mode: "0644"
+      register: watchdog_conf
+
+    - name: The kernel gives up on a processor that is stuck, and restarts
+      # Stuck for about 10 seconds (hard) or 20 (soft). It then has time to save its last messages,
+      # which the watchdog above does not give it. Ten seconds later it restarts.
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/50-platebunken-hang.conf
+        content: |
+          # Managed by Ansible — platebunken/ansible/roles/base.
+          kernel.softlockup_panic = 1
+          kernel.hardlockup_panic = 1
+          kernel.panic = 10
+        mode: "0644"
+      register: hang_sysctl
+
+    - name: Use the kernel settings now
+      when: hang_sysctl.changed
+      ansible.builtin.command: /usr/lib/systemd/systemd-sysctl /etc/sysctl.d/50-platebunken-hang.conf
+      changed_when: true
+
+    - name: Use the watchdog now
+      when: watchdog_conf.changed
+      ansible.builtin.systemd:
+        daemon_reload: true

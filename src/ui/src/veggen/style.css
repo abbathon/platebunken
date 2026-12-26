@@ -1329,10 +1329,10 @@ kbd {
 .sp-stige { width: min(880px, 100%); display: grid; gap: 14px; text-align: left; }
 .sp-stige__h { margin: 0; font: 700 17px/1.2 Lexend, sans-serif; color: var(--ink-2); }
 .sp-stige ol { margin: 0; padding: 0; list-style: none; border-radius: 20px; background: var(--pal); box-shadow: 0 1px 2px var(--hang), 0 14px 30px -18px var(--hang-far); }
-.sp-stige li { display: grid; grid-template-columns: 34px 138px minmax(0, 1fr); gap: 0 16px; align-items: center; padding: 15px 26px 15px 20px; font: 500 19px/1.35 Lexend, sans-serif; }
+.sp-stige li { display: grid; grid-template-columns: 90px 138px minmax(0, 1fr); gap: 0 16px; align-items: center; padding: 15px 26px 15px 20px; font: 500 19px/1.35 Lexend, sans-serif; }
 .sp-stige li + li { border-top: 2px solid color-mix(in oklab, var(--ink) 8%, transparent); }
 .sp-stige b { font-weight: 700; font-size: 20px; }
-.sp-stige .sp-stars i, .sp-done .sp-stige .sp-stars i { width: 32px; height: 32px; }
+.sp-stige .sp-stars { gap: 3px; } .sp-stige .sp-stars i:not(.on) { background: color-mix(in oklab, var(--ink) 27%, transparent); } .sp-stige .sp-stars i, .sp-done .sp-stige .sp-stars i { width: 28px; height: 28px; }
 .sp-stige em { display: block; font-style: normal; font-size: 18px; color: var(--ink-2); }
 /* The one to go for now. */
 .sp-stige .is-next em { font-weight: 700; color: var(--ink); }

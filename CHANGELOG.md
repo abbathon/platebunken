@@ -5,6 +5,20 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.73] — 2026-12-26
+
+### Added
+- **Turnmatta has five more exercises**, in a half of their own beside "Slå hjul": krabbegang, larve, stork, strekkhopp and eselspark, eleven movements
+  in all. The figure shows each one, counts to three where she is to hold still, and each card says what to think of and how she knows she can do it.
+  - Eselspark says "Med en voksen ved siden av", on the card, over the figure and on the large page. The other four she can do alone.
+  - Bro and hodestående are left out on purpose; the parent's page says why, and what to do if she tries a bro by herself (docs/research/42).
+  - No coach has seen the drawings. The parent's page says so.
+- **A kiosk that hangs can restart itself** (`kiosk_restart_when_hung` in the Ansible base role, off unless set): the hardware watchdog, and a kernel that
+  stops and restarts when a processor is stuck, so that there is a trace to read afterwards.
+
+### Fixed
+- **The list that explains the stars shows one, two and three stars.** Every row had a single star, so all three read as "one star". The same on the globe.
+
 ## [0.9.72] — 2026-12-26
 
 ### Added

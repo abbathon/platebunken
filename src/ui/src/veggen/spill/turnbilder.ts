@@ -51,7 +51,7 @@ export function tegnFigur(c: C, s: Stilling, før: Stilling, valg: FigurValg = {
   const bein = (n: "A" | "B"): void => {
     const b = s[n];
     // Flat on the mat, or stretched out from the shin in the air.
-    const ned = 1 - myk(b.e[1] / 0.1), skinn = vei(b.k, b.e), ut: Punkt = [Math.max(-1, Math.min(1, side(n) * s.bred * 0.9 + s.mot * smal * 1.3)), 0], tå: Punkt = [ut[0] * ned + skinn[0] * (1 - ned), ut[1] * ned + skinn[1] * (1 - ned)], lengde = 0.03 + 0.062 * Math.max(Math.hypot(...tå), 0.3), t = vei([0, 0], tå);
+    const egen = s.tå?.[n], ned = egen ? 0 : 1 - myk(b.e[1] / 0.1), skinn = egen ?? vei(b.k, b.e), ut: Punkt = [Math.max(-1, Math.min(1, side(n) * s.bred * 0.9 + s.mot * smal * 1.3)), 0], tå: Punkt = [ut[0] * ned + skinn[0] * (1 - ned), ut[1] * ned + skinn[1] * (1 - ned)], lengde = 0.03 + 0.062 * Math.max(Math.hypot(...tå), 0.3), t = vei([0, 0], tå);
     const fot: Del = [[b.e[0] - t[0] * 0.018, b.e[1] + 0.026 * ned], 0.03, [b.e[0] + t[0] * lengde, b.e[1] + t[1] * lengde + 0.02 * ned], 0.021];
     form(c, tone(HUD, HUD_F, langt(n)), fot, [b.k, 0.046, b.e, 0.029], [b.r, 0.066, b.k, 0.047]); landet(n, fot);
   };
@@ -154,8 +154,8 @@ function avtrykk(c: C, hånd: boolean, r: number): void {
 
 export interface BildeValg {
   teip: Teip;
-  /** What the cue is about, shown on her. */
-  vis: "armer" | "slag" | "langt" | "spark";
+  /** What the cue is about, shown on her: arms that carry, a line from the heel to the neck, the belly going up, a place to look at. */
+  vis: "armer" | "slag" | "langt" | "spark" | "linje" | "mage" | "blikk" | null;
   /** 0 to 1: how much of her is there, as she fades out and in. */
   alfa?: number;
   /** Words at the places. */
@@ -175,17 +175,42 @@ export function tegnBilde(c: C, u: Utsnitt, k: Klipp, t: number, valg: BildeValg
     c.globalAlpha = har ? 1 : 0.42; c.fillStyle = c.strokeStyle = har ? farge(i) : "#0f3f36"; avtrykk(c, sl.hvem[0] === "h", r * (har && i === siste ? 1 + 0.25 * friskt : 1)); c.restore();
   });
   // Her shadow: right under her, and paler the higher she is.
-  const lavest = Math.min(s.P[1], s.N[1]); c.save(); c.globalAlpha = alfa * (0.3 - 0.12 * Math.min(1, lavest)); c.fillStyle = "#06251e"; c.beginPath(); c.ellipse(X((s.P[0] + s.N[0]) / 2), Y(0.02), 0.34 * u.m, 0.06 * u.m, 0, 0, 7); c.fill(); c.restore();
+  const lavest = Math.min(s.P[1], s.N[1]), luft = Math.min(...(["A", "B", "h1", "h2"] as const).map((n) => s[n].e[1])), krymp = 1 - 0.55 * myk(luft / 0.28); c.save(); c.globalAlpha = alfa * (0.3 - 0.12 * Math.min(1, lavest)) * (0.55 + 0.45 * krymp); c.fillStyle = "#06251e"; c.beginPath(); c.ellipse(X((s.P[0] + s.N[0]) / 2), Y(0.02), 0.34 * krymp * u.m, 0.06 * krymp * u.m, 0, 0, 7); c.fill(); c.restore();
 
   c.save(); c.translate(u.x0, u.y0); c.scale(u.m, -u.m); c.globalAlpha = alfa;
-  if (valg.vis === "langt" && fire) langt(c, k, t); if (valg.vis === "spark") spark(c, k, t);
+  if (valg.vis === "langt" && fire) langt(c, k, t); if (valg.vis === "spark") spark(c, k, t); if (valg.vis === "linje") linje(c, s); if (valg.vis === "blikk") blikk(c, k, s);
   tegnFigur(c, s, før, { lys: nå && friskt > 0 ? { hvem: nå.to ? (nå.hvem[0] === "h" ? ["h1", "h2"] : ["A", "B"]) : [nå.hvem], farge: farge(siste), styrke: friskt } : undefined, armer: valg.vis === "armer" ? "#ffd34d" : undefined });
+  if (valg.vis === "mage") mage(c, s);
   c.restore(); c.restore();
+  if (valg.ord !== false) tall(c, u, k, t, alfa);
   // The word, right by the place, the right way round whichever way she goes.
   if (valg.ord !== false && nå && friskt > 0 && alfa > 0.5) {
     const p = der(siste), x = u.snudd ? u.b - p.x : p.x, størr = 0.115 * u.m; c.save(); c.globalAlpha = Math.min(1, friskt * 1.6); c.font = `800 ${størr}px Lexend, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle";
     const br = c.measureText(nå.ord).width + størr * 0.9, y = p.y + 0.115 * u.m; c.fillStyle = farge(siste); c.beginPath(); c.roundRect(x - br / 2, y - størr * 0.72, br, størr * 1.44, størr * 0.72); c.fill(); c.fillStyle = siste === 1 && fire ? "#2b1d00" : "#fff"; c.fillText(nå.ord, x, y + størr * 0.05); c.restore();
   }
+}
+/** One, two, three, on the mat in front of her while she holds still. */
+function tall(c: C, u: Utsnitt, k: Klipp, t: number, alfa: number): void {
+  const n = k.tell?.t.findLastIndex((x) => t >= x) ?? -1; if (n < 0 || alfa < 0.5) return;
+  const siden = t - k.tell!.t[n], a = Math.min(1, siden / 0.08) * (1 - myk((siden - 0.72) / 0.15)); if (a <= 0) return;
+  const x = u.x0 + k.tell!.x * u.m, r = 0.1 * u.m * (1 + 0.2 * (1 - myk(siden / 0.18))); c.save(); c.globalAlpha = a; c.fillStyle = "#14223b"; c.beginPath(); c.arc(u.snudd ? u.b - x : x, u.y0 + 0.07 * u.m, r, 0, 7); c.fill();
+  c.fillStyle = "#fff"; c.font = `800 ${r * 1.3}px Lexend, sans-serif`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String((n % 3) + 1), u.snudd ? u.b - x : x, u.y0 + 0.07 * u.m + r * 0.07); c.restore();
+}
+/** "Stiv som en planke": a light along her, as long as heel, hip and neck are in one line. */
+function linje(c: C, s: Stilling): void {
+  const a = s.A.e, b = s.N, av = Math.abs((b[0] - a[0]) * (s.P[1] - a[1]) - (b[1] - a[1]) * (s.P[0] - a[0])) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1), u = 1 - myk((av - 0.006) / 0.018);
+  if (u <= 0 || s.v < 0.9 || s.v > 1.5) return;
+  const d = vei(a, b); c.save(); c.globalAlpha *= 0.85 * u; c.lineCap = "round"; c.lineWidth = 0.235; c.strokeStyle = "#ffd34d"; c.beginPath(); c.moveTo(a[0] + d[0] * 0.03, a[1] + d[1] * 0.03 + 0.03); c.lineTo(...b); c.stroke(); c.restore();
+}
+/** "Magen mot taket": an arrow up from the belly, the clearer the flatter she lies. */
+function mage(c: C, s: Stilling): void {
+  const u = myk((Math.abs(Math.sin(s.v)) - 0.55) / 0.35); if (u <= 0) return;
+  const p = mellom(s.P, s.N, 0.36), y = p[1] + 0.13, o = 0.2 * u; c.save(); c.globalAlpha *= u; c.strokeStyle = c.fillStyle = "#ffd34d"; c.lineWidth = 0.042; c.lineCap = "round"; c.beginPath(); c.moveTo(p[0], y); c.lineTo(p[0], y + o); c.stroke(); c.beginPath(); c.moveTo(p[0], y + o + 0.075); c.lineTo(p[0] - 0.065, y + o - 0.01); c.lineTo(p[0] + 0.065, y + o - 0.01); c.closePath(); c.fill(); c.restore();
+}
+/** "Se på én ting": a spot in front of her, and the way there from her eyes. From the front it is we she looks at, and then there is nothing to draw. */
+function blikk(c: C, k: Klipp, s: Stilling): void {
+  if (s.bred > 0.5) return;
+  const til: Punkt = [k.til - 0.14, 0.5], fra: Punkt = [s.hode[0] + 0.15, s.hode[1]], d = vei(fra, til); c.save(); c.strokeStyle = c.fillStyle = "#ffd34d"; c.lineWidth = 0.016; c.lineCap = "round"; c.setLineDash([0.001, 0.045]); c.lineWidth = 0.02; c.beginPath(); c.moveTo(...fra); c.lineTo(til[0] - d[0] * 0.08, til[1] - d[1] * 0.08); c.stroke(); c.setLineDash([]); c.beginPath(); c.arc(...til, 0.045, 0, 7); c.fill(); c.lineWidth = 0.014; c.beginPath(); c.arc(...til, 0.075, 0, 7); c.stroke(); c.restore();
 }
 /** "Nå langt fram": from the front foot to the first hand, while she reaches. */
 function langt(c: C, k: Klipp, t: number): void {

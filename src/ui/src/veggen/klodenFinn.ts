@@ -11,7 +11,7 @@
 import * as S from "./butikkSound.ts";
 import type { Asked } from "./spill/round.ts";
 import { buildRound, onceMore } from "./spill/round.ts";
-import { roundLine } from "./spill/engine.ts";
+import { roundLine, rungStars } from "./spill/engine.ts";
 import { after, counts, ladder, STAR_NAME, type Standing } from "../../../store/stars.ts";
 import { NEIGHBOURS } from "./verdenLand.ts";
 import { PLACES } from "./verdenData.ts";
@@ -254,7 +254,7 @@ export class Finn {
   /** The three stars at a level, what each of them takes and what is missing: the same words as in Øv og lek (stars.ts, ladder). */
   #rungs(level: number, round?: { right: number; asked: number }): string {
     const all = ladder(this.#standing(level), round?.asked ?? 8, { today: today(), round }), next = all.findIndex((x) => !x.got);
-    return `<ol>${all.map((x, k) => `<li class="${x.got ? "is-got" : k === next ? "is-next" : ""}"><span class="sp-stars" role="img" aria-label="${x.got ? "Du har den" : "Du har den ikke ennå"}"><i${x.got ? " class=on" : ""}></i></span><span><b>${esc(x.name)}</b> ${esc(x.takes)}.${x.now ? ` <em>${esc(x.now)}</em>` : ""}</span></li>`).join("")}</ol><p>${esc(counts(false))}</p>`;
+    return `<ol>${all.map((x, k) => `<li class="${x.got ? "is-got" : k === next ? "is-next" : ""}">${rungStars(k + 1, x.got)}<span><b>${esc(x.name)}</b> ${esc(x.takes)}.${x.now ? ` <em>${esc(x.now)}</em>` : ""}</span></li>`).join("")}</ol><p>${esc(counts(false))}</p>`;
   }
   #endWords(s: Play, name: string, fact?: string): string {
     const { q } = s.qs[s.i]!, { kind, about, right } = asked(q), rest = right.map((cc) => this.#atlas.name(cc)).filter((n) => n !== name);

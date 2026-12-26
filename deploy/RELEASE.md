@@ -6,6 +6,22 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.73
+
+Tagged 2026-12-26. The owner asked for it (2026-12-26). Five more exercises in Turnmatta, and the list that explains the stars shows one, two and three.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none.
+- **Routes:** none new or changed.
+- **Behind a switch:** Turnmatta. Where it is already on, the new half "Flere øvelser" is there at once. A parent reads the note beside its
+  switch in /admin first: which exercises need a grown-up, and why the bridge is left out. No coach has seen the drawings.
+- **Not behind a switch:** the star list in Øv og lek and on the globe.
+- **Kiosks:** the younger child's page has no change. The tablet has the new exercises. In the Ansible base role there is a new switch,
+  `kiosk_restart_when_hung` (tag `hang`), off unless a kiosk's own settings turn it on. The deploy does not run it.
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.72`, `docker compose up -d`.
+
 ## v0.9.72
 
 Tagged 2026-12-26. The owner asked for it (2026-12-26). The older child's own lists of songs, the week's shelf, Glasset, Kryssord and Turnmatta, many more

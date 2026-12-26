@@ -20,7 +20,7 @@
  * order question · H (↓ where she writes) shows the hint, where there is one · Esc goes back. The
  * trackpad and a finger work for all of it: a tap on what she has set in an order question takes it back.
  */
-import { check, roomScale, roundLine, sizeOf, type Board, type Game } from "./engine.ts";
+import { check, roomScale, roundLine, rungStars, sizeOf, type Board, type Game } from "./engine.ts";
 import { GAMES, SUBJECT_NAME } from "./games.ts";
 import { NYE } from "./nye.ts";
 import { fact, factText } from "./fact.ts";
@@ -315,7 +315,7 @@ function draw(): void {
 function stige(g: Game, level: number, round?: { right: number; asked: number }): string {
   const rungs = ladder(standingAt(g, level), round?.asked ?? sizeOf(g, level), { board: g.board && (g.thing ?? "et brett"), today: today(), round }), next = rungs.findIndex((x) => !x.got);
   return `<h3 class="sp-stige__h">Stjernene på ${esc(levelName(g, level).toLocaleLowerCase("nb"))}</h3>
-    <ol>${rungs.map((x, k) => `<li class="${x.got ? "is-got" : k === next ? "is-next" : ""}"><span class="sp-stars" role="img" aria-label="${x.got ? "Du har den" : "Du har den ikke ennå"}"><i${x.got ? " class=on" : ""}></i></span><b>${esc(x.name)}</b><span class="sp-stige__krav">${esc(x.takes)}.${x.now ? ` <em>${esc(x.now)}</em>` : ""}</span></li>`).join("")}</ol>
+    <ol>${rungs.map((x, k) => `<li class="${x.got ? "is-got" : k === next ? "is-next" : ""}">${rungStars(k + 1, x.got)}<b>${esc(x.name)}</b><span class="sp-stige__krav">${esc(x.takes)}.${x.now ? ` <em>${esc(x.now)}</em>` : ""}</span></li>`).join("")}</ol>
     <p>${esc(counts(!!g.board, g.help))}</p>`;
 }
 

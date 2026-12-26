@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { check, rng, roundLine, shuffle, type Question } from "./engine.ts";
+import { check, rng, roundLine, rungStars, shuffle, type Question } from "./engine.ts";
 
 test("the generator is seeded: the same seed, the same numbers", () => {
   const a = rng(42), b = rng(42);
@@ -79,5 +79,14 @@ test("no key and no answer is right more than four times in a round", () => {
     const qs = roundQuestions(lopsided, 2, seed);
     assert.equal(qs.length, ROUND);
     for (const k of [0, 1, 2]) assert.ok(qs.filter((q) => q.answer === k).length <= 4);
+  }
+});
+
+test("the row that explains two stars shows two, and says so: lit when she has them, never half", () => {
+  for (const [n, says] of [[1, "Én stjerne"], [2, "To stjerner"], [3, "Tre stjerner"]] as const) for (const got of [true, false]) {
+    const h = rungStars(n, got);
+    assert.equal(h.match(/<i/g)?.length, n);
+    assert.equal(h.match(/class=on/g)?.length ?? 0, got ? n : 0);
+    assert.ok(h.includes(`aria-label="${says}, ${got ? "du har" : "ikke ennå"}"`), h);
   }
 });

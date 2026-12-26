@@ -235,7 +235,7 @@ It works upside down, needs no model and no licence. It is as true as the clicks
 | Handstand against a wall | CMU 88_02 (free, held some 5 s) for the shape. Walking the feet up: own poses | CMU; ours | 0.5 | Fair |
 | Star jump | Kinder-Gator 2.0 `jumping_jacks`, seen from the front | CC BY 4.0 | 0.2 | **High** |
 | Balance on one leg | CMU 49_18 | CMU | 0.1 | **High** |
-| Bridge | Own poses: lying, then up. Few and gentle (38, §2.5) | Ours | 0.3 | Fair. The recorded one goes down from standing: too hard |
+| Bridge | **Do not draw it** (42, §3.1) | – | – | – |
 | Juggling | Arithmetic: three balls, each thrown in an arc | Ours | 0.3 | High |
 | Simple dance steps | Mesh2Motion `dance-simple`, or Kinder-Gator's `skip` and `happy_walk` | CC0; CC BY 4.0 | 0.3 | Fair. The GLB was not opened, and needs a reader |
 

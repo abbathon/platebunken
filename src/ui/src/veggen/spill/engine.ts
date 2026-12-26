@@ -160,6 +160,8 @@ export function roundQuestions(game: Game, level: number, seed: number): Questio
   return qs;
 }
 
+/** One of the three on the list that explains them: as many stars as it is worth, lit when she has them. */
+export const rungStars = (n: number, got: boolean) => `<span class="sp-stars" role="img" aria-label="${n === 1 ? "Én stjerne" : n === 2 ? "To stjerner" : "Tre stjerner"}, ${got ? "du har" : "ikke ennå"}">${`<i${got ? " class=on" : ""}></i>`.repeat(n)}</span>`;
 /** "7 av 10 riktige på første forsøk". `asked` is the round as it was, which a small game can make short. Never how long it took. */
 export function roundLine(right: number, asked: number): string {
   if (asked === 1) return right ? "Du klarte det på egen hånd." : "Denne gangen fikk du hjelp med svaret."; // Perlesudoku, Kryssord: a round is one board

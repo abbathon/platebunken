@@ -21,3 +21,9 @@ acpi_platform_profile: ""
 kiosk_disable_webcam: true
 kiosk_disable_internal_mic: true
 internal_mic_card: PCH
+
+# What to do when the whole machine hangs, not just the page: the freeze watch hangs with it. True
+# has the hardware watchdog restart it when the system has been silent for 60 seconds, and has the
+# kernel stop and restart when a processor is stuck in a driver, which leaves a trace in
+# /var/lib/systemd/pstore. Kiosk 2, after it hung on 2026-12-26 and had to be switched off by hand.
+kiosk_restart_when_hung: false

@@ -16,9 +16,13 @@ export const NEW_GAMES: readonly NewGame[] = [
   { id: "kryssord", name: "Kryssord", about: "Små kryssord med gåtene fra «Stav ordet», og med ukas øveord. Hun kan alltid få en bokstav." },
   { id: "perlekoden", name: "Perlekoden", about: "Hun skriver et lite program som legger et perlemønster. Ingen poeng eller stjerner." },
   { id: "glasset", name: "Glasset", about: "Hva flyter på hva? Hun heller vann, saltvann og olje i et glass, gjetter og slipper ting i. Ingen poeng eller stjerner." },
-  { id: "turnmatta", name: "Turnmatta", about: "Hjulet i fire steg: en figur viser det, og hun øver på gulvet med én ting å tenke på. Ingen poeng, kamera eller lyd.",
-    note: ["Til deg: fri plass på omtrent fire ganger to meter, bare føtter, og ei matte som ligger fast. Stopp for i dag når noe gjør vondt eller armene bøyer seg. Er et håndledd ømt dagen etter, spør legen. Ta en prøvetime, eller la en trener se på, før beina skal høyt.",
-      "Ingen trener har sett på figuren. Hjulet er regnet ut etter målinger av voksne (mocap.cs.cmu.edu, støttet av NSF EIA-0196217). Det lave hjulet og de tre øvelsene er tegnet av oss."] },
+  { id: "turnmatta", name: "Turnmatta", about: "Hjulet i fire steg, og fem andre øvelser: en figur viser det, og hun øver på gulvet med én ting å tenke på. Ingen poeng, kamera eller lyd.",
+    note: ["Til deg: fri plass på omtrent fire ganger to meter, bare føtter, og ei matte som ligger fast. Stopp for i dag når noe gjør vondt eller armene ikke holder lenger. Er et håndledd ømt eller hovent dagen etter, spør legen. Ta en prøvetime, eller la en trener se på, før beina skal høyt.",
+      "Krabbegang, larve, stork og strekkhopp kan hun gjøre alene når du er så nær at du hører henne, og har sett henne gjøre dem én gang. Tre til fem forsøk av hver, så en annen. Hopp bare fra gulvet, ikke ned fra noe.",
+      "Ved eselspark er du på kne ved siden av, ikke bak beina, og ser på hvert forsøk. Vent til hun holder planken i tre sekunder og kommer rolig ned. To meter fritt foran henne. Ikke eselspark og hjul på samme dag.",
+      "Spør legen først hvis barnet har Downs syndrom, en beinsykdom som gir kort vekst, eller plager i nakken eller ryggen.",
+      "Bro og hodestående er ikke med. Ikke øv på bro hjemme: hos små barn er det meldt om skader i ryggmargen etter bakoverbøy. Det er trolig svært sjeldent, men skaden kan bli varig. Får hun vondt i ryggen etter en bro, eller prikker beina, eller er de numne eller svake: la henne ligge stille, og ring 113, også om det virker mildt.",
+      "Ingen trener har sett på figuren. Hjulet er regnet ut etter målinger av voksne (mocap.cs.cmu.edu, støttet av NSF EIA-0196217). Det lave hjulet og alle de andre øvelsene er tegnet av oss."] },
   { id: "kloden", name: "Verden rundt: landene", about: "Alle land svarer med navn, flagg, klokke og fakta, og spillet «Finn landet». Verden rundt må også være på." },
 ];
 
