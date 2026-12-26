@@ -6,6 +6,21 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.71
+
+Tagged 2026-12-26. The owner asked for it (2026-12-26). The learning games on the older child's tablet work in flight mode.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none to the internet. The tablet fetches its page's files and her covers once more, to keep them.
+- **Routes.** New static file `/nettbrett-sw.js`, a worker with the scope `/nettbrett`: no kiosk page is under it.
+  `GET /api/bedtime` also gives `hours`, the rule itself. A round that comes late counts on its own day up to 60 days back (was 14).
+- **Kiosks:** the younger child's files are the same. The older child's page has one change, room for 500 unsent rounds (was 50).
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`. **On the tablet:** open the icon at home and wait for "Klar for tur"
+  under the records; then flight mode, restart the tablet, and open the icon again. `/nettbrett?skjerm` shows what is stored.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.70`, `docker compose up -d`. A tablet that has stored 0.9.71 goes on opening it when there
+  is no network, and shows the server's page when there is.
+
 ## v0.9.70
 
 Tagged 2026-12-25. The owner asked for it (2026-12-25). The tablet's icon opens the right child's page.

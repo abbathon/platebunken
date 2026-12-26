@@ -8,6 +8,9 @@
  *
  * It shares her data and the games with the wall (api.ts, spill/) and nothing of main.ts. Like the
  * wall it shows her no errors: what is not known is left out, and asked for again.
+ *
+ * Away from home there is no server and no speaker. The page opens from the tablet itself (tabletTrip.ts) with what it
+ * remembers (tabletKept.ts): the games, her stars and her records, which can be looked at. Rounds are sent when she is back.
  */
 import * as api from "./api.ts";
 import type { NowPlaying, WallAlbum, WallTrack } from "./api.ts";
@@ -16,7 +19,10 @@ import { closeSpill, openSpill, spillAt, spillBack, spillClick, spillKey, spillO
 import type { Standing } from "../../../store/stars.ts";
 import { AWAKE, MOON, NIGHT_EVERY_MS, askNight, soonLine, wakeLine, type Night } from "../night.ts";
 import { kindOf, strayTap, type Tap } from "./touch.ts";
-import { backWord, closesAt, stale, type At } from "./tabletLogic.ts";
+import { AWAY_AFTER, backWord, closesAt, qobuzLink, stale, tripLine, type At } from "./tabletLogic.ts";
+import { forget, heardNow, keep, lastHeard, readKept } from "./tabletKept.ts";
+import { store, type Stored } from "./tabletTrip.ts";
+import { type Bedtime, nightOf } from "../../../store/bedtime.ts";
 // The games with a drawing of their own bring their own look.
 import "./spill/maal.css";
 import "./spill/kode.css";
@@ -50,7 +56,7 @@ document.getElementById("app")!.innerHTML = `<div class="tb" id="tb" data-at="wa
     </nav>
   </header>
   <main class="tb-main">
-    <section class="tb-wall" aria-label="Platene"><div class="tb-grid"></div></section>
+    <section class="tb-wall" aria-label="Platene"><p class="tb-away" hidden>Høyttaleren er hjemme. Platene kan spilles når du er der igjen.</p><div class="tb-grid"></div><p class="tb-trip" hidden></p></section>
     <section class="tb-games" aria-label="Øv og lek" hidden></section>
     <div class="tb-turn"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3.5" width="8.5" height="13" rx="1.4"/><rect x="8" y="12.5" width="13" height="8.5" rx="1.4" fill="var(--wall)"/><path d="M14.5 4.5a6 6 0 0 1 4.6 5M20.8 7.6l-1.7 2-2-1.6"/></svg>
       Snu nettbrettet på siden<small>Dette spillet er bredt.</small></div>
@@ -69,7 +75,36 @@ let practice: api.Practice = api.NO_PRACTICE;
 let open: WallAlbum | null = null;
 
 const at = (): At => (spillOpen() ? spillAt()! : "wall");
-const shown = (): NowPlaying => (hope && Date.now() < hope.until ? hope.np : np);
+const shown = (): NowPlaying => (away ? api.IDLE : hope && Date.now() < hope.until ? hope.np : np);
+
+// ── at home or away ──────────────────────────────────────────────────
+let away = false, silent = 0, hours: Bedtime | null = null, stored: Stored | null = null;
+/** After every question to the server: whether it answered. */
+function heard(yes: boolean): void {
+  silent = yes ? 0 : silent + 1;
+  if (yes) heardNow();
+  setAway(yes ? false : away || !navigator.onLine || silent >= AWAY_AFTER);
+}
+function setAway(to: boolean): void {
+  if (to === away) return;
+  away = to;
+  hope = null;
+  $(".tb-away").hidden = !away;
+  paintNow();
+  paintTrip();
+  if (!away) { void refreshWall(); void refreshPractice(); void heedNight(); void pack(); }
+}
+/** Stores the page and the pictures for a trip, and looks whether all of it is there. */
+async function pack(): Promise<void> {
+  stored = await store((wall ?? []).flatMap((a) => a.cover?.lg ?? []));
+  paintTrip();
+}
+function paintTrip(): void {
+  const line = $(".tb-trip"), text = tripLine({ away, heard: lastHeard(), waiting: api.roundsWaiting(), stored }, new Date());
+  line.hidden = !text;
+  if (line.textContent !== text) line.textContent = text;
+  paintSetup();
+}
 
 // ── covers ───────────────────────────────────────────────────────────
 const hueOf = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
@@ -119,8 +154,8 @@ function paintRecord(): void {
     <button class="tb-x" type="button" data-close aria-label="Lukk">${I.close}</button>
     <div class="tb-rec__art">${art(a)}</div>
     <div class="tb-rec__head"><p class="tb-rec__line">${esc(recordLine(a))}</p><h2>${esc(a.title)}</h2><p class="tb-rec__by">${esc(a.artist)}</p>
-      <button class="tb-play" type="button" data-play>${on && s.state === "playing" ? `${I.pause}<span>Pause</span>` : `${I.play}<span>${on ? "Spill videre" : "Spill på høyttaleren"}</span>`}</button></div>
-    <ol class="tb-songs">${(a.tracks ?? []).map((t) => `<li><button type="button" data-song="${t.n}"${on && s.track === t.n ? " data-playing" : ""}><i>${on && s.track === t.n ? I.eq : t.n}</i><span>${esc(t.title)}</span></button></li>`).join("")}</ol></div>`;
+      ${away ? `<p class="tb-rec__away">Kan spilles når du er hjemme igjen.</p>` : `<button class="tb-play" type="button" data-play>${on && s.state === "playing" ? `${I.pause}<span>Pause</span>` : `${I.play}<span>${on ? "Spill videre" : "Spill på høyttaleren"}</span>`}</button>`}</div>
+    <ol class="tb-songs">${(a.tracks ?? []).map((t) => `<li><button type="button" data-song="${t.n}"${away ? " disabled" : ""}${on && s.track === t.n ? " data-playing" : ""}><i>${on && s.track === t.n ? I.eq : t.n}</i><span>${esc(t.title)}</span></button></li>`).join("")}</ol></div>`;
   over.querySelector(".tb-songs")!.scrollTop = was;
 }
 
@@ -173,6 +208,7 @@ function paintNow(): void {
 let was = "";
 async function poll(): Promise<void> {
   const got = await api.nowPlaying(), now = Date.now();
+  heard(got !== null);
   np = nowAfterPoll(np, got, npAt, now);
   if (got) npAt = now;
   if (hope && got && got.uri === hope.np.uri && got.state === hope.np.state) hope = null;
@@ -193,7 +229,8 @@ function openGames(): void {
     report: (round: api.SpillRound, now: Standing) => {
       const k = `${round.game}:${round.level}`, { [k]: _, ...nine } = practice.nine;
       if (now.stars) practice = { ...practice, stars: { ...practice.stars, [k]: now.stars }, nine: now.nine && now.stars === 2 ? { ...nine, [k]: now.nine } : nine };
-      void api.spillRound(round).then(takePractice);
+      keep({ practice });
+      void api.spillRound(round).then((got) => { takePractice(got); paintTrip(); });
     },
     left: (r) => void api.spillLeft(r),
     close: closeGames,
@@ -217,6 +254,7 @@ function takePractice(got: Partial<api.Practice> | null): void {
   const now: api.Practice = { stars, nine, fits, again, ukas, on: [...on] };
   if (JSON.stringify(now) === JSON.stringify(practice)) return;
   practice = now;
+  keep({ practice });
   spillStarsChanged();
 }
 async function refreshPractice(): Promise<void> { await api.sendRounds(); takePractice(await api.spill()); }
@@ -241,8 +279,10 @@ new MutationObserver(paintTop).observe(games, { childList: true, subtree: true }
 const sleepLine = () => `Alt unntatt musikken sover nå. ${wakeLine(night.until)}.`;
 function putToBed(): void { if (night.asleep && closesAt(at(), night.slept)) { closeGames(); say(sleepLine()); } }
 async function heedNight(): Promise<void> {
-  const got = await askNight();
-  if (!got) return;
+  const said = await askNight() as (Night & { hours?: Bedtime | null }) | null;
+  if (said?.hours !== undefined) keep({ hours: (hours = said.hours) });
+  // Away, the tablet goes by its own clock and the hours it was last told.
+  const got = said ?? nightOf(hours);
   night = got;
   if (got.soon === null) noticed = false;
   else if (!noticed && spillOpen()) { noticed = true; say(soonLine(got.soon)); }
@@ -311,47 +351,91 @@ document.addEventListener("keydown", (e) => {
 const applyLight = () => { document.documentElement.dataset.lys = lightFor(location.search, new Date()); };
 applyLight();
 setInterval(applyLight, 60_000);
-document.documentElement.dataset.tema = temaFor(null, location.search);
-void api.parentTema().then((p) => { document.documentElement.dataset.tema = temaFor(null, location.search, p); });
 
 async function refreshWall(): Promise<void> {
   const w = await api.wall();
-  if (w) wall = w;
+  if (w) {
+    const covers = (xs: WallAlbum[] | null) => JSON.stringify(xs?.map((a) => a.cover?.lg));
+    const other = covers(wall) !== covers(w);
+    keep({ wall: (wall = w) });
+    if (other && stored) void pack();
+  }
   paintWall();
 }
 const seen = (run: () => Promise<unknown>, ms: number) => { const once = oneAtATime(run); setInterval(() => { if (!document.hidden) void once(); }, ms); };
-seen(poll, 2500);
+let tick = 0;
+// Away there is seldom an answer: asked for less often, to spare the battery.
+seen(async () => { if (!away || ++tick % 6 === 0) await poll(); }, 2500);
+addEventListener("offline", () => heard(false));
+addEventListener("online", () => void poll());
 seen(async () => { if (wall === null) await refreshWall(); }, 4000);
 seen(refreshWall, 60_000);
 seen(refreshPractice, 5 * 60_000);
 seen(heedNight, NIGHT_EVERY_MS);
+seen(pack, 60 * 60_000);
 setInterval(putToBed, 1000);
 
-// `?skjerm` writes the page's size and the browser's version in the corner, for setting up a tablet.
-if (new URLSearchParams(location.search).has("skjerm")) {
-  const line = document.createElement("p");
-  line.className = "tb-size";
-  const write = () => { line.textContent = `${innerWidth} × ${innerHeight} · ${devicePixelRatio} · ${/(Chrome|Firefox)\/[\d]+/.exec(navigator.userAgent)?.[0] ?? "?"}`; };
-  addEventListener("resize", write);
-  write();
-  tb.append(line);
+/**
+ * `?skjerm` writes in the corner what a parent needs when setting up a tablet: the page's size, the browser's version,
+ * what is stored for a trip, and a way to try whether Qobuz's own app opens a record from here.
+ */
+const setup = new URLSearchParams(location.search).has("skjerm") ? document.createElement("div") : null;
+function paintSetup(): void {
+  if (!setup) return;
+  const s = stored, link = wall?.map((a) => qobuzLink(a.uri)).find(Boolean);
+  const lines = [`${innerWidth} × ${innerHeight} · ${devicePixelRatio} · ${/(Chrome|Firefox)\/[\d]+/.exec(navigator.userAgent)?.[0] ?? "?"}`,
+    s ? `${s.files - s.lacks} av ${s.files} filer · ${s.covers - s.coversLack} av ${s.covers} bilder · ${s.safe ? "beskyttet" : "ikke beskyttet"} · ${s.version}` : "ikke lagret for tur ennå"];
+  setup.innerHTML = lines.map((l) => `<p>${esc(l)}</p>`).join("") + (link ? `<a href="${esc(link)}">Prøv: åpne en plate i Qobuz</a>` : "");
+}
+if (setup) {
+  setup.className = "tb-size";
+  addEventListener("resize", paintSetup);
+  tb.append(setup);
+  paintSetup();
 }
 
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
-  if (hiddenAt && stale(Date.now() - hiddenAt, at())) { location.reload(); return; }
+  if (hiddenAt && navigator.onLine && stale(Date.now() - hiddenAt, at())) { location.reload(); return; }
   applyLight();
   void heedNight(); void poll(); void refreshWall();
 });
 
+const named = (title: string) => { document.querySelector(".tb-title")!.textContent = document.title = title; };
+const themed = (parent: string | null) => { document.documentElement.dataset.tema = temaFor(null, location.search, parent); };
+
 void (async () => {
+  // First what the tablet remembers: the page is whole at once, at home as well.
+  const kept = readKept();
+  if (kept.title) named(kept.title);
+  themed(kept.tema ?? null);
+  if (kept.practice) practice = kept.practice;
+  hours = kept.hours ?? null;
+  night = nightOf(hours);
+  wall = kept.wall ?? null;
+  paintTop();
+  paintWall();
+
   const p = await api.profile();
+  heard(p !== null);
   // The cookie is gone while the page was open: the server says so, and shows her nobody else's records.
-  if (p && !(p.gate === "open-with-review" && p.text && p.search)) { location.replace("/nettbrett"); return; }
-  if (p) document.querySelector(".tb-title")!.textContent = document.title = wallTitle(p.label);
+  // Something after the address: the worker then leaves the answer to the server.
+  if (p && !(p.gate === "open-with-review" && p.text && p.search)) { forget(); location.replace("/nettbrett?ny"); return; }
+  if (p) {
+    if (kept.id && kept.id !== p.id) { forget(); wall = null; practice = api.NO_PRACTICE; }
+    const title = wallTitle(p.label);
+    named(title);
+    keep({ id: p.id, title });
+    void api.parentTema().then((tema) => { if (!away) { themed(tema); keep({ tema }); } });
+  }
+  // Away there is no speaker, and the games are what she came for.
+  const straightToGames = () => { if (away && !night.asleep && !open) openGames(); };
+  straightToGames();
   const cfg = await api.speakerConfig();
   if (cfg && cfg.ceiling > 0) step = Math.max(1, Math.round((cfg.start / cfg.ceiling) * api.VOLUME_STEPS));
   void heedNight(); void refreshPractice();
   await Promise.all([refreshWall(), poll()]);
+  if (!p) straightToGames();
+  await pack();
 })();

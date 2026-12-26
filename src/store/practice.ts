@@ -23,8 +23,8 @@ const CAP = 2000;
 const MISSED_CAP = 30;
 /** The words of what she missed are for the parent's week; a round older than this lets them go. */
 const MISSED_WORDS_DAYS = 31;
-/** A round the page could not deliver at once may come this much later (veggen/api.ts). */
-const LATE_DAYS = 14;
+/** A round the page could not deliver at once may come this much later (veggen/api.ts): a long holiday with the tablet. */
+const LATE_DAYS = 60;
 
 export const SUBJECTS = ["matte", "norsk", "engelsk", "naturfag", "samfunnsfag"] as const;
 export type Subject = (typeof SUBJECTS)[number];

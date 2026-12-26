@@ -170,7 +170,8 @@ test("a round sent twice is kept once, and one that comes late counts on its own
   assert.equal(recordRound(db, SIS, round({ id: "a-1", right: 9 }), now), true, "the answer that was lost is given again");
   assert.equal(practiceSummary(db, SIS, 7, now).games[0].rounds, 1);
   assert.deepEqual(practiceState(db, SIS, now).nine, { "regn:2": "2026-12-09" });
-  for (const nonsense of [-5, 40 * 86_400, "x", undefined, null]) assert.equal(playedAt(nonsense, now), now);
+  assert.equal(playedAt(40 * 86_400, now).getTime(), now.getTime() - 40 * 86_400_000, "a round from a long holiday keeps its day");
+  for (const nonsense of [-5, 100 * 86_400, "x", undefined, null]) assert.equal(playedAt(nonsense, now), now);
 });
 
 test("the level that fits comes with her stars, for the games she has played", () => {

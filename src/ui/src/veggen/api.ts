@@ -146,9 +146,11 @@ export const spill = () => get<Partial<Practice> | null>("/api/spill", null);
  * was, so a late one counts on its own day. One the server will not take is let go.
  */
 const UNSENT = "veggen.spill.unsent";
+/** A holiday's rounds. */
+const UNSENT_MAX = 500;
 type Unsent = SpillRound & { id: string; ended: number };
 const unsent = (): Unsent[] => { try { const v = JSON.parse(localStorage.getItem(UNSENT) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
-const keepUnsent = (xs: Unsent[]) => { try { localStorage.setItem(UNSENT, JSON.stringify(xs.slice(-50))); } catch { /* storage blocked: sent at once or not at all */ } };
+const keepUnsent = (xs: Unsent[]) => { try { localStorage.setItem(UNSENT, JSON.stringify(xs.slice(-UNSENT_MAX))); } catch { /* storage blocked: sent at once or not at all */ } };
 
 let sending: Promise<Partial<Practice> | null> = Promise.resolve(null);
 /** Sends what waits, one after the other. Her practice after the last of them; null when nothing was sent. */
@@ -174,6 +176,7 @@ export function sendRounds(now?: Unsent): Promise<Partial<Practice> | null> {
 }
 const sentIds = new Set<string>();
 export const roundsWait = (): boolean => unsent().length > 0;
+export const roundsWaiting = (): number => unsent().length;
 export const spillRound = (r: SpillRound): Promise<Partial<Practice> | null> =>
   sendRounds({ ...r, id: `${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`, ended: Date.now() });
 

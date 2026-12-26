@@ -26,6 +26,9 @@
 .tb-wall { height: 100%; overflow-y: auto; overscroll-behavior: contain; padding: 8px 24px 28px; }
 .tb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 26px 20px; }
 .tb-none { grid-column: 1 / -1; margin: 18vh auto 0; max-width: 24em; text-align: center; font: 600 22px/1.4 Lexend, sans-serif; color: var(--ink-2); }
+/* Away from home, and the line for the parent who packs. */
+.tb-away { margin: 0 0 20px; padding: 16px 22px; border-radius: 18px; background: var(--chip); font: 600 19px/1.35 Lexend, sans-serif; color: var(--ink); text-wrap: balance; }
+.tb-trip { margin: 34px 0 4px; font: 400 16px/1.45 Lexend, sans-serif; color: var(--ink-2); text-wrap: pretty; }
 .tb-cover { display: flex; flex-direction: column; justify-content: flex-start; min-width: 0; text-align: left; content-visibility: auto; contain-intrinsic-size: auto 180px auto 236px; }
 .tb-cover__art { position: relative; display: block; aspect-ratio: 1; border-radius: 6px; overflow: hidden; background: var(--chip); box-shadow: 0 3px 8px var(--hang); }
 .tb .vg-img, .tb .vg-sleeve { width: 100%; height: 100%; filter: brightness(var(--cover-light)); }
@@ -68,6 +71,7 @@
 .tb-rec h2 { margin: 0; font: 800 32px/1.12 Lexend, sans-serif; letter-spacing: -.02em; text-wrap: balance; }
 .tb-rec__by { margin: 6px 0 18px; font: 400 20px/1.3 Lexend, sans-serif; color: var(--ink-2); }
 .tb-play { display: inline-flex; align-items: center; gap: 12px; height: 66px; padding: 0 30px 0 22px; border-radius: 999px; background: var(--ink); color: var(--pal); font: 700 20px/1 Lexend, sans-serif; }
+.tb-rec__away { margin: 0; padding: 20px 0; font: 600 19px/1.35 Lexend, sans-serif; color: var(--ink-2); }
 .tb-songs { margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
 .tb-songs button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 14px 8px 6px; border-radius: 14px; font: 500 19px/1.25 Lexend, sans-serif; }
 .tb-songs i { width: 40px; flex: none; text-align: center; font: 600 17px/1 Lexend, sans-serif; color: var(--ink-2); }
@@ -77,7 +81,9 @@
 .tb-turn { display: none; position: absolute; inset: 0; z-index: 102; place-content: center; justify-items: center; gap: 22px; padding: 24px; background: var(--wall); text-align: center; font: 700 28px/1.3 Lexend, sans-serif; text-wrap: balance; }
 .tb-turn svg { width: 132px; height: 132px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .tb-turn small { font: 400 20px/1.4 Lexend, sans-serif; color: var(--ink-2); }
-.tb-size { position: absolute; z-index: 130; right: 8px; bottom: 96px; margin: 0; padding: 8px 12px; border-radius: 8px; background: #000; color: #fff; font: 600 18px/1.2 Lexend, sans-serif; pointer-events: none; }
+.tb-size { position: absolute; z-index: 130; right: 8px; bottom: 96px; max-width: min(620px, 90%); padding: 10px 14px; border-radius: 8px; background: #000; color: #fff; font: 600 16px/1.4 Lexend, sans-serif; }
+.tb-size p { margin: 0; }
+.tb-size a { display: inline-flex; align-items: center; min-height: 56px; color: #8fd0ff; }
 .tb-say { position: fixed; z-index: 120; left: 50%; bottom: 118px; translate: -50% 0; width: max-content; max-width: calc(100vw - 48px); margin: 0; padding: 16px 24px; border-radius: 16px; background: var(--dock); color: var(--dock-ink); font: 600 19px/1.35 Lexend, sans-serif; text-align: center; box-shadow: 0 10px 24px rgb(10 18 32 / .4); }
 
 /* ── the games (style.css, .sp), between the top row and what plays ── */

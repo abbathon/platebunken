@@ -24,7 +24,8 @@ No text to read, no search, no menus, no settings, no way out.
 something nobody put in front of him.
 
 **Non-goals.** Not a learning app. Not a streaming client. Not a tablet (a small part of the
-older child's wall may be opened on hers: docs/plans/2026-12-25-tablet.md). Not a general-purpose
+older child's wall may be opened on hers, and its games work there with no network:
+docs/plans/2026-12-25-tablet.md). Not a general-purpose
 computer. It does four things and refuses the fifth.
 
 ---

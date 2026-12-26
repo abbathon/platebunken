@@ -63,9 +63,9 @@ test("the parent sets it for each child, a kiosk cannot, and no game begins whil
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r)); t.after(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const put = (who: string, bedtime: unknown, pin = true) => fetch(`${base}/api/review/bedtime?profile=${who}`, { method: "PUT", headers: { "content-type": "application/json", ...(pin ? { "x-platebunken-pin": "246810" } : {}) }, body: JSON.stringify({ bedtime }) });
-  const night = async (who: string) => (await (await fetch(`${base}/api/bedtime?profile=${who}`)).json()) as { asleep: boolean; until: string | null };
+  const night = async (who: string) => (await (await fetch(`${base}/api/bedtime?profile=${who}`)).json()) as { asleep: boolean; until: string | null; hours: unknown };
 
-  assert.deepEqual([(await night(KID)).asleep, load(db, KID).bedtime], [false, null], "none from the start");
+  assert.deepEqual([(await night(KID)).asleep, (await night(KID)).hours, load(db, KID).bedtime], [false, null, null], "none from the start");
   assert.equal((await put(KID, his, false)).status, 401);
   assert.ok(PARENT_SETTINGS.includes("bedtime"));
   assert.equal((await fetch(`${base}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ bedtime: null }) })).status, 401);

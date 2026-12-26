@@ -5,6 +5,18 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.71] — 2026-12-26
+
+### Added
+- **The tablet's learning games work in flight mode.** The page is stored on the tablet and opens without a network, straight
+  on the games. Her stars, the new games, her records with their pictures and the bedtime come along. What she plays is sent
+  when she is home again, and counts on the day she played it (up to 500 rounds, 60 days).
+- **"Klar for tur"** under her records: it is looked up, and says when everything is on the tablet.
+- Away from home a record can be looked at, and the page says that it plays when she is home again.
+
+### Fixed
+- A tablet that had once opened the younger child's page kept a part of it, and could have opened that one without a network.
+
 ## [0.9.70] — 2026-12-25
 
 ### Fixed
