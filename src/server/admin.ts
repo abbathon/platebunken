@@ -5697,9 +5697,9 @@ const ADMIN_HTML = `<!doctype html>
   var GAME_NAME = { regn: "Regnestjerner", klokke: "Klokka", tall: "Tallmønster", kalender: "Kalender", stav: "Stav ordet", rim: "Rim og stavelser",
     ordklasse: "Ordklasser", tegn: "Skilletegn", ordbok: "Ordbok", ord: "Words", spell: "Spell it", setning: "Sentence builder",
     les: "Lesedetektiven", maal: "Mål og les av", kode: "Kodeknekkeren", eier: "Hvem eier hva?", perlesudoku: "Perlesudoku", kryssord: "Kryssord", perlekoden: "Perlekoden", glasset: "Glasset", turnmatta: "Turnmatta",
-    kloden: "Finn landet", "ukas-gange": "Ukas øving: gangetabellen", "ukas-ord": "Ukas øving: øveord", "ukas-kryss": "Ukas øving: kryssord" };
+    kloden: "Finn landet", landgaata: "Landgåta", naboveien: "Naboveien", "ukas-gange": "Ukas øving: gangetabellen", "ukas-ord": "Ukas øving: øveord", "ukas-kryss": "Ukas øving: kryssord" };
   /* Their levels are steps of the game's own, not school grades. */
-  var OWN_STEPS = { kode: 1, eier: 1, perlesudoku: 1, kryssord: 1, kloden: 1 };
+  var OWN_STEPS = { kode: 1, eier: 1, perlesudoku: 1, kryssord: 1, kloden: 1, landgaata: 1, naboveien: 1 };
   var SUBJECT = { matte: "Matte", norsk: "Norsk", engelsk: "Engelsk", naturfag: "Naturfag", samfunnsfag: "Samfunnsfag", "kroppsøving": "Kroppsøving" };
 
   /**

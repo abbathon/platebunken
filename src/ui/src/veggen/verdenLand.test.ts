@@ -144,20 +144,22 @@ test("the rings leave nothing of the area behind on the big shape", () => {
 });
 
 test("neighbours go both ways, and are the map's own but for the traps", () => {
-  assert.deepEqual(Object.keys(NEIGHBOURS).sort(), Object.keys(PLACES).sort());
+  assert.deepEqual(Object.keys(NEIGHBOURS).sort(), LAND.filter((l) => l.cc && !l.area_note).map((l) => l.cc!).sort()); assert.ok(Object.keys(PLACES).every((cc) => NEIGHBOURS[cc]));
   for (const [cc, ns] of Object.entries(NEIGHBOURS)) {
     assert.equal(new Set(ns).size, ns.length, cc);
     for (const n of ns) {
       assert.ok(byCc.has(n) && n !== cc, `${cc}–${n}`);
-      if (NEIGHBOURS[n]) assert.ok(NEIGHBOURS[n].includes(cc), `${n} has ${cc} too`);
+      assert.ok(NEIGHBOURS[n]!.includes(cc), `${n} has ${cc} too`);
     }
   }
   // What the 50m map says and a child is not asked: Fransk Guyana, and places that are not countries
   // of their own here (Vest-Sahara, Hongkong, Macao, Siachenbreen).
-  const trap = new Set(["fr–br", "br–fr", "fr–sr"]);
+  const trap = new Set(["fr–br", "br–fr", "fr–sr", "sr–fr"]);
+  // And what it is too coarse to say: 150 metres at Kazungula, where there is a bridge.
+  const tooShort: Record<string, string> = { bw: "zm", zm: "bw" };
   const { topo, keys } = maps[1]!, next = neighbors(topo.objects.countries.geometries);
   for (const [cc, ns] of Object.entries(NEIGHBOURS)) {
     const drawn = next[keys.indexOf(byCc.get(cc)!.id)]!.map((i) => landById(keys[i]!)!).filter((l) => !l.area_note).map((l) => l.cc!);
-    assert.deepEqual(drawn.filter((n) => !trap.has(`${cc}–${n}`)).sort(), [...ns].sort(), cc);
+    assert.deepEqual([...drawn.filter((n) => !trap.has(`${cc}–${n}`)), ...(tooShort[cc] ? [tooShort[cc]] : [])].sort(), [...ns].sort(), cc);
   }
 });

@@ -6,6 +6,21 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.74
+
+Tagged 2026-12-26. The owner asked for it (2026-12-26). Three more games on the older child's globe: capitals, riddles, and journeys over one border at a time.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none.
+- **Routes:** none new or changed. The rounds of the new games come to `POST /api/spill/round` as the others do, as `landgaata` and `naboveien`.
+- **Behind a switch:** the countries on the globe ("Verden rundt: landene"). Where they are already on, the part "Finn landet" is called "Spill" at once, with the
+  three games in it. Her stars in Finn landet are kept.
+- **Not behind a switch:** nothing.
+- **Kiosks:** the younger child's page has no change, and the globe is not on the tablet. **Not tried before the release:** the games on the kiosk itself.
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.73`, `docker compose up -d`. Stars from the new games stay in the store and come back with 0.9.74.
+
 ## v0.9.73
 
 Tagged 2026-12-26. The owner asked for it (2026-12-26). Five more exercises in Turnmatta, and the list that explains the stars shows one, two and three.

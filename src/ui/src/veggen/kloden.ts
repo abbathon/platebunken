@@ -5,7 +5,7 @@
  *   Se deg om      the globe by day and night; the country she chose, with its clock, how far it is from
  *                  home, how big it is beside Norway, and what is worth knowing
  *   Platene        the music room (verden.ts), for the countries that have a chart list
- *   Finn landet    the game (klodenFinn.ts)
+ *   Spill          the games: Finn landet, Landgåta and Naboveien (klodenFinn.ts)
  *   Passet         her stamps (klodenPass.ts)
  *
  * Loaded only when it is on. Keys: ← → ↑ ↓ the next country that way · + and − nearer and farther · F the
@@ -77,7 +77,8 @@ export interface Room {
   /** To the globe, at this country. */
   visit(key: string): void;
   /** The next country that way: from this one, or from the middle when she has turned away from it. */
-  thatWay(from: string | null, d: Dir): string | null;
+  /** `only`: among these, and null when none of them lies that way. */
+  thatWay(from: string | null, d: Dir, only?: ReadonlySet<string>): string | null;
 }
 
 const SIZE = 760, LAST = "veggen.kloden";
@@ -171,7 +172,7 @@ export function resumeKloden(): void { if (open && part !== "plater") { globe.st
 export const partNow = (): Part => part;
 export const klodenPlace = (): KlodenPlace => (part === "se" ? "globe" : part === "finn" && finn.playing ? "round" : "part");
 
-const PARTS: readonly { id: Part; name: string }[] = [{ id: "se", name: "Se deg om" }, { id: "plater", name: "Platene" }, { id: "finn", name: "Finn landet" }, { id: "pass", name: "Passet" }];
+const PARTS: readonly { id: Part; name: string }[] = [{ id: "se", name: "Se deg om" }, { id: "plater", name: "Platene" }, { id: "finn", name: "Spill" }, { id: "pass", name: "Passet" }];
 const partsNow = () => PARTS.filter((p) => p.id !== "plater" || host.hasMusic());
 /** The parts anew: the music may have come, or gone. */
 export function paintParts(): void {
@@ -196,7 +197,7 @@ function show(to: Part, first = false, music: string | null = null): void {
   box.dataset.part = to;
   if (to === "plater") { globe.stop(); host.openMusic(music); return; }
   globe.rest();
-  globe.show({ chosen: null, line: null, arrow: null, marks: [], glow: new Set(), sun: null });
+  globe.show({ chosen: null, line: null, route: [], arrow: null, marks: [], glow: new Set(), sun: null });
   globe.start();
   if (to === "se") { if (first) globe.setLook(at(chosen), 1); choose(chosen, false); }
   else if (to === "finn") finn.enter();
@@ -354,9 +355,9 @@ function onClick(e: MouseEvent): void {
 function music(): void { const l = BY.get(chosen); if (l?.cc && host.music(l.cc)) show("plater", false, l.cc); }
 
 const DIRS: Record<string, Dir> = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-function thatWay(from: string | null, d: Dir): string | null {
+function thatWay(from: string | null, d: Dir, only?: ReadonlySet<string>): string | null {
   const here = from && globe.sees(at(from)) ? from : null, start = here ? at(here) : globe.middle;
-  const places = globe.places.filter((s) => BY.has(s.key)).map((s) => ({ key: s.key, at: at(s.key) }));
+  const places = globe.places.filter((s) => BY.has(s.key) && (!only || only.has(s.key))).map((s) => ({ key: s.key, at: at(s.key) }));
   return nextThatWay(start, d, places, here ?? "")?.key ?? null;
 }
 

@@ -55,10 +55,10 @@ export interface Rung { name: string; takes: string; now: string; got: boolean }
  * as `after`, in her own language. `of`: how many a round has. `board`: they are puzzles to solve and not questions to
  * answer, and this is what one is called («en historie»); what counts is that she did it without being given the answer. `round`: the one she just finished.
  */
-export function ladder(s: Standing, of: number, o: { board?: string; today: string; round?: { right: number; asked: number } }): Rung[] {
+export function ladder(s: Standing, of: number, o: { board?: string; /** Its own words for so many of them: "alle 3" → «Kom fram på alle 3 reiser». */ task?: (n: string) => string; today: string; round?: { right: number; asked: number } }): Rung[] {
   const { board, round: r } = o, need = (tenths: number) => Math.ceil((of * tenths) / 10), one = of === 1;
   const all = (n: number) => (n === of ? `alle ${of}` : `minst ${n} av ${of}`), cap = (t: string) => t[0].toUpperCase() + t.slice(1);
-  const task = (n: number) => (board ? `Løs ${one ? board : all(n)} på egen hånd` : `${cap(all(n))} riktige på første forsøk`);
+  const task = (n: number) => (o.task ? o.task(all(n)) : board ? `Løs ${one ? board : all(n)} på egen hånd` : `${cap(all(n))} riktige på første forsøk`);
   /** What this round was, against what it takes. */
   const short = (n: number) => (!r || r.right >= n ? "" : one ? "Denne gangen fikk du hjelp med svaret." : `Denne gangen klarte du ${r.right}. Du mangler ${n - r.right}.`);
   const did = !!r && r.right * 10 >= r.asked * 8;

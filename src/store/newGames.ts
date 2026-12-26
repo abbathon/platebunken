@@ -23,7 +23,7 @@ export const NEW_GAMES: readonly NewGame[] = [
       "Spør legen først hvis barnet har Downs syndrom, en beinsykdom som gir kort vekst, eller plager i nakken eller ryggen.",
       "Bro og hodestående er ikke med. Ikke øv på bro hjemme: hos små barn er det meldt om skader i ryggmargen etter bakoverbøy. Det er trolig svært sjeldent, men skaden kan bli varig. Får hun vondt i ryggen etter en bro, eller prikker beina, eller er de numne eller svake: la henne ligge stille, og ring 113, også om det virker mildt.",
       "Ingen trener har sett på figuren. Hjulet er regnet ut etter målinger av voksne (mocap.cs.cmu.edu, støttet av NSF EIA-0196217). Det lave hjulet og alle de andre øvelsene er tegnet av oss."] },
-  { id: "kloden", name: "Verden rundt: landene", about: "Alle land svarer med navn, flagg, klokke og fakta, og spillet «Finn landet». Verden rundt må også være på." },
+  { id: "kloden", name: "Verden rundt: landene", about: "Alle land svarer med navn, flagg, klokke og fakta, og spillene «Finn landet», «Landgåta» og «Naboveien». Verden rundt må også være på." },
 ];
 
 const KEY = "newGames";

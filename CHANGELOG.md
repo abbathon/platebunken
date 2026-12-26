@@ -5,6 +5,23 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.74] — 2026-12-26
+
+### Added
+- **Three more games on the globe** (Verden rundt, with the countries on). The part "Finn landet" is now called "Spill" and has a row of games. Each has its own
+  stars, ends with Neste first, and is played with the arrows and Enter or with a finger.
+  - **Hovedsteder**, a fifth level in Finn landet: "Hvilket land har Lima som hovedstad?". South Africa and the Netherlands are left out, for their capital is a matter of
+    whom one asks, and Mexico, for its name gives the answer away.
+  - **Landgåta**: four clues, one at a time, and she may guess whenever she likes. Every clue is a rule tried on every country in the world, so each riddle is proven to
+    end with one country, and not before the last clue. A guess that breaks a clue is told which one and why; one that breaks none costs nothing and gives the next clue.
+  - **Naboveien**: from one country to another, over one border at a time, with her way drawn on the globe. Any way that arrives is right. Øresundsbrua and the tunnel under
+    Den engelske kanal count as roads. Afterwards she is told whether it can be done with fewer borders.
+- The borders of all 197 countries (`verdenGrenser.ts`), taken from the map and compared with GeoNames; Zambia–Botswana, too short for the map, by hand.
+
+### Fixed
+- **Signs on the globe no longer cover each other.** One that has no room over its country stands under or beside it, and is left out rather than put on another country. It keeps clear of a small country.
+- **Finn landet: a country across a bridge or a tunnel is no miss** when a neighbour is asked for (Danmark for Sverige). She is told of the bridge, and that they do not lie next to each other.
+
 ## [0.9.73] — 2026-12-26
 
 ### Added

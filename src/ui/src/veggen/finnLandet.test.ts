@@ -4,9 +4,9 @@ import { check, rng, roundQuestions } from "./spill/engine.ts";
 import { buildRound } from "./spill/round.ts";
 import { AREAS, LAND, NEIGHBOURS } from "./verdenLand.ts";
 import { PLACES } from "./verdenData.ts";
-import { BORDERS_OF, FINN_LEVELS, LEVEL_WORDS, asked, askedText, finnLandet, helpAfter, judge, type Atlas } from "./finnLandet.ts";
+import { BORDERS_OF, NO_CAPITAL, FINN_LEVELS, LEVEL_WORDS, asked, askedText, finnLandet, helpAfter, judge, type Atlas } from "./finnLandet.ts";
 
-const names: Atlas = { name: (cc) => PLACES[cc]?.nb ?? cc, neighbours: (cc) => ({ no: ["se", "fi", "ru"], de: ["pl", "dk"], th: ["my"] })[cc] ?? [] };
+const names: Atlas = { name: (cc) => PLACES[cc]?.nb ?? cc, neighbours: (cc) => ({ no: ["se", "fi", "ru"], de: ["pl", "dk"], th: ["my"] })[cc] ?? [], capital: (cc) => LAND.find((l) => l.cc === cc)?.capital ?? null };
 const game = finnLandet(names);
 
 test("the three first levels are the forty, each once", () => {
@@ -23,7 +23,7 @@ test("a round is eight, none twice, the same from the same seed, and always with
     for (const q of qs) {
       const { kind, about, right } = asked(q);
       assert.ok(PLACES[about], about); assert.ok(right.length && right.every((c) => check(q, c)));
-      assert.equal(kind === "finn", level < 4);
+      assert.equal(kind === "finn", level < 4); assert.equal(kind === "hovedstad", level === 5);
       if (kind === "flagg") assert.ok(!q.prompt.includes(names.name(about)), "the name is not given away");
     }
   }
@@ -49,6 +49,7 @@ test("right, wrong, and neither", () => {
   const next = { kind: "type" as const, prompt: "Finn et land som grenser til Norge", answer: "se", accept: ["fi", "ru"], about: "nabo no" };
   for (const cc of ["se", "fi", "ru"]) assert.equal(judge(next, { cc }), "riktig");
   assert.equal(judge(next, { cc: "no" }), "rolig", "she tapped the country in the question"); assert.equal(judge(next, { cc: "dk" }), "feil");
+  assert.equal(judge({ ...next, about: "nabo se", answer: "no", accept: ["fi"] }, { cc: "dk" }), "rolig", "there is a bridge, and Naboveien goes over it");
   assert.equal(askedText(next, names), next.prompt); assert.equal(askedText({ ...next, about: "flagg it" }, names), "Flagget til Italia");
 });
 
@@ -70,4 +71,10 @@ test("the countries whose neighbours are asked for have them, both ways", () => 
     assert.ok(ns.length, cc);
     for (const n of ns) { assert.ok(by.has(n), `${cc}: ${n} is on the globe`); if (NEIGHBOURS[n]) assert.ok(NEIGHBOURS[n].includes(cc), `${n} has ${cc} too`); }
   }
+});
+
+test("the fifth level asks for capitals, each of one country only, and not where two cities share the work", () => {
+  const qs = Array.from({ length: 60 }, (_, k) => roundQuestions(game, 5, k)).flat(), cc = new Set(qs.map((q) => asked(q).about));
+  assert.equal(cc.size, 37); for (const c of NO_CAPITAL) assert.ok(!cc.has(c), c);
+  for (const q of qs) { const city = LAND.find((l) => l.cc === asked(q).about)!.capital!; assert.equal(q.prompt, `Hvilket land har ${city} som hovedstad?`); assert.equal(LAND.filter((l) => l.capital === city).length, 1, city); assert.ok(!q.prompt.includes(names.name(asked(q).about)), q.prompt); }
 });

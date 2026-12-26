@@ -38,12 +38,14 @@ export interface Scene {
   marks: readonly Mark[];
   /** From Oslo to a capital, along the ground. */
   line: LonLat | null;
+  /** The way she has gone, from place to place (naboveien.ts). */
+  route: readonly LonLat[];
   /** On the rim, towards a place. */
   arrow: LonLat | null;
   /** Where the sun stands overhead; null: day everywhere (the game, where a dark country is not a clue). */
   sun: LonLat | null;
 }
-const EMPTY: Scene = { chosen: null, glow: new Set(), marks: [], line: null, arrow: null, sun: null };
+const EMPTY: Scene = { chosen: null, glow: new Set(), marks: [], line: null, route: [], arrow: null, sun: null };
 
 /** An area with a name of its own inside another country's shape (AREAS): its own piece of either map, or only its ring. */
 interface Part { key: string; inside: string; of: string; ring: LonLat[]; far: Shape | null; near: Shape | null; round: Shape; /** In another part of the world than the country it belongs to: Fransk Guyana. */ away: boolean }
@@ -410,13 +412,15 @@ export class Klode {
       const lit = c?.key === s.key;
       if ((z < 2.4 && !lit) || Math.sin(s.span) * r * z > 6 || !seen(s.at)) continue;
       const [x, y] = this.#proj(s.at)!;
-      ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.strokeStyle = lit ? "#fff" : "rgba(255,255,255,.65)"; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, 9, 0, 7); ctx.strokeStyle = lit ? "#fff" : S.route.length ? "rgba(255,255,255,.3)" : "rgba(255,255,255,.65)"; ctx.stroke(); // faint beside the stops of a journey
       if (lit) { ctx.fillStyle = "rgba(255,224,102,.85)"; ctx.fill(); }
     }
     if (S.line) this.#way(S.line, seen);
+    if (S.route.length) this.#route(S.route, seen);
     this.#pin = null;
     if (c && c.at && c.flag && seen(c.at)) this.#drawPin(this.#proj(c.at)!, this.#flag(c.flag));
-    for (const m of S.marks) if (m.name) { const at = this.shape(m.key)?.at; if (at && seen(at)) this.#sign(this.#proj(at)!, m.name); }
+    this.#signs.length = 0;
+    for (const m of [...S.marks].reverse()) if (m.name) { const at = this.shape(m.key)?.at; if (at && seen(at)) this.#sign(this.#proj(at)!, m.name, Math.sin(Math.min(1.5, this.shape(m.key)!.span)) * r * z); }
     if (S.arrow && geoDistance(S.arrow, mid) > reach * 0.45) this.#pointTo(S.arrow, mid);
   }
 
@@ -490,6 +494,14 @@ export class Klode {
     ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(v - y, u - x)); ctx.fillStyle = "#fff"; ctx.strokeStyle = "#07102c"; ctx.lineWidth = 2; ctx.stroke(PLANE); ctx.fill(PLANE); ctx.restore();
   }
 
+  /** From one place to the next, along the ground, with a dot at each and a larger one where she is. */
+  #route(places: readonly LonLat[], seen: (p: LonLat) => boolean): void {
+    const ctx = this.#ctx; ctx.beginPath();
+    places.slice(1).forEach((to, k) => { const way = geoInterpolate(places[k]!, to); let pen = false; for (let i = 0; i <= 16; i++) { const p = way(i / 16); if (!seen(p)) { pen = false; continue; } const [x, y] = this.#proj(p)!; if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y); pen = true; } });
+    ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = "rgba(7,11,34,.7)"; ctx.lineWidth = 9; ctx.stroke(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 4; ctx.stroke();
+    places.forEach((p, k) => { if (!seen(p)) return; const [x, y] = this.#proj(p)!, her = k === places.length - 1; ctx.beginPath(); ctx.arc(x, y, her ? 10 : 6, 0, 7); ctx.fillStyle = her ? "#ff5a6e" : "#fff"; ctx.fill(); ctx.strokeStyle = "#07102c"; ctx.lineWidth = 2.5; ctx.stroke(); });
+  }
+
   #drawPin([x, y]: [number, number], flag: HTMLCanvasElement | null): void {
     const ctx = this.#ctx, w = 52, h = 39, top = y - 58 - h;
     ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, top + h); ctx.stroke();
@@ -499,13 +511,22 @@ export class Klode {
     this.#pin = { x: x - w / 2 - 5, y: top - 5, w: w + 10, h: h + 10 };
   }
 
-  #sign([x, y]: [number, number], name: string): void {
+  /** The signs drawn already: two neighbours have theirs on different sides, and none covers another. The last mark is the first to get its sign. */
+  readonly #signs: { x: number; y: number; w: number }[] = [];
+  #sign([x, at]: [number, number], name: string, wide: number): void {
     const ctx = this.#ctx;
     ctx.font = "700 17px Lexend, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     // Whole inside the round glass, also for a country at its edge.
-    const w = ctx.measureText(name).width + 22, c = this.#size / 2, room = Math.max(0, Math.sqrt(Math.max(0, (this.radius - 6) ** 2 - (Math.abs(y - 27 - c) + 15) ** 2)) - w / 2), left = Math.max(c - room, Math.min(c + room, x));
-    ctx.fillStyle = "rgba(7,11,34,.88)"; ctx.beginPath(); ctx.roundRect(left - w / 2, y - 42, w, 30, 15); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.fillText(name, left, y - 26.5);
+    const w = ctx.measureText(name).width + 22, c = this.#size / 2, edge = (this.radius - 6) ** 2;
+    const place = (x: number, y: number) => { const room = Math.max(0, Math.sqrt(Math.max(0, edge - (Math.abs(y + 15 - c) + 15) ** 2)) - w / 2); return { x: Math.max(c - room, Math.min(c + room, x)), y, w }; };
+    // Clear of a small country, so that it can be seen; on a large one it stands inside.
+    const gap = wide < 34 ? Math.max(12, wide + 3) : 12;
+    // Over the place, or under it, or beside it. Never farther off, for there it would stand on another country: then rather none.
+    const s = [place(x, at - 30 - gap), place(x, at + gap + 2), place(x + w / 2 + gap + 4, at - 15), place(x - w / 2 - gap - 4, at - 15)].find((p) => this.#signs.every((o) => Math.abs(o.x - p.x) >= (o.w + p.w) / 2 + 4 || Math.abs(o.y - p.y) >= 33));
+    if (!s) return;
+    this.#signs.push(s);
+    ctx.fillStyle = "rgba(7,11,34,.88)"; ctx.beginPath(); ctx.roundRect(s.x - w / 2, s.y, w, 30, 15); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.fillText(name, s.x, s.y + 15.5);
   }
 
   #pointTo(at: LonLat, mid: LonLat): void {
