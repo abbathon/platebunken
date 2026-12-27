@@ -9,6 +9,7 @@
 - name: Where the kiosk user lives
   ansible.builtin.set_fact:
     kiosk_home: "/home/{{ kiosk_user }}"
+  tags: [launcher]   # `--tags launcher`: the start script and nothing else
 
 - name: Directories
   ansible.builtin.file:
@@ -32,6 +33,7 @@
     group: "{{ kiosk_user }}"
     mode: "0755"
   register: kiosk_launcher
+  tags: [launcher]
 
 # A changed launcher used to wait for the next login: the running loop is the OLD script, read
 # into a shell at session start (the window-leak fix of 2026-11-30 sat unapplied this way). So
@@ -55,6 +57,7 @@
     echo "started"
   register: kiosk_loop_restart
   changed_when: "'started' in kiosk_loop_restart.stdout"
+  tags: [launcher]
 
 - name: Autostart it with the session
   ansible.builtin.template:

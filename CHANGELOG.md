@@ -5,6 +5,19 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.75] — 2026-12-27
+
+### Fixed
+- **The name of the song can be read in the player on the wall.** With the singing button there, the title got only what the buttons left: "Sang 2 …". The player is wider now, and
+  shows a title of about 35 letters whole.
+- **Samlekort: the small covers no longer lie over the artist's name** when she has more than one record by the same artist. They stand inside the picture.
+- **The "g" in Meldinger has its tail**, and so have the words on the chip with her day.
+
+### Changed
+- **A kiosk's screen can be set to a chosen size** (`kiosk_display_mode` in the Ansible role, empty as before unless a kiosk's own settings say so). The older child's laptop had
+  drawn 3840×2160 for a week, because the desktop refused its saved 2560×1440 at every login: 2.25 times the pixels, and everything a third smaller than chosen. Set back on
+  2026-12-27. The same moves in Glasset went from 27 to 59 frames a second, and on the globe from 24 to 60. `--tags launcher` runs the start script's tasks and nothing else.
+
 ## [0.9.74] — 2026-12-26
 
 ### Added

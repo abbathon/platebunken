@@ -77,6 +77,12 @@ class KeyboardKiosk(unittest.TestCase):
         self.assertEqual(policy["DeveloperToolsAvailability"], 1)
         self.assertTrue("--remote-debugging-port=9222" in render("kiosk.sh.j2", {"kiosk_url": KIOSK_1_URL}))
 
+    def test_the_screen_mode_is_set_only_when_asked_for_and_before_the_page_opens(self):
+        self.assertNotIn("xrandr", render("kiosk.sh.j2", {"kiosk_url": KIOSK_1_URL}))
+        sh = render("kiosk.sh.j2", {"kiosk_url": KIOSK_1_URL, "kiosk_display_mode": "2560x1440"})
+        self.assertIn('xrandr --output "$PANEL" --mode 2560x1440 ||', sh)
+        self.assertLess(sh.index("xrandr --output"), sh.index("while true; do"))
+
     def test_port_turned_off_by_hand_disallows_devtools_as_before(self):
         v = {"kiosk_url": KIOSK_1_URL, "kiosk_remote_debugging_port": 0}
         self.assertEqual(json.loads(render("chromium-policy.json.j2", v))["DeveloperToolsAvailability"], 2)

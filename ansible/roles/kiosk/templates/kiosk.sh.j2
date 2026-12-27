@@ -10,6 +10,14 @@
 # it turns the screen off after kiosk_screensaver_seconds. X's own blank is off, so the wall's
 # resting scene (its screen saver) shows until the screen goes off, not a lit black screen.
 xset s off
+{% if kiosk_display_mode %}
+
+# The built-in screen's mode is set here, before the page opens. The desktop's own saved setting is not enough: on 2026-12-25 and
+# 26 xfsettingsd said "Unknown mode '2560x1440 @ 60.0' for output eDP-1, aborting" at login, and kiosk-2 had run at 3840x2160 for
+# a week: 2.25 times the pixels for a small graphics chip, and everything on the page a third smaller than it was meant to be.
+PANEL=$(xrandr | awk '/^(eDP|LVDS)[^ ]* connected/ { print $1; exit }')
+xrandr --output "$PANEL" --mode {{ kiosk_display_mode }} || echo "kiosk: the screen would not take {{ kiosk_display_mode }}"
+{% endif %}
 
 # §10 says a Chromium crash is "~2 s black, then the crate". Make that literally true: a
 # black root window means the gap shows nothing rather than a desktop he could poke at.

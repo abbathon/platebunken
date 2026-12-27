@@ -6,6 +6,21 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.75
+
+Tagged 2026-12-27. The owner asked for it (2026-12-27). Three small faults in the text on the older child's page, and a kiosk's screen can be set to a chosen size.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none.
+- **Routes:** none new or changed.
+- **Behind a switch:** nothing.
+- **Not behind a switch:** the player on her wall is wider when something plays, the small covers on Samlekort stand inside the picture, and the chips at the top show whole letters.
+- **Kiosks:** the younger child's page and the tablet have no change. In the Ansible kiosk role there is a new setting, `kiosk_display_mode`, empty unless a kiosk's own settings
+  name a mode, and a tag `launcher` for the start script alone. The deploy does not run it; it is already in place on the kiosk that needs it.
+- **After deploy:** the crate line in the boot log is unchanged. `docker exec platebunken ls /videos` lists his videos: if
+  it is empty or stale, `docker compose stop` and `start`.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.74`, `docker compose up -d`.
+
 ## v0.9.74
 
 Tagged 2026-12-26. The owner asked for it (2026-12-26). Three more games on the older child's globe: capitals, riddles, and journeys over one border at a time.

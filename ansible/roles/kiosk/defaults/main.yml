@@ -141,3 +141,7 @@ kiosk_extra_urls: []
 # Chromium's device scale factor, for a high-DPI panel. Empty leaves Chromium to decide, which is
 # what kiosk 1 has always done. A 15.6" 3840×2160 panel wants 2, so the page lays out at 1920×1080.
 kiosk_device_scale_factor: ""
+
+# The laptop screen's mode, e.g. "2560x1440". Empty keeps the panel's own. A small graphics chip has far less to draw below a
+# 3840x2160 panel's own mode, and the scale above counts from this one: 2560x1440 at 1.5 lays the page out at 1707x960.
+kiosk_display_mode: ""

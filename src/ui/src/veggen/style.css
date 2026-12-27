@@ -1146,7 +1146,8 @@ kbd {
   border-radius: 999px; background: var(--chip); color: var(--ink); font: 600 16px/1 Lexend, sans-serif;
   box-shadow: 0 1px 2px var(--hang), inset 0 0 0 1px var(--chip-line); transition: background .2s;
 }
-.vg-today > span:not(.vg-today__dot) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Higher than its letters: at the chip's line height of 1 the tail of the g in Meldinger was cut off. */
+.vg-today > span:not(.vg-today__dot) { min-width: 0; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vg-today__dot { width: 10px; height: 10px; flex: none; border-radius: 50%; background: var(--live); box-shadow: 0 0 0 4px color-mix(in oklab, var(--live) 20%, transparent); }
 .vg-today:hover { background: var(--chip-focus); }
 .vg-today:focus { background: var(--chip-focus); box-shadow: 0 0 0 4px var(--gap-ring), 0 0 0 8px var(--ring); }
@@ -1852,9 +1853,10 @@ kbd {
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--dock-key) 40%, transparent);
 }
 /* The playing record is not on her wall: one press hangs it there. The dock makes room for the words. */
-.vg-dock:has(.vg-dock__sing, .vg-seek) { width: min(900px, calc(100vw - 48px)); }
+/* The title gets what the buttons leave: at 900 px that was 80, "Sang 2 …" on her screen (1707 wide). */
+.vg-dock:has(.vg-dock__sing, .vg-seek) { width: min(1180px, calc(100vw - 48px)); }
 .vg-dock[data-state="idle"] { width: auto; }
-.vg-dock[data-hangs] { width: min(1180px, calc(100vw - 48px)); }
+.vg-dock[data-hangs] { width: min(1340px, calc(100vw - 48px)); }
 .vg-dock__hang { padding: 0 16px 0 12px; }
 .vg-dock__hang svg { width: 20px; height: 20px; fill: currentColor; }
 .vg-dock__sing:hover { background: color-mix(in oklab, var(--dock-key) 28%, transparent); }
@@ -1917,8 +1919,8 @@ kbd {
   :is(.vg-listen__txt b, .vg-door__txt b, .vg-song__txt b, .vg-dock__txt b, .vg-dock__idle, .vg-songs__hint) { font-size: 20px; }
   .vg-kind { font-size: 14px; } :is(.vg-kind--small, .vg-top10__by .vg-kind) { font-size: 13px; }
   .vg-dock { width: min(980px, calc(100vw - 48px)); }
-  .vg-dock:has(.vg-dock__sing) { width: min(1120px, calc(100vw - 48px)); }
-  .vg-dock[data-hangs] { width: min(1380px, calc(100vw - 48px)); }
+  .vg-dock:has(.vg-dock__sing) { width: min(1320px, calc(100vw - 48px)); }
+  .vg-dock[data-hangs] { width: min(1480px, calc(100vw - 48px)); }
   .vg-dock[data-state="idle"] { width: auto; }
 }
 /* Her day keeps at least its first words; the count of her records steps back before it does. */

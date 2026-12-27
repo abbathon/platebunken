@@ -289,9 +289,10 @@
 .bk-card__art { position: relative; display: block; aspect-ratio: 1; border-radius: 7px; box-shadow: 0 0 0 2px rgb(255 255 255 / .55), 0 10px 18px -8px rgb(0 0 0 / .7); }
 .bk-card__art > .vg-img, .bk-card__art > .vg-sleeve { border-radius: 7px; }
 .bk-card__art .vg-sleeve { font-size: 8cqw; }
-.bk-card__chip { position: absolute; width: 34%; aspect-ratio: 1; border-radius: 5px; overflow: hidden; bottom: -7%; box-shadow: 0 0 0 2px #fff, 0 6px 12px -2px rgb(0 0 0 / .6); }
+/* Inside the picture: hanging below it they lay over the artist's name. */
+.bk-card__chip { position: absolute; width: 34%; aspect-ratio: 1; border-radius: 5px; overflow: hidden; bottom: 3%; box-shadow: 0 0 0 2px #fff, 0 6px 12px -2px rgb(0 0 0 / .6); }
 .bk-card__chip--0 { right: -5%; rotate: 8deg; }
-.bk-card__chip--1 { right: 22%; rotate: -6deg; bottom: -9%; }
+.bk-card__chip--1 { right: 22%; rotate: -6deg; bottom: 2%; }
 .bk-card__chip .vg-sleeve { font-size: 3.5cqw; padding: 4px; }
 .bk-card__name {
   align-self: center; margin-top: 6cqw; font: 800 10.5cqw/1.05 Lexend, sans-serif; letter-spacing: -.02em; text-align: center;
