@@ -117,6 +117,9 @@ export function openSpill(h: SpillHost): void {
 }
 
 export function closeSpill(): void {
+  // Bedtime closes it in the middle of a round. What she has done counts as if she had pressed Esc: ten answered
+  // is a finished round, and it was thrown away at "Vi tar disse en gang til" (2026-12-27).
+  if (host && screen.at === "play") leave(screen, { at: "hub" });
   board?.close?.();
   board = null;
   drawnAt = null;
@@ -190,7 +193,8 @@ function next(): void {
 }
 
 /** The round's own questions are answered: it counts, also when she leaves before the second time round is over. */
-function finish(s: Play, to: Screen | null = null): void {
+function finish(s: Play): void { tally(s); draw(); }
+function tally(s: Play, to: Screen | null = null): void {
   const { game, level, right, asked } = s, before = standingAt(game, level);
   const now = game.week ? NONE : after(before, { right, asked, day: today() });
   screen = to ?? { at: "done", game, level, right, asked, had: before.stars, drawn: "" };
@@ -198,7 +202,6 @@ function finish(s: Play, to: Screen | null = null): void {
     game: game.id, subject: game.subject, level, right, asked, seconds: Math.round(s.spent), top: level === game.levels.at(-1),
     missed: s.missed.map(({ seed, i, key, q }) => ({ seed, i, key, text: factText(q).slice(0, 120) })), known: s.known,
   }, now);
-  draw();
 }
 
 // ── drawing ─────────────────────────────────────────────────────────
@@ -392,15 +395,20 @@ function pickItem(k: number): void {
 function back(): void {
   if (screen.at === "hub") { host?.close(); return; }
   if (screen.at === "levels" || screen.at === "done" || screen.at === "room") { screen = { at: "hub" }; draw(); return; }
-  // Leaving in the middle of a round: back to the levels. It counts for nothing, and the parent sees
-  // its minutes. With the ten answered it is a finished round, whatever is left of the second time.
-  const s = screen, to: Screen = s.game.week ? { at: "hub" } : { at: "levels", game: s.game };
+  leave(screen, screen.game.week ? { at: "hub" } : { at: "levels", game: screen.game });
+  draw();
+}
+
+/**
+ * Out in the middle of a round. It counts for nothing, and the parent sees its minutes. With the ten
+ * answered it is a finished round, whatever is left of the second time.
+ */
+function leave(s: Play, to: Screen): void {
   count(s);
-  if (s.second || (s.answered && s.i + 1 === s.qs.length)) { finish(s, to); return; }
+  if (s.second || (s.answered && s.i + 1 === s.qs.length)) return tally(s, to);
   // A board is minutes of work before the first answer.
   if (s.i > 0 || s.answered || (s.game.board && s.spent >= 30)) host?.left({ game: s.game.id, subject: s.game.subject, level: s.level, seconds: Math.round(s.spent) });
   screen = to;
-  draw();
 }
 
 /** The keys while the games are open. Returns nothing; the wall's own keys are not reached. */

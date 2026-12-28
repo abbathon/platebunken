@@ -42,6 +42,8 @@ import type { VideoLibrary } from "./videoLibrary.ts";
 import { convertArgs, findInDir, type Keep } from "./videoLibrary.ts";
 import { copyFile } from "node:fs/promises";
 import { runProc, whyFailed, type RunProc } from "./proc.ts";
+import { diskNow, type DiskNow } from "./disk.ts";
+import { sayOnce } from "./steady.ts";
 import { assetsDir, importKey, makeAssets, readAssets } from "./videoAssets.ts";
 import { measureLoudness, readLoudness } from "./videoLoudness.ts";
 import { forgetChoice, setChoice } from "../store/videoChoice.ts";
@@ -204,6 +206,8 @@ export interface ImporterDeps {
   run?: RunProc;
   findEveryMs?: number;
   log?: (m: string) => void;
+  /** The room left where the store lives (disk.ts). */
+  disk?: () => DiskNow | null;
 }
 
 export type VideoImporter = ReturnType<typeof createVideoImporter>;
@@ -213,8 +217,12 @@ export function createVideoImporter(d: ImporterDeps) {
   const log = d.log ?? ((m: string) => console.log(`[video-import] ${m}`));
   const findEvery = d.findEveryMs ?? FIND_EVERY_MS;
   const workRoot = join(d.cacheDir, "import");
+  const say = sayOnce(log);
+  const disk = d.disk ?? (() => diskNow());
   let loop: Promise<void> | null = null;
   let stopped = false;
+  /** The queue stopped before it was empty (no room, or a store that cannot be written). The next look goes on. */
+  let halted = false;
   let version: string | null | undefined;
   /**
    * The last real failure (setting `videoLastFailure`): yt-dlp, ffmpeg or Jellyfin going wrong, the
@@ -310,12 +318,13 @@ export function createVideoImporter(d: ImporterDeps) {
    * how many it found. Never throws: Jellyfin away is a log line, and the next check asks again.
    */
   function findPending(): Promise<number> {
+    if (halted) void resume();
     if (finding) return finding;
     finding = (async () => {
       let n = 0;
-      const pending = imports(d.db).filter((j) => j.state === "i_jellyfin" && !j.jellyfinId && !!j.filePath);
-      if (!pending.length) return 0;
       try {
+        const pending = imports(d.db).filter((j) => j.state === "i_jellyfin" && !j.jellyfinId && !!j.filePath);
+        if (!pending.length) return 0;
         // One read of the library for all of them when the client can (the real one can).
         const files = d.jellyfin.filesByName ? await d.jellyfin.filesByName() : null;
         for (const job of pending) {
@@ -387,27 +396,50 @@ export function createVideoImporter(d: ImporterDeps) {
     }
   }
 
+  /** Never rejects: nobody waits for it, and an error nobody hears ends the server (review B2). */
   function kick(): Promise<void> {
     if (loop) return loop;
-    loop = (async () => {
-      for (;;) {
-        if (stopped) return;
-        const job = nextWaiting(d.db);
-        if (!job) return;
-        // The library starts no measurement while this loop runs; one it had started ends first.
-        await d.library.measured();
-        try {
-          await runJob(job);
-        } catch (e) {
-          const message = (e as Error).message.slice(0, 500);
-          updateImport(d.db, job.id, { state: "feilet", error: message });
-          if (!(e instanceof Refused)) setSettings(d.db, { [FAIL_KEY]: { at: new Date().toISOString(), message: `${job.title ?? job.youtubeId}: ${message}` } });
-          log(`${job.youtubeId} failed: ${message}`);
-          rmSync(join(workRoot, job.youtubeId), { recursive: true, force: true });
-        }
-      }
-    })().finally(() => { loop = null; });
+    halted = false;
+    loop = work()
+      .catch((e) => { halted = true; say.fault(`the queue rests: ${(e as Error).message}`); })
+      .finally(() => { loop = null; });
     return loop;
+  }
+
+  async function work(): Promise<void> {
+    for (;;) {
+      if (stopped) return;
+      const job = nextWaiting(d.db);
+      if (!job) return;
+      // The children's music lives on this disk. A video can wait.
+      if (disk()?.low) throw new Error("the disk is almost full; the imports wait for room");
+      // The library starts no measurement while this loop runs; one it had started ends first.
+      await d.library.measured();
+      try {
+        await runJob(job);
+      } catch (e) {
+        const message = (e as Error).message.slice(0, 500);
+        log(`${job.youtubeId} failed: ${message}`);
+        // The download first, whatever failed: on a full disk what follows cannot be written before it is gone.
+        rmSync(join(workRoot, job.youtubeId), { recursive: true, force: true });
+        updateImport(d.db, job.id, { state: "feilet", error: message });
+        if (!(e instanceof Refused)) setSettings(d.db, { [FAIL_KEY]: { at: new Date().toISOString(), message: `${job.title ?? job.youtubeId}: ${message}` } });
+      }
+    }
+  }
+
+  /** What was left half-way, by a restart or by a store that could not be written, waits again; and the queue goes on. */
+  function resume(): Promise<void> {
+    if (loop) return loop;
+    try {
+      const n = resumeInterrupted(d.db);
+      if (n) log(`${n} interrupted ${n === 1 ? "import waits" : "imports wait"} again`);
+    } catch (e) {
+      halted = true;
+      say.fault(`the queue rests: ${(e as Error).message}`);
+      return Promise.resolve();
+    }
+    return kick();
   }
 
   /** `yt-dlp --flat-playlist -J`: the playlist's videos, without downloading any. */
@@ -466,7 +498,7 @@ export function createVideoImporter(d: ImporterDeps) {
         // Read again: the parent may have unfollowed it while this ran.
         saveFollowed(followed().map((x) => (x.listId === f.listId ? { ...x, ...patch } : x)));
       }
-    })().finally(() => { checking = null; });
+    })().catch((e) => say.fault(`followed playlists: ${(e as Error).message}`)).finally(() => { checking = null; });
     return checking;
   }
 
@@ -622,13 +654,13 @@ export function createVideoImporter(d: ImporterDeps) {
     kick,
     start(): void {
       stopped = false;
-      const n = resumeInterrupted(d.db);
-      if (n) log(`${n} interrupted ${n === 1 ? "import waits" : "imports wait"} again`);
       // 0.9.48 failed an import Jellyfin had not found in 10 minutes; those files are there: wait again.
-      const stale = imports(d.db).filter((r) => r.state === "feilet" && !r.jellyfinId && r.filePath && existsSync(r.filePath)
-        && /^Jellyfin fant ikke fila/.test(r.error ?? ""));
-      for (const r of stale) updateImport(d.db, r.id, { state: "i_jellyfin", error: null });
-      void kick();
+      try {
+        const stale = imports(d.db).filter((r) => r.state === "feilet" && !r.jellyfinId && r.filePath && existsSync(r.filePath)
+          && /^Jellyfin fant ikke fila/.test(r.error ?? ""));
+        for (const r of stale) updateImport(d.db, r.id, { state: "i_jellyfin", error: null });
+      } catch (e) { say.fault(`the queue: ${(e as Error).message}`); }
+      void resume();
       void checkFollowed();
       void findPending();
       followTimer = setInterval(() => void checkFollowed(), FOLLOW_EVERY_MS);

@@ -70,7 +70,7 @@
 - name: Security updates install themselves
   # It was 237 packages behind when first checked, Chromium included. Debian ships Chromium
   # through the security archive, so this is mostly about the browser. Unattended-upgrades'
-  # stock origins (stable + security), no automatic reboot: a kernel waits for a human. At
+  # stock origins (stable + security), no reboot of its own: that is care.yml's night restart. At
   # 03:30 rather than apt's default ~06:00 ± 1 h, so the freeze watch's 03–05 window can move
   # Chromium onto the new binary while nobody is up.
   tags: [packages]
@@ -290,3 +290,6 @@
       when: watchdog_conf.changed
       ansible.builtin.systemd:
         daemon_reload: true
+
+- name: What keeps the host itself in order
+  ansible.builtin.import_tasks: care.yml

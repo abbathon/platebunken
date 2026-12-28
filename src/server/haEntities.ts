@@ -5,8 +5,9 @@
  * On each profile's device:
  *
  *   sensor         Maks volum                 the room's volume ceiling. Read-only: it is set in
- *                                             `.env` from a measurement at the pillow and /admin
- *                                             cannot change it, so HA cannot either.
+ *                                             /admin. A dashboard hangs where children reach it.
+ *   sensor         Sengetid                   ingen / våken / snart / sover, with the hours and the
+ *                                             first evening as attributes. Read-only, as above.
  *   sensor         Sovetimer                  av / siste plate / tid / dempes / sover
  *   sensor         Sovetimer slutter          a timestamp, known only for the half hour of a
  *                                             station or a book; a record ends when it ends
@@ -15,7 +16,13 @@
  *                                             (These four only for a profile whose kiosk has the
  *                                             timer, a wall: /api/speaker/sleep answers the
  *                                             other kiosk 403, and so does this.)
- *   binary_sensor  Kiosk                      the laptop has reported within STALE_MIN
+ *   binary_sensor  Kiosk                      the laptop asked for commands in the last minutes, or
+ *                                             (just after a restart) has reported within STALE_MIN
+ *   binary_sensor  Kiosk side                 its page asks the server for things (pageSeen.ts)
+ *   binary_sensor  Kiosk gammel side          the page is from another release than the server: it
+ *   sensor         Kiosk sideversjon          shows what it showed before the last one, until reloaded
+ *   button         Vekk skjermen              the two gentle ones of kioskCommands.ts. The laptop
+ *   button         Last siden på nytt         fetches them within a minute; the others are /admin's.
  *   sensor         Kiosk batteri, batterihelse, sist meldt, sist oppdatert, ventende
  *                  oppdateringer, siste frys, frys siste 7 dager
  *   binary_sensor  Kiosk strøm, Kiosk lader, Kiosk trenger omstart
@@ -43,17 +50,21 @@
  *                                             wall only). Choosing a station PLAYS it in her room.
  *
  * On the server's device: sensor "Venter på godkjenning", the review queue (one queue for the
- * household, so one sensor).
+ * household, so one sensor), and "Ledig plass", what is left on the disk the store is on.
  *
  * Three retained JSON states per profile, each published only when it changes:
  * `platebunken/<id>/room/state`, `…/kiosk/state`, `…/played/state`, and the cover's address
  * alone on `…/played/cover`. Nothing here counts down: a time is a timestamp, and the kiosk's
- * state changes when the kiosk reports (every 15 minutes) or goes quiet.
+ * state changes when the kiosk reports (every 15 minutes), goes quiet, or shows another page.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { dayStart } from "../alarm/alarm.ts";
 import { coverUrl } from "../ma/images.ts";
+import type { Bedtime, Night } from "../store/bedtime.ts";
+import type { DiskNow } from "./disk.ts";
+import type { KioskCommand } from "./kioskCommands.ts";
 import type { KioskNow } from "./machine.ts";
+import { LAPTOP_QUIET_MS } from "./pageSeen.ts";
 import type { SleepView } from "./sleepRunner.ts";
 
 /** Three missed reports (the kiosk posts every 15 minutes): it has stopped talking. */
@@ -64,12 +75,14 @@ export const TODAY_MAX = 12;
 const STATE_MAX = 255;
 
 export const REVIEW_TOPIC = "platebunken/server/review";
+export const DISK_TOPIC = "platebunken/server/disk";
 
 export const topics = (profileId: string) => {
   const root = `platebunken/${profileId}`;
   return {
     room: `${root}/room/state`,
     kiosk: `${root}/kiosk/state`,
+    kioskSet: `${root}/kiosk/set`,
     played: `${root}/played/state`,
     cover: `${root}/played/cover`,
     sleepSet: `${root}/sleep/set`,
@@ -91,6 +104,8 @@ export function sleepState(v: SleepView): SleepState {
   return v.mode === "time" ? "tid" : "siste plate";
 }
 
+export const BEDTIME_STATES = ["ingen", "våken", "snart", "sover"] as const;
+
 type Component = readonly [string, Record<string, unknown>];
 
 /**
@@ -109,6 +124,11 @@ export function profileComponents(id: string, profileId: string, opts: { sleep: 
       state_topic: t.room, value_template: "{{ value_json.ceiling }}", unit_of_measurement: "%",
       icon: "mdi:volume-high", entity_category: "diagnostic",
     }),
+    c("bedtime", "sensor", "Sengetid", {
+      state_topic: t.room, value_template: "{{ value_json.bedtime.state }}", device_class: "enum", options: [...BEDTIME_STATES],
+      json_attributes_topic: t.room, json_attributes_template: "{{ {'from': value_json.bedtime.from, 'until': value_json.bedtime.until, 'starts': value_json.bedtime.starts} | tojson }}",
+      icon: "mdi:bed-clock",
+    }),
     ...(opts.sleep ? [
       c("sleep", "sensor", "Sovetimer", {
         state_topic: t.room, value_template: "{{ value_json.sleep }}", device_class: "enum", options: [...SLEEP_STATES], icon: "mdi:weather-night",
@@ -120,6 +140,11 @@ export function profileComponents(id: string, profileId: string, opts: { sleep: 
 
     // A JSON null renders as "None", which Home Assistant shows as unknown: what a quiet kiosk is.
     kiosk("online", "binary_sensor", "Kiosk", "online", { device_class: "connectivity", json_attributes_topic: t.kiosk }),
+    kiosk("page", "binary_sensor", "Kiosk side", "page", { device_class: "connectivity" }),
+    kiosk("page_old", "binary_sensor", "Kiosk gammel side", "page_old", { device_class: "update" }),
+    kiosk("page_version", "sensor", "Kiosk sideversjon", "page_version", { icon: "mdi:tag-outline" }),
+    c("kiosk_wake", "button", "Vekk skjermen", { command_topic: `${t.kioskSet}/wake`, icon: "mdi:monitor-shimmer", entity_category: "config" }),
+    c("kiosk_reload", "button", "Last siden på nytt", { command_topic: `${t.kioskSet}/reload`, device_class: "restart", entity_category: "config" }),
     kiosk("battery", "sensor", "Kiosk batteri", "battery", { device_class: "battery", unit_of_measurement: "%", state_class: "measurement" }),
     kiosk("power", "binary_sensor", "Kiosk strøm", "power", { device_class: "plug" }),
     kiosk("charging", "binary_sensor", "Kiosk lader", "charging", { device_class: "battery_charging" }),
@@ -136,7 +161,7 @@ export function profileComponents(id: string, profileId: string, opts: { sleep: 
     c("cover", "image", "Sist spilt omslag", { url_topic: t.cover }),
     c("ukens_musikk", "sensor", "Ukens musikk", {
       state_topic: t.week, value_template: "{{ value_json.count }}", json_attributes_topic: t.week,
-      unit_of_measurement: "plater", state_class: "measurement", icon: "mdi:calendar-music",
+      unit_of_measurement: "plater", state_class: "measurement", icon: "mdi:chart-bar",
     }),
     ...(opts.lists ? [
       c("chart", "sensor", "Topplista", { state_topic: t.chart, value_template: "{{ value_json.top }}", json_attributes_topic: t.chart, icon: "mdi:trophy-outline" }),
@@ -160,12 +185,27 @@ export function reviewComponent(id: string): Component {
 export const reviewState = (r: { waiting: number; flagged: number }): string =>
   JSON.stringify({ waiting: r.waiting, flagged: r.flagged });
 
-/** The room: its ceiling, and where the sleep timer is. No progress: that moves every few seconds. */
-export function roomState(ceiling: number, sleep: SleepView, endsAt: number | null): string {
+/** What is left on the disk the store is on. In whole GB, and in tenths once it is scarce, so that it is not news every minute. */
+export function diskComponent(id: string): Component {
+  const key = `${id}_disk`;
+  return [key, {
+    p: "sensor", name: "Ledig plass", unique_id: key, state_topic: DISK_TOPIC, value_template: "{{ value_json.free_gb }}",
+    device_class: "data_size", unit_of_measurement: "GB", state_class: "measurement", entity_category: "diagnostic",
+  }];
+}
+export const diskState = (d: DiskNow | null): string => JSON.stringify({ free_gb: d && (d.freeBytes >= 1e10 ? Math.round(d.freeBytes / 1e9) : Math.round(d.freeBytes / 1e8) / 10) });
+
+/** Bedtime as a word: whether there is one, and where the evening is. The minutes left are not said: they would be news every minute. */
+export const bedtimeState = (b: Bedtime | null, n: Night): (typeof BEDTIME_STATES)[number] =>
+  !b ? "ingen" : n.asleep ? "sover" : n.soon !== null ? "snart" : "våken";
+
+/** The room: its ceiling, its bedtime, and where the sleep timer is. No progress: that moves every few seconds. */
+export function roomState(ceiling: number, sleep: SleepView, endsAt: number | null, bedtime: Bedtime | null, night: Night): string {
   return JSON.stringify({
     ceiling,
     sleep: sleepState(sleep),
     sleep_ends: endsAt === null ? null : new Date(endsAt).toISOString(),
+    bedtime: { state: bedtimeState(bedtime, night), from: bedtime?.from ?? null, until: bedtime?.until ?? null, starts: bedtime?.starts ?? null },
   });
 }
 
@@ -181,8 +221,14 @@ export function kioskState(m: KioskNow | null): string {
   const b = fresh ? m.battery : null;
   const s = m?.system ?? null;
   const status = b && b.status !== "Unknown" ? b.status : null;
+  // It asks for commands every minute, which says it sooner than three reports that did not come.
+  const online = m === null ? null : m.heardSec !== null ? m.heardSec * 1000 <= LAPTOP_QUIET_MS : fresh;
+  const page = online ? m!.page : null;
   return JSON.stringify({
-    online: onOff(m === null ? null : fresh),
+    online: onOff(online),
+    page: onOff(page && page.answers),
+    page_old: onOff(page?.answers ? page.old : null),
+    page_version: page?.answers ? page.version ?? "eldre" : null,
     kiosk: m?.kiosk || null,
     at: m?.at ?? null,
     battery: b?.level ?? null,
@@ -260,6 +306,12 @@ export function playedState(p: ReturnType<typeof playedToday>): string {
     count: p.count,
     today: p.today,
   });
+}
+
+/** Vekk skjermen, or Last siden på nytt: what a message on `platebunken/<id>/kiosk/set/<what>` asks for, or null. */
+export function parseKioskCommand(topic: string, payload: string): { profileId: string; command: KioskCommand } | null {
+  const m = /^platebunken\/([^/]+)\/kiosk\/set\/(wake|reload)$/.exec(topic);
+  return m && payload.trim() === "PRESS" ? { profileId: m[1], command: m[2] as KioskCommand } : null;
 }
 
 export interface SleepCommand { profileId: string; action: "start" | "cancel" }

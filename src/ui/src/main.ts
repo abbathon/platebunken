@@ -1644,6 +1644,8 @@ async function pollPosition(): Promise<void> {
     const blocks = blocksFor(r.volume, SPEAKER.ceiling, VOL_STEPS);
     if (blocks !== state.volume) { state.volume = blocks; redraw = true; syncStudioVolume(); }
   }
+  // The film as well: turned down from a phone, or a lower limit in /admin, holds from now and not from his next press.
+  player?.setVolume();
 
   const p = r.position;
   if (p) LAST_SEEN = p;
@@ -2783,9 +2785,12 @@ let padAt = -Infinity;
 padKeys(HIS_PAD, () => state.view.name !== "admin" && (idleFor() < DARK_MS || state.alarm || state.view.name === "studio"), () => { padAt = Date.now(); });
 // The laptop does not count a pad as somebody there, so the page holds the screen for as long as a key would have.
 // The studio is left by itself a while after he stops playing, so the screen is never held for long.
-keepAwake(() => state.view.name === "studio" || Date.now() - padAt < DARK_MS);
+// A film holds it only while the picture moves: a paused one lit his room all night, also after bedtime (2026-12-27).
+keepAwake(() => state.view.name === "studio" || Date.now() - padAt < DARK_MS || (state.view.name === "video" && player?.running() === true));
 // Bedtime: what is open closes (render), but for a film, which plays to its end. The moon comes up five minutes before.
 let noticed = false;
+/** A pause this long after bedtime is not a trip to the bathroom any more. */
+const NIGHT_PAUSE_MS = 5 * 60_000;
 async function heedNight(): Promise<void> {
   const got = await askNight();
   if (!got) return;
@@ -2795,6 +2800,9 @@ async function heedNight(): Promise<void> {
   const shuts = got.asleep && !was.asleep && busy();
   night = got;
   if (shuts) moonUp();
+  // A film he runs after bedtime plays to its end. One that stands still is put away after a moment, and his record,
+  // which waits for a film to end, does not start by itself in the night.
+  if (got.asleep && player && player.still() > NIGHT_PAUSE_MS) { resumeRecord = false; closeVideo(); }
   if (was.asleep !== got.asleep && state.view.name !== "admin" && state.view.name !== "video") render();
 }
 const nightKnown = heedNight();

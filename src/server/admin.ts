@@ -40,6 +40,8 @@
  *     `manualAdd.ts`), so "Legg til" is never offered for a record that is already on the grid.
  *   - **Statistikk** is `/api/stats`, drawn with plain elements — no chart library, for the
  *     same reason there is no bundle.
+ *   - **Above every tab** one line says whether anything needs the parent, with a way to each thing
+ *     that does (paintSum; needs.ts), and how the kiosks are.
  *   - **Uke** is the weekly digest of an open-gate profile, with block buttons (plan §5.8). It
  *     is hidden until `/api/profiles` names such a profile, so a one-child household sees the
  *     page as before. Søk shows blocked records too, marked "blokkert", with the undo.
@@ -90,7 +92,7 @@ const ADMIN_HTML = `<!doctype html>
   }
   button { font: inherit; color: var(--ink); cursor: pointer; }
   button:disabled { opacity: .45; cursor: default; }
-  button:focus-visible, input:focus-visible, summary:focus-visible {
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
     outline: 2px solid var(--acc); outline-offset: 2px;
   }
   h1 { font-size: 17px; margin: 0; letter-spacing: .01em; font-weight: 650; }
@@ -108,15 +110,36 @@ const ADMIN_HTML = `<!doctype html>
   }
   .bar-in { height: var(--barh); display: flex; align-items: center; gap: 14px; }
   .brand { display: none; }
-  .tabs { display: flex; flex: 1; gap: 4px; min-width: 0; }
+  .tabs { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
   .tab {
-    flex: 1; min-height: 40px; border: 0; border-radius: 10px; background: transparent;
-    color: var(--dim); font-weight: 600; font-size: 14.5px; padding: 0 4px; white-space: nowrap;
+    flex: 1 0 auto; min-height: 44px; border: 0; border-radius: 10px; background: transparent;
+    color: var(--dim); font-weight: 600; font-size: 14.5px; padding: 0 5px; white-space: nowrap;
   }
   .tab[aria-selected="true"] { background: var(--raise); color: var(--ink); }
   .tab .n { font-weight: 500; color: var(--dim); font-variant-numeric: tabular-nums; margin-left: 3px; }
-  /* The laptop in his room, at a glance: a dot, and words when there is room for them. */
-  .health { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; min-width: 40px;
+  /* Does anything need the parent? One line under the tabs, and what it is about when something does. */
+  .sum { margin: 10px 0 0; }
+  .sum-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
+  .sum-what { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0;
+              background: transparent; text-align: left; font-weight: 640; font-size: 15.5px; line-height: 1.3; }
+  .sum-what:disabled { opacity: 1; }
+  .sum-what i, .sum-line i { width: 9px; height: 9px; border-radius: 999px; background: var(--faint); flex: none; }
+  .sum [data-level="ok"] > i { background: var(--yes); }
+  .sum [data-level="wait"] > i { background: var(--acc); }
+  .sum [data-level="warn"] > i { background: var(--warn); }
+  .sum [data-level="bad"] > i { background: var(--hot); }
+  .sum-lines { margin: 4px 0 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
+  .sum-line { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 9px 12px; border: 0;
+              background: transparent; text-align: left; font-size: 14.5px; line-height: 1.35; }
+  .sum-lines > * + * { border-top: 1px solid var(--line); }
+  .sum-line > span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+  .sum-line small { display: block; color: var(--dim); font-size: 13px; font-weight: 400; margin-top: 1px; }
+  .sum-line b { color: var(--dim); font-weight: 500; font-size: 18px; flex: none; }
+  .sum-bed { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .sum-bed .fchip { min-height: 44px; font-size: 12.5px; padding: 0 9px; }
+  /* The kiosks at a glance: the worst of them, and the lines behind it. */
+  .health { flex: none; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; min-width: 40px;
             justify-content: center; border: 1px solid var(--line); border-radius: 999px; background: transparent;
             color: var(--dim); font-size: 13px; font-weight: 600; padding: 0 10px; }
   .health i { width: 9px; height: 9px; border-radius: 999px; background: var(--faint); flex: none; }
@@ -124,17 +147,18 @@ const ADMIN_HTML = `<!doctype html>
   .health[data-level="warn"] i { background: var(--warn); }
   .health[data-level="bad"] i { background: var(--hot); }
   .health[aria-expanded="true"] { background: var(--raise); color: var(--ink); }
-  .health span { display: none; }
   /* Which kiosk the whole page is about: his crate or her wall. Every tab follows it. */
   .scope { display: flex; gap: 6px; padding: 8px 0 2px; overflow-x: auto; scrollbar-width: none; }
   .scope::-webkit-scrollbar { display: none; }
-  .scope button { flex: 1 0 auto; min-height: 38px; border: 1px solid var(--line); border-radius: 999px; background: transparent;
+  .scope button { flex: 1 0 auto; min-height: 44px; border: 1px solid var(--line); border-radius: 999px; background: transparent;
                   color: var(--dim); font-size: 13.5px; font-weight: 600; padding: 0 14px; white-space: nowrap; }
   .scope button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
-  .scope button small { font-weight: 500; opacity: .75; margin-right: 6px; }
-  .health-panel { margin: 0 -16px; padding: 12px 16px 14px; border-bottom: 1px solid var(--line); background: #191512; }
+  .scope button small { font-weight: 500; margin-right: 3px; }
+  .health-panel { margin: 10px 0 0; padding: 12px 14px 14px; border: 1px solid var(--line); border-radius: 12px; background: #191512; }
   .health-panel .since { margin: 0; font-size: 13.5px; color: var(--dim); }
   .health-panel .since p { margin: 3px 0; }
+  .health-panel .since .warn { color: #e8c07a; }
+  .health-panel .since .bad { color: #f0c4bc; }
   .kiosk + .kiosk { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   .kiosk-h { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 14px; }
   .kiosk-h b { font-weight: 650; }
@@ -143,7 +167,7 @@ const ADMIN_HTML = `<!doctype html>
   .kiosk-h i[data-level="warn"] { background: var(--warn); }
   .kiosk-h i[data-level="bad"] { background: var(--hot); }
   .kiosk-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-  .kiosk-acts .btn { flex: 1 1 auto; min-height: 40px; padding: 6px 10px; font-size: 13.5px; }
+  .kiosk-acts .btn { flex: 1 1 auto; min-height: 44px; padding: 6px 10px; font-size: 13.5px; }
   .kiosk-cmd { margin: 6px 0 0; font-size: 13px; color: var(--dim); }
 
   /* ── shared atoms ────────────────────────────────────────────── */
@@ -259,7 +283,7 @@ const ADMIN_HTML = `<!doctype html>
   .chiprow::-webkit-scrollbar { display: none; }
   .fchip {
     flex: none; border: 1px solid var(--line); background: transparent; color: var(--dim);
-    border-radius: 999px; min-height: 34px; padding: 0 10px; font-size: 13px; font-weight: 560;
+    border-radius: 999px; min-height: 40px; padding: 0 11px; font-size: 13px; font-weight: 560;
     white-space: nowrap;
   }
   .fchip .n { font-variant-numeric: tabular-nums; opacity: .75; margin-left: 4px; }
@@ -270,7 +294,7 @@ const ADMIN_HTML = `<!doctype html>
   .row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center;
     column-gap: 6px; border-bottom: 1px solid var(--line);
-    scroll-margin-top: calc(var(--top) + 110px);
+    scroll-margin-top: calc(var(--top) + 118px);
     transition: opacity .18s ease, transform .18s ease;
   }
   /* A decided row fades and slides out, then leaves the layout in one step (.out). Opacity and
@@ -323,7 +347,7 @@ const ADMIN_HTML = `<!doctype html>
   .mini { display: flex; align-items: center; gap: 11px; padding: 7px 0; border-bottom: 1px solid var(--line); }
   .mini:last-child { border-bottom: 0; }
   .light-list { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
-  .note .light-list label { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: 14px; font-weight: 400; border-bottom: 1px solid var(--line); }
+  .note .light-list label { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 6px 0; font-size: 14px; font-weight: 400; border-bottom: 1px solid var(--line); }
   .note .light-list label:last-child { border-bottom: 0; }
   .note .light-list input { width: auto; padding: 0; margin: 0; accent-color: var(--yes); }
   .light-list .sub { color: var(--dim); font-size: 12px; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
@@ -377,6 +401,7 @@ const ADMIN_HTML = `<!doctype html>
   @media (min-width: 900px) { .crow .art { width: 48px; height: 48px; } }
   /* Bunken as his screen: every slot in position order, a taken-out slot an empty tile. */
   .slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .slots > .empty { grid-column: 1 / -1; }
   .slot { position: relative; padding: 0; border: 0; background: none; border-radius: 8px; aspect-ratio: 1 / 1; min-width: 0; }
   .slot .art { width: 100%; height: 100%; border-radius: 8px; font-size: 22px; }
   .slot b { position: absolute; left: 4px; top: 4px; min-width: 22px; height: 20px; padding: 0 5px; border-radius: 6px;
@@ -399,7 +424,7 @@ const ADMIN_HTML = `<!doctype html>
   .chat-todo input { width: 22px; height: 22px; margin-top: 2px; accent-color: var(--yes); }
   .chat-todo.done b { text-decoration: line-through; color: var(--dim); }
   .chat-row.chat-th { display: block; }
-  .chat-th summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; min-width: 0; }
+  .chat-th summary { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; list-style: none; min-width: 0; }
   .chat-th summary::-webkit-details-marker { display: none; }
   .chat-th .last { color: var(--dim); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
   .chat-msgs { list-style: none; margin: 10px 0 4px; padding: 0; display: grid; gap: 8px; max-height: 60vh; overflow-y: auto; }
@@ -410,10 +435,13 @@ const ADMIN_HTML = `<!doctype html>
   .chat-msgs small { color: var(--dim); font-size: 12px; }
   .chat-link { flex-basis: 100%; display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
   .chat-link code { background: var(--bg); border: 1px dashed #3b342a; border-radius: 8px; padding: 10px; font-size: 13.5px; overflow-wrap: anywhere; }
-  .chat-pre input[type="text"] { flex: 1 1 100%; min-width: 0; min-height: 40px; font-size: 16px; }
+  .chat-pre input[type="text"] { flex: 1 1 100%; min-width: 0; min-height: 44px; font-size: 16px; }
+  .chat-pre input[type="text"], .chat-pre select { font-family: inherit; color: var(--ink); background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  .chat-pre select { flex: 1 1 130px; min-width: 0; min-height: 44px; font-size: 14.5px; }
+  .chat-pre .check { display: flex; align-items: center; gap: 10px; min-height: 44px; flex: 1 1 100%; font-size: 14.5px; }
+  .chat-row input[type="color"] { width: 44px; height: 44px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--raise); }
   .chat-switch label { display: flex; align-items: center; gap: 10px; font-weight: 620; font-size: 16px; }
   .chat-switch input { width: 22px; height: 22px; accent-color: var(--yes); }
-  .chat-pre select { max-width: 130px; }
   .chat-switch .note-row { align-items: center; }
   #week-todos .chat-row { border-color: #5a4626; }
 
@@ -448,6 +476,7 @@ const ADMIN_HTML = `<!doctype html>
   .plan-up { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 14px 0 0; }
   .plan-up .btn { cursor: pointer; }
   .plan-status { color: var(--dim); font-size: 13.5px; line-height: 1.5; }
+  .note .plan-status { margin: 0; }
   .note { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 18px 0 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
   .note label { font-weight: 600; font-size: 14px; }
   .note textarea, .note input, .note select { font: inherit; color: inherit; background: var(--raise); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; width: 100%; box-sizing: border-box; }
@@ -456,17 +485,30 @@ const ADMIN_HTML = `<!doctype html>
   .note-row input, .note-row select { flex: 1 1 160px; width: auto; }
   .note-row select { flex: 1 1 100%; min-width: 0; }
   .note-row input[type=number] { flex: 0 1 150px; }
+  .note:focus, h2:focus, .kiosk:focus, .health-panel:focus, #filters:focus, #chat-todos:focus, #crate-view:focus { outline: none; }
+  .note, [data-jump], #view-chat > div, #view-videos > h2, #crate-view, .health-panel, .kiosk { scroll-margin-top: calc(var(--top) + 12px); }
+  .jump { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 0; }
+  .fold { border-top: 1px solid var(--line); min-width: 0; }
+  .fold > summary { list-style: none; cursor: pointer; min-height: 48px; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14.5px; }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold > summary::after { content: ""; margin: -4px 4px 0 auto; width: 8px; height: 8px; border-right: 2px solid var(--dim);
+                           border-bottom: 2px solid var(--dim); transform: rotate(45deg); flex: none; }
+  .fold[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
+  .fold > summary .dim { font-weight: 500; font-size: 13.5px; }
   .bt-row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin: 10px 0; }
-  .gm-row { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; border-top: 1px solid var(--line, rgb(128 128 128 / .25)); }
+  .gm-row { display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); }
   .gm-row .check:last-child { flex: none; }
-  .note .check { display: flex; align-items: center; gap: 8px; font-weight: 400; color: var(--dim); font-size: 13.5px; }
-  .note .check input { width: auto; padding: 0; margin: 0; accent-color: var(--yes); }
+  .note .check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 560; color: var(--ink); font-size: 14.5px; cursor: pointer; }
+  .note .check input, .chat-pre .check input { flex: none; width: 20px; height: 20px; padding: 0; margin: 0; accent-color: var(--yes); }
+  /* A card's own switch, first in it: its name is the card's name. */
+  .note > .check:first-child { font-weight: 640; font-size: 15.5px; margin: -8px 0 -6px; }
   .note-count { color: var(--dim); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .note .seg { margin-top: 0; background: var(--raise); }
   .kset-fact { color: var(--dim); font-size: 13.5px; line-height: 1.5; margin: 0; }
   .kset-fact b { color: var(--ink); font-variant-numeric: tabular-nums; }
   .knobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 10px; margin: 6px 0 10px; }
   .knobs label { font-size: 12.5px; color: var(--dim); font-weight: 400; }
+  .knobs select { min-height: 44px; }
   /* A grid child is as wide as its widest line unless told otherwise; the log scrolls instead. */
   #kset-studio { min-width: 0; }
   /* Bokstavbandet's letter sounds: 29 letter keys, a dot on those with a recording. */
@@ -548,7 +590,7 @@ const ADMIN_HTML = `<!doctype html>
   /* ── Statistikk ──────────────────────────────────────────────── */
   .seg { display: flex; gap: 4px; background: var(--card); border: 1px solid var(--line);
          border-radius: 12px; padding: 3px; margin-top: 14px; }
-  .seg button { flex: 1; border: 0; background: transparent; color: var(--dim); min-height: 38px;
+  .seg button { flex: 1; border: 0; background: transparent; color: var(--dim); min-height: 44px;
                 border-radius: 9px; font-weight: 600; font-size: 14px; }
   .seg button[aria-pressed="true"] { background: var(--raise); color: var(--ink); }
   .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
@@ -632,9 +674,6 @@ const ADMIN_HTML = `<!doctype html>
     .more-top .big { width: 168px; height: 168px; }
     .tracks { columns: 2; column-gap: 28px; }
   }
-  @media (min-width: 420px) {
-    .health span { display: inline; }
-  }
   @media (min-width: 560px) {
     .slots { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .next { grid-template-columns: 120px minmax(0, 1fr); }
@@ -687,10 +726,17 @@ const ADMIN_HTML = `<!doctype html>
       <button class="tab" role="tab" id="tab-videos" data-tab="videos" hidden>Videoer</button>
       <button class="tab" role="tab" id="tab-setup" data-tab="setup" hidden>Oppsett</button>
     </nav>
-    <button class="health" id="health" type="button" aria-expanded="false" aria-controls="health-panel" aria-label="Laptopen: henter status"><i></i><span id="health-word">Laptop</span></button>
   </div>
 </header>
-<div class="health-panel" id="health-panel" hidden></div>
+<section class="sum" id="sum" aria-label="Trenger noe deg?">
+  <div class="sum-head">
+    <button class="sum-what" id="sum-what" type="button" aria-expanded="false" aria-controls="sum-lines" disabled><i></i><span id="sum-text" role="status">Ser etter …</span></button>
+    <button class="health" id="health" type="button" aria-expanded="false" aria-controls="health-panel" aria-label="Kioskene: henter status"><i></i><span id="health-word">Kioskene</span></button>
+  </div>
+  <div class="sum-lines" id="sum-lines" role="list" hidden></div>
+  <div class="sum-bed" id="sum-bed" role="group" aria-label="Leggetid i kveld" hidden></div>
+</section>
+<div class="health-panel" id="health-panel" role="region" aria-label="Kioskene" hidden></div>
 
 <section id="view-queue" role="tabpanel" aria-labelledby="tab-queue">
   <div class="nowcard quiet" id="nowcard" role="region" aria-label="Spiller nå" hidden></div>
@@ -822,17 +868,21 @@ const ADMIN_HTML = `<!doctype html>
     <div class="note-row"><input id="chat-add-name" maxlength="30" placeholder="Mamma, Bestemor …"><button class="btn yes" type="submit">Legg til</button></div>
     <p class="hint">Du får en lenke som virker én gang i 10 minutter. Send den til den voksne selv. Først når lenken er brukt i Telegram, kommer kontakten på listen hennes.</p>
   </form>
-  <p class="hint" id="chat-events"></p>
+  <p class="hint" id="chat-events" style="margin: 12px 0 8px"></p>
   <p class="hint">Telegram krypterer ikke vanlige chatter ende til ende, og Telegram har teksten. Serveren har den til du sletter den.</p>
-  <h2>Ferdige meldinger hennes</h2>
+  <details class="fold" id="chat-presets-fold" style="margin-top: 26px">
+  <summary>Ferdige meldinger hennes</summary>
   <div id="chat-presets"></div>
   <div class="note-row"><button class="btn" type="button" id="chat-preset-add">+ Ny ferdig melding</button><button class="btn yes" type="button" id="chat-preset-save" hidden>Lagre</button></div>
-  <p class="hint">«Be om»: meldingen kommer fram, og blir også en huskelapp til deg (her og i Uka) til du krysser av. Rekkefølgen er der hun finner dem. Det hun skriver selv, blir hurtigvalg hos henne; de hun gir stjerne, blir værende.</p>
-  <h2>Slett gamle meldinger</h2>
+  <p class="hint">«Blir en huskelapp til deg»: meldingen kommer fram, og står også øverst her, i Uka og på forsiden til du krysser av. Rekkefølgen er der hun finner dem. Det hun skriver selv, blir hurtigvalg hos henne; de hun gir stjerne, blir værende.</p>
+  </details>
+  <details class="fold">
+  <summary>Slett gamle meldinger</summary>
   <div class="note chat-purge"><div class="note-row"><span>Slett meldinger eldre enn</span>
-    <select id="chat-purge-age"><option value="1">1 måned</option><option value="6">6 måneder</option><option value="12" selected>1 år</option><option value="24">2 år</option></select>
+    <select id="chat-purge-age" aria-label="Hvor gamle"><option value="1">1 måned</option><option value="6">6 måneder</option><option value="12" selected>1 år</option><option value="24">2 år</option></select>
     <button class="btn" type="button" id="chat-purge-go">Slett …</button></div>
     <p class="hint" id="chat-purge-hint"></p></div>
+  </details>
 </section>
 
 <section id="view-week" role="tabpanel" aria-labelledby="tab-week" hidden>
@@ -875,7 +925,7 @@ const ADMIN_HTML = `<!doctype html>
     <p class="plan-status" id="vid-fol-status" role="status"></p>
   </form>
   <h2 id="vid-sug-h">Forslag fra platene hans</h2>
-  <p class="hint">Musikkvideoer til sangene han spiller mest, funnet på YouTube. «Hent» henter en som om du limte inn lenka, og den venter på godkjenning etterpå. «Ikke denne» foreslås aldri igjen.</p>
+  <p class="hint" id="vid-sug-hint">Musikkvideoer til sangene han spiller mest, funnet på YouTube. «Hent» henter en som om du limte inn lenka, og den venter på godkjenning etterpå. «Ikke denne» foreslås aldri igjen.</p>
   <div class="note-row"><button class="btn" type="button" id="vid-sug-go">Finn forslag</button><span class="plan-status" id="vid-sug-status" role="status"></span></div>
   <div id="vid-sug"></div>
   <h2 id="vid-wait-h" hidden>Til godkjenning</h2>
@@ -895,117 +945,28 @@ const ADMIN_HTML = `<!doctype html>
 </section>
 
 <section id="view-setup" role="tabpanel" aria-labelledby="tab-setup" hidden>
-    <div class="note" id="kset" hidden>
+    <nav class="jump" id="setup-jump" aria-label="Gå til"></nav>
+    <div class="note" id="kset" data-jump="Høyttaler og volum" hidden>
       <label for="kset-player">Høyttaler</label>
       <select id="kset-player"></select>
-      <label for="kset-theme">Tema</label>
-      <select id="kset-theme"></select>
-      <p class="hint" id="kset-theme-hint"></p>
-      <div id="kset-gift" hidden>
-        <div class="field-label" style="margin-top: 12px">Julegave på kiosken</div>
-        <p class="hint" id="kset-gift-fact"></p>
-        <div id="kset-gift-pick">
-          <label class="check"><input type="checkbox" id="kset-gift-studio" checked> Studio, med spillene som er krysset av under</label>
-          <label class="check"><input type="checkbox" id="kset-gift-videos" checked> Videoer</label>
-        </div>
-        <div class="note-row">
-          <button class="btn yes" type="button" id="kset-gift-wrap">Pakk inn</button>
-          <button class="btn" type="button" id="kset-gift-off" hidden>Ta bort gaven</button>
-        </div>
-        <p class="plan-status" id="kset-gift-status" role="status"></p>
-      </div>
-      <div id="kset-studio" hidden>
-        <label class="check"><input type="checkbox" id="kset-studio-on"> Studio på kiosken (tangenter og pads)</label>
-        <div class="field-label" id="kset-mode-h" style="margin-top: 8px">Platen mens han spiller</div>
-        <div class="seg" id="kset-mode" role="group" aria-labelledby="kset-mode-h">
-          <button type="button" data-v="mix">Spiller videre</button>
-          <button type="button" data-v="duck">Skrus ned</button>
-          <button type="button" data-v="pause">Pause</button>
-        </div>
-        <div class="seg" id="kset-duck" role="group" aria-label="Hvor mye ned" style="margin-top: 6px" hidden>
-          <button type="button" data-v="25">25 %</button>
-          <button type="button" data-v="50">50 %</button>
-          <button type="button" data-v="75">75 %</button>
-        </div>
-        <div class="field-label" id="kset-mix-h" style="margin-top: 12px">Padene mot platen</div>
-        <div class="seg" id="kset-mix" role="group" aria-labelledby="kset-mix-h">
-          <button type="button" data-v="-2">Mye lavere</button>
-          <button type="button" data-v="-1">Lavere</button>
-          <button type="button" data-v="0">Like høyt</button>
-          <button type="button" data-v="1">Høyere</button>
-          <button type="button" data-v="2">Mye høyere</button>
-        </div>
-        <div id="kset-games" hidden>
-          <div class="field-label" style="margin-top: 12px">Spill i studioet</div>
-          <p class="hint">Av som standard. Et spill vises bare når utstyret det trenger er koblet til. Ingen poeng eller stjerner: når han får det til, blir musikken større.</p>
-          <p class="hint" id="kset-games-off" hidden>Studioet er av, så han ser ingen av dem ennå. Kryss av nå; de kommer når du slår på studioet over.</p>
-          <div id="kset-games-list"></div>
-          <div class="field-label" style="margin-top: 12px">Nye lyder i kassen</div>
-          <p class="hint">Av som standard: hør på dem først. Hvert sett er 16 opptak på padbank 2, sist i kassen med omslagene, og de andre lydene hans flytter seg ikke.</p>
-          <div id="kset-sets-list"></div>
-          <label for="kset-light" style="margin-top: 8px">Lys i rommet (Home Assistant, valgfritt)</label>
-          <input id="kset-light" type="text" placeholder="light.…" autocomplete="off" spellcheck="false">
-          <p class="hint" id="kset-light-hint"></p>
-        </div>
-        <div id="kset-letters" hidden>
-          <div class="field-label" style="margin-top: 12px">Bokstavlyder til Bokstavbandet</div>
-          <p class="hint">Stemmen kan bare si bokstavens navn («ess»). Lyden («sss», «mmm») må en av dere spille inn. Trykk en bokstav, trykk «Ta opp» og si lyden kort; opptaket stopper selv etter halvannet sekund. Hør på det, og lagre eller ta opp igjen. Bokstaver med grønn prikk har en lyd. Uten lyd sier spillet navnet.</p>
-          <div class="letter-keys" id="kset-letter-keys" role="group" aria-label="Bokstaver"></div>
-          <p class="kset-fact" id="kset-letter-fact"></p>
-          <div class="letter-rec" id="kset-letter-rec" hidden>
-            <button class="btn rec" type="button" id="kset-letter-record">Ta opp</button>
-            <button class="btn" type="button" id="kset-letter-play" hidden>Spill av</button>
-            <button class="btn yes" type="button" id="kset-letter-save" hidden>Lagre</button>
-            <button class="btn" type="button" id="kset-letter-delete" hidden>Slett lyden</button>
-          </div>
-          <p class="plan-status" id="kset-letter-status" role="status"></p>
-          <label for="kset-name" style="margin-top: 10px">Bokstavene i navnet hans</label>
-          <div class="note-row">
-            <input id="kset-name" type="text" autocomplete="off" spellcheck="false" maxlength="60" placeholder="Skriv navnet hans">
-            <button class="btn" type="button" id="kset-name-save">Lagre</button>
-          </div>
-          <p class="hint" id="kset-name-hint">Bokstavene i navnet hans kommer først i spillet. Bare bokstavene lagres, ikke navnet.</p>
-        </div>
-        <div id="kset-gear" hidden>
-          <div class="field-label" style="margin-top: 12px">Utstyret i studioet</div>
-          <label for="kset-mic">Mikrofon</label>
-          <select id="kset-mic"></select>
-          <p class="hint" id="kset-mic-hint"></p>
-          <label class="check" style="margin-top: 10px"><input type="checkbox" id="kset-padlights"> Lys i padene</label>
-          <p class="hint">Padene på JP-1 lyser som på skjermen: svakt der det er noe, sterkt når han slår, sakte pust der han kan prøve. Mye svakere fra kl. 19 til 7. Fargene han har fra før kommer tilbake når studioet er av; ingenting lagres på paden. Slå på først når lystesten er bestått (scripts/pad-light-test.py).</p>
-          <div class="seg" id="kset-padlevel" role="group" aria-label="Hvor sterkt lys i padene" hidden>
-            <button type="button" data-v="1">Svakt</button>
-            <button type="button" data-v="2">Middels</button>
-            <button type="button" data-v="3">Sterkt</button>
-          </div>
-          <div class="field-label" style="margin-top: 10px">Knottene på pad-kontrolleren</div>
-          <p class="hint">Hvordan hver knott melder en vridning. «Absolutt» er standard og riktig for de fleste. Er du usikker: åpne MIDI-monitoren og vri knotten sakte hver vei. Verdier som 1 og 127 er «1 opp, 127 ned», 65 og 63 er «65 opp, 63 ned», 1 og 65 er «1 opp, 65 ned». Jevnt stigende tall er absolutt.</p>
-          <div class="knobs" id="kset-knobs"></div>
-          <button class="btn" type="button" id="kset-mon-toggle">Vis MIDI-monitor</button>
-          <div id="kset-mon" hidden>
-            <p class="kset-fact" id="kset-mon-facts"></p>
-            <p class="hint">De siste meldingene fra pads og keyboard, nyeste øverst: klokkeslett, kabel, tre byte (heksadesimalt) og hva de betyr. Slå på en pad, vri en knott eller trykk en tast på kontrolleren. Ingenting lagres.</p>
-            <pre class="mon-log" id="kset-mon-log" aria-live="off"></pre>
-          </div>
-        </div>
-        <div id="kset-made" hidden>
-          <p class="kset-fact" id="kset-made-fact"></p>
-          <div id="kset-own" hidden>
-            <div class="field-label" style="margin-top: 12px">Lydene hans på padene</div>
-            <p class="hint">Stemmen hans: korte lyder han har laget selv ved å holde en pad med mikrofonen på, høyst tre sekunder hver. Pad 1 er nederst til venstre, fire i hver rad. De ligger bare på denne serveren og blir med i sikkerhetskopien; en slettet lyd er borte derfra når de siste kopiene er byttet ut (én om dagen, vanligvis sju).</p>
-            <ul class="own-list" id="kset-own-list"></ul>
-          </div>
-          <button class="btn" type="button" id="kset-made-clear">Slett alt han har laget i studioet</button>
-        </div>
-      </div>
       <label for="kset-limit">Høyeste volum</label>
       <select id="kset-limit"></select>
       <p class="hint" id="kset-limit-hint"></p>
       <p class="kset-fact" id="kset-volume"></p>
+      <label for="kset-theme">Tema</label>
+      <select id="kset-theme"></select>
+      <p class="hint" id="kset-theme-hint"></p>
       <p class="plan-status" id="kset-status" role="status"></p>
       <button class="btn" type="button" id="kset-reload" hidden>Last siden på nytt nå</button>
     </div>
-    <div class="note" id="alarm-box" hidden>
+    <div class="note" id="bt-box" data-jump="Leggetid" hidden>
+      <label class="check"><input type="checkbox" id="bt-on"> <span id="bt-label">Leggetid på denne kiosken</span></label>
+      <p class="hint">Alt unntatt musikken sover om kvelden: spillene, videoene, studioet, Synge, Synthen, Verden rundt og Meldinger. Platene, Platebutikken, alarmen og lyset virker som før. Barnet får beskjed fem minutter før. En film og en runde i «Spill og øv» får bli ferdig, og et tv-spill husker plassen sin.</p>
+      <div class="bt-row"><label>Fra <input type="time" id="bt-from"></label> <label>til <input type="time" id="bt-until"></label> <label>Gjelder fra <input type="date" id="bt-starts"></label></div>
+      <p class="hint">Ferie? Sett «Gjelder fra» til første skoledag. Til da er det ingen grenser, og så kommer leggetiden av seg selv.</p>
+      <p class="plan-status" id="bt-status" role="status"></p>
+    </div>
+    <div class="note" id="alarm-box" data-jump="Vekkerklokke" hidden>
       <label class="check"><input type="checkbox" id="alarm-on"> Vekkerklokke på veggen hennes</label>
       <div class="note-row" style="align-items: end">
         <div class="spk">
@@ -1026,23 +987,151 @@ const ADMIN_HTML = `<!doctype html>
       <p class="hint">Hun velger selv på veggen om lyd, lys eller begge vekker henne, og hvilken kanal eller plate. Har hun ikke valgt noen, spilles et mykt klokkespill som vokser sakte. Vekkerklokka snakker aldri. Lyset starter ti minutter før. Slumre gir ni minutter til.</p>
       <p class="plan-status" id="alarm-status" role="status"></p>
     </div>
-    <div class="note" id="light-box" hidden>
+    <div class="note" id="light-box" data-jump="Lys" hidden>
       <label for="light-filter">Lysene på rommet hennes</label>
       <p class="hint">Hvert lys for seg (aldri en gruppe). Farge går bare til lysene som kan vise farge, lysstyrke til alle.</p>
       <input id="light-filter" type="search" placeholder="Søk i lysene i Home Assistant" autocomplete="off">
       <div id="light-list" class="light-list"></div>
       <label class="check"><input type="checkbox" id="light-control"> Hun kan styre lyset fra veggen (Lysstyring)</label>
       <label class="check"><input type="checkbox" id="light-fest"> Fest er lov (sakte fargeskifte mens musikken spiller, maks halv styrke)</label>
-      <div class="field-label">Stemninger hun kan velge</div>
+      <details class="fold" id="light-moods-fold">
+      <summary>Stemninger hun kan velge</summary>
       <div id="light-moods"></div>
       <div class="note-row">
         <button class="btn" type="button" id="light-mood-add">Ny stemning</button>
         <button class="btn yes" type="button" id="light-moods-save">Lagre stemningene</button>
       </div>
+      </details>
       <p class="hint">Vekkerklokka styrer ikke lampene selv: lag en automasjon i Home Assistant på «Tilstand» = lyser (attributtene sunrise_start og sunrise_full). Se docs/ROOM-LIGHT.md.</p>
       <p class="plan-status" id="light-status" role="status"></p>
     </div>
-    <form class="note" id="shelf-box" autocomplete="off" hidden>
+    <div class="note" id="kset-studio" data-jump="Studio" hidden>
+      <label class="check"><input type="checkbox" id="kset-studio-on"> Studio på kiosken (tangenter og pads)</label>
+        <div class="field-label" id="kset-mode-h" style="margin-top: 8px">Platen mens han spiller</div>
+        <div class="seg" id="kset-mode" role="group" aria-labelledby="kset-mode-h">
+          <button type="button" data-v="mix">Spiller videre</button>
+          <button type="button" data-v="duck">Skrus ned</button>
+          <button type="button" data-v="pause">Pause</button>
+        </div>
+        <div class="seg" id="kset-duck" role="group" aria-label="Hvor mye ned" style="margin-top: 6px" hidden>
+          <button type="button" data-v="25">25 %</button>
+          <button type="button" data-v="50">50 %</button>
+          <button type="button" data-v="75">75 %</button>
+        </div>
+        <div class="field-label" id="kset-mix-h" style="margin-top: 12px">Padene mot platen</div>
+        <div class="seg" id="kset-mix" role="group" aria-labelledby="kset-mix-h">
+          <button type="button" data-v="-2">Mye lavere</button>
+          <button type="button" data-v="-1">Lavere</button>
+          <button type="button" data-v="0">Like høyt</button>
+          <button type="button" data-v="1">Høyere</button>
+          <button type="button" data-v="2">Mye høyere</button>
+        </div>
+        <details class="fold" id="kset-games" hidden>
+          <summary id="kset-games-h">Spill i studioet</summary>
+          <p class="hint">Av som standard. Et spill vises bare når utstyret det trenger er koblet til. Ingen poeng eller stjerner: når han får det til, blir musikken større.</p>
+          <p class="hint" id="kset-games-off" hidden>Studioet er av, så han ser ingen av dem ennå. Kryss av nå; de kommer når du slår på studioet over.</p>
+          <div id="kset-games-list"></div>
+          <div class="field-label" style="margin-top: 16px">Nye lyder i kassen</div>
+          <p class="hint">Av som standard: hør på dem først. Hvert sett er 16 opptak på padbank 2, sist i kassen med omslagene, og de andre lydene hans flytter seg ikke.</p>
+          <div id="kset-sets-list"></div>
+          <label for="kset-light" style="margin-top: 8px">Lys i rommet (Home Assistant, valgfritt)</label>
+          <input id="kset-light" type="text" placeholder="light.…" autocomplete="off" spellcheck="false">
+          <p class="hint" id="kset-light-hint"></p>
+        </details>
+        <details class="fold" id="kset-letters" hidden>
+          <summary>Bokstavlyder til Bokstavbandet</summary>
+          <p class="hint">Stemmen kan bare si bokstavens navn («ess»). Lyden («sss», «mmm») må en av dere spille inn. Trykk en bokstav, trykk «Ta opp» og si lyden kort; opptaket stopper selv etter halvannet sekund. Hør på det, og lagre eller ta opp igjen. Bokstaver med grønn prikk har en lyd. Uten lyd sier spillet navnet.</p>
+          <div class="letter-keys" id="kset-letter-keys" role="group" aria-label="Bokstaver"></div>
+          <p class="kset-fact" id="kset-letter-fact"></p>
+          <div class="letter-rec" id="kset-letter-rec" hidden>
+            <button class="btn rec" type="button" id="kset-letter-record">Ta opp</button>
+            <button class="btn" type="button" id="kset-letter-play" hidden>Spill av</button>
+            <button class="btn yes" type="button" id="kset-letter-save" hidden>Lagre</button>
+            <button class="btn" type="button" id="kset-letter-delete" hidden>Slett lyden</button>
+          </div>
+          <p class="plan-status" id="kset-letter-status" role="status"></p>
+          <label for="kset-name" style="margin-top: 10px">Bokstavene i navnet hans</label>
+          <div class="note-row">
+            <input id="kset-name" type="text" autocomplete="off" spellcheck="false" maxlength="60" placeholder="Skriv navnet hans">
+            <button class="btn" type="button" id="kset-name-save">Lagre</button>
+          </div>
+          <p class="hint" id="kset-name-hint">Bokstavene i navnet hans kommer først i spillet. Bare bokstavene lagres, ikke navnet.</p>
+        </details>
+        <details class="fold" id="kset-gear" hidden>
+          <summary>Mikrofon, knotter og lys i padene</summary>
+          <label for="kset-mic">Mikrofon</label>
+          <select id="kset-mic"></select>
+          <p class="hint" id="kset-mic-hint"></p>
+          <label class="check" style="margin-top: 10px"><input type="checkbox" id="kset-padlights"> Lys i padene</label>
+          <p class="hint">Padene på JP-1 lyser som på skjermen: svakt der det er noe, sterkt når han slår, sakte pust der han kan prøve. Mye svakere fra kl. 19 til 7. Fargene han har fra før kommer tilbake når studioet er av; ingenting lagres på paden. Slå på først når lystesten er bestått (scripts/pad-light-test.py).</p>
+          <div class="seg" id="kset-padlevel" role="group" aria-label="Hvor sterkt lys i padene" hidden>
+            <button type="button" data-v="1">Svakt</button>
+            <button type="button" data-v="2">Middels</button>
+            <button type="button" data-v="3">Sterkt</button>
+          </div>
+          <div class="field-label" style="margin-top: 10px">Knottene på pad-kontrolleren</div>
+          <p class="hint">Hvordan hver knott melder en vridning. «Absolutt» er standard og riktig for de fleste. Er du usikker: åpne MIDI-monitoren og vri knotten sakte hver vei. Verdier som 1 og 127 er «1 opp, 127 ned», 65 og 63 er «65 opp, 63 ned», 1 og 65 er «1 opp, 65 ned». Jevnt stigende tall er absolutt.</p>
+          <div class="knobs" id="kset-knobs"></div>
+          <button class="btn" type="button" id="kset-mon-toggle">Vis MIDI-monitor</button>
+          <div id="kset-mon" hidden>
+            <p class="kset-fact" id="kset-mon-facts"></p>
+            <p class="hint">De siste meldingene fra pads og keyboard, nyeste øverst: klokkeslett, kabel, tre byte (heksadesimalt) og hva de betyr. Slå på en pad, vri en knott eller trykk en tast på kontrolleren. Ingenting lagres.</p>
+            <pre class="mon-log" id="kset-mon-log" aria-live="off"></pre>
+          </div>
+        </details>
+        <details class="fold" id="kset-made" hidden>
+          <summary>Det han har laget</summary>
+          <p class="kset-fact" id="kset-made-fact"></p>
+          <div id="kset-own" hidden>
+            <div class="field-label" style="margin-top: 12px">Lydene hans på padene</div>
+            <p class="hint">Stemmen hans: korte lyder han har laget selv ved å holde en pad med mikrofonen på, høyst tre sekunder hver. Pad 1 er nederst til venstre, fire i hver rad. De ligger bare på denne serveren og blir med i sikkerhetskopien; en slettet lyd er borte derfra når de siste kopiene er byttet ut (én om dagen, vanligvis sju).</p>
+            <ul class="own-list" id="kset-own-list"></ul>
+          </div>
+          <button class="btn" type="button" id="kset-made-clear">Slett alt han har laget i studioet</button>
+        </details>
+        <details class="fold" id="kset-gift" hidden>
+          <summary>Pakk inn som gave</summary>
+        <p class="hint" id="kset-gift-fact"></p>
+        <div id="kset-gift-pick">
+          <label class="check"><input type="checkbox" id="kset-gift-studio" checked> Studio, med spillene som er krysset av</label>
+          <label class="check"><input type="checkbox" id="kset-gift-videos" checked> Videoer</label>
+        </div>
+        <div class="note-row">
+          <button class="btn yes" type="button" id="kset-gift-wrap">Pakk inn</button>
+          <button class="btn" type="button" id="kset-gift-off" hidden>Ta bort gaven</button>
+        </div>
+        <p class="plan-status" id="kset-gift-status" role="status"></p>
+        </details>
+    </div>
+    <div class="note" id="gm-box" data-jump="Spillrommet" hidden>
+      <label class="check"><input type="checkbox" id="gm-on"> <span id="gm-label">Spillrommet på denne kiosken</span></label>
+      <p class="hint">Tv-spillene i RomM-samlingen vises som omslag i Platebunken; et trykk starter spillet rett på siden, uten menyer. Hjem igjen: Esc, hold Select+Start på håndkontrollen, eller hold huset øverst i hjørnet. Mellomrom er pause. Lyden følger volumgrensen. Plassen i spillet lagres, også når ingen har rørt noe på ti minutter og spillet går hjem av seg selv. Av: ingenting av det vises på kiosken.</p>
+      <p class="plan-status" id="gm-status" role="status"></p>
+      <details class="fold" id="gm-pick" hidden>
+        <summary id="gm-pick-h">Velg spill</summary>
+        <p class="hint">Kryss av for spillene dette barnet skal ha. «For to» setter et lite merke på esken, så de ser hvilke de kan spille sammen.</p>
+        <p class="hint" id="gm-new"></p>
+        <div id="gm-list" role="group" aria-labelledby="gm-pick-h"></div>
+      </details>
+    </div>
+    <div class="note" id="sp-box" data-jump="Nye spill" hidden>
+      <div class="field-label" id="sp-new-h">Nye spill</div>
+      <p class="hint">Av til du krysser av. Hun får dem i «Øv og lek» innen fem minutter.</p>
+      <div id="sp-new" role="group" aria-labelledby="sp-new-h"></div>
+      <p class="plan-status" id="sp-status" role="status"></p>
+    </div>
+    <div class="note" id="sy-box" data-jump="Synge" hidden>
+      <label class="check"><input type="checkbox" id="sy-on"> Synge: karaoke på veggen hennes</label>
+      <p class="hint">Når en USB-mikrofon er koblet til kiosken hennes, åpner «Syng» nederst på veggen et eget rom med sangteksten, stemmeeffekter og opptak. Uten mikrofon er alt som før. Opptakene er stemmen hennes: de lagres bare her på serveren (de seks nyeste, høyst 90 sekunder hver) og blir med i sikkerhetskopien.</p>
+      <div class="note-row"><button class="btn" type="button" id="sy-clear" hidden>Slett opptakene</button></div>
+      <p class="plan-status" id="sy-status" role="status"></p>
+    </div>
+    <div class="note" id="sn-box" data-jump="Synthen" hidden>
+      <label class="check"><input type="checkbox" id="sn-on"> Synthen: et rom på veggen hennes der hun spiller</label>
+      <p class="hint">Når synthen (eller et annet keyboard) er koblet til kiosken hennes, står «Synthen» øverst på veggen, og lyden kommer fra kiosken, under volumgrensen. La en kort 3,5 mm stereoplugg stå i hodetelefonutgangen, så er synthens egen høyttaler stille, og bruk en USB-kabel som overfører data, ikke bare strøm. Uten synth kan dere prøve rommet nå: trykk E på veggen hennes, og spill på bokstavene A til Æ.</p>
+      <p class="plan-status" id="sn-status" role="status"></p>
+    </div>
+    <form class="note" id="shelf-box" data-jump="Hyllene" autocomplete="off" hidden>
       <label for="shelf-q">Hyllene hennes</label>
       <div class="seg" id="shelf-kind" role="group" aria-label="Hylle">
         <button type="button" data-kind="radio" aria-pressed="true">Radio</button>
@@ -1059,41 +1148,7 @@ const ADMIN_HTML = `<!doctype html>
       <div id="shelf-results"></div>
       <p class="plan-status" id="shelf-status" role="status"></p>
     </form>
-    <div class="note" id="bt-box" hidden>
-      <label class="check"><input type="checkbox" id="bt-on"> <span id="bt-label">Leggetid på denne kiosken</span></label>
-      <p class="hint">Alt unntatt musikken sover om kvelden: spillene, videoene, studioet, Synge, Synthen, Verden rundt og Meldinger. Platene, Platebutikken, alarmen og lyset virker som før. Barnet får beskjed fem minutter før. En film og en runde i «Spill og øv» får bli ferdig, og et tv-spill husker plassen sin.</p>
-      <div class="bt-row"><label>Fra <input type="time" id="bt-from"></label> <label>til <input type="time" id="bt-until"></label> <label>Gjelder fra <input type="date" id="bt-starts"></label></div>
-      <p class="hint">Ferie? Sett «Gjelder fra» til første skoledag. Til da er det ingen grenser, og så kommer leggetiden av seg selv.</p>
-      <p class="plan-status" id="bt-status" role="status"></p>
-    </div>
-    <div class="note" id="gm-box" hidden>
-      <label class="check"><input type="checkbox" id="gm-on"> <span id="gm-label">Spillrommet på denne kiosken</span></label>
-      <p class="hint">Prototype. Tv-spillene i RomM-samlingen vises som omslag i Platebunken; et trykk starter spillet rett på siden, uten menyer. Hjem igjen: Esc, hold Select+Start på håndkontrollen, eller hold huset øverst i hjørnet. Mellomrom er pause. Lyden følger volumgrensen. Plassen i spillet lagres, også når ingen har rørt noe på ti minutter og spillet går hjem av seg selv. Av: ingenting av det vises på kiosken.</p>
-      <p class="plan-status" id="gm-status" role="status"></p>
-      <details id="gm-pick" hidden>
-        <summary id="gm-pick-h">Velg spill</summary>
-        <p class="hint">Kryss av for spillene dette barnet skal ha. «For to» setter et lite merke på esken, så de ser hvilke de kan spille sammen.</p>
-        <div id="gm-list" role="group" aria-labelledby="gm-pick-h"></div>
-      </details>
-    </div>
-    <div class="note" id="sp-box" hidden>
-      <div class="field-label" id="sp-new-h">Nye spill</div>
-      <p class="hint">Av til du krysser av. Hun får dem i «Øv og lek» innen fem minutter.</p>
-      <div id="sp-new" role="group" aria-labelledby="sp-new-h"></div>
-      <p class="plan-status" id="sp-status" role="status"></p>
-    </div>
-    <div class="note" id="sy-box" hidden>
-      <label class="check"><input type="checkbox" id="sy-on"> Synge: karaoke på veggen hennes</label>
-      <p class="hint">Når en USB-mikrofon er koblet til kiosken hennes, åpner «Syng» nederst på veggen et eget rom med sangteksten, stemmeeffekter og opptak. Uten mikrofon er alt som før. Opptakene er stemmen hennes: de lagres bare her på serveren (de seks nyeste, høyst 90 sekunder hver) og blir med i sikkerhetskopien.</p>
-      <div class="note-row"><button class="btn" type="button" id="sy-clear" hidden>Slett opptakene</button></div>
-      <p class="plan-status" id="sy-status" role="status"></p>
-    </div>
-    <div class="note" id="sn-box" hidden>
-      <label class="check"><input type="checkbox" id="sn-on"> Synthen: et rom på veggen hennes der hun spiller</label>
-      <p class="hint">Når synthen (eller et annet keyboard) er koblet til kiosken hennes, står «Synthen» øverst på veggen, og lyden kommer fra kiosken, under volumgrensen. La en kort 3,5 mm stereoplugg stå i hodetelefonutgangen, så er synthens egen høyttaler stille, og bruk en USB-kabel som overfører data, ikke bare strøm. Uten synth kan dere prøve rommet nå: trykk E på veggen hennes, og spill på bokstavene A til Æ.</p>
-      <p class="plan-status" id="sn-status" role="status"></p>
-    </div>
-    <form class="note" id="pl-box" autocomplete="off" hidden>
+    <form class="note" id="pl-box" data-jump="Spillelister" autocomplete="off" hidden>
       <label for="pl-q">Spillelistene i butikken hennes</label>
       <p class="hint">Hver spilleliste er en kasse i Platebutikken. Gi raden et navn hun forstår, og en overskrift (f.eks. Nytt, Norsk) for å samle kassene. Filteret hennes tar bort eksplisitte sanger.</p>
       <div id="pl-list"></div>
@@ -1255,7 +1310,7 @@ const ADMIN_HTML = `<!doctype html>
     if (/Failed to fetch|NetworkError|Load failed|Ingen kontakt med serveren/i.test(raw)) {
       say = "Får ikke kontakt med Platebunken. Sjekk at telefonen er på nettet hjemme, og prøv igjen.";
     } else if (/MA_HOST|MA_TOKEN|Music Assistant|Not connected|ECONNREFUSED/i.test(raw)) {
-      say = "Får ikke kontakt med Music Assistant. Platene hans spiller fortsatt; prøv igjen om litt.";
+      say = "Får ikke kontakt med Music Assistant. Det som spiller, spiller videre; prøv igjen om litt.";
     } else if (/^HTTP 5\d\d/.test(raw)) {
       say = "Serveren svarte ikke som den skulle. Prøv igjen om litt.";
     } else if (/^HTTP 4\d\d/.test(raw)) {
@@ -1279,11 +1334,20 @@ const ADMIN_HTML = `<!doctype html>
     } else if (/no speaker chosen for this kiosk/i.test(raw)) {
       say = "Denne kiosken har ingen høyttaler valgt.";
     }
+    else if (/PDF is larger than/i.test(raw)) say = "PDF-en er større enn 8 MB.";
+    else if (/found no timetable/i.test(raw)) say = "Fant ingen timeplan i den PDF-en. Er det ukeplanen fra skolen?";
     // Norwegian already, from this page or the server: say it as it is.
-    if (!say && /[æøåÆØÅ]|^(Plata|Albumet|Ingen|Noe|Kunne)/.test(m)) return { msg: m, detail: null };
+    if (!say && /[æøåÆØÅ]|^(Plata|Albumet|Ingen|Noe|Kunne|Sjekk)/.test(m)) return { msg: m, detail: null };
     return say ? { msg: say, detail: m } : { msg: "Noe gikk galt. Prøv igjen.", detail: m };
   }
   function showError(message) { var f = friendly(message); toast(f.msg, { bad: true, detail: f.detail }); }
+  /** What a fetch of our own answered, or a reason to say why not: a refusal is a failure too. */
+  function answered(r) {
+    return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; }).then(function (out) {
+      if (!r.ok || !out || out.ok === false) throw new Error((out && out.error) || "HTTP " + r.status);
+      return out;
+    });
+  }
   /** The same words for a status line in a card. */
   function sayError(prefix, message) { var f = friendly(message); return prefix + f.msg; }
 
@@ -1329,6 +1393,8 @@ const ADMIN_HTML = `<!doctype html>
     mine.forEach(function (t) { nav.appendChild($("tab-" + t)); });
     if (current) scrollAt[(scope || "") + current] = window.scrollY;
     current = tab;
+    sumOpen = tab === mine[0];
+    paintSum();
     TABS.forEach(function (t) {
       $("view-" + t).hidden = t !== tab;
       $("tab-" + t).hidden = mine.indexOf(t) < 0;
@@ -1337,6 +1403,9 @@ const ADMIN_HTML = `<!doctype html>
     setS(TAB_KEY + (herScope() ? "." + scope : ""), tab);
     if (tab !== "queue") document.title = "Platebunken — " + TITLE[tab];
     else paintCount();
+    // More tabs than a narrow phone has room for: the one that is chosen is in sight.
+    var at = $("tab-" + tab), room = nav.clientWidth;
+    if (at.offsetLeft < nav.scrollLeft || at.offsetLeft + at.offsetWidth > nav.scrollLeft + room) nav.scrollLeft = at.offsetLeft - (room - at.offsetWidth) / 2;
     // Each tab keeps its own place: going to Søk and back must not lose row 90 of the queue.
     window.scrollTo(0, scrollAt[(scope || "") + tab] || 0);
     if (tab === "stats") loadStats();
@@ -1661,6 +1730,7 @@ const ADMIN_HTML = `<!doctype html>
   }
   function paintCount() {
     var n = liveCount();
+    paintSum();
     tabCount.textContent = loadedOnce ? " " + n : "";
     if (current === "queue" || current === null) document.title = "Platebunken — kø" + (n ? " (" + n + ")" : "");
   }
@@ -2419,6 +2489,11 @@ const ADMIN_HTML = `<!doctype html>
     });
   }
 
+  function findInCrate(title) {
+    crateView = "list"; setS(CRATE_VIEW_KEY, crateView);
+    crateFilter.value = title; crateWords = words(title);
+    paintCrateView(); renderCrate();
+  }
   crateFilter.addEventListener("input", function () {
     crateWords = words(crateFilter.value);
     renderCrate();
@@ -2609,15 +2684,214 @@ const ADMIN_HTML = `<!doctype html>
     catch (e) { return d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear(); }
   }
 
-  /* The kiosk laptop as it reports itself (server/machine.ts), above the numbers: battery,
-   * patch status, freeze recoveries. Not listening data, but this is the tab a parent opens on
-   * a phone, and a worn battery or a machine that stopped patching is something to see before
-   * it matters rather than after. Red marks what needs them. */
-  /*
-   * The laptop in his room, in the header (pill) rather than at the bottom of Tall: battery,
-   * updates and freezes are the parent's side of "the child never sees an error". The pill is
-   * the summary; a tap opens the lines. One fetch, on unlock and when the phone comes back.
+  /* ── Trenger noe deg? ──────────────────────────────────────────────
+   * The first line of the page, on every tab: does anything need the parent? Two questions make it:
+   * /api/review/needs (needs.ts: what waits, the music check, the disk, bedtime) and
+   * /api/device/report (the laptops). On a child's first tab what it is about is open under it; on the
+   * others it is a tap away. Each line leads to the place where it is handled. Only what is true now,
+   * so it asks again every minute while somebody looks, and it says that nothing does only when both have answered.
    */
+  var sumOpen = true, needs = null, needsFailed = false, kiosksNow = null, kiosksFailed = false, pageFrom = null, sumTimer = null;
+  var SUM_MS = 60000, LAPTOP_QUIET_S = 5 * 60, REPORT_QUIET_MIN = 40, PAGE_AWAY_S = 2 * 3600, STARTED_S = 20 * 60, KIOSK_KEPT_MS = 14 * 864e5;
+  var KIOSKS_KEY = "pb.admin.kiosks";
+  function followSum() {
+    clearTimeout(sumTimer);
+    if (app.hidden || document.hidden) return;
+    loadNeeds(); loadHealth();
+    sumTimer = setTimeout(followSum, SUM_MS);
+  }
+  function loadNeeds() {
+    return getJSON("/api/review/needs").then(function (n) {
+      if (!n || !n.ok) throw new Error((n && n.error) || "HTTP");
+      needs = n; needsFailed = false;
+      if (pageFrom === null) pageFrom = n.version;
+    }).catch(function () { needsFailed = true; }).then(paintSum);
+  }
+  /** "bunken hans", "Navnets vegg". */
+  function whose(id) {
+    if (id === defaultId) return "bunken hans";
+    var p = allProfiles.filter(function (x) { return x.id === id; })[0];
+    return ((p && p.label) || id) + "s vegg";
+  }
+  function big(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+  function agoWords(sec) {
+    return sec < 90 ? "nå nettopp" : "for " + (sec < 5400 ? Math.round(sec / 60) + " min" : sec < 172800 ? Math.round(sec / 3600) + " t" : Math.round(sec / 86400) + " dager") + " siden";
+  }
+  /** To the place itself: the child, the tab and the card. The cards fill after the tab is shown, so it follows for a moment, unless a hand takes over. */
+  function goTo(id, tab, at) {
+    setScope(id);
+    show(tab, false);
+    var n = 0, there = false, stop = false, hand = function () { stop = true; };
+    ["wheel", "touchstart", "keydown"].forEach(function (e) { window.addEventListener(e, hand, { once: true, passive: true }); });
+    (function follow() {
+      var node = $(at);
+      if (stop) return;
+      if (node && node.offsetParent) {
+        node.scrollIntoView({ block: "start" });
+        if (!there) { there = true; node.setAttribute("tabindex", "-1"); node.focus({ preventScroll: true }); }
+      }
+      if (++n < 12) setTimeout(follow, 150);
+    })();
+  }
+  function openKiosks(open) {
+    healthPanel.hidden = !open;
+    healthBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  /** The kiosk's own lines, with its buttons under them; the whole panel when it has none. */
+  function toKiosk(name) {
+    return function () {
+      openKiosks(true);
+      var box = healthPanel.querySelector('[data-kiosk="' + name + '"]') || healthPanel;
+      box.setAttribute("tabindex", "-1");
+      box.scrollIntoView({ block: "start" });
+      box.focus({ preventScroll: true });
+    };
+  }
+
+  /** The laptops this phone has seen the last two weeks: one that is off when the server starts is in no answer at all. */
+  function knownKiosks(list) {
+    var known = {};
+    try { known = JSON.parse(localStorage.getItem(KIOSKS_KEY) || "{}") || {}; } catch (e) { /* storage blocked */ }
+    list.forEach(function (m) { if (m.kiosk) known[m.profile || defaultId] = { name: m.kiosk, at: Date.now() }; });
+    try { localStorage.setItem(KIOSKS_KEY, JSON.stringify(known)); } catch (e) { /* storage blocked */ }
+    return Object.keys(known).filter(function (id) {
+      return Date.now() - known[id].at < KIOSK_KEPT_MS && !list.some(function (m) { return m.kiosk === known[id].name || (m.profile || defaultId) === id; });
+    }).map(function (id) { return { profile: id, kiosk: known[id].name }; });
+  }
+  /** Seconds since a laptop was heard, when that is too long; else 0. */
+  function quietFor(m) {
+    if (m.heardSec === null || m.heardSec === undefined) return m.ageMin > REPORT_QUIET_MIN ? m.ageMin * 60 : 0;
+    return m.heardSec > LAPTOP_QUIET_S ? m.heardSec : 0;
+  }
+  /** Something is being done about it already: asked for, or taken in the last three minutes. */
+  function underWay(m) {
+    var c = m.command;
+    return !!c && c.command !== "wake" && (c.state === "waiting" || (c.state === "taken" && Date.now() - c.takenAt < 180000));
+  }
+  function kioskNeeds(list) {
+    var out = [];
+    list.forEach(function (m) {
+      var name = m.kiosk || "Ukjent kiosk", of = m.kiosk && m.profileLabel ? " (" + whose(m.profile || defaultId) + ")" : "", quiet = quietFor(m), b = m.battery, to = toKiosk(m.kiosk);
+      if (quiet) { out.push({ level: "bad", text: name + of + " er stille.", more: "Sist hørt " + agoWords(quiet) + ". Er laptopen på?", go: to }); return; }
+      if (b && b.status === "Discharging" && b.level < 30) out.push({ level: "bad", text: name + of + " går på batteri: " + b.level + " %.", more: "Sitter laderen i?", go: to });
+      if (!m.page || underWay(m)) return;
+      // The laptop may be on another site for a good reason (homework, a film), so this waits before it asks for anybody.
+      if (!m.page.answers) {
+        if (m.page.ageSec === null || m.page.ageSec > PAGE_AWAY_S) out.push({ level: "warn", text: name + of + " viser ikke Platebunken, eller svarer ikke.",
+          more: m.page.ageSec === null ? "Ikke siden serveren startet." : "Sist " + agoWords(m.page.ageSec) + ".", go: to });
+      } else if (m.page.old) out.push({ level: "warn", text: name + of + " viser en side fra før siste oppdatering.", more: "Last siden på nytt når det passer.", go: to });
+    });
+    // Asked every time, so that they are remembered; told only once the server has had time to hear them.
+    var gone = knownKiosks(list);
+    if (needs && needs.upSec > STARTED_S) gone.forEach(function (k) {
+      out.push({ level: "bad", text: k.kiosk + " (" + whose(k.profile) + ") er stille.", more: "Ikke hørt siden serveren startet " + agoWords(needs.upSec) + ". Er laptopen på?", go: toKiosk("") });
+    });
+    return out;
+  }
+  function musicNeeds() {
+    var out = [], records = {}, m = needs.music;
+    if (!m) return out;
+    // The check runs every half hour: the time tells how old its word is.
+    var at = " Sjekket kl. " + clock(m.at) + ".";
+    m.troubles.forEach(function (x) {
+      var to = function (tab, id) { return function () { goTo(x.profile, tab, id); }; };
+      if (x.kind === "ma") out.push({ level: "bad", text: "Music Assistant svarer ikke.", more: "Da starter ingen plater. Se etter på serveren." + at });
+      else if (x.kind === "speaker") out.push({ level: "bad", text: x.gone ? "Høyttaleren til " + whose(x.profile) + " finnes ikke lenger." : big(whose(x.profile)) + " har ingen høyttaler.", more: "Velg en i Oppsett." + at, go: to("setup", "kset") });
+      else if (x.kind === "chime") out.push({ level: "bad", text: "Vekkerklokka får ikke spilt klokkespillet sitt.", more: "SERVER_URL på serveren må være adressen Music Assistant når den på." + at, go: to("setup", "alarm-box") });
+      else if (x.kind === "ring" && x.heard === "late") out.push({ level: "warn", text: "Vekkerklokka ringte for sent sist.", more: "Music Assistant svarte ikke med en gang.", go: to("setup", "alarm-box") });
+      else if (x.kind === "ring" && x.heard === "trying") out.push({ level: "bad", text: "Vekkerklokka ringer nå, men uten lyd.", more: "Music Assistant svarer ikke. Den prøver igjen hele tida.", go: to("setup", "alarm-box") });
+      else if (x.kind === "ring") out.push(x.heard ? { level: "warn", text: "Vekkerklokka ringte, men ikke med klokkespillet.", more: x.heard === "station" ? "En radiokanal spilte i stedet." : "Musikken som alt sto på, fortsatte.", go: to("setup", "alarm-box") }
+        : { level: "bad", text: "Vekkerklokka ga ingen lyd sist.", more: "Sjekk høyttaleren.", go: to("setup", "alarm-box") });
+      else if (x.kind === "record") (records[x.profile] = records[x.profile] || []).push(x);
+      else out.push({ level: "warn", text: "Musikksjekken fant noe den ikke kjenner.", more: x.text });
+    });
+    Object.keys(records).forEach(function (id) {
+      var r = records[id], n = r.length - 1;
+      out.push({ level: "bad", text: "«" + r[0].title + "»" + (n ? " og " + n + (n === 1 ? " plate til" : " plater til") : "") + " i " + whose(id) + " starter kanskje ikke.",
+        more: "Music Assistant finner ikke sangene." + (n ? " Når det er flere, er det helst Music Assistant det er noe med." : "") + at,
+        go: function () { goTo(id, "crate", "crate-view"); findInCrate(r[0].title); } });
+    });
+    return out;
+  }
+  function needLines() {
+    var out = [], n = needs;
+    if (kiosksNow) out = kioskNeeds(kiosksNow);
+    if (n) {
+      out = out.concat(musicNeeds());
+      if (n.disk) out.push({ level: "bad", text: "Serverens disk er snart full: " + (n.disk.freeBytes / 1e9).toFixed(1).replace(".", ",") + " GB igjen.", more: "Blir den helt full, stopper begge kioskene." + (videoProfile ? " Slett videoer dere ikke trenger." : ""),
+        go: videoProfile ? function () { goTo(videoProfile, "videos", "vid-list-h"); } : null });
+      if (pageFrom && n.version !== pageFrom) out.push({ level: "warn", text: "Denne siden er fra før siste oppdatering.", more: "Trykk for å laste den på nytt.", go: function () { location.reload(); } });
+      // Only the flagged ones: the queue always holds some hundreds of suggestions, and a page that never says all is well says nothing.
+      var flagged = loadedOnce ? pending.filter(function (c) { return !gone[c.uri] && c.flags && c.flags.length; }).length : n.queue.flagged;
+      if (flagged) out.push({ level: "wait", text: flagged === 1 ? "1 merket plate venter på ja eller nei." : flagged + " merkede plater venter på ja eller nei.", go: toQueue });
+      if (n.videos && videoProfile) out.push({ level: "wait", text: n.videos === 1 ? "1 video venter på godkjenning." : n.videos + " videoer venter på godkjenning.", go: function () { goTo(videoProfile, "videos", "vid-wait-h"); } });
+      n.asked.forEach(function (a) {
+        out.push({ level: "wait", text: a.text, more: a.n > 1 ? "Og " + (a.n - 1) + " til fra " + whose(a.profile) + "." : "Fra " + whose(a.profile) + ".", go: function () { goTo(a.profile, "chat", "chat-todos"); } });
+      });
+    }
+    var rank = { bad: 0, warn: 1, wait: 2 };
+    return out.map(function (x, i) { return [x, i]; }).sort(function (a, b) { return rank[a[0].level] - rank[b[0].level] || a[1] - b[1]; }).map(function (x) { return x[0]; });
+  }
+  function toQueue() { goTo(defaultId || scope, "queue", "filters"); }
+  function bedWords(b) {
+    var name = big(whose(b.profile)), at = function (t) { return t.replace(/:00$/, ""); };
+    if (b.tonight === "asleep") return name + " sover til " + at(b.until);
+    if (b.tonight === "tonight") return name + " sover fra " + at(b.from);
+    if (b.tonight === "none") return name + ": ingen leggetid";
+    var d = new Date(b.starts + "T12:00:00");
+    return name + " fri til " + d.toLocaleDateString("nb-NO", { day: "numeric", month: "short" });
+  }
+  var sumSig = "", bedSig = "";
+  function paintSum() {
+    var what = $("sum-what"), box = $("sum-lines"), bed = $("sum-bed");
+    if (!needs && !needsFailed && !kiosksNow && !kiosksFailed) return;
+    var lines = needLines(), missing = needsFailed || kiosksFailed, waiting = !missing && (!needs || !kiosksNow);
+    var text = lines.length ? (lines.length === 1 ? "1 ting trenger deg" : lines.length + " ting trenger deg") + (missing ? ", kanskje flere" : "")
+      : missing ? "Fikk ikke spurt serveren om alt. Prøver igjen." : waiting ? "Ser etter …" : "Ingenting trenger deg nå.";
+    // It is read aloud when it changes, so it is only written when it does.
+    if ($("sum-text").textContent !== text) $("sum-text").textContent = text;
+    what.setAttribute("data-level", lines.length ? lines[0].level : missing || waiting ? "" : "ok");
+    what.disabled = !lines.length;
+    what.setAttribute("aria-expanded", lines.length && sumOpen ? "true" : "false");
+    box.hidden = !lines.length || !sumOpen;
+    bed.hidden = !needs || !sumOpen;
+    var sig = lines.map(function (l) { return [l.level, l.text, l.more, !!l.go].join("|"); }).join("\\n");
+    if (sig !== sumSig) {
+      sumSig = sig;
+      box.textContent = "";
+      lines.forEach(function (l, i) {
+        var item = el("div"); item.setAttribute("role", "listitem");
+        var row = l.go ? button("sum-line") : el("div", "sum-line"), words = el("span", null, l.text);
+        row.setAttribute("data-level", l.level);
+        row.appendChild(el("i"));
+        if (l.more) words.appendChild(el("small", null, l.more));
+        row.appendChild(words);
+        if (l.go) {
+          var arrow = el("b", null, "›"); arrow.setAttribute("aria-hidden", "true"); row.appendChild(arrow);
+          // The line may have been drawn a while ago: what it leads to is asked for now.
+          row.addEventListener("click", function () { var now = needLines()[i]; (now && now.go ? now : l).go(); });
+        }
+        item.appendChild(row); box.appendChild(item);
+      });
+    }
+    var beds = (needs && needs.bedtime) || [], left = loadedOnce ? liveCount() : needs ? needs.queue.waiting : 0, bs = left + "|" + beds.map(bedWords).join("|");
+    if (bs !== bedSig) {
+      bedSig = bs;
+      bed.textContent = "";
+      if (left) {
+        var q = button("fchip", left === 1 ? "1 forslag i køen" : left + " forslag i køen");
+        q.addEventListener("click", toQueue);
+        bed.appendChild(q);
+      }
+      beds.forEach(function (b) {
+        var c = button("fchip", bedWords(b));
+        c.addEventListener("click", function () { goTo(b.profile, "setup", "bt-box"); });
+        bed.appendChild(c);
+      });
+    }
+  }
+  $("sum-what").addEventListener("click", function () { sumOpen = !sumOpen; paintSum(); });
+
   /* ── Spiller nå ────────────────────────────────────────────────────
    * What plays on the chosen kiosk's speaker, at the top of its first tab (Kø for his, I dag
    * for hers): pause or carry on, and the volume in the kiosk's own 7 steps, under the same
@@ -2726,10 +3000,13 @@ const ADMIN_HTML = `<!doctype html>
       loadGift(s);
       kset.box.hidden = false;
       // After the settings, so a list MA cannot give still names the speaker that is chosen.
-      return getJSON(ksetPath("/api/speaker/players")).then(function (out) {
-        if (seq === ksetSeq) paintPlayers(out);
-      }, function (e) { if (seq === ksetSeq) paintPlayers({ error: e.message, players: [] }); });
-    }).catch(function (e) { if (seq === ksetSeq) { kset.box.hidden = true; showError(e.message); } });
+      return loadPlayers(seq);
+    }).catch(function (e) { if (seq === ksetSeq) { kset.box.hidden = true; $("kset-studio").hidden = true; showError(e.message); } });
+  }
+  function loadPlayers(seq) {
+    return getJSON(ksetPath("/api/speaker/players")).then(function (out) {
+      if (seq === ksetSeq) paintPlayers(out);
+    }, function (e) { if (seq === ksetSeq) paintPlayers({ error: e.message, players: [] }); });
   }
   function paintPlayers(out) {
     var sel = kset.player, s = ksetNow || {};
@@ -2740,7 +3017,7 @@ const ADMIN_HTML = `<!doctype html>
       o.value = s.playerId || "";
       sel.appendChild(o);
       sel.disabled = true;
-      if (out.error) kset.status.textContent = friendly(out.error).msg;
+      if (out.error && !kset.status.textContent) kset.status.textContent = friendly(out.error).msg;
       return;
     }
     sel.disabled = false;
@@ -2788,7 +3065,7 @@ const ADMIN_HTML = `<!doctype html>
       segPaint($("kset-duck"), String(s.studioDuckPercent));
     }
     paintMade(s.studioAvailable && s.studioEnabled);
-    paintGames(s);
+    paintStudioGames(s);
     paintLetters(s);
     paintGear(s);
     paintLimit(s);
@@ -2884,14 +3161,19 @@ const ADMIN_HTML = `<!doctype html>
   ];
   // Shown while the studio is off too, so the games can be ticked ahead of time (his Christmas
   // present): with the studio off nothing reaches his kiosk, and turning it on is the one switch.
-  function paintGames(s) {
+  function paintStudioGames(s) {
     var box = $("kset-games");
     box.hidden = !s.studioAvailable;
     $("kset-games-off").hidden = !!s.studioEnabled;
     if (box.hidden) return;
     var list = $("kset-games-list"), on = s.studioGames || [];
-    list.textContent = "";
-    GAMES.forEach(function (g) {
+    $("kset-games-h").textContent = "";
+    $("kset-games-h").appendChild(document.createTextNode("Spill og lyder i studioet "));
+    $("kset-games-h").appendChild(el("span", "dim", on.length + " av " + GAMES.length + " spill på"));
+    // Drawn again only when a tick is another one: a redraw takes the light off the box just pressed.
+    var drawn = Array.prototype.slice.call(list.querySelectorAll("input"));
+    if (drawn.length) drawn.forEach(function (x) { x.checked = on.indexOf(x.getAttribute("data-game")) >= 0; });
+    else GAMES.forEach(function (g) {
       var lab = el("label", "check"), cb = document.createElement("input");
       cb.type = "checkbox"; cb.checked = on.indexOf(g[0]) >= 0; cb.setAttribute("data-game", g[0]);
       lab.appendChild(cb); lab.appendChild(document.createTextNode(" " + g[1]));
@@ -2920,9 +3202,9 @@ const ADMIN_HTML = `<!doctype html>
     ["forest", "Skogen", "Ulv, ugle, gjøk, bjørn, ravn, trane, hakkespett, bie, rev, hjort, mus, gresshoppe, torden, regn, snø og kvister."]
   ];
   function paintSets(s) {
-    var list = $("kset-sets-list"), on = s.studioSets || [];
-    list.textContent = "";
-    SETS.forEach(function (g) {
+    var list = $("kset-sets-list"), on = s.studioSets || [], drawn = Array.prototype.slice.call(list.querySelectorAll("input"));
+    if (drawn.length) drawn.forEach(function (x) { x.checked = on.indexOf(x.getAttribute("data-set")) >= 0; });
+    else SETS.forEach(function (g) {
       var lab = el("label", "check"), cb = document.createElement("input");
       cb.type = "checkbox"; cb.checked = on.indexOf(g[0]) >= 0; cb.setAttribute("data-set", g[0]);
       lab.appendChild(cb); lab.appendChild(document.createTextNode(" " + g[1]));
@@ -2937,7 +3219,7 @@ const ADMIN_HTML = `<!doctype html>
   });
   $("kset-light").addEventListener("change", function () {
     var v = $("kset-light").value.trim();
-    if (v && !/^light\.[a-z0-9_]{1,64}$/.test(v)) { kset.status.textContent = "Det må være en lys-entitet: den begynner med light."; return; }
+    if (v && !/^light\.[a-z0-9_]{1,64}$/.test(v)) { showError("Det må være en lys-entitet: den begynner med light."); return; }
     putKset({ studioLight: v || null }, v ? "Lyset er valgt." : "Ingen lys.", false);
   });
 
@@ -3375,15 +3657,20 @@ const ADMIN_HTML = `<!doctype html>
       ksetReload = ksetReload || needsReload;
       kset.status.textContent = okText + (ksetReload ? " Kiosken bruker det neste gang siden lastes." : "");
       kset.reload.hidden = !(ksetReload && kiosk);
+      // And under the thumb: the line above may be a whole screen away from the tick that was made.
+      if (needsReload && kiosk) toast(okText + " Kiosken bruker det neste gang siden lastes.", { action: "Last nå", ms: 6000, onAction: ksetReloadNow });
+      else toast(okText, { ms: 2500 });
     }).catch(function (e) {
       if (seq !== ksetSeq) return;
       kset.status.textContent = sayError("Ikke lagret. ", e.message);
+      showError(e.message);
       paintKset();
     });
   }
   kset.player.addEventListener("change", function () {
     var name = kset.player.options[kset.player.selectedIndex].textContent;
-    putKset({ playerId: kset.player.value }, "Spiller nå på " + name + ".", false).then(loadKset);
+    // The list is asked for again, not the whole card: that wiped the answer, also when it was a no.
+    putKset({ playerId: kset.player.value }, "Spiller nå på " + name + ".", false).then(function () { return loadPlayers(ksetSeq); }).then(loadNeeds);
   });
   $("kset-limit").addEventListener("change", function () {
     var n = Number($("kset-limit").value);
@@ -3408,15 +3695,18 @@ const ADMIN_HTML = `<!doctype html>
     var b = ev.target.closest("button"); if (!b) return;
     putKset({ studioDuckPercent: Number(b.getAttribute("data-v")) }, "Lagret.", false);
   });
-  kset.reload.addEventListener("click", function () {
+  function ksetReloadNow() {
     var kiosk = kioskOf[scope || defaultId];
     if (!kiosk) return;
     kset.reload.disabled = true;
     sendKioskCommand(kiosk, "reload").then(function () {
       kset.reload.hidden = true; ksetReload = false;
       kset.status.textContent = kiosk + " laster siden på nytt innen et minutt.";
+      toast(kset.status.textContent, { ms: 3000 });
+      loadHealth();
     }).catch(function (e) { showError(e.message); }).then(function () { kset.reload.disabled = false; });
-  });
+  }
+  kset.reload.addEventListener("click", ksetReloadNow);
 
   var healthBtn = $("health"), healthPanel = $("health-panel");
   function loadHealth() {
@@ -3425,17 +3715,22 @@ const ADMIN_HTML = `<!doctype html>
   /** One kiosk's lines and how worried to be: ok, warn (look when you can) or bad (look now). */
   function kioskHealth(m) {
     var lines = [], level = "ok";
-    function line(text, how) { lines.push({ text: text, bad: !!how }); if (how === "bad") level = "bad"; else if (how === "warn" && level === "ok") level = "warn"; }
+    function line(text, how) { lines.push({ text: text, how: how }); if (how === "bad") level = "bad"; else if (how === "warn" && level === "ok") level = "warn"; }
     function when(iso) {
       return new Date(iso).toLocaleString("nb-NO", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
     }
-    if (m.ageMin > 60) line("Har ikke meldt fra på " + Math.round(m.ageMin / 60) + " t.", "bad");
+    var quiet = quietFor(m), p = m.page;
+    if (quiet) line("Stille. Sist hørt " + agoWords(quiet) + ". Er laptopen på, og på nettet? Knappene under virker ikke før den er det.", "bad");
+    else if (p && !p.answers) line("Viser ikke Platebunken nå, eller svarer ikke" + (p.ageSec === null ? " (ikke siden serveren startet)" : " (sist " + agoWords(p.ageSec) + ")") + ". Er det ikke meningen: last siden på nytt.",
+      p.ageSec === null || p.ageSec > PAGE_AWAY_S ? "warn" : null);
+    else if (p && p.old) line("Viser en side fra før siste oppdatering" + (p.version ? " (" + p.version + ")" : "") + ". Last siden på nytt for å få den nye.", "warn");
+    else if (p) line("Viser den nyeste siden.");
     var b = m.battery;
     if (b) {
       var how = b.status === "Charging" ? "lader" : b.status === "Discharging" ? "går på batteri" : "hviler på laderen";
-      var parts = ["Batteri " + b.level + " %", how];
-      if (b.health !== null) parts.push("helse " + b.health + " %");
-      if (b.limitEnd !== null) parts.push("lader til " + b.limitEnd + " %");
+      var parts = ["Batteri " + b.level + "\\u00a0%", how];
+      if (b.health !== null) parts.push("helse " + b.health + "\\u00a0%");
+      if (b.limitEnd !== null) parts.push("lader til " + b.limitEnd + "\\u00a0%");
       var low = b.status === "Discharging" && b.level < 30;
       line(parts.join(" · "), low ? "bad" : (b.health !== null && b.health < 50) ? "warn" : null);
     }
@@ -3467,6 +3762,12 @@ const ADMIN_HTML = `<!doctype html>
   function paintHealth(r, failed) {
     var list = (r && r.machines) || (r && r.machine ? [Object.assign({ kiosk: "" }, r.machine)] : []);
     var level = failed || !list.length ? "warn" : "ok", worst = [];
+    kiosksFailed = !!failed;
+    if (!failed) kiosksNow = list;
+    paintSum();
+    // Not under a finger: a button that waits for its second tap is left alone, and one in use keeps the light.
+    if (healthPanel.querySelector(".armed, :disabled")) return;
+    var held = healthPanel.contains(document.activeElement) ? document.activeElement.getAttribute("data-act") : null;
     healthPanel.textContent = "";
     if (failed) healthPanel.appendChild(el("p", "since", "Fikk ikke hentet status fra serveren."));
     else if (!list.length) healthPanel.appendChild(el("p", "since", "Ingen kiosk har meldt fra ennå."));
@@ -3477,17 +3778,17 @@ const ADMIN_HTML = `<!doctype html>
       var h = kioskHealth(m);
       if (RANK[h.level] > RANK[level]) level = h.level;
       if (h.level !== "ok") worst.push(m.kiosk || "ukjent");
-      var box = el("div", "kiosk");
+      var box = el("div", "kiosk"); box.setAttribute("data-kiosk", m.kiosk);
       var head = el("div", "kiosk-h");
       var dot = el("i"); dot.setAttribute("data-level", h.level);
       head.appendChild(dot);
       head.appendChild(el("b", null, kioskName(m)));
-      head.appendChild(el("span", null, m.ageMin < 2 ? "nå nettopp" : "for " + (m.ageMin < 90 ? m.ageMin + " min" : Math.round(m.ageMin / 60) + " t") + " siden"));
+      head.appendChild(el("span", null, "hørt " + agoWords(typeof m.heardSec === "number" ? m.heardSec : m.ageMin * 60)));
       box.appendChild(head);
       var lines = el("div", "since");
       h.lines.forEach(function (l) {
         var p = el("p", null, l.text);
-        if (l.bad) p.style.color = "#f0c4bc";
+        if (l.how) p.className = l.how;
         lines.appendChild(p);
       });
       box.appendChild(lines);
@@ -3495,12 +3796,12 @@ const ADMIN_HTML = `<!doctype html>
       healthPanel.appendChild(box);
     });
     healthBtn.setAttribute("data-level", level);
-    var n = list.length;
-    var word = failed ? "Kiosker: ukjent" : !n ? "Ingen kiosk"
-      : level === "ok" ? (n === 2 ? "Begge kiosker ok" : n === 1 ? "Kiosken ok" : "Alle " + n + " ok")
-      : worst.length === 1 ? worst[0] + ": se her" : worst.length + " kiosker: se her";
-    $("health-word").textContent = word;
-    healthBtn.setAttribute("aria-label", word + ". Vis detaljer.");
+    // The dot says how it is and the words what it opens: what needs somebody stands in the summary.
+    $("health-word").textContent = list.length === 1 ? "Kiosken" : "Kioskene";
+    healthBtn.setAttribute("aria-label", $("health-word").textContent + ": " + (failed ? "ukjent" : !list.length ? "ingen har meldt fra ennå"
+      : level === "ok" ? "alt i orden" : "se på " + worst.join(" og ")) + ". Vis detaljer.");
+    var again = held && healthPanel.querySelector('[data-act="' + held + '"]');
+    if (again) again.focus();
   }
   /*
    * Reload, restart Chromium, reboot: queued here, picked up by the laptop's freeze watch
@@ -3529,13 +3830,17 @@ const ADMIN_HTML = `<!doctype html>
     note.hidden = !line;
     var acts = el("div", "kiosk-acts");
     ["reload", "restart", "reboot"].forEach(function (cmd) {
-      var b = button("btn", CMD_WORD[cmd]);
+      // The one that puts an old page, or one that is away, right.
+      var b = button("btn" + (cmd === "reload" && m.page && (m.page.old || !m.page.answers) && !quietFor(m) && !underWay(m) ? " yes" : ""), CMD_WORD[cmd]);
+      b.setAttribute("data-act", m.kiosk + "." + cmd);
+      b.setAttribute("aria-label", CMD_WORD[cmd] + ", " + m.kiosk);
       var timer = null;
       b.addEventListener("click", function () {
         if (cmd === "reboot" && !b.classList.contains("armed")) {
           b.classList.add("armed");
           b.textContent = "Trykk igjen: start " + m.kiosk + " på nytt";
-          timer = setTimeout(function () { b.classList.remove("armed"); b.textContent = CMD_WORD[cmd]; }, 5000);
+          b.setAttribute("aria-label", b.textContent);
+          timer = setTimeout(function () { b.classList.remove("armed"); b.textContent = CMD_WORD[cmd]; b.setAttribute("aria-label", CMD_WORD[cmd] + ", " + m.kiosk); }, 5000);
           return;
         }
         clearTimeout(timer);
@@ -3549,11 +3854,12 @@ const ADMIN_HTML = `<!doctype html>
             action: "Angre", ms: 8000, onAction: function () {
               post("/api/review/kiosk-command", { kiosk: m.kiosk, cancel: q.id }).then(function () {
                 note.hidden = true;
+                loadHealth();
                 toast("Avbrutt. Kiosken gjør ingenting.", { ms: 2500 });
               }).catch(function () { toast("For sent: kiosken har allerede hentet det.", { bad: true }); });
             }
           });
-        }).catch(function (e) { showError(e.message); }).then(function () { b.disabled = false; });
+        }).catch(function (e) { showError(e.message); }).then(function () { b.disabled = false; loadHealth(); });
       });
       acts.appendChild(b);
     });
@@ -3563,9 +3869,7 @@ const ADMIN_HTML = `<!doctype html>
   }
 
   healthBtn.addEventListener("click", function () {
-    var open = healthPanel.hidden;
-    healthPanel.hidden = !open;
-    healthBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    openKiosks(healthPanel.hidden);
   });
 
   function renderStats(s) {
@@ -3766,7 +4070,7 @@ const ADMIN_HTML = `<!doctype html>
     return m;
   }
   function vidAct(path, payload, said, b) {
-    post(path, payload).then(function () { if (said) toast(said, { ms: 3500 }); loadVideos(); })
+    post(path, payload).then(function () { if (said) toast(said, { ms: 3500 }); loadVideos(); loadNeeds(); })
       .catch(function (e) { if (b) b.disabled = false; showError(vidSay(e.message)); });
   }
   var vidAgain = false;
@@ -3946,7 +4250,9 @@ const ADMIN_HTML = `<!doctype html>
       $("vid-hours-row").hidden = !vidHours;
       if (vidHours) { $("vid-from").value = vidHours.from; $("vid-to").value = vidHours.to; }
     }
-    var say = !vidHours ? "Åpent hele dagen." : (o.openNow ? "Åpent nå" : "Stengt nå") + " (" + vidHours.from + "–" + vidHours.to + ").";
+    var bed = ((needs && needs.bedtime) || []).filter(function (b) { return b.profile === o.profileId; })[0], night = bed ? bed.tonight : "none";
+    var say = night === "asleep" ? "Stengt nå: det er leggetid til " + bed.until + "." + (vidHours ? " Ellers åpent " + vidHours.from + "–" + vidHours.to + "." : "")
+      : (!vidHours ? "Åpent hele dagen" : (o.openNow ? "Åpent nå" : "Stengt nå") + " (" + vidHours.from + "–" + vidHours.to + ")") + (night === "tonight" ? ", til leggetid " + bed.from + "." : ".");
     if (!o.enabled) say += " Videoene er av, så han ser dem ikke uansett.";
     $("vid-open").textContent = say;
   }
@@ -4011,6 +4317,7 @@ const ADMIN_HTML = `<!doctype html>
   var vidSugSig = "";
   function paintSuggestions(sg) {
     var box = $("vid-sug"), st = $("vid-sug-status"), go = $("vid-sug-go");
+    $("vid-sug-hint").hidden = !sg;
     if (!sg) { $("vid-sug-h").hidden = go.parentNode.hidden = true; box.textContent = ""; return; }
     go.disabled = !!sg.running;
     st.textContent = sg.running
@@ -4262,7 +4569,7 @@ const ADMIN_HTML = `<!doctype html>
    */
   var weekBody = $("week-body"), scopeEl = $("scope");
   var openProfiles = [], allProfiles = [], weekProfile = null, weekSeq = 0, weekBusy = false;
-  var kioskOf = {};
+  var kioskOf = {}, scopeSig = "";
 
   /**
    * The kiosks to choose between: his crate (the default profile) and every open-gate profile.
@@ -4283,34 +4590,51 @@ const ADMIN_HTML = `<!doctype html>
       paintScope();
       paintCrateCopy();
       show(getS(TAB_KEY + (herScope() ? "." + scope : "")) || want, false);
+      if (kiosksNow) paintHealth({ machines: kiosksNow });
     }).catch(function () { /* one kiosk, as before; the rest of the page is unaffected */ });
   }
 
   /** "kiosk-1 · bunken hans", "kiosk-2 · Navnets vegg": the kiosk name once it has reported. */
   function paintScope() {
     var list = [defaultId].concat(openProfiles.map(function (p) { return p.id; }));
+    var sig = JSON.stringify([scope, defaultId, list, list.map(function (id) { return [kioskOf[id], whose(id)]; })]);
+    if (sig === scopeSig) return;
+    scopeSig = sig;
     scopeEl.hidden = list.length < 2 || !defaultId;
     scopeEl.textContent = "";
     list.forEach(function (id) {
       var p = allProfiles.filter(function (x) { return x.id === id; })[0] || { id: id, label: id };
       var b = button(null);
-      if (kioskOf[id]) b.appendChild(el("small", null, kioskOf[id]));
+      if (kioskOf[id]) { b.appendChild(el("small", null, kioskOf[id])); b.appendChild(document.createTextNode(" ")); }
       b.appendChild(document.createTextNode(id === defaultId ? "Bunken hans" : (p.label || p.id) + "s vegg"));
       b.setAttribute("aria-pressed", id === scope ? "true" : "false");
       b.addEventListener("click", function () {
         if (id === scope) return;
-        scope = id;
-        try { localStorage.setItem(SCOPE_KEY, id); } catch (e) { /* storage blocked */ }
-        // Bunken and Tall belong to the kiosk: what was loaded for the other one is not this one's.
-        crateAlbums = null; crateSig = ""; statsCache = {};
-        crateCountEl.textContent = "";
-        paintCrateCopy();
-        paintScope();
+        setScope(id);
         show(getS(TAB_KEY + (herScope() ? "." + scope : "")) || scopeTabs()[0], false);
       });
       scopeEl.appendChild(b);
     });
+    measureBar();
   }
+  function setScope(id) {
+    if (id === scope) return;
+    if (current) scrollAt[(scope || "") + current] = window.scrollY;
+    current = null;
+    scope = id;
+    try { localStorage.setItem(SCOPE_KEY, id); } catch (e) { /* storage blocked */ }
+    // Bunken and Tall belong to the kiosk: what was loaded for the other one is not this one's.
+    crateAlbums = null; crateSig = ""; statsCache = {};
+    crateCountEl.textContent = "";
+    paintCrateCopy();
+    paintScope();
+  }
+  /** What sticks under the header needs its real height: with two children it has a line more, and the filter was under it. */
+  function measureBar() {
+    var h = document.querySelector(".bar").offsetHeight;
+    if (h) document.documentElement.style.setProperty("--top", h + "px");
+  }
+  window.addEventListener("resize", measureBar);
 
   function weekLabel() {
     var p = openProfiles.filter(function (x) { return x.id === weekProfile; })[0];
@@ -4339,7 +4663,7 @@ const ADMIN_HTML = `<!doctype html>
         loadPlan();
         var ev = (out.events || []).map(function (e) { return e.title + " " + e.date.slice(8) + "." + e.date.slice(5, 7) + (e.time ? " kl. " + e.time : ""); });
         status.textContent = "Uke " + out.weeks.join(" og ") + ": " + out.days + " skoledager, " + out.homework + " lekser" +
-          (ev.length ? ", og " + ev.join(", ") : "") + ". Den er på veggen. Ukas øving venter på deg under Uke.";
+          (ev.length ? ", og " + ev.join(", ") : "") + ". Den er på veggen. Ukas øving venter på deg under Uka.";
       }).catch(function (e) { status.style.display = ""; status.textContent = sayError("Kunne ikke sende planen. ", e.message); });
   });
 
@@ -4428,6 +4752,9 @@ const ADMIN_HTML = `<!doctype html>
    */
   var chatData = null, chatPresetsDraft = null, presetsOf = null;
   function chatPath(path) { return path + (path.indexOf("?") < 0 ? "?" : "&") + "profile=" + encodeURIComponent(weekProfile); }
+  function chatPut(path, payload) {
+    return fetch(chatPath(path), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) }).then(answered);
+  }
   function contactById(id) { return ((chatData && chatData.contacts) || []).filter(function (c) { return c.id === id; })[0] || null; }
   function avatar(c) {
     var a = el("span", "chat-av", c ? c.label.slice(0, 1) : "?");
@@ -4457,8 +4784,11 @@ const ADMIN_HTML = `<!doctype html>
     var box = el("input"); box.type = "checkbox"; box.checked = !!d.enabled;
     lab.appendChild(box); lab.appendChild(document.createTextNode(" Chat på veggen hennes"));
     box.addEventListener("change", function () {
-      fetch(chatPath("/api/review/chat/enabled"), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ on: box.checked }) })
-        .then(function () { loadChat(); });
+      box.disabled = true;
+      chatPut("/api/review/chat/enabled", { on: box.checked }).then(function () {
+        toast(box.checked ? "Chat er på hos henne." : "Chat er av hos henne.", { ms: 2500 });
+        return loadChat();
+      }, function (e) { box.checked = !box.checked; box.disabled = false; showError(e.message); });
     });
     row.appendChild(lab);
     sw.appendChild(row);
@@ -4501,7 +4831,7 @@ const ADMIN_HTML = `<!doctype html>
             list.appendChild(li);
           });
           list.scrollTop = list.scrollHeight;
-        });
+        }).catch(function (e) { det.open = false; showError(e.message); });
       });
       th.appendChild(det);
     });
@@ -4513,16 +4843,17 @@ const ADMIN_HTML = `<!doctype html>
       r.appendChild(avatar(c));
       r.appendChild(el("b", "grow", c.label + (c.parent ? " (deg)" : "")));
       r.appendChild(el("span", "chip " + (c.telegram ? "ok" : c.live ? "wait" : "flag"), c.telegram ? "Telegram koblet" : c.live ? "Bare fra /admin" : "Venter på lenken"));
-      var colour = el("input"); colour.type = "color"; colour.value = c.colour; colour.setAttribute("aria-label", "Farge");
+      var colour = el("input"); colour.type = "color"; colour.value = c.colour; colour.setAttribute("aria-label", "Farge for " + c.label);
       colour.addEventListener("change", function () {
-        fetch(chatPath("/api/review/chat/contacts"), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: c.id, colour: colour.value }) }).then(function () { loadChat(); });
+        chatPut("/api/review/chat/contacts", { id: c.id, colour: colour.value }).then(loadChat, function (e) { colour.value = c.colour; showError(e.message); });
       });
       r.appendChild(colour);
       if (c.telegram) {
         var unlink = button("btn", "Koble fra");
         unlink.addEventListener("click", function () {
           if (unlink.className.indexOf("armed") < 0) { unlink.className = "btn armed"; unlink.textContent = "Koble fra Telegram?"; return; }
-          post(chatPath("/api/review/chat/contacts/unlink"), { id: c.id }).then(function () { toast(c.label + " er koblet fra. Lag en ny lenke for å koble til igjen.", { ms: 5000 }); loadChat(); });
+          post(chatPath("/api/review/chat/contacts/unlink"), { id: c.id }).then(function () { toast(c.label + " er koblet fra. Lag en ny lenke for å koble til igjen.", { ms: 5000 }); loadChat(); })
+            .catch(function (e) { unlink.className = "btn"; unlink.textContent = "Koble fra"; showError(e.message); });
         });
         r.appendChild(unlink);
       }
@@ -4537,7 +4868,8 @@ const ADMIN_HTML = `<!doctype html>
         var rm = button("btn", "Fjern");
         rm.addEventListener("click", function () {
           if (rm.className.indexOf("armed") < 0) { rm.className = "btn armed"; rm.textContent = "Fjern " + c.label + "?"; return; }
-          post(chatPath("/api/review/chat/contacts/remove"), { id: c.id }).then(function () { toast(c.label + " er fjernet fra listen hennes.", { ms: 4000 }); loadChat(); });
+          post(chatPath("/api/review/chat/contacts/remove"), { id: c.id }).then(function () { toast(c.label + " er fjernet fra listen hennes.", { ms: 4000 }); loadChat(); })
+            .catch(function (e) { rm.className = "btn"; rm.textContent = "Fjern"; showError(e.message); });
         });
         r.appendChild(rm);
       }
@@ -4586,7 +4918,9 @@ const ADMIN_HTML = `<!doctype html>
     lab.appendChild(box); lab.appendChild(txt);
     r.appendChild(lab);
     box.addEventListener("change", function () {
-      post(chatPath("/api/review/chat/todo"), { id: t.id, done: box.checked }).then(function () { loadChat(); });
+      box.disabled = true;
+      post(chatPath("/api/review/chat/todo"), { id: t.id, done: box.checked }).then(function () { loadNeeds(); return loadChat(); })
+        .catch(function (e) { box.checked = !box.checked; box.disabled = false; showError(e.message); });
     });
     return r;
   }
@@ -4607,28 +4941,28 @@ const ADMIN_HTML = `<!doctype html>
     box.textContent = "";
     list.forEach(function (p, i) {
       var r = el("div", "chat-row chat-pre");
-      var up = button("btn", "↑"); up.disabled = i === 0; up.setAttribute("aria-label", "Flytt opp");
+      var up = button("btn", "↑"); up.disabled = i === 0; up.setAttribute("aria-label", "Flytt opp: " + p.text);
       up.addEventListener("click", function () { list.splice(i - 1, 0, list.splice(i, 1)[0]); dirty(); });
-      var txt = el("input"); txt.type = "text"; txt.maxLength = 200; txt.value = p.text; txt.setAttribute("aria-label", "Tekst");
+      var txt = el("input"); txt.type = "text"; txt.maxLength = 200; txt.value = p.text; txt.setAttribute("aria-label", "Meldingen");
       txt.addEventListener("input", function () { p.text = txt.value; $("chat-preset-save").hidden = false; });
-      var grp = el("select");
-      ["be", "praktisk", "musikk"].forEach(function (g) { var o = el("option", null, GROUP_NAMES[g]); o.value = g; o.selected = p.group === g; grp.appendChild(o); });
+      var grp = el("select"); grp.setAttribute("aria-label", "Hvor hun finner den");
+      ["be", "praktisk", "musikk"].forEach(function (g) { var o = el("option", null, "Under «" + GROUP_NAMES[g] + "»"); o.value = g; o.selected = p.group === g; grp.appendChild(o); });
       grp.addEventListener("change", function () { p.group = grp.value; dirty(); });
-      var forSel = el("select");
+      var forSel = el("select"); forSel.setAttribute("aria-label", "Hvem den er til");
       var all = el("option", null, "Til alle"); all.value = ""; forSel.appendChild(all);
       (chatData.contacts || []).forEach(function (c) { var o = el("option", null, "Bare " + c.label); o.value = c.id; o.selected = p.contactId === c.id; forSel.appendChild(o); });
       forSel.addEventListener("change", function () { p.contactId = forSel.value || null; dirty(); });
       var req = el("label", "check");
       var rb = el("input"); rb.type = "checkbox"; rb.checked = !!p.request;
       rb.addEventListener("change", function () { p.request = rb.checked; dirty(); });
-      req.appendChild(rb); req.appendChild(document.createTextNode(" Be om"));
+      req.appendChild(rb); req.appendChild(document.createTextNode(" Blir en huskelapp til deg"));
       var mus = el("label", "check");
       var mb = el("input"); mb.type = "checkbox"; mb.checked = !!p.music;
       mb.addEventListener("change", function () { p.music = mb.checked; dirty(); });
-      mus.appendChild(mb); mus.appendChild(document.createTextNode(" + platen som spiller"));
-      var rm = button("btn", "Fjern");
+      mus.appendChild(mb); mus.appendChild(document.createTextNode(" Tar med plata som spiller"));
+      var rm = button("btn", "Fjern"); rm.setAttribute("aria-label", "Fjern: " + p.text);
       rm.addEventListener("click", function () { list.splice(i, 1); dirty(); });
-      [up, txt, grp, forSel, req, mus, rm].forEach(function (n) { r.appendChild(n); });
+      [txt, grp, forSel, req, mus, up, rm].forEach(function (n) { r.appendChild(n); });
       box.appendChild(r);
     });
   }
@@ -4721,10 +5055,10 @@ const ADMIN_HTML = `<!doctype html>
     return getJSON(shelfPath("/api/review/shelves")).then(function (out) {
       shelfBox.hidden = false;
       shelfNow = out;
-      paintSettingsShown();
+
       if (!out.ma) shelfStatus.textContent = "Får ikke kontakt med Music Assistant nå, så navnene mangler. Hyllene hennes er der fortsatt.";
       paintShelf();
-    }).catch(function () { shelfBox.hidden = true; paintSettingsShown(); });
+    }).catch(function () { shelfBox.hidden = true; });
   }
   Array.prototype.forEach.call($("shelf-kind").children, function (b) {
     b.addEventListener("click", function () { shelfKind = b.getAttribute("data-kind"); shelfResults.textContent = ""; shelfStatus.textContent = ""; $("shelf-hits-h").hidden = true; paintShelf(); });
@@ -4969,14 +5303,26 @@ const ADMIN_HTML = `<!doctype html>
     $("gm-status").textContent = r.error ? "RomM svarer ikke: " + r.error + (r.count !== null ? " (viser de " + r.count + " sist leste)" : "")
       : r.count === null ? "Ikke lest fra RomM ennå." : r.count + " spill på hylla." + (r.missing && r.missing.length ? " " + r.missing.length + " vises ikke, fordi RomM ikke finner fila: " + r.missing.join(", ") + "." : "")
         + (r.other ? " " + r.other + " er for konsoller som ikke kan spilles her ennå." : "");
-    paintGames(o, me);
+    paintArcadeGames(o, me);
   }
-  /* Which games this child has, and which are good for two. All of them until a parent has chosen. */
-  function paintGames(o, me) {
+  /*
+   * Which games this child has, and which are good for two. All of them until a parent has chosen. One tick
+   * is one change (gamesRoutes.ts): never the whole list, which does not know a game whose file is away.
+   */
+  var gmDrawn = "";
+  function paintArcadeGames(o, me) {
     var list = (o.games || []).slice().sort(function (a, b) { return a.platformName.localeCompare(b.platformName) || a.name.localeCompare(b.name, "nb"); });
-    var box = $("gm-list"), has = function (id) { return !me.shown || me.shown.indexOf(id) >= 0; };
+    var box = $("gm-list"), has = function (id) { return !me.shown || me.shown.indexOf(id) >= 0; }, two = function (id) { return (me.two || []).indexOf(id) >= 0; };
     $("gm-pick").hidden = !list.length;
     $("gm-pick-h").textContent = "Velg spill (" + list.filter(function (g) { return has(g.id); }).length + " av " + list.length + ")";
+    $("gm-new").textContent = me.shown ? "Et nytt spill i samlingen kommer ikke på hylla her før du krysser av for det." : "Alle vises nå, og nye spill i samlingen kommer av seg selv.";
+    // The same games: only the ticks, so that the box just pressed keeps the light.
+    var sig = JSON.stringify(list);
+    if (sig === gmDrawn) {
+      Array.prototype.forEach.call(box.querySelectorAll("input"), function (c) { if (!c.disabled) c.checked = c.className === "gm-show" ? has(Number(c.value)) : two(Number(c.value)); });
+      return;
+    }
+    gmDrawn = sig;
     box.textContent = "";
     list.forEach(function (g) {
       var row = el("div", "gm-row"), tick = function (cls, on, text, name) {
@@ -4985,18 +5331,21 @@ const ADMIN_HTML = `<!doctype html>
         l.appendChild(c); l.appendChild(document.createTextNode(" " + text)); row.appendChild(l);
       };
       tick("gm-show", has(g.id), g.name + " (" + g.platformName + ")", g.name + " vises");
-      tick("gm-two", (me.two || []).indexOf(g.id) >= 0, "For to", g.name + " er for to");
+      tick("gm-two", two(g.id), "For to", g.name + " er for to");
       box.appendChild(row);
     });
   }
-  $("gm-list").addEventListener("change", function () {
-    var ids = function (cls) { return Array.prototype.slice.call(document.querySelectorAll("#gm-list ." + cls)); };
-    var on = function (l) { return l.filter(function (c) { return c.checked; }).map(function (c) { return Number(c.value); }); };
-    var all = ids("gm-show"), shown = on(all);
-    fetch("/api/review/games", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: gmProfile(), shown: shown.length === all.length ? null : shown, two: on(ids("gm-two")) }) })
-      .then(function (r) { return r.json(); })
-      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); $("gm-pick-h").textContent = "Velg spill (" + shown.length + " av " + all.length + ")"; toast("Lagret", { ms: 1500 }); })
-      .catch(function (e) { $("gm-status").textContent = sayError("Ikke lagret. ", e.message); return loadArcade(); });
+  function putArcade(change) {
+    return fetch("/api/review/games", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ profile: gmProfile() }, change)) }).then(answered);
+  }
+  $("gm-list").addEventListener("change", function (ev) {
+    var c = ev.target, change = { game: Number(c.value) };
+    change[c.className === "gm-show" ? "shown" : "two"] = c.checked;
+    c.disabled = true;
+    putArcade(change).then(function (o) { c.disabled = false; paintArcade(o); toast("Lagret", { ms: 1500 }); }, function (e) {
+      c.disabled = false; c.checked = !c.checked;
+      $("gm-status").textContent = sayError("Ikke lagret. ", e.message); showError(e.message);
+    });
   });
   function loadArcade() {
     return getJSON("/api/review/games").then(paintArcade).catch(function () { $("gm-box").hidden = true; });
@@ -5004,9 +5353,8 @@ const ADMIN_HTML = `<!doctype html>
   $("gm-on").addEventListener("change", function () {
     var box = $("gm-on");
     box.disabled = true;
-    fetch("/api/review/games", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: gmProfile(), enabled: box.checked }) })
-      .then(function (r) { return r.json(); })
-      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); paintArcade(o); toast(box.checked ? "Spillrommet er på" : "Spillrommet er skjult", { ms: 3000 }); })
+    putArcade({ enabled: box.checked })
+      .then(function (o) { paintArcade(o); toast(box.checked ? "Spillrommet er på" : "Spillrommet er skjult", { ms: 3000 }); })
       .catch(function (e) { box.checked = !box.checked; $("gm-status").textContent = sayError("Ikke lagret. ", e.message); })
       .then(function () { box.disabled = false; });
   });
@@ -5035,7 +5383,7 @@ const ADMIN_HTML = `<!doctype html>
           .then(function () { box.disabled = false; });
       });
       label.appendChild(box); label.appendChild(document.createTextNode(" " + g.name));
-      row.appendChild(label); row.appendChild(about); if (g.note) { var note = el("div"); note.id = about.id + "-note"; g.note.forEach(function (t) { var p = el("p", "hint", t); p.style.marginTop = "8px"; note.appendChild(p); }); box.setAttribute("aria-describedby", about.id + " " + note.id); row.appendChild(note); }
+      row.appendChild(label); row.appendChild(about); if (g.note) { var note = el("details", "fold"); note.id = about.id + "-note"; note.open = !g.on; note.appendChild(el("summary", null, "Til deg: les dette før hun begynner")); g.note.forEach(function (t) { var p = el("p", "hint", t); p.style.marginTop = "8px"; note.appendChild(p); }); box.setAttribute("aria-describedby", about.id + " " + note.id); row.appendChild(note); }
       host.appendChild(row);
     });
   }
@@ -5047,7 +5395,9 @@ const ADMIN_HTML = `<!doctype html>
     $("bt-box").hidden = false;
     $("bt-label").textContent = herScope() ? "Leggetid på veggen hennes" : "Leggetid i bunken hans";
     $("bt-on").checked = !!b;
-    $("bt-from").value = b ? b.from : "19:00"; $("bt-until").value = b ? b.until : "07:00"; $("bt-starts").value = (b && b.starts) || "";
+    // Not under a finger that is writing in it.
+    var put = function (id, v) { if (document.activeElement !== $(id)) $(id).value = v; };
+    put("bt-from", b ? b.from : "19:00"); put("bt-until", b ? b.until : "07:00"); put("bt-starts", (b && b.starts) || "");
     ["bt-from", "bt-until", "bt-starts"].forEach(function (id) { $(id).disabled = !b; });
     var d = b && b.starts ? new Date(b.starts + "T12:00:00") : null, later = d && d > new Date();
     $("bt-status").textContent = !b ? "Ingen leggetid: alt er åpent hele døgnet."
@@ -5058,14 +5408,45 @@ const ADMIN_HTML = `<!doctype html>
   function loadBedtime() {
     return getJSON(btPath()).then(paintBedtime).catch(function () { $("bt-box").hidden = true; });
   }
+  /**
+   * A time or a date typed on a computer is "changed" at every key, so 02:00 was saved on the way to
+   * 20:30, and the kiosks go by what is saved. What is typed is saved on Enter or when the field is
+   * left; a picker on a phone has no keys, and is saved when it has been still for a moment.
+   */
+  var SETTLE_MS = 1200, NOT_YET = "Ikke lagret ennå: trykk Enter, eller gå ut av feltet.";
+  function whenSettled(ids, say, save) {
+    var timer = null, typed = false, changed = false;
+    function go() {
+      clearTimeout(timer); typed = false;
+      if (!changed) return;
+      changed = false;
+      save().then(function (ok) { if (!ok) changed = true; });
+    }
+    ids.forEach(function (id) {
+      var f = $(id);
+      f.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") { ev.preventDefault(); go(); } else if (ev.key !== "Tab" && ev.key !== "Shift") typed = true;
+      });
+      f.addEventListener("change", function () {
+        changed = true; clearTimeout(timer);
+        if (typed) say(NOT_YET); else timer = setTimeout(go, SETTLE_MS);
+      });
+      f.addEventListener("blur", go);
+    });
+  }
+  /** Resolves to whether it was saved. */
   function saveBedtime() {
     var b = $("bt-on").checked ? { from: $("bt-from").value, until: $("bt-until").value, starts: $("bt-starts").value || null } : null;
-    fetch(btPath(), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ bedtime: b }) })
-      .then(function (r) { return r.json(); })
-      .then(function (o) { if (!o.ok) throw new Error("Sjekk klokkeslettene og datoen."); paintBedtime(o); toast("Lagret", { ms: 1500 }); })
-      .catch(function (e) { $("bt-status").textContent = sayError("Ikke lagret. ", e.message); });
+    return fetch(btPath(), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ bedtime: b }) })
+      .then(answered)
+      .then(function (o) { paintBedtime(o); toast("Lagret. " + $("bt-status").textContent, { ms: 3500 }); loadNeeds(); return true; })
+      .catch(function (e) { $("bt-status").textContent = /^bedtime:/.test(e.message) ? "Ikke lagret. Sjekk klokkeslettene og datoen." : sayError("Ikke lagret. ", e.message); return false; });
   }
-  ["bt-on", "bt-from", "bt-until", "bt-starts"].forEach(function (id) { $(id).addEventListener("change", saveBedtime); });
+  $("bt-on").addEventListener("change", function () {
+    var box = $("bt-on");
+    saveBedtime().then(function (ok) { if (!ok) box.checked = !box.checked; });
+  });
+  whenSettled(["bt-from", "bt-until", "bt-starts"], function (t) { $("bt-status").textContent = t; }, saveBedtime);
   /* Synge (synge.ts): the switch, and her recordings. Only on a profile with a wall. */
   var syArmed = null;
   function paintSynge(o) {
@@ -5168,7 +5549,21 @@ const ADMIN_HTML = `<!doctype html>
       res.forEach(function (h) { plResults.appendChild(plHit(h)); });
     }).catch(function (e) { plStatus.textContent = sayError("Søket feilet. ", e.message); });
   });
-  function paintSettingsShown() { /* each card hides itself; the tab stays */ }
+  /* The way to each card of Oppsett: her page is seven screens long. Each card hides itself, so this follows. */
+  var jumpEl = $("setup-jump"), setupCards = Array.prototype.slice.call(document.querySelectorAll("#view-setup > [data-jump]")), jumpSig = "";
+  function paintJump() {
+    var open = setupCards.filter(function (c) { return !c.hidden; }), sig = open.map(function (c) { return c.id; }).join();
+    if (sig === jumpSig) return;
+    jumpSig = sig;
+    jumpEl.hidden = open.length < 3;
+    jumpEl.textContent = "";
+    open.forEach(function (c) {
+      var b = button("fchip", c.getAttribute("data-jump"));
+      b.addEventListener("click", function () { c.setAttribute("tabindex", "-1"); c.scrollIntoView({ block: "start" }); c.focus({ preventScroll: true }); });
+      jumpEl.appendChild(b);
+    });
+  }
+  if (window.MutationObserver) new MutationObserver(paintJump).observe($("view-setup"), { attributes: true, attributeFilter: ["hidden"], subtree: true });
   /* ── her alarm clock (plan §6; alarmRunner.ts) ── */
   var alarmBox = $("alarm-box"), alarmStatus = $("alarm-status");
   var ALARM_PHASE = { ringer: "Ringer nå.", slumrer: "Slumrer nå.", lyser: "Veggen lyser opp nå." };
@@ -5190,6 +5585,7 @@ const ADMIN_HTML = `<!doctype html>
       alarmStatus.textContent += " " + ALARM_DAY[f.getDay()] + " " + String(f.getHours()).padStart(2, "0") + ":" + String(f.getMinutes()).padStart(2, "0") + ": "
         + (a.fault.heard === "station" ? "klokkespillet kunne ikke spilles, så en kanal fra hylla hennes ringte i stedet."
           : a.fault.heard === "music" ? "klokkespillet kunne ikke spilles over musikken som alt sto på."
+          : a.fault.heard === "late" ? "lyden kom for sent, fordi Music Assistant ikke svarte med en gang."
           : "VEKKERKLOKKA GA INGEN LYD. Sjekk høyttaleren, og SERVER_URL på serveren.");
     }
   }
@@ -5198,19 +5594,27 @@ const ADMIN_HTML = `<!doctype html>
     getJSON("/api/review/alarm?profile=" + encodeURIComponent(weekProfile)).then(paintAlarm).catch(function () { alarmBox.hidden = true; });
   }
   function saveAlarm(patch) {
-    if (!weekProfile) return;
+    if (!weekProfile) return Promise.resolve(false);
     alarmStatus.textContent = "Lagrer …";
-    fetch("/api/review/alarm?profile=" + encodeURIComponent(weekProfile), {
+    return fetch("/api/review/alarm?profile=" + encodeURIComponent(weekProfile), {
       method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch),
     }).then(function (r) {
       return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (out) {
         if (!r.ok) throw new Error(out.error || "HTTP " + r.status);
         paintAlarm(out);
+        return true;
       });
-    }).catch(function (e) { alarmStatus.textContent = sayError("Ikke lagret. ", e.message); });
+    }).catch(function (e) { alarmStatus.textContent = sayError("Ikke lagret. ", e.message); return false; });
   }
-  $("alarm-on").addEventListener("change", function () { saveAlarm({ enabled: $("alarm-on").checked }); });
-  $("alarm-time").addEventListener("change", function () { if ($("alarm-time").value) saveAlarm({ time: $("alarm-time").value }); });
+  $("alarm-on").addEventListener("change", function () {
+    var box = $("alarm-on");
+    saveAlarm({ enabled: box.checked }).then(function (ok) { if (!ok) box.checked = !box.checked; });
+  });
+  whenSettled(["alarm-time"], function (t) { alarmStatus.textContent = t; }, function () {
+    var time = $("alarm-time").value;
+    if (!time) { alarmStatus.textContent = "Ikke lagret. Sjekk klokkeslettet."; return Promise.resolve(false); }
+    return saveAlarm({ time: time });
+  });
   $("alarm-len").addEventListener("change", function () {
     var n = Math.round(Number($("alarm-len").value));
     if (n >= 1 && n <= 30) saveAlarm({ maxRingMinutes: n }); else alarmStatus.textContent = "Mellom 1 og 30 minutter.";
@@ -5262,7 +5666,7 @@ const ADMIN_HTML = `<!doctype html>
     var row = el("div", "mood-row", "");
     var label = document.createElement("input"); label.type = "text"; label.maxLength = 20; label.value = m.label; label.setAttribute("aria-label", "Navn");
     var level = document.createElement("input"); level.type = "number"; level.min = 1; level.max = 100; level.value = m.level; level.setAttribute("aria-label", "Styrke i prosent");
-    var kind = document.createElement("select"); kind.innerHTML = "<option value=farge>Farge</option><option value=hvit>Hvitt</option><option value=scene>Scene i HA</option>"; kind.value = m.scene ? "scene" : m.rgb ? "farge" : "hvit";
+    var kind = document.createElement("select"); kind.innerHTML = "<option value=farge>Farge</option><option value=hvit>Hvitt</option><option value=scene>Scene i HA</option>"; kind.value = m.scene ? "scene" : m.rgb ? "farge" : "hvit"; kind.setAttribute("aria-label", "Slags lys");
     // A scene from HA: HA sets her lights; the colour is only the tile's on her wall.
     var scene = document.createElement("select"); scene.setAttribute("aria-label", "Scene i Home Assistant");
     var known = (lightNow && lightNow.scenes) || [];
@@ -5299,6 +5703,7 @@ const ADMIN_HTML = `<!doctype html>
     if (moodsSaved === moodEdits) {
       var moods = $("light-moods"); moods.textContent = "";
       lightNow.moods.forEach(function (m) { moods.appendChild(moodRow(m)); });
+      $("light-moods-fold").querySelector("summary").textContent = "Stemninger hun kan velge (" + lightNow.moods.length + ")";
     }
     paintLightList();
     lightStatus.textContent = (lightNow.lights.length ? lightNow.lights.length + " lys valgt." : "Ingen lys valgt: veggen viser ikke lyset.")
@@ -5791,7 +6196,8 @@ const ADMIN_HTML = `<!doctype html>
   function unlock() {
     gate.hidden = true;
     app.hidden = false;
-    if (unlocked) { refresh(); loadHealth(); return; }
+    measureBar();
+    if (unlocked) { refresh(); followSum(); return; }
     unlocked = true;
     applyView();
     // Read before show(): show() stores the tab it lands on, and "week" lands on the queue
@@ -5800,7 +6206,7 @@ const ADMIN_HTML = `<!doctype html>
     show(want, false);
     refresh();
     loadProfiles(want);
-    loadHealth();
+    followSum();
   }
   /** The login ran out (or was never there): back to the keypad, the page kept as it is. */
   function relock() {
@@ -5882,7 +6288,7 @@ const ADMIN_HTML = `<!doctype html>
     nowFollow();
     if (document.hidden || app.hidden) return;
     refresh();
-    loadHealth();
+    followSum();
     if (current === "stats") loadStats();
     if (current === "videos") loadVideos();
     if (herScope()) loadWeek();

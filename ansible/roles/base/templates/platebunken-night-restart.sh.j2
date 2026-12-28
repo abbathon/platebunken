@@ -1,0 +1,22 @@
+#!/bin/sh
+# Managed by Ansible — platebunken/ansible/roles/base.
+# Says whether tonight is a night to restart: 0 yes, 1 no (systemd's ExecCondition). Music is
+# never cut off; a night with music is skipped and the next one tried.
+#
+# It asks for squeezelite, not for "any sound": the page's own sound engine can hold the output
+# open for days without playing anything (kiosk 1, 2026-12-25 to 27). squeezelite lets go of the
+# output five seconds after the music stops (-C 5).
+[ -e "${RESTART_FLAG:-/run/reboot-required}" ] || exit 1
+
+{% if audio_stack | default('alsa') == 'pipewire' %}
+uid=$(id -u "{{ kiosk_user }}") || exit 1
+playing=$(runuser -u "{{ kiosk_user }}" -- env LC_ALL=C XDG_RUNTIME_DIR="/run/user/$uid" \
+  timeout 10 pactl list sink-inputs) || { echo "cannot ask what is playing: not tonight"; exit 1; }
+if printf '%s' "$playing" | grep -qi squeezelite; then echo "music is playing: not tonight"; exit 1; fi
+{% else %}
+for status in /proc/asound/card*/pcm*p/sub*/status; do
+  grep -qs '^state: RUNNING' "$status" && { echo "music is playing: not tonight"; exit 1; }
+done
+{% endif %}
+echo "an update needs a restart, and no music is playing"
+exit 0

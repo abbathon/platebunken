@@ -10,7 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MassClient } from "./client.ts";
 
-/** A fake MA socket. `schema` 0 means it never says anything and closes at once (MA is down). */
+/** A fake MA socket. `schema` 0 means it closes at once (MA is down), -1 that it opens and says nothing (MA hangs). */
 class FakeWs extends EventTarget {
   static made = 0;
   static schema = 0;
@@ -22,7 +22,7 @@ class FakeWs extends EventTarget {
     FakeWs.made++;
     FakeWs.last = this;
     if (FakeWs.schema === 0) queueMicrotask(() => this.close());
-    else queueMicrotask(() => this.dispatchEvent(Object.assign(new Event("message"), {
+    else if (FakeWs.schema > 0) queueMicrotask(() => this.dispatchEvent(Object.assign(new Event("message"), {
       data: JSON.stringify({ server_id: "s", schema_version: FakeWs.schema, server_version: "x", min_supported_schema_version: 1 }),
     })));
   }
@@ -35,11 +35,11 @@ class FakeWs extends EventTarget {
   }
 }
 
-function fresh(schema: number): MassClient {
+function fresh(schema: number, commandTimeoutMs?: number): MassClient {
   FakeWs.made = 0;
   FakeWs.schema = schema;
   (globalThis as any).WebSocket = Object.assign(FakeWs, { OPEN: 1 });
-  return new MassClient({ baseUrl: "http://ma.invalid:8095", token: "t" });
+  return new MassClient({ baseUrl: "http://ma.invalid:8095", token: "t", ...(commandTimeoutMs ? { commandTimeoutMs } : {}) });
 }
 
 test("a client closed after its first connect failed makes no further connection", async () => {
@@ -63,5 +63,14 @@ test("a schema this client cannot speak rejects the connect and closes the socke
   const c = fresh(1);
   await assert.rejects(c.connect(), /schema/);
   assert.equal(FakeWs.last.closed, true);
+  c.close();
+});
+
+test("an MA that takes the connection and says nothing is given up, and tried again", { timeout: 5_000 }, async () => {
+  const c = fresh(-1, 40);
+  await assert.rejects(c.connect(), /does not answer/);
+  assert.equal(FakeWs.last.closed, true);
+  await new Promise((r) => setTimeout(r, 1200));
+  assert.ok(FakeWs.made >= 2);
   c.close();
 });

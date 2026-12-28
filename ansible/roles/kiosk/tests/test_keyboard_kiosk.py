@@ -54,7 +54,8 @@ def variables(env, host_vars):
 
 def render(template, host_vars):
     env = environment()
-    v = variables(env, {"inventory_hostname": "kiosk", "kiosk_user": "kiosk", **host_vars})
+    # kiosk_home is a fact the role sets itself, in tasks/main.yml.
+    v = variables(env, {"inventory_hostname": "kiosk", "kiosk_user": "kiosk", "kiosk_home": "/home/kiosk", **host_vars})
     return env.from_string((ROLE / "templates" / template).read_text()).render(v)
 
 

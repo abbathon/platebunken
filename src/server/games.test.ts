@@ -242,24 +242,54 @@ test("a picture of where they were goes with the place, to this child's shelf al
   for (const n of ["-1", "x", "999999", String(webp.length + 2)]) assert.equal((await put(webp, n)).status, 400, n);
 });
 
+/** What /admin sends for one tick, and what the store keeps before it. */
+const tick = (base: string, x: object) => fetch(`${base}/api/review/games`, { method: "PUT", headers: { "content-type": "application/json", "x-platebunken-pin": "246810" }, body: JSON.stringify({ profile: SIS, ...x }) });
+
 test("each child has the games the parent ticked, and nothing else answers", async (t) => {
   const { base, db } = await serve(t);
-  const put = (x: object) => fetch(`${base}/api/review/games`, { method: "PUT", headers: { "content-type": "application/json", "x-platebunken-pin": "246810" }, body: JSON.stringify({ profile: SIS, ...x }) });
-  const r = await put({ shown: [12, 13, 13, "x"], two: [12] });
+  assert.equal(load(db, SIS).gamesShown, null, "all of them until a parent chooses");
+  const r = await tick(base, { game: 11, shown: false });
   assert.equal(r.status, 200);
+  assert.equal((await tick(base, { game: 99, shown: false })).status, 200);
+  assert.equal((await tick(base, { game: 12, two: true })).status, 200);
   const d = await r.json() as { games: { id: number }[]; profiles: { id: string; shown: number[] | null; two: number[] }[] };
   assert.deepEqual(d.games.map((g) => g.id), [11, 12, 13, 99], "the parent sees them all");
-  assert.deepEqual(d.profiles.find((p) => p.id === SIS), { ...d.profiles.find((p) => p.id === SIS), shown: [12, 13], two: [12] });
+  assert.deepEqual(d.profiles.find((p) => p.id === SIS)!.shown, [12, 13, 99]);
+  assert.deepEqual([load(db, SIS).gamesShown, load(db, SIS).gamesForTwo], [[12, 13], [12]]);
   assert.equal(load(db, SIS).gamesEnabled, true, "a choice of games does not touch the switch");
   const shelf = async (who: string) => ((await (await fetch(`${base}/api/games?profile=${who}`)).json()) as { games: { id: number; two: boolean }[] }).games.map((g) => `${g.id}${g.two ? "*" : ""}`);
   assert.deepEqual(await shelf(SIS), ["12*", "13"]);
   assert.deepEqual(await shelf(KID), ["11", "12", "13", "99"]);
   for (const path of ["/api/games/11", "/games/rom/11"]) assert.equal((await fetch(`${base}${path}?profile=${SIS}`)).status, 404, path);
   assert.equal((await fetch(`${base}/api/games/11/save?profile=${SIS}`, { method: "PUT", headers: { "x-core": "fceumm-0123abcd" }, body: "x" })).status, 404);
-  assert.equal((await put({ shown: null })).status, 200);
-  assert.equal((await shelf(SIS)).length, 4, "null is all of them again");
-  for (const bad of [{}, { shown: "all" }, { two: null }, { enabled: 1 }]) assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
+  for (const id of [11, 99]) assert.equal((await tick(base, { game: id, shown: true })).status, 200);
+  assert.equal((await shelf(SIS)).length, 4, "ticked again, they are back");
+  for (const bad of [{}, { shown: true }, { game: 11 }, { game: "11", shown: true }, { game: 11, shown: null }, { game: 11, two: 1 }, { game: 0, two: true }, { enabled: 1 }]) assert.equal((await tick(base, bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await tick(base, { profile: "nobody", game: 11, shown: true })).status, 404);
   assert.equal((await fetch(`${base}/api/settings?profile=${SIS}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ gamesShown: null }) })).status, 401);
+});
+
+test("a tick changes that game alone: one hidden while its file is away stays hidden", async (t) => {
+  // Game 14 has no file RomM can hand out, so /admin does not draw it (review N5, 2026-12-27).
+  const { base, db } = await serve(t);
+  save(db, { gamesShown: [11, 12, 13], gamesForTwo: [14] }, SIS);
+  assert.equal((await tick(base, { game: 11, two: true })).status, 200);
+  assert.deepEqual([load(db, SIS).gamesShown, load(db, SIS).gamesForTwo], [[11, 12, 13], [14, 11]], "«For to» says nothing about who is shown");
+  assert.equal((await tick(base, { game: 99, shown: true })).status, 200);
+  assert.deepEqual(load(db, SIS).gamesShown, [11, 12, 13, 99], "every box on screen is ticked, and it is still not all of them");
+  assert.equal((await tick(base, { game: 11, shown: true })).status, 200, "ticked twice is ticked");
+  assert.deepEqual(load(db, SIS).gamesShown, [11, 12, 13, 99]);
+});
+
+test("a tab from before the last release cannot put its own list of games back", async (t) => {
+  const { base, db } = await serve(t);
+  save(db, { gamesShown: [11, 13] }, SIS);
+  for (const old of [{ shown: null, two: [] }, { shown: [11, 12, 13], two: [] }]) {
+    const r = await tick(base, old);
+    assert.equal(r.status, 409);
+    assert.match(((await r.json()) as { error: string }).error, /på nytt/, "and the parent is told what to do");
+  }
+  assert.deepEqual(load(db, SIS).gamesShown, [11, 13]);
 });
 
 test("the switch per profile in /admin takes the login", async (t) => {

@@ -70,6 +70,6 @@ test("discovery: one device per profile, named by its label, every entity unique
   assert.deepEqual(d.cmps.platebunken_kid_b_event.event_types, ["ringing", "snoozed", "stopped"]);
   // Every command topic is one the bridge understands.
   for (const c of Object.values(d.cmps)) {
-    if (c.command_topic) assert.ok(/^platebunken\/kid_b\/alarm\/set\/[a-z]+$/.test(c.command_topic), c.command_topic);
+    if (c.command_topic) assert.ok(/^platebunken\/kid_b\/(alarm|kiosk)\/set\/[a-z]+$/.test(c.command_topic), c.command_topic);
   }
 });

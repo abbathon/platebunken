@@ -17,6 +17,7 @@
  *   where they can still see one happened.
  */
 import { PROFILE_ID } from "../store/profiles.ts";
+import { seenNow, type SeenNow } from "./pageSeen.ts";
 
 export interface BatteryReport {
   /** Charge, 0–100. */
@@ -143,7 +144,8 @@ export function parseKiosk(body: unknown): KioskId {
   return { id, profile };
 }
 
-export interface KioskNow extends MachineNow { kiosk: string; profile: string | null }
+/** `heardSec` and `page`: what the server has seen of it since it started (pageSeen.ts). */
+export interface KioskNow extends MachineNow, SeenNow { kiosk: string; profile: string | null }
 
 /** One report per kiosk: two laptops posting to one slot overwrote each other (2026-11-30). */
 const latest = new Map<string, { report: MachineReport; at: number; profile: string | null }>();
@@ -163,6 +165,7 @@ const asNow = (id: string, e: { report: MachineReport; at: number; profile: stri
   profile: e.profile,
   at: new Date(e.at).toISOString(),
   ageMin: Math.max(0, Math.floor((now - e.at) / 60_000)),
+  ...seenNow(id, now),
 });
 
 /** Every kiosk's latest report, named ones first in name order. */

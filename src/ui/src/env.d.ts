@@ -4,3 +4,5 @@
  */
 interface ImportMetaEnv { readonly DEV: boolean }
 interface ImportMeta { readonly env: ImportMetaEnv }
+/** package.json's version, put in by vite.config.ts. Not there when a test runs the file as it is. */
+declare const __PAGE_VERSION__: string | undefined;

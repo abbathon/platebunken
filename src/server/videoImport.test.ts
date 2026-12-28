@@ -107,7 +107,7 @@ if (a[a.length - 1] === "-") {
 fs.writeFileSync(a[a.length - 1], "converted " + fs.readFileSync(a[a.indexOf("-i") + 1], "utf8"));
 `;
 
-function setup(t: import("node:test").TestContext, o: { findAfter?: number } = {}) {
+function setup(t: import("node:test").TestContext, o: { findAfter?: number; low?: () => boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), "pb-import-"));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const bin = join(root, "bin"), videoDir = join(root, "videos"), cacheDir = join(root, "cache");
@@ -150,7 +150,7 @@ function setup(t: import("node:test").TestContext, o: { findAfter?: number } = {
     measured: () => measured,
   };
   const db = openStore(":memory:");
-  const imp = createVideoImporter({ db, jellyfin, library, videoDir, cacheDir, ytdlpBin: ytdlp, ffmpegBin: ffmpeg, log: () => {} });
+  const imp = createVideoImporter({ db, jellyfin, library, videoDir, cacheDir, ytdlpBin: ytdlp, ffmpegBin: ffmpeg, log: () => {}, disk: () => ({ freeBytes: 0, sizeBytes: 0, low: o.low?.() ?? false }) });
   /** The parent approves every video that waits for it. */
   const approveAll = async () => {
     for (const r of imports(db)) if (r.state === "til_godkjenning") await imp.approve(r.id);
@@ -394,4 +394,54 @@ test("a followed playlist: read now, new videos queued at each check, turned-dow
   assert.equal(again.added, 1);
   assert.equal(s.imp.unfollow("PL0123456789abcdef"), true);
   assert.deepEqual(s.imp.followed(), []);
+});
+
+/* ── a full disk (review B2, 2026-12-27) ────────────────────────────── */
+
+test("the store cannot be written in the middle of an import: the download is thrown away, the worker rests, and goes on when it can", async (t) => {
+  const s = setup(t);
+  await s.imp.add(`https://youtu.be/WEBMaaaaaaa`);
+  // Full from the first write after the download. As a full disk, for this: every write is refused.
+  const folder = join(s.cacheDir, "import", "WEBMaaaaaaa");
+  while (!existsSync(folder)) await new Promise((r) => setTimeout(r, 2));
+  s.db.exec("PRAGMA query_only = ON");
+  await s.imp.idle();
+  assert.equal(existsSync(folder), false, "the crate is on the same disk: its room comes first");
+  const tried = s.calls().length;
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(s.calls().length, tried, "not at it again and again");
+  assert.equal(await s.imp.findPending(), 0, "nor does the next look end the server");
+  await s.imp.checkFollowed();
+
+  s.db.exec("PRAGMA query_only = OFF");
+  await s.imp.findPending();
+  await s.imp.idle();
+  assert.equal(byYoutubeId(s.db, "WEBMaaaaaaa")!.state, "til_godkjenning");
+});
+
+test("started on a store that cannot be written: no throw, and the import that was half-way goes on later", async (t) => {
+  const s = setup(t);
+  s.db.exec(`INSERT INTO video_import (url, youtube_id, state, created_at, updated_at) VALUES ('https://www.youtube.com/watch?v=${A}', '${A}', 'henter', '2026-12-27', '2026-12-27')`);
+  s.db.exec("PRAGMA query_only = ON");
+  s.imp.start();
+  await s.imp.idle();
+  assert.equal(s.calls().length, 0);
+  s.db.exec("PRAGMA query_only = OFF");
+  await s.imp.findPending();
+  await s.imp.idle();
+  assert.equal(byYoutubeId(s.db, A)!.state, "til_godkjenning");
+  s.imp.stop();
+});
+
+test("nothing is downloaded to a disk that is almost full; the import waits for room", async (t) => {
+  let low = true;
+  const s = setup(t, { low: () => low });
+  await s.imp.add(`https://youtu.be/${A}`);
+  await s.imp.idle();
+  assert.equal(byYoutubeId(s.db, A)!.state, "venter");
+  assert.equal(s.calls().length, 0);
+  low = false;
+  await s.imp.findPending();
+  await s.imp.idle();
+  assert.equal(byYoutubeId(s.db, A)!.state, "til_godkjenning");
 });

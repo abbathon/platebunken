@@ -1,11 +1,13 @@
 /**
- * Where a profile's alarm lives (plan §6). Two keys in `profile_setting`, neither in the
+ * Where a profile's alarm lives (plan §6). Three keys in `profile_setting`, none in the
  * settings DEFAULTS, so a PUT to /api/settings can never write them:
  *
  *   alarm.parent  the time, on/off, days and how long it may ring: the parent's (/admin now,
  *                 HA over MQTT later).
  *   alarm.choice  what wakes her: sound, light first, or both, and which record or station.
  *                 Hers, chosen on her wall (/api/alarm/choice).
+ *   alarm.ring    a ring that is not over, so that a restart in the middle of one can end it.
+ *                 The runner's (server/alarmRunner.ts), and only it reads what is in it.
  *
  * Validated on the way out, like settings.ts: a bad row reads as the default, never as an
  * alarm nobody set. The default is OFF; a profile only rings once a parent turns it on.
@@ -16,6 +18,7 @@ import { ALARM_DAYS, ALARM_WAKES, isAlarmTime, type AlarmConfig, type AlarmDays,
 
 const PARENT = "alarm.parent";
 const CHOICE = "alarm.choice";
+const RING = "alarm.ring";
 
 /** The parent's limit on one ring, in whole minutes (§6: 3 by default). */
 export const RING_MINUTES = { min: 1, max: 30, default: 3 } as const;
@@ -79,6 +82,9 @@ function validOnly(patch: Record<string, unknown>, checks: Record<string, (v: un
   for (const [k, ok] of Object.entries(checks)) if (k in patch && ok(patch[k])) out[k] = patch[k];
   return out;
 }
+
+export const alarmRing = (db: DatabaseSync, profileId: string): unknown => profileSettings(db, profileId)[RING] ?? null;
+export const setAlarmRing = (db: DatabaseSync, profileId: string, ring: unknown): void => setProfileSettings(db, profileId, { [RING]: ring });
 
 /** The machine's view of both parts. */
 export function alarmConfig(db: DatabaseSync, profileId: string): AlarmConfig & { maxRingMs: number; source: string | null } {

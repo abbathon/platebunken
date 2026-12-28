@@ -10,6 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import ts from "typescript";
 import { adminHtml } from "./admin.ts";
 
 test("no PIN is in the page: the login is checked by the server", () => {
@@ -57,6 +58,35 @@ test("the page's script is valid JavaScript", () => {
   assert.doesNotThrow(() => new Function(script));
 });
 
+/** Names given twice in one scope of a script: the later function takes the place of the earlier, and nothing says so. */
+function clashes(script: string): string[] {
+  const out: string[] = [];
+  const walk = (n: ts.Node): void => {
+    if (ts.isSourceFile(n) || ts.isBlock(n) || ts.isCaseOrDefaultClause(n)) {
+      const functions = new Set<string>(), others = new Set<string>();
+      for (const s of n.statements) {
+        if (ts.isFunctionDeclaration(s) && s.name) {
+          if (functions.has(s.name.text)) out.push(s.name.text);
+          functions.add(s.name.text);
+        }
+        if (ts.isVariableStatement(s)) for (const d of s.declarationList.declarations) if (ts.isIdentifier(d.name)) others.add(d.name.text);
+      }
+      for (const name of others) if (functions.has(name)) out.push(name);
+    }
+    ts.forEachChild(n, walk);
+  };
+  walk(ts.createSourceFile("page.js", script, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS));
+  return out;
+}
+
+test("no two functions of the page have one name", () => {
+  // Two were called paintGames from 0.9.67 to 0.9.75. The later one won, and the card for his studio
+  // games was gone for all that time: valid JavaScript, and no error anywhere (review N1).
+  assert.deepEqual(clashes("(function () { function a() {} { function b() {} } function a() {} function b() { var c = 1; function c() {} } })()"), ["a", "c"]);
+  const page = adminHtml();
+  assert.deepEqual(clashes(page.slice(page.indexOf("<script>") + 8, page.lastIndexOf("</script>"))), []);
+});
+
 test("the weekly digest tab starts hidden, so a one-child household sees the page as before", () => {
   const page = adminHtml();
   assert.match(page, /<button class="tab" role="tab" id="tab-week" data-tab="week" hidden>/);
@@ -74,6 +104,13 @@ test("the hidden attribute is made to actually hide things", () => {
   // `.gate` is display:grid, so hiding it did nothing: the gate stayed on screen behind the
   // unlocked queue. Caught in a browser, not by any test or type — hence this one.
   assert.match(adminHtml(), /\[hidden\]\s*\{\s*display:\s*none\s*!important/);
+});
+
+test("Oppsett: every card has a name in the row of ways to it, and what matters most is first", () => {
+  const page = adminHtml(), setup = page.slice(page.indexOf('<section id="view-setup"'), page.indexOf("</section>", page.indexOf('<section id="view-setup"')));
+  const cards = [...setup.matchAll(/^ {4}<(?:div|form) class="note"[^>]*>/gm)].map((m) => m[0]);
+  for (const c of cards) assert.match(c, / data-jump="[^"]+"/, c);
+  assert.deepEqual(cards.slice(0, 2).map((c) => /id="([^"]+)"/.exec(c)![1]), ["kset", "bt-box"], "the speaker with its volume limit, and bedtime");
 });
 
 test("Videoer starts hidden and appears only for the profile the server gives videos", () => {

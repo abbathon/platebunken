@@ -15,10 +15,21 @@ export class MaTimeout extends Error {
    * never holds more than one of them.
    */
   readonly answered: Promise<void>;
-  constructor(message: string, answered: Promise<void> = Promise.resolve()) {
+  /**
+   * The same, but without the cap: only when MA has really let go of the command. For what must not
+   * be asked for a second time while the first may still come (the alarm's record, alarmRunner.ts).
+   */
+  readonly finished: Promise<void>;
+  constructor(message: string, answered: Promise<void> = Promise.resolve(), finished: Promise<void> = answered) {
     super(message);
     this.answered = answered;
+    this.finished = finished;
   }
+}
+
+/** The connection went while MA had the command: nobody knows whether it was carried out. */
+export class MaLost extends Error {
+  constructor() { super("Connection closed"); }
 }
 
 /**
@@ -79,7 +90,7 @@ export function itemIdOf(uri: string): string {
   return i >= 0 ? uri.slice(i + 1) : uri;
 }
 
-/** A list of songs (`playSongs`): how many start it, and how many are added at a time. */
+/** A list of songs (`startSongs`, `addSongs`): how many start it, and how many are added at a time. */
 const SONGS_FIRST = 3, SONGS_MORE = 12;
 
 export class MassClient {
@@ -116,7 +127,10 @@ export class MassClient {
       this.#ws = ws;
       let settled = false;
 
-      const fail = (e: Error) => { if (!settled) { settled = true; reject(e); } };
+      const fail = (e: Error) => { if (!settled) { settled = true; clearTimeout(silent); reject(e); } };
+      // An MA that takes the connection and says nothing (starting, or hung) must not be waited for
+      // for ever: the alarm and the sleep timer stood still behind it. The close leads to a retry.
+      const silent = setTimeout(() => { fail(new Error("Music Assistant does not answer")); ws.close(); }, this.#opts.commandTimeoutMs);
 
       ws.addEventListener("message", (ev) => {
         let msg: any;
@@ -145,6 +159,7 @@ export class MassClient {
             this.#backoff = 1000;
             this.#opts.onConnectionChange?.(true);
             settled = true;
+            clearTimeout(silent);
             this.#hydratePlayers().then(() => resolve(this.#info!), (e) => reject(e));
           } else {
             fail(new MassCommandError(msg.error ?? "Authentication rejected by Music Assistant"));
@@ -173,7 +188,7 @@ export class MassClient {
       ws.addEventListener("error", () => fail(new Error(`Cannot reach Music Assistant at ${this.#opts.baseUrl}`)));
       ws.addEventListener("close", () => {
         this.#opts.onConnectionChange?.(false);
-        for (const [, p] of this.#pending) { clearTimeout(p.timer); p.reject(new Error("Connection closed")); }
+        for (const [, p] of this.#pending) { clearTimeout(p.timer); p.reject(new MaLost()); }
         this.#pending.clear();
         fail(new Error("Connection closed before authentication"));
         if (!this.#closing) this.#scheduleReconnect();
@@ -267,13 +282,14 @@ export class MassClient {
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         // Stop waiting, keep listening: MA's late reply, the connection closing or the cap
-        // settles `answered`; the late result itself is ignored.
-        let settle!: () => void;
+        // settles `answered`, and the first two `finished`; the late result itself is ignored.
+        let settle!: () => void, end!: () => void;
         const answered = new Promise<void>((r) => { settle = r; });
-        const done = () => { this.#pending.delete(message_id); clearTimeout(cap); settle(); };
-        const cap = setTimeout(done, this.#opts.lateReplyCapMs);
+        const finished = new Promise<void>((r) => { end = r; });
+        const cap = setTimeout(settle, this.#opts.lateReplyCapMs);
+        const done = () => { clearTimeout(cap); settle(); end(); };
         this.#pending.set(message_id, { resolve: done, reject: done, timer: cap });
-        reject(new MaTimeout(`Timed out: ${command}`, answered));
+        reject(new MaTimeout(`Timed out: ${command}`, answered, finished));
       }, this.#opts.commandTimeoutMs);
       this.#pending.set(message_id, { resolve: resolve as (v: unknown) => void, reject, timer });
       ws.send(JSON.stringify({ command, message_id, args }));
@@ -294,19 +310,33 @@ export class MassClient {
 
   /**
    * Play songs one after the other. MA looks up every song before it answers, so the first few start the music
-   * and the rest are added behind it. `wanted`: she has chosen something else meanwhile, and the rest is not sent.
+   * and the rest are added behind it (`addSongs`).
    */
-  async playSongs(playerId: string, uris: readonly string[], wanted: () => boolean = () => false): Promise<void> {
-    await this.playAlbum(playerId, uris.slice(0, SONGS_FIRST));
-    for (let i = SONGS_FIRST; i < uris.length && !wanted(); i += SONGS_MORE) {
-      try {
-        await this.command("player_queues/play_media", { queue_id: playerId, media: uris.slice(i, i + SONGS_MORE), option: "add" });
-      } catch (e) {
-        // The music plays. A list that ends early is better than one that stops.
-        if (e instanceof MaTimeout) await e.answered;
-        console.warn(`[ma] songs ${i + 1} and on not added: ${(e as Error).message}`);
-        return;
+  startSongs(playerId: string, uris: readonly string[]): Promise<void> {
+    return this.playAlbum(playerId, uris.slice(0, SONGS_FIRST));
+  }
+
+  /**
+   * The rest of the list, a few songs at a time. `turn` sends one part when the speaker's own commands have had
+   * theirs: her press on next or pause goes in between, and costs the list nothing (review N9). `over`: she has
+   * chosen something else meanwhile, and the rest is not sent.
+   */
+  async addSongs(playerId: string, uris: readonly string[], over: () => boolean, turn: (job: () => Promise<void>) => Promise<unknown>): Promise<void> {
+    try {
+      for (let i = SONGS_FIRST; i < uris.length && !over(); i += SONGS_MORE) {
+        await turn(async () => {
+          if (over()) return; // chosen while this part waited
+          try {
+            await this.command("player_queues/play_media", { queue_id: playerId, media: uris.slice(i, i + SONGS_MORE), option: "add" });
+          } catch (e) {
+            if (e instanceof MaTimeout) await e.answered;
+            throw new Error(`songs ${i + 1} and on not added: ${(e as Error).message}`);
+          }
+        });
       }
+    } catch (e) {
+      // The music plays. A list that ends early is better than one that stops.
+      console.warn(`[ma] ${(e as Error).message}`);
     }
   }
 

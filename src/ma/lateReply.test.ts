@@ -5,7 +5,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MassClient, MaTimeout } from "./client.ts";
+import { MaLost, MassClient, MaTimeout } from "./client.ts";
 
 /** A fake MA: info, auth, empty hydration, and play_media answered when the test says so. */
 class FakeWs extends EventTarget {
@@ -73,4 +73,26 @@ test("a late error reply releases `answered` too", async () => {
   const t0 = Date.now();
   await err.answered;
   assert.ok(Date.now() - t0 < 1000);
+});
+
+test("`finished` is not the cap: it settles only when MA answers, or the connection goes", async () => {
+  for (const how of ["answer", "close"] as const) {
+    const c = await client(30);
+    const err = await c.command("player_queues/play_media", {}).catch((e: unknown) => e) as MaTimeout;
+    let over = false;
+    void err.finished.then(() => { over = true; });
+    await err.answered;
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(over, false, "past the cap, and MA still has it");
+    if (how === "answer") FakeWs.last.answer(FakeWs.last.held[0]); else FakeWs.last.close();
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(over, true, how);
+  }
+});
+
+test("a command the connection took with it says so: it may have been carried out", async () => {
+  const c = await client();
+  const lost = c.command("player_queues/play_media", {}).catch((e: unknown) => e);
+  FakeWs.last.close();
+  assert.ok((await lost) instanceof MaLost);
 });

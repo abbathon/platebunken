@@ -3,8 +3,8 @@
  *
  * The laptop turns its screen off ten minutes after the last key, click or move (ansible,
  * kiosk_screensaver_seconds). A pad, a piano key and a voice are none of those to it, so the
- * screen went dark in the middle of a song. The videos and the games room hold it themselves
- * (videoRoom.ts, games/play.ts).
+ * screen went dark in the middle of a song. A film counts while its picture moves. The games room
+ * holds it the same way on its own page (games/play.ts).
  *
  * `busy` is asked every few seconds rather than told, so no screen can forget to let go. It must
  * be something that ends by itself, or the room is lit all night.

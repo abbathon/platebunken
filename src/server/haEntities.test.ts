@@ -10,11 +10,13 @@ import { dayStart } from "../alarm/alarm.ts";
 import { ensureProfile, reviewCounts, suggest, upsertAlbum } from "../store/crate.ts";
 import { openStore } from "../store/db.ts";
 import {
-  REVIEW_TOPIC, STALE_MIN, TODAY_MAX, kioskFor, kioskState, parseSleepCommand, playedState, playedToday,
-  profileComponents, reviewComponent, reviewState, roomState, sleepState, topics,
+  REVIEW_TOPIC, STALE_MIN, TODAY_MAX, bedtimeState, diskState, kioskFor, kioskState, parseKioskCommand, parseSleepCommand, playedState, playedToday,
+  profileComponents, reviewComponent, reviewState, roomState as room, sleepState, topics,
 } from "./haEntities.ts";
 import { discoveryPayload, healthDiscoveryPayload } from "./haBridge.ts";
 import type { KioskNow } from "./machine.ts";
+import { LAPTOP_QUIET_MS } from "./pageSeen.ts";
+import { bedtimeOf, nightOf } from "../store/bedtime.ts";
 
 type Cmp = { p: string; name: string; unique_id: string; state_topic?: string; command_topic?: string; url_topic?: string; value_template?: string; entity_category?: string; device_class?: string; json_attributes_topic?: string; options?: string[] };
 const byKey = (wall: boolean) => Object.fromEntries(profileComponents("platebunken_kid_b", "kid_b", { sleep: wall })) as Record<string, Cmp>;
@@ -30,22 +32,24 @@ test("discovery: the room, the kiosk and what was played sit on the profile's de
   const t = topics("kid_b");
   for (const v of Object.values(c)) if (v.state_topic) assert.ok([t.room, t.kiosk, t.played, t.week].includes(v.state_topic), v.state_topic);
   assert.deepEqual(Object.values(c).filter((v) => v.command_topic).map((v) => v.command_topic).sort(),
-    ["platebunken/kid_b/sleep/set/cancel", "platebunken/kid_b/sleep/set/start"]);
+    ["platebunken/kid_b/kiosk/set/reload", "platebunken/kid_b/kiosk/set/wake", "platebunken/kid_b/sleep/set/cancel", "platebunken/kid_b/sleep/set/start"]);
   // The image is fetched by HA from an address published alone on its own topic.
   assert.deepEqual({ p: c.platebunken_kid_b_cover.p, url: c.platebunken_kid_b_cover.url_topic }, { p: "image", url: "platebunken/kid_b/played/cover" });
   assert.equal(c.platebunken_kid_b_played.json_attributes_topic, t.played);
   assert.deepEqual(c.platebunken_kid_b_sleep.options, ["av", "siste plate", "tid", "dempes", "sover"]);
 });
 
-test("discovery: the volume ceiling is a sensor, never something HA can set, because /admin cannot set it either", () => {
-  const c = byKey(true).platebunken_kid_b_ceiling;
-  assert.equal(c.p, "sensor");
-  assert.equal(c.command_topic, undefined);
+test("discovery: the volume ceiling and the bedtime are sensors, never something HA can set: its dashboard hangs where children reach it", () => {
+  for (const key of ["ceiling", "bedtime"]) {
+    const c = byKey(true)[`platebunken_kid_b_${key}`];
+    assert.equal(c.p, "sensor");
+    assert.equal(c.command_topic, undefined);
+  }
 });
 
 test("discovery: every kiosk entity is diagnostic, and HA allows a sensor no other category", () => {
-  const kiosk = Object.entries(byKey(false)).filter(([k]) => k.includes("_kiosk_"));
-  assert.equal(kiosk.length, 11);
+  const kiosk = Object.entries(byKey(false)).filter(([k, v]) => k.includes("_kiosk_") && v.p !== "button");
+  assert.equal(kiosk.length, 14);
   for (const [, v] of kiosk) assert.equal(v.entity_category, "diagnostic");
   for (const v of Object.values(byKey(true))) if (v.p === "sensor" && v.entity_category) assert.equal(v.entity_category, "diagnostic");
 });
@@ -53,17 +57,17 @@ test("discovery: every kiosk entity is diagnostic, and HA allows a sensor no oth
 test("discovery: a profile whose kiosk has no sleep timer gets no sleep entities and no command topic at all", () => {
   const c = byKey(false);
   assert.deepEqual(Object.keys(c).filter((k) => k.includes("sleep")), []);
-  assert.deepEqual(Object.values(c).filter((v) => v.command_topic), []);
+  assert.deepEqual(Object.values(c).filter((v) => v.command_topic && !/\/kiosk\/set\//.test(v.command_topic)), []);
   // Through the bridge's own payload too: the alarm's commands are the only ones left.
   const d = discoveryPayload({ id: "kid_a", label: "Kid A" }, "0.9.19") as { cmps: Record<string, Cmp> };
-  for (const v of Object.values(d.cmps)) if (v.command_topic) assert.match(v.command_topic, /\/alarm\/set\//);
+  for (const v of Object.values(d.cmps)) if (v.command_topic) assert.match(v.command_topic, /\/(alarm|kiosk)\/set\//);
   const wall = discoveryPayload({ id: "kid_b", label: "Kid B" }, "0.9.19", { sleep: true }) as { cmps: Record<string, Cmp> };
   assert.equal(wall.cmps.platebunken_kid_b_sleep_start.p, "button");
 });
 
 test("discovery: the review queue is one sensor on the server's device, beside the Music Assistant check", () => {
   const d = healthDiscoveryPayload("0.9.19") as { dev: { ids: string[]; configuration_url?: string }; cmps: Record<string, Cmp> };
-  assert.deepEqual(Object.keys(d.cmps), ["platebunken_server_ma", "platebunken_server_review"]);
+  assert.deepEqual(Object.keys(d.cmps), ["platebunken_server_ma", "platebunken_server_review", "platebunken_server_disk"]);
   assert.equal(d.cmps.platebunken_server_ma.p, "binary_sensor", "the existing problem sensor is unchanged");
   assert.equal(d.cmps.platebunken_server_ma.name, "Musikk-sjekk");
   const [key, r] = reviewComponent("platebunken_server") as [string, Cmp];
@@ -74,15 +78,40 @@ test("discovery: the review queue is one sensor on the server's device, beside t
 });
 
 test("the room: the ceiling, and the sleep timer as a word and a time, never a countdown", () => {
-  assert.deepEqual(JSON.parse(roomState(30, OFF, null)), { ceiling: 30, sleep: "av", sleep_ends: null });
+  const none = { state: "ingen", from: null, until: null, starts: null }, roomState = (c: number, s: Parameters<typeof room>[1], e: number | null) => room(c, s, e, null, nightOf(null));
+  assert.deepEqual(JSON.parse(roomState(30, OFF, null)), { ceiling: 30, sleep: "av", sleep_ends: null, bedtime: none });
   const ends = Date.parse("2026-12-04T19:30:00Z");
   const running = { on: true, mode: "time", progress: 0.1, fading: false, asleep: false } as const;
-  assert.deepEqual(JSON.parse(roomState(30, running, ends)), { ceiling: 30, sleep: "tid", sleep_ends: "2026-12-04T19:30:00.000Z" });
+  assert.deepEqual(JSON.parse(roomState(30, running, ends)), { ceiling: 30, sleep: "tid", sleep_ends: "2026-12-04T19:30:00.000Z", bedtime: none });
   // The moon moves every few seconds; what HA is told does not.
   assert.equal(roomState(30, { ...running, progress: 0.6 }, ends), roomState(30, running, ends));
   assert.equal(sleepState({ on: true, mode: "record", progress: 0.5, fading: false, asleep: false }), "siste plate");
   assert.equal(sleepState({ on: true, mode: "record", progress: 0.9, fading: true, asleep: false }), "dempes");
   assert.equal(sleepState({ on: false, mode: "record", progress: 1, fading: false, asleep: true }), "sover");
+});
+
+test("the bedtime: a word, its hours, and nothing that is news every minute", () => {
+  const b = bedtimeOf({ from: "19:00", until: "07:00", starts: "2027-01-04" }), at = (s: string) => nightOf(b, new Date(s));
+  assert.deepEqual(JSON.parse(room(30, OFF, null, b, at("2027-01-04T18:00:00"))).bedtime, { state: "våken", from: "19:00", until: "07:00", starts: "2027-01-04" });
+  assert.equal(bedtimeState(b, at("2027-01-04T18:57:00")), "snart");
+  assert.equal(room(30, OFF, null, b, at("2027-01-04T18:57:00")), room(30, OFF, null, b, at("2027-01-04T18:58:00")));
+  assert.equal(bedtimeState(b, at("2027-01-04T19:00:00")), "sover");
+  assert.equal(room(30, OFF, null, b, at("2027-01-04T23:00:00")), room(30, OFF, null, b, at("2027-01-05T06:59:00")));
+  assert.equal(bedtimeState(b, at("2026-12-28T21:00:00")), "våken", "before the first evening it holds");
+  assert.equal(bedtimeState(null, nightOf(null)), "ingen");
+});
+
+test("the disk: whole GB while there is plenty, tenths once it is scarce, unknown when it cannot be asked", () => {
+  const gb = (freeBytes: number) => JSON.parse(diskState({ freeBytes, sizeBytes: 5e10, low: false })).free_gb;
+  assert.deepEqual([gb(13_912_345_678), gb(13_600_000_001), gb(1_840_000_000)], [14, 14, 1.8]);
+  assert.equal(JSON.parse(diskState(null)).free_gb, null);
+});
+
+test("the kiosk's two buttons: a press, and only the gentle ones", () => {
+  assert.deepEqual(parseKioskCommand("platebunken/kid_b/kiosk/set/reload", "PRESS"), { profileId: "kid_b", command: "reload" });
+  assert.deepEqual(parseKioskCommand("platebunken/kid_b/kiosk/set/wake", "PRESS"), { profileId: "kid_b", command: "wake" });
+  for (const [topic, payload] of [["kiosk/set/reboot", "PRESS"], ["kiosk/set/restart", "PRESS"], ["kiosk/set/reload", "ON"], ["kiosk/state", "PRESS"], ["kiosk/set/reload/x", "PRESS"]])
+    assert.equal(parseKioskCommand(`platebunken/kid_b/${topic}`, payload), null, topic);
 });
 
 test("the sleep timer's buttons: start and cancel, a press and nothing else", () => {
@@ -96,6 +125,7 @@ test("the sleep timer's buttons: start and cancel, a press and nothing else", ()
 
 const AT = Date.parse("2026-12-04T10:00:00Z");
 const kiosk = (over: Partial<KioskNow> = {}): KioskNow => ({
+  heardSec: null, page: null,
   kiosk: "kiosk-1", profile: null, at: new Date(AT).toISOString(), ageMin: 3,
   battery: { level: 58, status: "Not charging", health: 74, cycles: 134, limitStart: 55, limitEnd: 60 },
   system: {
@@ -111,6 +141,7 @@ test("a kiosk that reports: battery, on the charger while it holds its window, p
     battery: 58, power: "ON", charging: "OFF", battery_status: "Not charging", battery_health: 74, battery_cycles: 134, charge_limit: "55–60",
     last_upgrade: "2026-12-03T02:31:00.000Z", pending: 2, pending_security: 0, reboot_needed: "OFF",
     last_recovery: "2026-12-01T17:05:00.000Z", recoveries_7d: 1, kernel: "6.12.1", chromium: "156.0.1",
+    page: null, page_old: null, page_version: null,
   });
   const unplugged = JSON.parse(kioskState(kiosk({ battery: { ...kiosk().battery!, status: "Discharging" } })));
   assert.deepEqual([unplugged.power, unplugged.charging], ["OFF", "OFF"]);
@@ -130,6 +161,17 @@ test("a kiosk gone quiet does not look fresh: offline, the battery unknown, its 
   assert.equal(s.at, "2026-12-04T10:00:00.000Z");
   assert.equal(s.last_upgrade, "2026-12-03T02:31:00.000Z");
   assert.equal(s.last_recovery, "2026-12-01T17:05:00.000Z");
+});
+
+test("a kiosk's page: answers, is of this release or not, and says nothing while the laptop itself is away", () => {
+  const said = (over: Partial<KioskNow>) => { const s = JSON.parse(kioskState(kiosk(over))); return [s.online, s.page, s.page_old, s.page_version]; };
+  const page = { version: "1.2.3", old: false, ageSec: 5, answers: true };
+  assert.deepEqual(said({ heardSec: 20, page }), ["ON", "ON", "OFF", "1.2.3"]);
+  assert.deepEqual(said({ heardSec: 20, page: { ...page, version: null, old: true } }), ["ON", "ON", "ON", "eldre"]);
+  assert.deepEqual(said({ heardSec: 20, page: { ...page, ageSec: 900, answers: false } }), ["ON", "OFF", null, null], "a dead page has no release");
+  assert.deepEqual(said({ heardSec: LAPTOP_QUIET_MS / 1000 + 1, page }), ["OFF", null, null, null], "switched off: sooner than three missed reports, and no page to miss");
+  assert.deepEqual(said({ heardSec: 20, ageMin: STALE_MIN, page }), ["ON", "ON", "OFF", "1.2.3"], "a late report does not make a laptop that asks every minute look dead");
+  assert.equal(kioskState(kiosk({ heardSec: 3, page })), kioskState(kiosk({ heardSec: 58, page: { ...page, ageSec: 19 } })), "the seconds are not news");
 });
 
 test("no report at all (a restarted server): everything unknown, so yesterday's retained numbers are replaced", () => {

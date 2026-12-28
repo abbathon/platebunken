@@ -13,7 +13,7 @@
  * Ported from the dev-only Vite plugin that stood in for this file. There is no second copy
  * now: `vite dev` proxies to this server, so what is developed against is what ships.
  */
-import { latestWins } from "./latestWins.ts";
+import { latestWins, SKIPPED } from "./latestWins.ts";
 import { MassClient } from "../ma/client.ts";
 import type { PlaybackState } from "../ma/types.ts";
 import type { Listen, NowPlaying } from "../ma/listens.ts";
@@ -269,11 +269,26 @@ export interface Played { level: number; resumed: boolean }
  */
 export async function play(req: PlayRequest, player: string = target(), ceiling = config.volume.ceiling): Promise<Played> {
   const level = startLevel(req.step, req.steps, ceiling);
+  const mine = playsOn(player) + 1;
+  plays.set(player, mine);
   // The latest tap wins (latestWins.ts): a tap made while an earlier one is still waiting on MA
   // replaces any other waiting tap, so a slow MA never builds a backlog of records.
   const resumed = await playLane(player, () => startRecord(req, player, level));
+  // The rest of a list goes in behind her taps, until she puts on something else. It used to be part of
+  // the start, and gave up for any tap: next, previous or pause left her with 3 songs, or 15.
+  if (req.songs?.length && resumed !== SKIPPED) {
+    await (await ma()).addSongs(player, req.songs, () => playsOn(player) !== mine, (job) => playLane.behind(player, job));
+  }
   return { level, resumed: resumed === true };
 }
+
+const plays = new Map<string, number>();
+/**
+ * How many times somebody has put something on, on this speaker, since the server started. Counted at
+ * the press, before anything is sent. The alarm and the sleep timer compare it with what it was: more
+ * means that what plays, and its level, are the child's own and not theirs to stop (review N13).
+ */
+export const playsOn = (player: string): number => plays.get(player) ?? 0;
 
 /**
  * The level a record starts at: the block the child is on, or VOLUME_START when the request
@@ -305,7 +320,7 @@ async function startRecord(req: PlayRequest, player: string, level: number): Pro
   // as chosen, nor hers his. A player no profile owns arms nothing.
   router.expectDeliberate(player);
   if (req.songs?.length) {
-    await c.playSongs(player, req.songs, () => playLane.wanted(player));
+    await c.startSongs(player, req.songs);
     return false;
   }
   const index = Number(req.startIndex);

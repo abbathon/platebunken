@@ -1,0 +1,13 @@
+# Managed by Ansible — platebunken/ansible/roles/base.
+# After the updates at 03:30. Not Persistent: a laptop that was off at that hour must not restart
+# in the middle of the day because it missed one.
+[Unit]
+Description=Platebunken: is a restart needed tonight?
+
+[Timer]
+OnCalendar=*-*-* {{ kiosk_night_restart }}
+AccuracySec=1min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

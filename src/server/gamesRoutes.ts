@@ -20,7 +20,8 @@
  *
  * The parent's side, behind /admin's login like every /api/review route:
  *   GET /api/review/games                   is RomM set, what it last answered, its games, each profile's choices
- *   PUT /api/review/games { profile, enabled?, shown?, two? }   shown: ids, or null for all
+ *   PUT /api/review/games { profile, enabled }               the switch
+ *   PUT /api/review/games { profile, game, shown?, two? }    one tick, on or off, for that game alone
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
@@ -145,14 +146,30 @@ export async function handleGames(c: GamesCtx): Promise<boolean> {
   }
   if (method === "PUT") {
     const p = await body(req, 32 * 1024);
-    const shown = p.shown === null ? null : gameIds(p.shown), two = gameIds(p.two);
-    if (typeof p.profile !== "string" || ("enabled" in p && typeof p.enabled !== "boolean") || ("shown" in p && p.shown !== null && !shown) || ("two" in p && !two)
-      || !("enabled" in p || "shown" in p || "two" in p)) {
-      return json(res, 400, { ok: false, error: "profile, and enabled, shown or two" }), true;
+    /*
+     * One tick at a time, never the whole list: the page draws only the games whose file is there, so a
+     * list made from its boxes brought back a game hidden while its file was away, and so did a tab
+     * another phone had moved on from (review N5). A list comes from a page older than this.
+     */
+    if (Array.isArray(p.two) || Array.isArray(p.shown) || (p.shown === null && !("game" in p))) {
+      return json(res, 409, { ok: false, error: "Denne siden er fra før siste oppdatering. Last den på nytt, og prøv igjen." }), true;
+    }
+    const id = gameIds([p.game])![0];
+    const bad = (k: string) => k in p && typeof p[k] !== "boolean";
+    if (typeof p.profile !== "string" || bad("enabled") || bad("shown") || bad("two") || !("enabled" in p || (id && ("shown" in p || "two" in p)))) {
+      return json(res, 400, { ok: false, error: "profile, and enabled, or game with shown or two" }), true;
     }
     if (!listProfiles(db).some((x) => x.id === p.profile)) return json(res, 404, { ok: false, error: "unknown profile" }), true;
+    // null is every game, also those that come later. The first one taken away makes it a list, and it
+    // stays a list: only the parent knows what was hidden on purpose.
+    const all = p.shown === false && !load(db, p.profile).gamesShown ? await romm?.list() ?? null : null;
+    const mine = load(db, p.profile), from = mine.gamesShown ?? all?.map((g) => g.id) ?? null;
+    if (p.shown === false && !from) return json(res, 502, { ok: false, error: "RomM svarer ikke, så lista over spill er ukjent nå." }), true;
+    const put = (list: number[], on: unknown) => (on ? [...new Set([...list, id!])] : list.filter((x) => x !== id));
     saveSettings(db, {
-      ...("enabled" in p ? { gamesEnabled: p.enabled as boolean } : {}), ...("shown" in p ? { gamesShown: shown } : {}), ...("two" in p ? { gamesForTwo: two! } : {}),
+      ...("enabled" in p ? { gamesEnabled: p.enabled as boolean } : {}),
+      ...("shown" in p && from ? { gamesShown: put(from, p.shown) } : {}),
+      ...("two" in p ? { gamesForTwo: put(mine.gamesForTwo, p.two) } : {}),
     }, p.profile);
     return json(res, 200, await answer()), true;
   }

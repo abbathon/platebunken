@@ -23,7 +23,7 @@ import {
   sendFromWall, setChatEnabled, since, starRecent, thread, tickTodo, todos, unlinkTelegram, updateContact, type Message,
 } from "../store/chat.ts";
 import { homeFor } from "./home.ts";
-import { body, json } from "./http.ts";
+import { TooLarge, body, json } from "./http.ts";
 import { deviceOk, deviceSecretSet } from "./device.ts";
 import { config } from "./config.ts";
 import { machinesNow } from "./machine.ts";
@@ -159,7 +159,7 @@ export async function handleChat(c: ChatCtx): Promise<boolean> {
   if (!route.startsWith("/api/review/chat")) return false;
   if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "this profile has no wall for messages" }), true;
   ensureChat(db, pid);
-  const fail = (e: unknown) => json(res, 400, { ok: false, error: (e as Error).message });
+  const fail = (e: unknown) => json(res, e instanceof TooLarge ? 413 : 400, { ok: false, error: (e as Error).message });
 
   if (route === "/api/review/chat" && method === "GET") {
     const week = new Date(Date.now() - 7 * 86_400_000).toISOString();

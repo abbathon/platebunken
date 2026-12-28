@@ -6,6 +6,21 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.76
+
+Tagged 2026-12-28. The owner asked for it (2026-12-28). The faults from the review of 27 December that should be gone before bedtime begins, and a better view for the parent.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none. Over MQTT it also listens to `platebunken/+/kiosk/set/+`; if the broker's user may not, the log says "the broker refused a subscription", and only the two new buttons are dead.
+- **Routes:** new `GET /api/review/needs` (behind the parent's login). `PUT /api/review/games` takes one game at a time; an /admin tab from before the release is told to reload.
+  `GET /api/kiosks` and `/metrics` say more, and take nothing away.
+- **Behind a switch:** nothing.
+- **Not behind a switch:** all of it. The alarm and the sleep timer are rewritten where they talk to the speaker. **Not tried before the release:** a real speaker, and kiosk-1's own screen after a paused film.
+- **Kiosks:** both pages must be reloaded to get the changes. Until then /admin, Home Assistant and `/metrics` say that they show an old page. The Ansible changes are in place already.
+- **After deploy:** the crate line in the boot log is unchanged. `/metrics` has `platebunken_disk_free_bytes`, and within some minutes `platebunken_kiosk_page_answers` for each kiosk.
+  `docker exec platebunken ls /videos` lists his videos: if it is empty or stale, `docker compose stop` and `start`.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.75`, `docker compose up -d`. The new Home Assistant entities then stand as unavailable. A ring that was on is forgotten, nothing else is lost.
+
 ## v0.9.75
 
 Tagged 2026-12-27. The owner asked for it (2026-12-27). Three small faults in the text on the older child's page, and a kiosk's screen can be set to a chosen size.

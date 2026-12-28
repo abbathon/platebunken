@@ -27,3 +27,27 @@ internal_mic_card: PCH
 # kernel stop and restart when a processor is stuck in a driver, which leaves a trace in
 # /var/lib/systemd/pstore. Kiosk 2, after it hung on 2026-12-26 and had to be switched off by hand.
 kiosk_restart_when_hung: false
+
+# ── tasks/care.yml ───────────────────────────────────────────────────
+# True on a laptop with a second, NVIDIA, graphics chip that draws nothing: it gets no driver.
+kiosk_nvidia_off: false
+
+# When a restart may happen at night, "04:30", and only if an update needs one and no music plays.
+# Empty: a new kernel waits for a person.
+kiosk_night_restart: ""
+
+# True once your key is on the laptop. Before that it would lock you out of ssh.
+kiosk_ssh_keys_only: false
+
+# Printing, a modem, network discovery, a server board's sensors and checks of a disk format that is
+# not in use. Nothing in the kiosk asks for them.
+kiosk_unused_units:
+  - cups.socket
+  - cups.path
+  - cups-browsed.service
+  - cups.service
+  - avahi-daemon.socket
+  - avahi-daemon.service
+  - ModemManager.service
+  - openipmi.service
+  - xfs_scrub_all.timer

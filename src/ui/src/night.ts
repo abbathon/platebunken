@@ -9,9 +9,12 @@ export interface Night { asleep: boolean; until: string | null; slept: number | 
 export const AWAKE: Night = { asleep: false, until: null, slept: null, soon: null };
 export const NIGHT_EVERY_MS = 20_000;
 
+/** The release this page was built from, for the server to see (pageSeen.ts). The tablet's build leaves it empty. */
+const PAGE = typeof __PAGE_VERSION__ === "string" ? __PAGE_VERSION__ : "";
+
 export async function askNight(): Promise<Night | null> {
   try {
-    const r = await fetch("/api/bedtime", { cache: "no-store", signal: AbortSignal.timeout(8_000) });
+    const r = await fetch("/api/bedtime", { cache: "no-store", signal: AbortSignal.timeout(8_000), headers: PAGE ? { "x-platebunken-page": PAGE } : {} });
     if (!r.ok) { drop(r); return null; }
     return await r.json() as Night;
   } catch { return null; }

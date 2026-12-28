@@ -1,0 +1,8 @@
+# Managed by Ansible — platebunken/ansible/roles/base.
+[Unit]
+Description=Platebunken: restart at night when an update needs it
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/local/bin/platebunken-night-restart.sh
+ExecStart=/usr/bin/systemctl --no-block reboot

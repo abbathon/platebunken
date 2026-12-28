@@ -10,8 +10,22 @@
  *
  * Unknown structure degrades to less text, never to a throw from deep inside: a document this
  * cannot read gives an empty page, and the parser says it found no plan.
+ *
+ * It runs in the server that plays the children's music, so it must also come to an end on any
+ * input: a file cut off in a stream once kept it reading for ever, and both kiosks stopped
+ * (review B5, 2026-12-27). Every loop here goes forward in the file, or is counted against a limit
+ * no real plan comes near.
  */
 import { inflateSync } from "node:zlib";
+
+/** What two bytes can name: no font has a code or a width past it. */
+const CODE_MAX = 0xffff;
+/** Entries read from one font's tables. A whole two-byte font is 65,536. */
+const TABLE_MAX = 200_000;
+/** Values inside values. A plan has five or six. */
+const DEPTH_MAX = 64;
+/** All the streams of one document, unpacked. A plan is well under one megabyte. */
+const BYTES_MAX = 16 * 1024 * 1024;
 
 export interface TextItem {
   page: number;
@@ -46,6 +60,7 @@ const DELIM = new Set([..."()<>[]{}/%"].map((c) => c.charCodeAt(0)));
  */
 class Lexer {
   pos = 0;
+  private depth = 0;
   readonly s: string;
   constructor(s: string) { this.s = s; }
 
@@ -64,14 +79,32 @@ class Lexer {
     const v = this.raw();
     if (typeof v === "number" && Number.isInteger(v)) {
       const save = this.pos;
-      const g = this.raw();
-      if (typeof g === "number") {
-        const r = this.raw();
-        if (isOp(r) && r.op === "R") return { ref: v };
+      // Only plain words are looked ahead at: a list after a number would be read twice, and a list
+      // in that list four times.
+      if (this.digit()) {
+        const g = this.raw();
+        this.skip();
+        if (typeof g === "number" && this.s[this.pos] === "R") {
+          const r = this.raw();
+          if (isOp(r) && r.op === "R") return { ref: v };
+        }
       }
       this.pos = save;
     }
     return v;
+  }
+
+  private digit(): boolean {
+    this.skip();
+    const c = this.s[this.pos];
+    return c >= "0" && c <= "9";
+  }
+
+  /** A value with values in it. Too deep is no document: the rest is left unread. */
+  private inside<T>(read: () => T): T | undefined {
+    if (this.depth >= DEPTH_MAX) { this.pos = this.s.length; return undefined; }
+    this.depth++;
+    try { return read(); } finally { this.depth--; }
   }
 
   private raw(): Value | undefined {
@@ -90,14 +123,16 @@ class Lexer {
     if (c === "<" && s[this.pos + 1] === "<") {
       this.pos += 2;
       const dict = new Map<string, Value>();
-      for (;;) {
-        this.skip();
-        if (s.startsWith(">>", this.pos)) { this.pos += 2; return { dict }; }
-        const k = this.next();
-        if (k === undefined) return { dict };
-        const v = this.next();
-        if (isName(k) && v !== undefined) dict.set(k.name, v);
-      }
+      return this.inside(() => {
+        for (;;) {
+          this.skip();
+          if (s.startsWith(">>", this.pos)) { this.pos += 2; return { dict }; }
+          const k = this.next();
+          if (k === undefined) return { dict };
+          const v = this.next();
+          if (isName(k) && v !== undefined) dict.set(k.name, v);
+        }
+      });
     }
     if (c === "<") {
       const e = s.indexOf(">", this.pos);
@@ -110,13 +145,15 @@ class Lexer {
     if (c === "[") {
       this.pos++;
       const arr: Value[] = [];
-      for (;;) {
-        this.skip();
-        if (s[this.pos] === "]") { this.pos++; return arr; }
-        const v = this.next();
-        if (v === undefined) return arr;
-        arr.push(v);
-      }
+      return this.inside(() => {
+        for (;;) {
+          this.skip();
+          if (s[this.pos] === "]") { this.pos++; return arr; }
+          const v = this.next();
+          if (v === undefined) return arr;
+          arr.push(v);
+        }
+      });
     }
     if (c === "]" || c === ">" || c === ")" || c === "{" || c === "}") { this.pos++; return { op: c }; }
     let e = this.pos;
@@ -124,7 +161,7 @@ class Lexer {
     if (e === this.pos) e++;
     const w = s.slice(this.pos, e);
     this.pos = e;
-    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(w)) return Number(w);
+    if (/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(w)) return Number(w);
     if (w === "true") return true;
     if (w === "false") return false;
     if (w === "null") return null;
@@ -138,6 +175,7 @@ class Lexer {
     while (this.pos < s.length && depth > 0) {
       const c = s[this.pos++];
       if (c === "\\") {
+        if (this.pos >= s.length) break;
         const n = s[this.pos++];
         const map: Record<string, string> = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", "(": "(", ")": ")", "\\": "\\" };
         if (n in map) out += map[n];
@@ -157,11 +195,13 @@ class Lexer {
 
 // ── the document's objects ──────────────────────────────────────────
 interface Obj { value: Value; stream?: Buffer }
+/** `left`: how much more may be unpacked. */
+class Objects extends Map<number, Obj> { left = BYTES_MAX; }
 
-function readObjects(buf: Buffer): Map<number, Obj> {
+function readObjects(buf: Buffer): Objects {
   const s = buf.toString("latin1");
-  const objs = new Map<number, Obj>();
-  const re = /(\d+)\s+(\d+)\s+obj\b/g;
+  const objs = new Objects();
+  const re = /(\d{1,10})\s+(\d{1,5})\s+obj\b/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(s))) {
     const lx = new Lexer(s);
@@ -176,7 +216,10 @@ function readObjects(buf: Buffer): Map<number, Obj> {
       const len = value.dict.get("Length");
       let end = typeof len === "number" ? start + len : -1;
       // /Length is trusted only when "endstream" really follows it (it may be an indirect ref).
-      if (end < 0 || !/^\s*endstream/.test(s.slice(end, end + 16))) end = s.indexOf("endstream", start);
+      // Nor when it points back, over what has been read.
+      if (!(end >= start) || !/^\s*endstream/.test(s.slice(end, end + 16))) end = s.indexOf("endstream", start);
+      // No end: the file was cut off here. What there is of the stream is read, and nothing comes after it.
+      if (end < 0) end = s.length;
       stream = buf.subarray(start, end);
       re.lastIndex = end;
     } else {
@@ -194,6 +237,7 @@ function readObjects(buf: Buffer): Map<number, Obj> {
     const head = new Lexer(data.slice(0, first));
     for (let i = 0; i < n; i++) {
       const num = head.next(), off = head.next();
+      if (num === undefined) break;
       if (typeof num !== "number" || typeof off !== "number" || objs.has(num)) continue;
       const lx = new Lexer(data);
       lx.pos = first + off;
@@ -204,23 +248,26 @@ function readObjects(buf: Buffer): Map<number, Obj> {
   return objs;
 }
 
-function resolve(v: Value | undefined, objs: Map<number, Obj>): Value | undefined {
+function resolve(v: Value | undefined, objs: Objects): Value | undefined {
   for (let i = 0; i < 8 && isRef(v); i++) v = objs.get(v.ref)?.value;
   return v;
 }
 
-function decode(d: Dict, raw: Buffer, objs: Map<number, Obj>): Buffer {
+function decode(d: Dict, raw: Buffer, objs: Objects): Buffer {
   const f = resolve(d.dict.get("Filter"), objs);
   const filters = (Array.isArray(f) ? f : f ? [f] : []).filter(isName).map((n) => n.name);
   let out = raw;
   for (const name of filters) {
     if (name !== "FlateDecode") return Buffer.alloc(0); // images and the like: not text
-    try { out = inflateSync(out, { finishFlush: 2 }); } catch { return Buffer.alloc(0); }
+    if (objs.left <= 0) return Buffer.alloc(0);
+    try { out = inflateSync(out, { finishFlush: 2, maxOutputLength: objs.left }); } catch { return Buffer.alloc(0); }
+    objs.left -= out.length;
   }
-  return out;
+  if (!filters.length) objs.left -= out.length;
+  return objs.left < 0 ? Buffer.alloc(0) : out;
 }
 
-function streamOf(v: Value | undefined, objs: Map<number, Obj>): Buffer {
+function streamOf(v: Value | undefined, objs: Objects): Buffer {
   if (!isRef(v)) return Buffer.alloc(0);
   const o = objs.get(v.ref);
   return o?.stream && isDict(o.value) ? decode(o.value, o.stream, objs) : Buffer.alloc(0);
@@ -233,32 +280,43 @@ const winAnsi = (c: number) => (c >= 0x80 && c <= 0x9f ? WIN[c - 0x80] : String.
 
 interface Font { bytes: 1 | 2; map: Map<number, string> | null; bold: boolean; widths: Map<number, number>; dw: number }
 
+/** The text between each `begin` and its `end`. Looked up, not matched: a pattern reads on to the end of the file for every `begin` without one. */
+function* blocks(text: string, begin: string, end: string): Generator<string> {
+  for (let at = text.indexOf(begin); at >= 0;) {
+    const from = at + begin.length, to = text.indexOf(end, from);
+    if (to < 0) return;
+    yield text.slice(from, to);
+    at = text.indexOf(begin, to);
+  }
+}
+
 function cmap(text: string): Map<number, string> {
   const map = new Map<number, string>();
+  let left = TABLE_MAX;
   const hex = (h: string) => parseInt(h, 16);
   const utf16 = (h: string) => {
     let out = "";
     for (let i = 0; i + 4 <= h.length; i += 4) out += String.fromCharCode(hex(h.slice(i, i + 4)));
     return out;
   };
-  for (const block of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
-    for (const m of block[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]*)>/g)) map.set(hex(m[1]), utf16(m[2]));
+  for (const block of blocks(text, "beginbfchar", "endbfchar")) {
+    for (const m of block.matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]*)>/g)) map.set(hex(m[1]), utf16(m[2]));
   }
-  for (const block of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
-    for (const m of block[1].matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(<[0-9a-fA-F]*>|\[[^\]]*\])/g)) {
-      const a = hex(m[1]), b = hex(m[2]);
+  for (const block of blocks(text, "beginbfrange", "endbfrange")) {
+    for (const m of block.matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*(<[0-9a-fA-F]*>|\[[^\]]*\])/g)) {
+      const a = hex(m[1]), b = Math.min(hex(m[2]), CODE_MAX);
       if (m[3].startsWith("[")) {
         [...m[3].matchAll(/<([0-9a-fA-F]*)>/g)].forEach((d, i) => map.set(a + i, utf16(d[1])));
       } else {
         const d = m[3].slice(1, -1), base = hex(d.slice(-4) || "0"), pre = utf16(d.slice(0, -4));
-        for (let c = a; c <= b && c - a < 65536; c++) map.set(c, pre + String.fromCharCode(base + c - a));
+        for (let c = a; c <= b && left-- > 0; c++) map.set(c, pre + String.fromCharCode(base + c - a));
       }
     }
   }
   return map;
 }
 
-function font(v: Value | undefined, objs: Map<number, Obj>, cache: Map<Value, Font>): Font {
+function font(v: Value | undefined, objs: Objects, cache: Map<Value, Font>): Font {
   const hit = v !== undefined ? cache.get(v) : undefined;
   if (hit) return hit;
   const d = resolve(v, objs);
@@ -275,11 +333,12 @@ function font(v: Value | undefined, objs: Map<number, Obj>, cache: Map<Value, Fo
         // W: [c [w1 w2 ...]] or [cFirst cLast w].
         const w = resolve(cid.dict.get("W"), objs);
         if (Array.isArray(w)) {
-          for (let i = 0; i < w.length;) {
+          let left = TABLE_MAX;
+          for (let i = 0; i < w.length && left > 0;) {
             const c = w[i], nx = resolve(w[i + 1], objs);
             if (typeof c !== "number") break;
-            if (Array.isArray(nx)) { nx.forEach((x, k) => typeof x === "number" && f.widths.set(c + k, x)); i += 2; }
-            else { const last = nx, x = w[i + 2]; if (typeof last === "number" && typeof x === "number") for (let k = c; k <= last; k++) f.widths.set(k, x); i += 3; }
+            if (Array.isArray(nx)) { left -= nx.length; nx.forEach((x, k) => typeof x === "number" && f.widths.set(c + k, x)); i += 2; }
+            else { const last = nx, x = w[i + 2]; if (typeof last === "number" && typeof x === "number") for (let k = c; k <= Math.min(last, CODE_MAX) && left-- > 0; k++) f.widths.set(k, x); i += 3; }
           }
         }
       }
@@ -332,12 +391,14 @@ const mul = (a: M, b: M): M => [
 ];
 const I: M = [1, 0, 0, 1, 0, 0];
 
-function pages(objs: Map<number, Obj>): Dict[] {
+function pages(objs: Objects): Dict[] {
   const root = [...objs.values()].map((o) => o.value).find((v) => isDict(v) && isName(v.dict.get("Type")) && (v.dict.get("Type") as Name).name === "Catalog");
   const out: Dict[] = [];
+  const seen = new Set<Dict>(); // a page that holds itself, twice, is met 4 billion times in 32 steps
   const walk = (v: Value | undefined, inherited: Map<string, Value>, depth: number) => {
     const d = resolve(v, objs);
-    if (!isDict(d) || depth > 32) return;
+    if (!isDict(d) || depth > 32 || seen.has(d)) return;
+    seen.add(d);
     const here = new Map(inherited);
     for (const k of ["Resources", "MediaBox"]) if (d.dict.has(k)) here.set(k, d.dict.get(k)!);
     const type = resolve(d.dict.get("Type"), objs);

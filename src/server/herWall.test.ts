@@ -67,6 +67,7 @@ function fakeMa(state: FakeMa) {
       if (a !== undefined) return a as T;
       if (cmd === "music/search") return { albums: CATALOGUE } as T;
       if (cmd === "players/cmd/volume_set") { state.volume = Number(args.volume_level); return null as T; }
+      if (cmd === "players/cmd/pause" && state.queue) state.queue = { ...state.queue, state: "paused" };
       if (cmd.startsWith("players/cmd/") || cmd.startsWith("player_queues/")) return null as T;
       throw new Error(`unexpected ${cmd}`);
     },

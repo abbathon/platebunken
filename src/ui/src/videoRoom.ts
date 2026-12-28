@@ -187,6 +187,10 @@ export interface Player {
   setVolume(): void;
   /** Jump by this many seconds (rewind is negative), and show the controls. */
   seek(deltaSec: number): void;
+  /** The picture is moving, now or a moment ago: the screen is held lit for it, and for nothing else (main.ts, keepAwake). */
+  running(): boolean;
+  /** Milliseconds it has stood still, paused or at its end; 0 while it plays. */
+  still(): number;
   /** Show the controls for a while (he pressed something). */
   wake(): void;
   move(d: number): void;
@@ -213,6 +217,8 @@ const FWD = `<svg viewBox="0 0 24 24"><path d="M12.5 6v12l8.5-6zM3 6v12l8.5-6z"/
 export const JUMP_SEC = 10;
 /** The controls fade this long after the last touch, while the video plays. */
 const CHROME_MS = 3500;
+/** Playing, but no picture has come for this long: the server or the network is away. It is paused then. */
+const STALL_MS = 60_000;
 
 /**
  * Where in the video a frame was taken (videoAssets.ts: FRAME_COUNT of them, 5 % to 95 % in), so
@@ -267,7 +273,11 @@ export function createPlayer(v: Video, d: PlayerDeps): Player {
   let watched = false;
   /** The end screen's buttons' actions, in order: the keyboard's Enter calls them directly. */
   let actions: (() => void)[] = [];
-  let wake: { release(): Promise<void> } | null = null;
+  /** When the picture last moved, and since when it has been paused (null: it plays). */
+  let movedAt = Date.now();
+  let pausedAt: number | null = null;
+  // A film that waits for more is "playing" to the browser, which then keeps the screen lit all night by itself.
+  const stall = setInterval(() => { if (!video.paused && Date.now() - movedAt > STALL_MS) video.pause(); }, 10_000);
 
   const p: Player = {
     el, video: v, ended: false, choice: 0,
@@ -276,6 +286,8 @@ export function createPlayer(v: Video, d: PlayerDeps): Player {
       if (video.paused) void video.play().catch(() => {});
       else video.pause();
     },
+    running: () => !video.paused && !p.ended && Date.now() - movedAt < STALL_MS,
+    still: () => (pausedAt === null ? 0 : Date.now() - pausedAt),
     setVolume() { video.volume = playerVolume(d.volume(), v.gain, d.loudest()); },
     seek(deltaSec: number) {
       if (p.ended || !Number.isFinite(video.duration)) return;
@@ -301,11 +313,10 @@ export function createPlayer(v: Video, d: PlayerDeps): Player {
       actions[p.choice]?.();
     },
     stop() {
+      clearInterval(stall);
       video.pause();
       video.removeAttribute("src");
       video.load();
-      void wake?.release().catch(() => {});
-      wake = null;
     },
   };
 
@@ -395,15 +406,17 @@ export function createPlayer(v: Video, d: PlayerDeps): Player {
     el.dataset.paused = "0";
     playBtn.innerHTML = d.icons.pause;
     p.wake();
-    const nav = navigator as Navigator & { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } };
-    if (!wake && nav.wakeLock) void nav.wakeLock.request("screen").then((w) => { wake = w; }).catch(() => {});
+    movedAt = Date.now();
+    pausedAt = null;
   });
   video.addEventListener("pause", () => {
     playBtn.innerHTML = d.icons.play;
+    pausedAt ??= Date.now();
     if (!p.ended) { el.dataset.paused = "1"; el.dataset.chrome = "1"; }
   });
   video.addEventListener("timeupdate", () => {
-    d.touch();
+    // A jump in a paused film moves the picture too, but nobody is watching it run.
+    if (!video.paused) { d.touch(); movedAt = Date.now(); }
     const dur = video.duration;
     if (Number.isFinite(dur) && dur > 0) {
       if (dragging === null) paintAt(video.currentTime / dur);
@@ -412,8 +425,7 @@ export function createPlayer(v: Video, d: PlayerDeps): Player {
   });
   video.addEventListener("ended", () => {
     if (!watched) { watched = true; markWatched(v.id); }
-    void wake?.release().catch(() => {});
-    wake = null;
+    pausedAt ??= Date.now();
     showEnd();
   });
   // A video that will not load is the same non-event as a record that will not start: back out.

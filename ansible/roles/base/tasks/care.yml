@@ -1,0 +1,193 @@
+---
+# What keeps the host itself in order. Each part has a setting in defaults/main.yml and a tag, and
+# each is off, or harmless, until a laptop's own settings turn it on:
+#
+#   firmware   Debian's firmware archive, so the processor's fixes arrive with the other updates
+#   gpu        a second graphics chip that draws nothing gets no driver
+#   night      a restart at night, only when an update needs one and no music plays
+#   ssh        keys only
+#   unused     services a kiosk has no use for
+
+# ── firmware ─────────────────────────────────────────────────────────
+- name: Debian's firmware archive is among the sources
+  # A laptop installed from the live image can have firmware packages and no source for them. They
+  # then never update, and nothing says so: apt counts only what it can see (kiosk 1's
+  # intel-microcode was ten months behind on 2026-12-27; its processor happened to miss nothing).
+  # Only lines that say `main` and nothing more are touched.
+  tags: [firmware]
+  ansible.builtin.replace:
+    path: /etc/apt/sources.list
+    regexp: '^(deb(?:-src)?[ \t]+\S+[ \t]+\S+[ \t]+main)[ \t]*$'
+    replace: '\1 non-free-firmware'
+    backup: true
+  register: firmware_source
+
+- name: And the processor's fixes are fetched at once
+  # From then on unattended-upgrades does it. They are used from the next restart.
+  tags: [firmware]
+  when: firmware_source.changed and not ansible_check_mode
+  ansible.builtin.apt:
+    name: intel-microcode
+    state: latest
+    update_cache: true
+
+# ── gpu ──────────────────────────────────────────────────────────────
+- name: The unused NVIDIA chip gets no driver
+  # Kiosk 2 has a second graphics chip with no screen on it. nouveau logged faults on it at every
+  # start, and Chromium held it open. Whether it caused the hang of 2026-12-26 is NOT known.
+  # Off since 2026-12-27: the faults are gone, and the chip sleeps (D3cold) without a driver.
+  tags: [gpu]
+  when: kiosk_nvidia_off | bool
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/platebunken-no-nouveau.conf
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/base.
+      blacklist nouveau
+      install nouveau /bin/false
+    mode: "0644"
+  register: nouveau_off
+
+- name: Without a driver the chip may still go to sleep
+  # The kernel keeps a device that has no driver powered unless it is told this. Look after the
+  # restart: /sys/bus/pci/devices/<chip>/power_state should say D3cold.
+  tags: [gpu]
+  when: kiosk_nvidia_off | bool
+  ansible.builtin.copy:
+    dest: /etc/udev/rules.d/80-platebunken-nvidia-sleep.rules
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/base.
+      ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10de", ATTR{power/control}="auto"
+    mode: "0644"
+
+- name: The driver is back when the setting is off
+  tags: [gpu]
+  when: not (kiosk_nvidia_off | bool)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/modprobe.d/platebunken-no-nouveau.conf
+    - /etc/udev/rules.d/80-platebunken-nvidia-sleep.rules
+  register: nouveau_back
+
+- name: The early boot image knows it too
+  # nouveau is in the image, so it would load before the file above is read. Used from the next restart.
+  tags: [gpu]
+  when: (nouveau_off.changed or nouveau_back.changed) and not ansible_check_mode
+  ansible.builtin.command: update-initramfs -u -k all
+  changed_when: true
+
+# ── night ────────────────────────────────────────────────────────────
+- name: The night restart's check
+  tags: [night]
+  when: kiosk_night_restart | length > 0
+  ansible.builtin.template:
+    src: platebunken-night-restart.sh.j2
+    dest: /usr/local/bin/platebunken-night-restart.sh
+    mode: "0755"
+
+- name: The night restart's service and timer
+  tags: [night]
+  when: kiosk_night_restart | length > 0
+  ansible.builtin.template:
+    src: "platebunken-night-restart.{{ item }}.j2"
+    dest: "/etc/systemd/system/platebunken-night-restart.{{ item }}"
+    mode: "0644"
+  loop: [service, timer]
+  register: night_units
+
+- name: The night restart is on
+  tags: [night]
+  when: kiosk_night_restart | length > 0 and not ansible_check_mode
+  ansible.builtin.systemd:
+    name: platebunken-night-restart.timer
+    enabled: true
+    daemon_reload: "{{ night_units.changed }}"
+    state: "{{ 'restarted' if night_units.changed else 'started' }}"
+
+- name: Is there a night restart to take away?
+  tags: [night]
+  when: kiosk_night_restart | length == 0
+  ansible.builtin.stat:
+    path: /etc/systemd/system/platebunken-night-restart.timer
+  register: night_old
+
+- name: Take it away
+  tags: [night]
+  when: kiosk_night_restart | length == 0 and night_old.stat.exists
+  block:
+    - name: Stop its timer
+      ansible.builtin.systemd:
+        name: platebunken-night-restart.timer
+        enabled: false
+        state: stopped
+    - name: Remove its files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/platebunken-night-restart.timer
+        - /etc/systemd/system/platebunken-night-restart.service
+        - /usr/local/bin/platebunken-night-restart.sh
+
+# ── ssh ──────────────────────────────────────────────────────────────
+- name: ssh takes keys only
+  # Passwords still work at the laptop itself.
+  tags: [ssh]
+  when: kiosk_ssh_keys_only | bool
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/50-platebunken.conf
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/base.
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  register: ssh_keys_only
+
+- name: ssh takes passwords again when the setting is off
+  tags: [ssh]
+  when: not (kiosk_ssh_keys_only | bool)
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d/50-platebunken.conf
+    state: absent
+  register: ssh_passwords_back
+
+- name: ssh reads it, and open connections stay
+  tags: [ssh]
+  when: (ssh_keys_only.changed or ssh_passwords_back.changed) and not ansible_check_mode
+  ansible.builtin.systemd:
+    name: ssh
+    state: reloaded
+
+# ── unused ───────────────────────────────────────────────────────────
+- name: Which services this laptop has
+  tags: [unused]
+  ansible.builtin.command: systemctl list-unit-files --no-legend --plain
+  register: host_units
+  changed_when: false
+  check_mode: false
+
+- name: Services a kiosk has no use for are stopped and stay so
+  # Masked rather than purged: `systemctl unmask --now <unit>` brings one back, and no package goes
+  # with it by accident. The list runs from what starts a service (socket, path) to the service.
+  tags: [unused]
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    masked: true
+    state: stopped
+  loop: "{{ kiosk_unused_units | select('in', host_units.stdout_lines | map('split') | map('first') | list) | list }}"
+
+- name: No printer applet looking for a print service that is gone
+  tags: [unused]
+  when: "'cups.service' in kiosk_unused_units"
+  ansible.builtin.copy:
+    dest: "/home/{{ kiosk_user }}/.config/autostart/print-applet.desktop"
+    content: |
+      [Desktop Entry]
+      Type=Application
+      Name=Print Queue Applet
+      Hidden=true
+    owner: "{{ kiosk_user }}"
+    group: "{{ kiosk_user }}"
+    mode: "0644"

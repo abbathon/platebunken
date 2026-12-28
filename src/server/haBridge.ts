@@ -47,11 +47,15 @@ import type { AlarmRunner, AlarmView } from "./alarmRunner.ts";
 import { ceilingFor } from "./ceiling.ts";
 import { config } from "./config.ts";
 import {
-  REVIEW_TOPIC, cardsHaState, top10HaState, chartHaState, kioskFor, playlistsHaState, kioskState, parseSleepCommand, playedState, playedToday, profileComponents,
+  DISK_TOPIC, REVIEW_TOPIC, cardsHaState, top10HaState, chartHaState, diskComponent, diskState, kioskFor, playlistsHaState, kioskState, parseKioskCommand, parseSleepCommand, playedState, playedToday, profileComponents,
   reviewComponent, reviewState, roomState, topics,
 } from "./haEntities.ts";
+import { nightOf } from "../store/bedtime.ts";
+import { diskNow, type DiskNow } from "./disk.ts";
 import { homeFor } from "./home.ts";
+import { commandState, queueCommand } from "./kioskCommands.ts";
 import { machinesNow } from "./machine.ts";
+import { load } from "./settings.ts";
 import type { SleepRunner } from "./sleepRunner.ts";
 import { chartFor, type ChartSource } from "./chart.ts";
 import { playlistRowsFor, type PlaylistSource } from "./playlists.ts";
@@ -161,7 +165,7 @@ export function healthDiscoveryPayload(version: string): Record<string, unknown>
         state_topic: HEALTH_TOPIC, value_template: "{{ value_json.problem }}",
         json_attributes_topic: HEALTH_TOPIC, entity_category: "diagnostic",
       },
-      ...Object.fromEntries([reviewComponent(HEALTH_ID)]),
+      ...Object.fromEntries([reviewComponent(HEALTH_ID), diskComponent(HEALTH_ID)]),
     },
   };
 }
@@ -250,6 +254,8 @@ export interface HaHouse {
   radio?: { room: RadioRoom; stations(profileId: string, uris: readonly string[]): ListenItem[] | null };
   /** Her room light (roomLight.ts). Absent: no light entities. */
   light?: RoomLight;
+  /** The disk the store is on; the tests give one that stands still. */
+  disk?: () => DiskNow | null;
 }
 
 /** How often "Ukens musikk" is worked out again per profile. */
@@ -314,7 +320,8 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
   /** The rest of one profile's device (haEntities.ts). A fault here must not cost the alarm its state. */
   function syncHouse(p: Profile, now: number): void {
     const t = topics(p.id);
-    put(t.room, roomState(ceilingFor(db, p.id), house.sleep.view(p.id), house.sleep.endsAt(p.id)));
+    const bedtime = load(db, p.id).bedtime;
+    put(t.room, roomState(ceilingFor(db, p.id), house.sleep.view(p.id), house.sleep.endsAt(p.id), bedtime, nightOf(bedtime, new Date(now))));
     put(t.kiosk, kioskState(kioskFor(machinesNow(now), p.id, config.profile.id)));
     const played = playedToday(db, p.id, now, house.coverBase);
     put(t.played, playedState(played));
@@ -365,6 +372,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
       try { syncHouse(p, now); } catch (e) { log(`${p.id}: ${(e as Error).message}`); }
     }
     try { put(REVIEW_TOPIC, reviewState(reviewCounts(db))); } catch (e) { log(`review: ${(e as Error).message}`); }
+    put(DISK_TOPIC, diskState((house.disk ?? diskNow)()));
   }
 
   async function command(topic: string, payload: string): Promise<void> {
@@ -404,6 +412,19 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     sync();
   }
 
+  /**
+   * Vekk skjermen or Last siden på nytt, for the laptop that shows this child's page. Never over a
+   * command that already waits: a restart the parent asked for in /admin must not become a reload.
+   */
+  function kioskCommand(topic: string, payload: string): void {
+    const c = parseKioskCommand(topic, payload);
+    const name = c && profiles().some((p) => p.id === c.profileId) ? kioskFor(machinesNow(), c.profileId, config.profile.id)?.kiosk : null;
+    if (!c || !name) return log(`ignored ${topic}`);
+    if (commandState(name)?.state === "waiting") return log(`${name}: a command waits already; ${c.command} not queued`);
+    queueCommand(name, c.command);
+    log(`${name}: ${c.command}`);
+  }
+
   /** Lysstyring or Fest tillatt from HA: the same store /admin writes. */
   function lightCommand(topic: string, payload: string): void {
     const c = parseLightCommand(topic, payload);
@@ -417,7 +438,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
   const mqtt: MqttClient = connectMqtt({
     host: cfg.host, port: cfg.port, username: cfg.username || undefined, password: cfg.password || undefined,
     clientId: "platebunken-server", statusTopic: STATUS_TOPIC,
-    subscriptions: ["platebunken/+/alarm/set/+", "platebunken/+/sleep/set/+", "platebunken/+/radio/set", "platebunken/+/light/set/+", HA_STATUS],
+    subscriptions: ["platebunken/+/alarm/set/+", "platebunken/+/sleep/set/+", "platebunken/+/radio/set", "platebunken/+/light/set/+", "platebunken/+/kiosk/set/+", HA_STATUS],
     onConnect: announce,
     onMessage(topic, payload) {
       // HA's birth message: it restarted and wants the devices again. A random pause, as its docs ask.
@@ -428,6 +449,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
       if (topicMatches("platebunken/+/alarm/set/+", topic)) void command(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
       else if (topicMatches("platebunken/+/sleep/set/+", topic)) void sleepCommand(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
       else if (topicMatches("platebunken/+/radio/set", topic)) void radioCommand(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
+      else if (topicMatches("platebunken/+/kiosk/set/+", topic)) kioskCommand(topic, payload);
       else if (topicMatches("platebunken/+/light/set/+", topic)) { try { lightCommand(topic, payload); } catch (e) { log(`${topic}: ${(e as Error).message}`); } }
     },
   });

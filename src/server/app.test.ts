@@ -36,6 +36,7 @@ const { wireCrate } = await import("./crate.ts");
 const { wireSettings } = await import("./settings.ts");
 const { config } = await import("./config.ts");
 const { forgetMachines } = await import("./machine.ts");
+const { MAX_LABEL, MAX_WALL_PLAYLISTS } = await import("../store/playlists.ts");
 
 const KID = config.profile.id;
 const SIS = "child_b";
@@ -836,4 +837,37 @@ test("the light and premiere do nothing unless premiere is on", async (t) => {
   assert.deepEqual((await call("/api/studio/light", { body: { level: 1 } })).json, { ok: false }, "Kjempe og mus no longer lights the room");
   await call("/api/settings", { method: "PUT", body: { studioGames: ["premiere"] } });
   assert.deepEqual((await call("/api/studio/light", { body: { level: 1 } })).json, { ok: true });
+});
+
+/* ── /admin's first lines, and requests too large for a route ───────────── */
+
+test("what needs the parent is behind the parent's login, and read only", async (t) => {
+  const { call } = await serve(t, { contract: () => ({ at: 7, maVersion: null, ok: false, problems: [`${SIS}: no speaker chosen`], checked: { players: 2, albums: 0 } }) });
+  assert.equal((await call("/api/review/needs", { pin: null })).status, 401);
+  assert.equal((await call("/api/review/needs", { pin: "00000000" })).status, 401);
+  const n = (await call("/api/review/needs")).json;
+  assert.deepEqual(n.music, { at: 7, troubles: [{ kind: "speaker", profile: SIS, gone: false }] });
+  assert.deepEqual([n.queue.waiting, n.videos, n.bedtime.length], [0, 0, 2]);
+  assert.equal((await call("/api/review/needs", { body: {} })).status, 404, "there is nothing to send it");
+});
+
+test("a request too large for its route is answered in words, and saves nothing", async (t) => {
+  const { call } = await serve(t);
+  const before = (await call("/api/settings")).text;
+  const r = await call("/api/settings", { method: "PUT", body: { theme: "natt", note: "x".repeat(2_000_000) } });
+  assert.equal(r.status, 413);
+  assert.match(r.json.error, /for stort/);
+  assert.equal((await call("/api/settings")).text, before);
+  const plan = await call("/api/review/ukeplan?profile=" + SIS, { method: "POST", body: "x".repeat(8.5 * 1024 * 1024) });
+  assert.equal(plan.status, 413, "a plan over 8 MB is answered too");
+});
+
+test("her fifty playlists, each with the longest name and heading, can be moved about", async (t) => {
+  const { call } = await serve(t);
+  const list = Array.from({ length: MAX_WALL_PLAYLISTS }, (_, i) => ({ uri: `qobuz://playlist/${10_000_000 + i}`, label: `${i} `.padEnd(MAX_LABEL, "ø"), group: "Å".repeat(MAX_LABEL) }));
+  assert.equal((await call(`/api/review/playlists?profile=${SIS}`, { method: "PUT", body: { base: [], list } })).status, 200);
+  const moved = [...list.slice(1), list[0]!];
+  const r = await call(`/api/review/playlists?profile=${SIS}`, { method: "PUT", body: { base: list, list: moved } });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.list.at(-1).uri, list[0]!.uri);
 });

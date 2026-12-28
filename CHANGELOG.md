@@ -5,6 +5,39 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.76] — 2026-12-28
+
+The faults from the review of 27 December that should be gone before bedtime begins on 4 January, and a better view for the parent.
+
+### Fixed
+- **The alarm: Stop always wins.** Pressed before the record had started, or while Music Assistant was slow, the record played on and a second Stop did nothing. Now a record that
+  lands after Stop is paused, and her level stays at almost nothing until nothing more can come. What she puts on herself right after Stop is left alone.
+- **The alarm keeps trying for as long as it rings** when Music Assistant is away at that second. It gave up at once, and nobody was woken. A sound that comes late starts
+  quietly as always, and /admin says that it was late.
+- **A restart of the server in the middle of a ring** no longer leaves a record nobody can stop, or her level wrong.
+- **The sleep timer: one failed pause no longer means music all night.** It asks again until the speaker is silent, at almost no volume, and her wall does not sleep before that.
+- **The moon on one of her song lists** turned itself off at the next song. A list now plays to its end, or for half an hour and then to the end of the song that is on.
+- **Next, previous or pause just after "Spill lista"** cut the list to 15 songs, or 3.
+- **A paused film keeps kiosk-1's screen lit no longer.** The screen is held only while the picture moves, so it goes dark ten minutes after a pause, and also when a film waits for a
+  server that is away. After bedtime a film that has stood still for five minutes is put away, and his record does not start by itself.
+- **A film follows the volume limit**, and the speaker when it is turned down from a phone, at once and not at his next press.
+- **Bedtime no longer throws away a round she has finished**, when she is at "Vi tar disse en gang til".
+- **The server stays up** when a timer meets a database error, and with a full disk: both kiosks go on with what is there, and it can start again. A cut-off PDF in /admin → Uke cannot hang it.
+- **/admin: the card for his studio games, sound sets and room light is back.** It had been gone since 0.9.67.
+- **/admin: a retro game hidden from a child stays hidden** when another box is ticked. New games in the collection wait for a tick once one game has been hidden.
+- **/admin: what could not be saved says so**: the speaker, the switches in Meldinger, a list that is too long. A bedtime or an alarm typed on a computer is saved when it is written, not at every key.
+
+### Added
+- **/admin begins with whether anything needs you**: a kiosk that is quiet or shows an old page, the music check, the alarm, the disk, flagged records, videos, what she has asked for,
+  and bedtime tonight. Each line leads to its place. Oppsett has a row of links to its cards, with the volume limit and bedtime first.
+- **The server knows which release each kiosk shows**, and if its page answers, without a debug port: the page says it when it asks for the bedtime. After a release the laptops show the
+  old page until they are reloaded, and nobody could see it. In /admin, in Home Assistant, in `/metrics` and in `GET /api/kiosks`.
+- **Home Assistant**: Sengetid (read only, as the volume limit: that dashboard hangs where children reach it), the kiosk's page and its release, the disk, and the buttons "Vekk skjermen" and
+  "Last siden på nytt". A kiosk that is switched off is seen in five minutes, not in 45.
+
+### Changed
+- **The laptops themselves** (Ansible base role, in place on both since 2026-12-27): a restart at night when an update needs one, SSH with keys only, and services nobody uses are off.
+
 ## [0.9.75] — 2026-12-27
 
 ### Fixed

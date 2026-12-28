@@ -33,7 +33,7 @@ import { VERSION } from "./metrics.ts";
 import { createServer } from "node:http";
 import { lookup } from "node:dns/promises";
 import { dirname, join } from "node:path";
-import { openStore } from "../store/db.ts";
+import { migrate, openAnyhow, openStore } from "../store/db.ts";
 import { ensureProfile, counts } from "../store/crate.ts";
 import { listProfiles } from "../store/profiles.ts";
 import { CHECK_INTERVAL_MS, runTrickle } from "./trickle.ts";
@@ -60,9 +60,28 @@ import { shelves as chosenShelves } from "../store/shelves.ts";
 import { assignments, ownerOf, profileOfQueue } from "./assignments.ts";
 import { recordListen } from "../store/stats.ts";
 import { load as loadSettings, save as saveSettings } from "./settings.ts";
+import { diskProblems } from "./disk.ts";
+import { after, every, sayOnce, steady } from "./steady.ts";
 
-const db = openStore(config.databasePath);
-ensureProfile(db, config.profile.id, config.profile.label);
+/**
+ * The last net. Work nobody waits for (a sync, a conversion, a sweep after an approval) that fails
+ * without a catch of its own ends a Node process, and with it the music on both kiosks: on a full
+ * disk that was a write in an error handler (review B2). It is a line in the log here. Only for a
+ * rejection: after an uncaught exception nobody knows what state things are in, and that still ends it.
+ */
+const loose = sayOnce((m) => console.error(`[server] ! nobody waited for this: ${m}`));
+process.on("unhandledRejection", (e) => loose.fault(e instanceof Error ? e.stack ?? e.message : String(e)));
+
+const store = openAnyhow(config.databasePath);
+const db = store.db;
+if (store.trouble) console.error(`[store] ! ${store.trouble}`);
+try {
+  ensureProfile(db, config.profile.id, config.profile.label);
+} catch (e) {
+  // It only keeps the name up to date. A store without the profile has nothing to serve.
+  if (!getProfile(db, config.profile.id)) throw e;
+  console.error(`[store] ! ${(e as Error).message}`);
+}
 
 // The speaker the parent last chose. Without this the output reverted to PLAYER_ID_PRIMARY on
 // every restart, which with a container means every redeploy.
@@ -333,16 +352,15 @@ function trickle(): void {
  * indexed read that almost always decides to do nothing, and one interval is one thing to
  * reason about when a scheduled job does not fire.
  *
- * Deliberately not awaited. A curation run takes minutes of paced outbound requests, and
- * nothing — not the page, not the trickle, not shutdown — may wait on it. `runCuration` never
- * throws, so there is no rejection to lose.
+ * A curation run takes minutes of paced outbound requests, and nothing — not the page, not the
+ * trickle, not shutdown — may wait on it: `wake` does not.
  */
-function curation(): void {
+async function curation(): Promise<void> {
   // Curation needs the catalogue, not a speaker: it asks MA for albums and never plays one.
   // `canPlay()` is the wrong test here — a deployment with no PLAYER_ID_PRIMARY runs silent
   // on purpose (§10) and should still keep the parent's review queue full.
   if (!config.ma.host || !config.ma.token) return;
-  void runCuration(db, ma, {
+  await runCuration(db, ma, {
     profileId: config.profile.id,
     sources: loadSettings(db).sources,
     maxSuggestions: config.curate.maxSuggestions,
@@ -446,13 +464,23 @@ async function backfillPlayerName(): Promise<void> {
  * and then sit out the rest of the day — the release is once daily, so getting the order
  * wrong costs twenty-four hours per album rather than one wake-up.
  *
- * `sweepTracks` never throws, so the trickle runs whether or not Music Assistant answered.
- * Curation and backup are independent of both and do not wait.
+ * Each is steady on its own (steady.ts), so the trickle runs whether or not Music Assistant
+ * answered, and one that fails costs the others nothing. Curation and backup are independent of
+ * both and do not wait.
  */
+const jobs = {
+  // Only after a start on a full disk is there anything left to do here (store/db.ts, openAnyhow).
+  migrate: steady("store", () => { if (migrate(db)) console.log("[store] brought up to date, now that there is room"); }),
+  tracks: steady("tracks", tracks),
+  trickle: steady("trickle", trickle),
+  curation: steady("curate", curation),
+  backup: steady("backup", backup),
+};
 function wake(): void {
-  void tracks().then(trickle);
-  curation();
-  backup();
+  void jobs.migrate();
+  void jobs.tracks().then(jobs.trickle);
+  void jobs.curation();
+  void jobs.backup();
 }
 
 /**
@@ -469,9 +497,9 @@ async function checkContract(): Promise<void> {
   } catch (e) {
     r = { at: Date.now(), maVersion: null, ok: false, problems: [`MA unreachable: ${(e as Error).message}`], checked: { players: 0, albums: 0 } };
   }
-  // The alarm's chime, and a ring that went wrong, on the same way to the parent's phone.
-  const alarms = await alarm.problems();
-  if (alarms.length) r = { ...r, ok: false, problems: [...r.problems, ...alarms] };
+  // The alarm's chime, a ring that went wrong, and a disk that is filling up: on the same way to the parent's phone.
+  const others = [...await alarm.problems(), ...diskProblems(), ...(store.readOnly ? [store.trouble!] : [])];
+  if (others.length) r = { ...r, ok: false, problems: [...r.problems, ...others] };
   const was = contract;
   contract = r;
   if (!r.ok) for (const p of r.problems) console.warn(`[ma-check] PROBLEM ${p}`);
@@ -480,23 +508,30 @@ async function checkContract(): Promise<void> {
 }
 
 server.listen(config.port, config.host, () => {
-  announce();
-  void checkMaReachable();
-  void backfillPlayerName();
+  // Every job of the server's own is steady (steady.ts): an error in one is a log line, never the end of the process.
+  const check = steady("ma-check", checkContract);
+  void steady("boot", announce)();
+  void steady("boot", checkMaReachable)();
+  void steady("boot", backfillPlayerName)();
   wake();
-  setInterval(wake, CHECK_INTERVAL_MS).unref();
-  setInterval(() => void alarm.tick().then(() => ha?.sync()), ALARM_TICK_MS).unref();
-  // A ring that went wrong is told now, not at the next half hour.
-  alarm.onEvent((pid, name) => { if (name === "ringing" && alarm.view(pid).fault) void checkContract(); });
-  setInterval(() => void sleep.tick(), SLEEP_TICK_MS).unref();
-  setInterval(() => void light.tick(), 1000).unref();
-  setTimeout(() => void checkContract(), CONTRACT_FIRST_MS).unref();
-  setInterval(() => void checkContract(), CONTRACT_EVERY_MS).unref();
-  setTimeout(() => void charts.tick(), 3 * 60_000).unref();
-  setInterval(() => void charts.tick(), 3600_000).unref();
+  every(CHECK_INTERVAL_MS, "wake", wake);
+  every(ALARM_TICK_MS, "alarm", async () => { await alarm.tick(); ha?.sync(); });
+  // A ring that went wrong is told now, not at the next half hour; and again when it did sound, or never did.
+  alarm.onFault(() => void check());
+  every(SLEEP_TICK_MS, "sleep", () => sleep.tick());
+  every(1000, "light", () => light.tick());
+  after(CONTRACT_FIRST_MS, "ma-check", checkContract);
+  every(CONTRACT_EVERY_MS, "ma-check", checkContract);
+  after(3 * 60_000, "charts", () => charts.tick());
+  every(3600_000, "charts", () => charts.tick());
   // After the server is up: the first sync and any waiting import must not hold up the crate.
-  videos?.library.start();
-  videos?.importer.start();
+  void steady("videos", () => { videos?.library.start(); videos?.importer.start(); })();
+  // A store opened without a single write (store/db.ts) stays so. When it can be written, start over: Docker brings
+  // the server back up, and it goes on as before.
+  if (store.readOnly) every(60_000, "store", () => {
+    try { openStore(config.databasePath).close(); } catch { return; }
+    shutDown("the store can be written again");
+  });
 });
 
 /**
@@ -508,21 +543,20 @@ server.listen(config.port, config.host, () => {
  * non-event.
  */
 let closing = false;
-for (const sig of ["SIGTERM", "SIGINT"] as const) {
-  process.on(sig, () => {
-    if (closing) process.exit(1);   // a second Ctrl-C means now
-    closing = true;
-    console.log(`\n${sig} — closing`);
-    ha?.close();
-    telegram.stop();
-    videos?.library.stop();
-    videos?.importer.stop();
-    server.close(() => {
-      closeMa();
-      db.close();
-      process.exit(0);
-    });
-    // Do not wait forever on a held-open keep-alive connection from the kiosk's browser.
-    setTimeout(() => { closeMa(); db.close(); process.exit(0); }, 5000).unref();
+function shutDown(why: string): void {
+  if (closing) process.exit(1);   // a second Ctrl-C means now
+  closing = true;
+  console.log(`\n${why} — closing`);
+  ha?.close();
+  telegram.stop();
+  videos?.library.stop();
+  videos?.importer.stop();
+  server.close(() => {
+    closeMa();
+    db.close();
+    process.exit(0);
   });
+  // Do not wait forever on a held-open keep-alive connection from the kiosk's browser.
+  setTimeout(() => { closeMa(); db.close(); process.exit(0); }, 5000).unref();
 }
+for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => shutDown(sig));

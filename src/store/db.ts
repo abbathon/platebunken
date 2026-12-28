@@ -4,8 +4,9 @@
  * addon it has to rebuild on every Node upgrade.
  */
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { MIGRATIONS } from "./schema.ts";
 
 export const DEFAULT_DB_PATH = "./data/platebunken.sqlite";
@@ -21,10 +22,93 @@ export function openStore(path = process.env.DATABASE_PATH ?? DEFAULT_DB_PATH): 
   // The `pb` CLI is a second process on the same file. Without a busy timeout it fails at
   // once with "database is locked" whenever it meets one of the server's writes.
   const db = new DatabaseSync(path, { timeout: 5000 });
-  db.exec("PRAGMA foreign_keys = ON");
-  if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL");
-  migrate(db);
-  return db;
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
+    if (path !== ":memory:") db.exec("PRAGMA journal_mode = WAL");
+    migrate(db);
+    return db;
+  } catch (e) {
+    db.close(); // or its locks stand in the way of the next try
+    throw e;
+  }
+}
+
+export interface Opened {
+  db: DatabaseSync;
+  /** Null when all is well. Else what is wrong, for the log. */
+  trouble: string | null;
+  /** Nothing can be written before the process is started again. */
+  readOnly: boolean;
+}
+
+/**
+ * The store for the server, which must start also when the disk is full (review B2, 2026-12-27): two
+ * children have their music through it, and all of that is there to be read.
+ *
+ * Reading a store in WAL mode takes two files beside it, `-wal` and `-shm`, and they go away at a
+ * clean stop. On a full disk they cannot be made again, so the server ended at every start. Then:
+ *
+ *   1. As the only process (`locking_mode = EXCLUSIVE`): no `-shm` is needed, and an empty `-wal`
+ *      takes no room on most disks. Writes fail for now and work again as soon as there is room.
+ *      The `pb` CLI finds the store locked meanwhile.
+ *   2. The file alone, read-only (`immutable`). Only when there is no `-wal` with something in it: that
+ *      would be left out without a word.
+ *
+ * A new version's migration that has no room waits as well (`migrate` again, index.ts): the store as
+ * it was is worth more than none. Anything else that is wrong with the file still throws.
+ */
+export function openAnyhow(path: string): Opened {
+  try {
+    return { db: openStore(path), trouble: null, readOnly: false };
+  } catch (e) {
+    if (path === ":memory:" || !existsSync(path) || !cannotWrite(e)) throw e;
+    const why = (e as Error).message;
+    const alone = tryOpen(() => new DatabaseSync(path, { timeout: 5000 }), (db) => {
+      db.exec("PRAGMA locking_mode = EXCLUSIVE");
+      db.exec("PRAGMA journal_mode = WAL");
+    });
+    if (alone) {
+      const behind = tryMigrate(alone);
+      return { db: alone, readOnly: false, trouble: `the store cannot be written (${why}); it is read as it is${behind}, and written again when there is room` };
+    }
+    const wal = `${path}-wal`;
+    if (existsSync(wal) && statSync(wal).size > 0) throw e;
+    const url = pathToFileURL(resolve(path));
+    url.searchParams.set("immutable", "1");
+    const still = tryOpen(() => new DatabaseSync(url, { readOnly: true }), () => {});
+    if (!still) throw e;
+    return { db: still, readOnly: true, trouble: `the store cannot be written (${why}); it is read as it is, and nothing is saved` };
+  }
+}
+
+/** Opened, set up and read from, or null: SQLite says what is wrong at the first read, not at the opening. */
+function tryOpen(open: () => DatabaseSync, setUp: (db: DatabaseSync) => void): DatabaseSync | null {
+  let db: DatabaseSync | null = null;
+  try {
+    db = open();
+    db.exec("PRAGMA foreign_keys = ON");
+    setUp(db);
+    db.prepare("SELECT COUNT(*) FROM sqlite_master").get();
+    return db;
+  } catch {
+    db?.close();
+    return null;
+  }
+}
+
+function tryMigrate(db: DatabaseSync): string {
+  try { migrate(db); return ""; } catch (e) {
+    if (!cannotWrite(e)) throw e;
+    return ", without the newest changes to it";
+  }
+}
+
+/** No room, or a disk that takes no writes; not a broken file. SQLite's primary result codes. */
+const READONLY = 8, IOERR = 10, FULL = 13, CANTOPEN = 14;
+function cannotWrite(e: unknown): boolean {
+  const { errcode, cause } = e as { errcode?: number; cause?: unknown };
+  if (typeof errcode === "number") return [READONLY, IOERR, FULL, CANTOPEN].includes(errcode & 0xff);
+  return cause !== undefined && cannotWrite(cause);
 }
 
 /**
@@ -110,7 +194,8 @@ export function migrate(db: DatabaseSync): number {
       db.exec(`PRAGMA user_version = ${v + 1}`);
       db.exec("COMMIT");
     } catch (e) {
-      db.exec("ROLLBACK");
+      // On a full disk SQLite has rolled back by itself, and says so with an error of its own.
+      try { db.exec("ROLLBACK"); } catch { /* nothing left to undo */ }
       throw new Error(`Migration ${v + 1} failed: ${(e as Error).message}`, { cause: e });
     }
   }

@@ -32,6 +32,8 @@ const worker = (): Plugin => ({
  */
 export default defineConfig({
   ...base,
+  // No release number in the tablet's files: it would fetch them all again for a release that changed none.
+  define: { __PAGE_VERSION__: '""' },
   plugins: [worker()],
   build: { ...base.build, emptyOutDir: false, rollupOptions: { input: { tablet: new URL("./tablet.html", import.meta.url).pathname } } },
 });

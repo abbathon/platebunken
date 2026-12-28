@@ -53,7 +53,7 @@ test("the token gives every kiosk's state, and nobody's name or profile", async 
   const r = await call("/api/kiosks", { headers: auth });
   assert.equal(r.status, 200);
   assert.deepEqual(r.json.kiosks.map((k: { kiosk: string }) => k.kiosk), ["kiosk-1", "kiosk-2"]);
-  assert.deepEqual(Object.keys(r.json.kiosks[0]).sort(), ["ageMin", "at", "battery", "command", "kiosk", "system"]);
+  assert.deepEqual(Object.keys(r.json.kiosks[0]).sort(), ["ageMin", "at", "battery", "command", "heardSec", "kiosk", "page", "system"]);
   assert.equal(r.json.kiosks[0].battery.level, 58);
   assert.equal(r.json.kiosks[0].system.rebootNeeded, true);
   assert.equal(r.json.kiosks[0].command, null);

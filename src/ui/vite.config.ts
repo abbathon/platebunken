@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 
 /**
@@ -18,9 +19,12 @@ import { defineConfig } from "vite";
  */
 const SERVER = process.env.PLATEBUNKEN_SERVER ?? "http://localhost:8080";
 
+const VERSION = String(JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).version);
+
 // Single-target kiosk: one known Chromium on one known machine. No browser matrix.
 export default defineConfig({
   base: "./",
+  define: { __PAGE_VERSION__: JSON.stringify(VERSION) },
   build: {
     target: "es2022",
     // Out of the prototype directory and into the one thing the container copies. Emptied on

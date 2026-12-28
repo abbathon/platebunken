@@ -42,3 +42,21 @@ test("players are independent", async () => {
   gate.done();
   assert.equal(await a, "a");
 });
+
+test("what goes behind waits for every tap, one between each, and takes no tap's place", async () => {
+  const run = latestWins();
+  const ran: string[] = [];
+  const gate = later();
+  const first = run.behind("p1", async () => { ran.push("songs 4-15"); await gate.p; });
+  const second = run.behind("p1", async () => { ran.push("songs 16-27"); throw new Error("not found"); });
+  const third = run.behind("p1", async () => { ran.push("songs 28-39"); });
+  const next = run("p1", async () => { ran.push("next"); return "next"; });
+  await Promise.resolve();
+  assert.deepEqual(ran, ["songs 4-15"]);
+  gate.done();
+  await first;
+  assert.equal(await next, "next", "her tap was not skipped for them");
+  await assert.rejects(second);
+  await third;
+  assert.deepEqual(ran, ["songs 4-15", "next", "songs 16-27", "songs 28-39"]);
+});

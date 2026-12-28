@@ -188,3 +188,14 @@ test("the hour it will not run before is in the small hours, not during his day"
   // crate over the same WebSocket.
   assert.ok(CURATE_HOUR >= 1 && CURATE_HOUR <= 5);
 });
+
+test("a store that cannot be written is a line in the log, not a rejection nobody hears", async () => {
+  // Review B2 (2026-12-27): on a full disk the claim itself threw, and the server ended with it.
+  const db = store();
+  db.exec("PRAGMA query_only = ON");
+  const s = spy(), lines: string[] = [];
+  const out = await runCuration(db, client, { profileId: KID, sources: ALL_ON, now: () => at("2026-12-28T06:00:00"), curateImpl: s.impl, onLog: (m) => lines.push(m) });
+  assert.equal(out, null);
+  assert.equal(s.calls.length, 0, "a run that cannot be claimed would run again at every check");
+  assert.match(lines.join(), /run failed/);
+});

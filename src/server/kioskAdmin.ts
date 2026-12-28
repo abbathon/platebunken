@@ -46,7 +46,7 @@ export function kioskList(now = Date.now()): Record<string, unknown>[] {
   return machinesNow(now).filter((m) => m.kiosk).map((m) => {
     const c = commandState(m.kiosk, now);
     return {
-      kiosk: m.kiosk, at: m.at, ageMin: m.ageMin, battery: m.battery, system: m.system,
+      kiosk: m.kiosk, at: m.at, ageMin: m.ageMin, battery: m.battery, system: m.system, heardSec: m.heardSec, page: m.page,
       command: c && { id: c.id, command: c.command, state: c.state, queuedAt: c.queuedAt, takenAt: c.takenAt },
     };
   });

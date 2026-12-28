@@ -11,6 +11,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import type { Profile } from "../store/profiles.ts";
 import { body, json } from "./http.ts";
+import { PAGE_HEADER, clientOf, notePage } from "./pageSeen.ts";
 import { load, save } from "./settings.ts";
 import { bedtimeOf, nightOf } from "../store/bedtime.ts";
 
@@ -23,6 +24,8 @@ export async function handleBedtime(c: { db: DatabaseSync; req: IncomingMessage;
   const { db, req, res, route, method, profile } = c;
   if (route === "/api/bedtime" && method === "GET") {
     res.setHeader("cache-control", "no-store");
+    // Every page of a kiosk asks this three times a minute, so it is also how the server knows the page is alive.
+    notePage(clientOf(req), req.headers[PAGE_HEADER]);
     // `hours`: the rule itself, for the tablet to go by when it is away (veggen/tablet.ts).
     const hours = load(db, profile.id).bedtime;
     return json(res, 200, { ...nightOf(hours), hours }), true;

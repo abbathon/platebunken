@@ -24,7 +24,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Readable, pipeline } from "node:stream";
 import { hostname, networkInterfaces } from "node:os";
 import { config, maConfigured } from "./config.ts";
-import { body, json, rawBody, routeOf } from "./http.ts";
+import { TooLarge, body, json, rawBody, routeOf } from "./http.ts";
 import { pdfText } from "../ukeplan/pdftext.ts";
 import { parseUkeplan } from "../ukeplan/parse.ts";
 import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
@@ -86,7 +86,10 @@ import { setSyngeEnabled, syngeEnabled } from "./synge.ts";
 import { setSynthenEnabled, synthenEnabled } from "./synthen.ts";
 import { clearSongs } from "../store/studio.ts";
 import { IDLE, nowFrom, queueState } from "./nowPlaying.ts";
+import { diskNow } from "./disk.ts";
+import { needsNow } from "./needs.ts";
 import { metricsText } from "./metrics.ts";
+import { LAPTOP_QUIET_MS, clientOf, noteLaptop } from "./pageSeen.ts";
 import type { ContractReport } from "./maContract.ts";
 import { ADMIN_COOKIE, createAdminSessions, newSecret } from "./adminSession.ts";
 import { createAlarmRunner, type AlarmRunner } from "./alarmRunner.ts";
@@ -492,7 +495,11 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /* Prometheus text for the infra repo's monitoring (metrics.ts). Counts only. */
       if (route === "/metrics" && method === "GET") {
-        const text = metricsText({ review: reviewCounts(db), contract: deps.contract?.() ?? null });
+        const text = metricsText({
+          review: reviewCounts(db), contract: deps.contract?.() ?? null, disk: diskNow(),
+          // Only while the laptop itself is there: one that is switched off has no page to miss.
+          pages: machinesNow().flatMap((m) => (m.kiosk && m.page && m.heardSec !== null && m.heardSec * 1000 <= LAPTOP_QUIET_MS ? [{ kiosk: m.kiosk, ...m.page }] : [])),
+        });
         res.writeHead(200, { "content-type": "text/plain; version=0.0.4; charset=utf-8", "cache-control": "no-store" });
         res.end(text);
         return;
@@ -571,6 +578,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (route === "/api/device/command" && method === "GET") {
         const kiosk = new URL(req.url ?? "/", "http://x").searchParams.get("kiosk");
         if (!isKioskName(kiosk)) return json(res, 400, { ok: false, error: "kiosk required" });
+        noteLaptop(kiosk, clientOf(req));
         return json(res, 200, takeCommand(kiosk) ?? { command: null });
       }
       if (route === "/api/review/kiosk-command" && method === "POST") {
@@ -633,6 +641,12 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       if (route === "/api/review" && method === "GET") {
         return json(res, 200, wireReview(db, profileId));
+      }
+
+      /* Does anything need the parent? The first lines of /admin (needs.ts). Read only. */
+      if (route === "/api/review/needs" && method === "GET") {
+        const videos = deps.videos?.importer.list().filter((v) => v.state === "til_godkjenning").length ?? 0;
+        return json(res, 200, needsNow(db, { contract: deps.contract?.() ?? null, disk: diskNow(), videos }));
       }
 
       /** What an open-gate profile pinned and played lately, for the parent. Data only. */
@@ -1188,7 +1202,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       if (route === "/api/review/playlists" && method === "PUT") {
         const refused = shelvesRefused(profile, config.profile.id);
         if (refused) return json(res, 409, { ok: false, error: refused });
-        const p = await body(req);
+        // The list twice, fifty rows of an address, a name and a heading: over the 8 KiB of the other routes.
+        const p = await body(req, 64 * 1024);
         if (!Array.isArray(p.list)) return json(res, 400, { ok: false, error: "list must be an array" });
         // `base` is the list the change was made to. An old tab would otherwise put its old list
         // back over newer choices; it gets the list as it is, and makes its change to that.
@@ -1832,6 +1847,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       return json(res, 404, { error: "not found" });
     } catch (e) {
+      if (e instanceof TooLarge && !res.headersSent) return json(res, 413, { ok: false, error: e.message });
       console.error(`[http] ${method} ${route}: ${(e as Error).message}`);
       if (!res.headersSent) json(res, 500, { error: "internal error" });
     }

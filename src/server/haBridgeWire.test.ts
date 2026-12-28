@@ -21,6 +21,7 @@ const { createPlayGate } = await import("./playGate.ts");
 const { config } = await import("./config.ts");
 const { startHaBridge } = await import("./haBridge.ts");
 const { forgetMachines, recordMachine } = await import("./machine.ts");
+const { commandState, forgetCommands, queueCommand } = await import("./kioskCommands.ts");
 const { encodePublish, parsePublish, readPackets } = await import("./mqtt.ts");
 
 const KID = config.profile.id;
@@ -83,9 +84,9 @@ async function fixture(t: { after: (fn: () => void) => void }) {
   forgetMachines();
   const b = await broker(t);
   const ha = startHaBridge(db, alarm, { host: "127.0.0.1", port: b.port, username: "", password: "", prefix: "homeassistant" }, "0.9.19",
-    { sleep, coverBase: "http://ma.example:8095" });
+    { sleep, coverBase: "http://ma.example:8095", disk: () => ({ freeBytes: 14e9, sizeBytes: 50e9, low: false }) });
   t.after(() => ha.close());
-  await until("the bridge announces itself", () => b.got.some((m) => m.topic === "platebunken/server/review"));
+  await until("the bridge announces itself", () => b.got.some((m) => m.topic === "platebunken/server/disk"));
   await settle();
   return { db, ha, did, pressed, ...b };
 }
@@ -99,6 +100,7 @@ test("on connect: discovery before any state, everything retained, and one of ea
     "homeassistant/device/platebunken_server/config",
     `homeassistant/device/platebunken_${KID}/config`,
     `homeassistant/device/platebunken_${SIS}/config`,
+    "platebunken/server/disk",
     "platebunken/server/review",
     ...[KID, SIS].flatMap((p) => [`platebunken/${p}/alarm/state`, `platebunken/${p}/kiosk/state`, `platebunken/${p}/played/state`, `platebunken/${p}/room/state`, `platebunken/${p}/week/state`]),
   ].sort());
@@ -170,4 +172,23 @@ test("the moon from HA: her wall's timer is pressed; his kiosk has none, so his 
   await settle();
   assert.deepEqual(pressed, [`start ${SIS}`, `cancel ${SIS}`]);
   assert.deepEqual(did, [], "no command went to a speaker");
+});
+
+test("a kiosk's buttons from HA: queued for the laptop that shows the child, and never over a command that waits", async (t) => {
+  const { say } = await fixture(t);
+  forgetCommands();
+  t.after(forgetCommands);
+  const report = { battery: { level: 57, status: "Full", health: 74, cycles: 1, limitStart: null, limitEnd: null }, system: null };
+  recordMachine(report, Date.now(), { id: "kiosk-1", profile: null });
+  recordMachine(report, Date.now(), { id: "kiosk-2", profile: SIS });
+  say(`platebunken/${SIS}/kiosk/set/reload`, "PRESS");
+  await until("the reload waits for her laptop", () => commandState("kiosk-2")?.command === "reload");
+  assert.equal(commandState("kiosk-1"), null);
+  queueCommand("kiosk-1", "restart");
+  say(`platebunken/${KID}/kiosk/set/wake`, "PRESS");
+  say(`platebunken/${SIS}/kiosk/set/reboot`, "PRESS");
+  say("platebunken/nobody/kiosk/set/reload", "PRESS");
+  await settle();
+  assert.equal(commandState("kiosk-1")?.command, "restart", "what the parent asked for in /admin stands");
+  assert.equal(commandState("kiosk-2")?.command, "reload");
 });

@@ -131,12 +131,14 @@ export async function runCuration(
    */
   const enabled = Object.values(enabledSources(opts.sources)).some(Boolean);
 
-  const decision = curationDue(now, lastCurationAt(db, opts.profileId), enabled, opts.curateHour);
-  if (!decision.run) return null;
-
-  claimCuration(db, opts.profileId, now);
-
+  // The store's own answers too: on a full disk the claim cannot be written, and an error outside
+  // the `try` was a rejection nobody waits for, which ends the server (review B2, 2026-12-27).
   try {
+    const decision = curationDue(now, lastCurationAt(db, opts.profileId), enabled, opts.curateHour);
+    if (!decision.run) return null;
+
+    claimCuration(db, opts.profileId, now);
+
     const run = opts.curateImpl ?? curate;
     const report = await run(db, await client(), {
       profileId: opts.profileId,

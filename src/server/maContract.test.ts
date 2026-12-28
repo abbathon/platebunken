@@ -100,6 +100,17 @@ test("/metrics leaves the MA lines out until the first check has run", () => {
   assert.doesNotMatch(metricsText({ review: { waiting: 0, flagged: 0 } }), /ma_contract/);
 });
 
+test("/metrics has the disk, and each kiosk's page by the laptop's name", () => {
+  const base = { review: { waiting: 0, flagged: 0 } };
+  const m = metricsText({ ...base, disk: { freeBytes: 5, sizeBytes: 9 }, pages: [{ kiosk: "kiosk-1", answers: true, old: true, version: null }, { kiosk: "kiosk-2", answers: false, old: false, version: "1.2.3" }] });
+  assert.match(m, /^platebunken_disk_free_bytes 5$/m);
+  assert.match(m, /^platebunken_kiosk_page_answers{kiosk="kiosk-1"} 1$/m);
+  assert.match(m, /^platebunken_kiosk_page_old{kiosk="kiosk-1",version="older"} 1$/m);
+  assert.match(m, /^platebunken_kiosk_page_answers{kiosk="kiosk-2"} 0$/m);
+  assert.doesNotMatch(m, /page_old{kiosk="kiosk-2"/, "a page that does not answer has no release");
+  assert.doesNotMatch(metricsText({ ...base, disk: null }), /disk|page/);
+});
+
 test("HA gets one problem sensor for the server, ON with the reasons when the check fails", () => {
   const d = healthDiscoveryPayload("0.9.15") as { dev: { ids: string[] }; cmps: Record<string, Record<string, unknown>> };
   const [id, sensor] = Object.entries(d.cmps)[0];
