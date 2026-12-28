@@ -1731,6 +1731,16 @@ body.is-leaving-for-game .arcadewall .slot:not(.is-launching) { opacity: 0; tran
 .vplayer[data-paused="1"]:not([data-ended="1"]) .vplayer__paused { opacity: 1; }
 .home--video { z-index: 40; }
 
+/* ── his room (lightRoom.ts) ──────────────────────────────────────
+   The drawing over the whole screen, the way back in its corner, and one button for every lamp in the other. */
+.roomview { position: fixed; inset: 0; z-index: 30; background: radial-gradient(110% 90% at 50% 10%, #26345c, #0b0f1d); }
+.roomview .room { position: absolute; inset: 12px; }
+.roomview__all { position: fixed; right: 22px; bottom: 22px; z-index: 40; }
+.roomview__all svg { width: 44px; height: 44px; }
+.roomview__all[data-on] { color: var(--on-glow); }
+.roomview__all[data-on]::after { background: var(--glow); }
+.roomview__all[data-on]::before { background: color-mix(in oklab, var(--glow) 70%, black); }
+
 /* The end: again (largest, first), the next video, his record. Pictures, not words. */
 .vend {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: clamp(20px, 3vw, 48px);

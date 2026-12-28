@@ -11,6 +11,8 @@
  * request, until every tap of hers waits behind them. A timeout is a failed call like any other.
  */
 
+import type { RoomNow } from "../room.ts";
+
 /** A read, or a write the server does at once. */
 const ASK_MS = 8_000;
 /** A read that asks Music Assistant, which gives a command up to 15 s (ma/client.ts). */
@@ -586,9 +588,12 @@ export interface LightView {
   /** Fest tillatt. */
   fest: boolean;
   levels: number[];
+  /** The drawing of her room and its lamps, when the parent has turned it on. */
+  room: RoomNow | null;
 }
 
 export type LightPress =
+  | { do: "lamp"; k: string; on: boolean }
   | { do: "on" | "off" | "brighter" | "darker" | "fest" }
   | { do: "mood"; i: number }
   | { do: "colour"; rgb: [number, number, number] }

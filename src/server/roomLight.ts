@@ -9,6 +9,9 @@
  *   plate               "Plate": the colour lights follow the playing record's cover; the page
  *                       sends the cover's colour (it already samples it) each time it changes
  *   fest                "Fest": a slow colour drift while music plays, within the caps below
+ *   lamp                one of them, pressed in the drawing of the room (rooms.ts)
+ *
+ * His room (kiosk-1, 2026-12-28) is the drawing alone: on, off and one lamp at a time (CRATE_ACTIONS).
  *
  * Every command goes to the lights one by one through HA (haLights.ts), never to a Hue or HA
  * group, and each light only gets what it can show: colour to the strips, brightness to all.
@@ -22,9 +25,10 @@
  * when the music stops, and her lights go back to how they were before it began.
  */
 import type { DatabaseSync } from "node:sqlite";
-import { lightParent, type LightMood, type Rgb } from "../store/light.ts";
+import { isLampKey, lightParent, type LightMood, type LightParent, type Rgb } from "../store/light.ts";
 import { listProfiles } from "../store/profiles.ts";
 import { canColour, canDim, canWhite, type HaLights, type LightState } from "./haLights.ts";
+import { NO_ROOMS, type Rooms } from "./rooms.ts";
 
 /** Her brightness steps, in percent. The bottom one is a night light, not off. */
 export const LEVELS = [5, 15, 30, 50, 75, 100] as const;
@@ -48,7 +52,11 @@ export type LightAction =
   | { do: "colour"; rgb: Rgb }
   | { do: "white"; kelvin: number }
   | { do: "plate"; rgb: Rgb | null; follow: boolean }
-  | { do: "fest" };
+  | { do: "fest" }
+  | { do: "lamp"; k: string; on: boolean };
+
+/** What his crate has: the drawing and its one button. The rest needs a wall, and words. */
+export const CRATE_ACTIONS: ReadonlySet<LightAction["do"]> = new Set(["on", "off", "lamp"]);
 
 export type LightMode = "plate" | "fest" | null;
 
@@ -118,6 +126,8 @@ export function callsFor(a: LightAction, lights: readonly LightState[], mood: Li
       const pct = levelNow(usable) || 50;
       return on(ids(white), { color_temp_kelvin: a.kelvin, brightness_pct: pct, transition: 1 });
     }
+    // `act` hands over that one lamp's light alone.
+    case "lamp": return a.on ? on(ids(usable), { transition: 0.5 }) : usable.length ? [{ service: "turn_off", data: { entity_id: ids(usable), transition: 0.5 } }] : [];
     case "fest": return [];
   }
 }
@@ -163,6 +173,27 @@ export function kelvinRgb(k: number): Rgb {
 const SCENE_SWATCH: Rgb = [170, 140, 255];
 const css = (c: Rgb) => `rgb(${c[0]} ${c[1]} ${c[2]})`;
 
+/** One lamp of the drawing, as its light is now. */
+export interface LampView {
+  k: string;
+  on: boolean;
+  /** 0–100; 0 when off. */
+  level: number;
+  /** Its colour when it is on and says one. Without: the drawing's own. */
+  colour: string | null;
+  /** Can it be reached? */
+  ok: boolean;
+}
+
+/** HA's rgb for a warm white is far more orange than the eye sees it: almost half way to white. */
+const seen = (l: LightState): Rgb | null =>
+  !l.on || !l.rgb ? null : l.colorMode === "color_temp" ? (l.rgb.map((v) => Math.round(v + (255 - v) * 0.45)) as unknown as Rgb) : l.rgb;
+
+export const lampView = (k: string, l: LightState): LampView => {
+  const c = l.available ? seen(l) : null;
+  return { k, on: l.available && l.on, level: l.available ? levelNow([l]) : 0, colour: c && css(c), ok: l.available };
+};
+
 /** What her wall is told. No entity ids: the page never needs them. */
 export interface LightView {
   /** How many lights are hers; 0 = no light sheet on this wall. */
@@ -183,9 +214,11 @@ export interface LightView {
   /** Fest tillatt. */
   fest: boolean;
   levels: readonly number[];
+  /** The drawing of the room (GET /api/room?v=), when the parent has turned it on and there is one. */
+  room: { v: string; lamps: LampView[] } | null;
 }
 
-export function viewFrom(parent: { lights: string[]; moods: LightMood[]; control: boolean; fest: boolean }, states: readonly LightState[], mode: LightMode): LightView {
+export function viewFrom(parent: Pick<LightParent, "lights" | "moods" | "control" | "fest">, states: readonly LightState[], mode: LightMode): LightView {
   const usable = states.filter((l) => l.available);
   const lit = usable.find((l) => l.on && canColour(l) && l.rgb);
   return {
@@ -200,6 +233,7 @@ export function viewFrom(parent: { lights: string[]; moods: LightMood[]; control
     control: parent.control,
     fest: parent.fest,
     levels: LEVELS,
+    room: null,
   };
 }
 
@@ -213,11 +247,12 @@ export function parseAction(p: Record<string, unknown>): LightAction | null {
     case "colour": return rgb ? { do: "colour", rgb } : null;
     case "white": return Number.isInteger(p.kelvin) && (p.kelvin as number) >= 2000 && (p.kelvin as number) <= 6500 ? { do: "white", kelvin: p.kelvin as number } : null;
     case "plate": return { do: "plate", rgb, follow: p.follow === true };
+    case "lamp": return isLampKey(p.k) && typeof p.on === "boolean" ? { do: "lamp", k: p.k, on: p.on } : null;
     default: return null;
   }
 }
 
-export type LightEvent = "on" | "off" | "brighter" | "darker" | "mood" | "colour" | "white" | "plate" | "fest";
+export type LightEvent = LightAction["do"];
 
 export interface RoomLight {
   view(profileId: string): Promise<LightView>;
@@ -240,13 +275,15 @@ export interface RoomLight {
 export interface RoomLightDeps {
   /** Is something playing on this profile's speaker now? Fest runs only while it is. */
   playing(profileId: string): boolean;
+  /** The drawings (rooms.ts). Without: none. */
+  rooms?: Rooms;
   log?: (line: string) => void;
 }
 
 interface Fest { since: number; n: number; lastStep: number; quietSince: number | null; before: LightState[] }
 
 export function createRoomLight(db: DatabaseSync, ha: HaLights, deps: RoomLightDeps): RoomLight {
-  const log = deps.log ?? ((l: string) => console.log(`[light] ${l}`));
+  const log = deps.log ?? ((l: string) => console.log(`[light] ${l}`)), rooms = deps.rooms ?? NO_ROOMS;
   const modes = new Map<string, LightMode>();
   const fests = new Map<string, Fest>();
   const events: ((pid: string, n: LightEvent) => void)[] = [];
@@ -264,7 +301,10 @@ export function createRoomLight(db: DatabaseSync, ha: HaLights, deps: RoomLightD
   async function view(pid: string): Promise<LightView> {
     const p = parentOf(pid);
     const states = p.lights.length ? await ha.states(p.lights) : [];
-    return viewFrom(p, states, modes.get(pid) ?? null);
+    // Only with a lamp in it that is one of the lights: a room where nothing can be pressed is not shown.
+    const drawing = p.room && p.lights.length ? rooms.of(pid) : null;
+    const lamps = (drawing?.lamps ?? []).flatMap(({ k }) => { const l = states.find((s) => s.id === p.lamps[k]); return l ? [lampView(k, l)] : []; });
+    return { ...viewFrom(p, states, modes.get(pid) ?? null), room: drawing && lamps.length ? { v: drawing.v, lamps } : null };
   }
 
   async function stopFest(pid: string, restore: boolean): Promise<void> {
@@ -296,7 +336,9 @@ export function createRoomLight(db: DatabaseSync, ha: HaLights, deps: RoomLightD
       if (a.do === "fest" && !p.fest) return quiet("Fest is not allowed");
       // A cover's colour arriving after she chose something else is not hers any more.
       if (a.do === "plate" && a.follow && modes.get(pid) !== "plate") return quiet("not following the record");
-      const states = await ha.states(p.lights);
+      const one = a.do === "lamp" ? p.lamps[a.k] : null;
+      if (a.do === "lamp" && !(one && p.room)) return quiet("no such lamp");
+      const states = await ha.states(one ? [one] : p.lights);
 
       if (a.do === "fest") {
         if (modes.get(pid) === "fest") { await stopFest(pid, true); }
@@ -314,7 +356,7 @@ export function createRoomLight(db: DatabaseSync, ha: HaLights, deps: RoomLightD
         await send(callsFor(a, states, mood));
       }
       if (!(a.do === "plate" && a.follow)) {
-        log(`${pid}: ${a.do}`);
+        log(`${pid}: ${a.do}${a.do === "lamp" ? ` ${a.k} ${a.on ? "on" : "off"}` : ""}`);
         for (const fn of events) { try { fn(pid, a.do); } catch { /* its own */ } }
       }
       return { ok: true, view: await view(pid) };

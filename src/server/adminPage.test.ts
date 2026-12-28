@@ -29,6 +29,8 @@ const { VERSION } = await import("./metrics.ts");
 const { needsNow } = await import("./needs.ts");
 const { forgetSeen, noteLaptop, notePage } = await import("./pageSeen.ts");
 const { load, save } = await import("./settings.ts");
+const { lightParent } = await import("../store/light.ts");
+const { createRoomLight } = await import("./roomLight.ts");
 
 const KID = config.profile.id, SIS = "child_b";
 
@@ -339,6 +341,18 @@ test("a laptop that is quiet needs somebody; a page that is away only when it ha
   await until("and never, since the server started", () => p.lines()[0]?.includes("Ikke siden serveren startet."));
 });
 
+test("a kiosk that is off is one line, and nobody is asked to choose another speaker (2026-12-28)", async (t) => {
+  const contract = () => ({ at: Date.now(), maVersion: null, ok: false, problems: [`${KID}: speaker his-own no longer exists in MA (if its kiosk is on, choose it again in /admin)`], off: [], checked: { players: 2, albums: 2 } });
+  const p = await open(t, { contract }, (db) => { save(db, { playerId: "his-own" }, KID); forgetSeen(); laptop("kiosk-1", null, "192.0.2.1", { heard: 3 * 3600 }); laptop("kiosk-2", SIS, "192.0.2.2"); });
+  assert.deepEqual(p.lines(), ["kiosk-1 (bunken hans) er stille.Sist hørt for 3 t siden. Er laptopen på?›"]);
+  laptop("kiosk-1", null, "192.0.2.1");
+  p.doc.fire("visibilitychange");
+  await until("on, and still gone: choose one", () => /^Høyttaleren til bunken hans finnes ikke lenger\.Velg en i Oppsett\./.test(p.lines()[0] ?? ""));
+  forgetMachines(); laptop("kiosk-2", SIS, "192.0.2.2");
+  p.doc.fire("visibilitychange");
+  await until("not heard since the server started: look at the laptop first", () => /^Høyttaleren til bunken hans er borte\.Er laptopen på\? Hvis ikke, slå den på\./.test(p.lines()[0] ?? ""));
+});
+
 test("a laptop this phone knows, and the server has not heard since it started, is told once it has had time", async (t) => {
   const p = await open(t);
   const needs = needsNow(p.db, { contract: null, disk: null, videos: 0 });
@@ -366,6 +380,34 @@ test("the studio's games and sounds are drawn for his kiosk, and a tick is saved
   await until("it is saved", () => load(p.db, KID).studioGames.length === 2);
   assert.deepEqual(load(p.db, KID).studioGames, ["remiks", "telle"]);
   await until("and said under the thumb", () => p.toast().startsWith("Spillet er på."));
+});
+
+test("his room: his lights, which lamp is which, and a switch, on the card the lights have", async (t) => {
+  const lamp = (id: string, name: string) => ({ id, name, on: false, available: true, brightness: null, modes: ["brightness"], rgb: null, kelvin: null, colorMode: null });
+  const all = [lamp("light.a", "Taket"), lamp("light.b", "Hylla")];
+  const ha = { call: async () => true, states: async () => [], watch() {}, onChange() {}, all: async () => all, scenes: async () => [], live: true, close() {} };
+  const rooms = { of: (id: string) => (id === KID ? { svg: "<svg/>", v: "v1", lamps: [{ k: "tak", label: "Taklampe" }, { k: "stjerne", label: "Stjerna" }] } : null) };
+  let db!: ReturnType<typeof openStore>;
+  const p = await open(t, { rooms, light: { ...createRoomLight(openStore(":memory:"), ha as never, { playing: () => false, log: () => {} }) } }, (d) => { db = d; });
+  await p.go("his", "setup");
+  await until("his lights are there", () => p.$("light-list").querySelectorAll("input").length === 2);
+  assert.equal(p.$("light-of").textContent, "Lysene på rommet hans");
+  assert.equal(p.$("light-hers").hidden, true, "no moods and no Fest on his");
+  assert.match(p.$("room-hint").textContent, /Velg lysene over først/);
+  p.$("light-list").querySelectorAll("input")[1]!.click();
+  await until("a light is his", () => lightParent(db, KID).lights.length === 1);
+  await until("it can be chosen", () => p.$("room-lamps").querySelectorAll("select")[0]!.options.length === 2);
+  const pick = p.$("room-lamps").querySelectorAll("select")[0]!;
+  pick.value = lightParent(db, KID).lights[0]!; pick.fire("change");
+  await until("the lamp is that light", () => Object.keys(lightParent(db, KID).lamps).join() === "tak");
+  assert.equal(lightParent(db, KID).room, false, "still not shown to him");
+  p.$("room-on").click();
+  await until("and now it is", () => lightParent(db, KID).room);
+  await p.go("hers", "setup");
+  await until("hers says that there is no drawing", () => p.$("light-of").textContent === "Lysene på rommet hennes" && /ingen tegning/.test(p.$("room-hint").textContent));
+  assert.equal(p.$("light-hers").hidden, false);
+  assert.equal(p.$("room-on").checked, false);
+  assert.deepEqual(lightParent(db, SIS).lights, []);
 });
 
 test("a tick for two on a retro game says nothing about a game that is not on screen (N5)", async (t) => {

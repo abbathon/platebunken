@@ -28,6 +28,7 @@ import { createChime } from "./chime.ts";
 import { startHaBridge } from "./haBridge.ts";
 import { createHaLights } from "./haLights.ts";
 import { createRoomLight } from "./roomLight.ts";
+import { createRooms } from "./rooms.ts";
 import { checkMaContract, contractInput, type ContractReport } from "./maContract.ts";
 import { VERSION } from "./metrics.ts";
 import { createServer } from "node:http";
@@ -132,7 +133,10 @@ const nrk = createNrkArt({ dir: join(dirname(config.databasePath), "nrk") });
  * and Fest's clock. Fest asks whether her own speaker is playing, from what MA last said.
  */
 const haLights = createHaLights(config.haLights);
+/** The drawings of the children's rooms (rooms.ts), beside the store and never in the repo. */
+const rooms = createRooms(join(dirname(config.databasePath), "rooms"));
 const light = createRoomLight(db, haLights, {
+  rooms,
   playing: (pid) => {
     const player = playerOf(pid);
     return !!player && nowFrom(queueNow(player), Date.now() / 1000).state === "playing";
@@ -164,7 +168,7 @@ const videos: VideoFeature | null = (() => {
 /** The games room (romm.ts, PROTOTYPE): one RomM collection. Off without ROMM_URL and ROMM_TOKEN. */
 const romm = config.romm ? createRomm(config.romm) : null;
 const server = createServer(createApp(db, {
-  alarm, chime, gate, sleep, chart, playlists, world, albums, cards, nrk, light, charts, contract: () => contract, telegram, videos, romm,
+  alarm, chime, gate, sleep, chart, playlists, world, albums, cards, nrk, light, rooms, charts, contract: () => contract, telegram, videos, romm,
 }));
 /** The alarm in Home Assistant (plan §6), when a broker is configured. Never in the playback path. */
 /**
@@ -495,13 +499,14 @@ async function checkContract(): Promise<void> {
   try {
     r = await checkMaContract(await ma(), contractInput(db));
   } catch (e) {
-    r = { at: Date.now(), maVersion: null, ok: false, problems: [`MA unreachable: ${(e as Error).message}`], checked: { players: 0, albums: 0 } };
+    r = { at: Date.now(), maVersion: null, ok: false, problems: [`MA unreachable: ${(e as Error).message}`], off: [], checked: { players: 0, albums: 0 } };
   }
   // The alarm's chime, a ring that went wrong, and a disk that is filling up: on the same way to the parent's phone.
   const others = [...await alarm.problems(), ...diskProblems(), ...(store.readOnly ? [store.trouble!] : [])];
   if (others.length) r = { ...r, ok: false, problems: [...r.problems, ...others] };
   const was = contract;
   contract = r;
+  if (r.off.length && r.off.join() !== was?.off.join()) console.log(`[ma-check] off, so its speaker is not checked: ${r.off.join(", ")}`);
   if (!r.ok) for (const p of r.problems) console.warn(`[ma-check] PROBLEM ${p}`);
   else if (!was?.ok) console.log(`[ma-check] ok: MA ${r.maVersion}, ${r.checked.players} speakers, ${r.checked.albums} records`);
   ha?.health(r);

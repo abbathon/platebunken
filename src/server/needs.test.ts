@@ -19,6 +19,8 @@ const { checkMaContract, contractInput } = await import("./maContract.ts");
 const { createAlarmRunner } = await import("./alarmRunner.ts");
 const { setAlarmParent } = await import("../alarm/store.ts");
 const { diskProblems } = await import("./disk.ts");
+const { forgetMachines, recordMachine } = await import("./machine.ts");
+const { LAPTOP_QUIET_MS, forgetSeen, noteLaptop } = await import("./pageSeen.ts");
 const { needsNow, tonightOf, troubleOf } = await import("./needs.ts");
 const { save } = await import("./settings.ts");
 const { config } = await import("./config.ts");
@@ -79,14 +81,14 @@ test("bedtime tonight: asleep, this evening, from a later day, or none", () => {
 });
 
 const contract = (db: ReturnType<typeof home>, ma: object) => checkMaContract(ma as never, contractInput(db));
-const kinds = (db: ReturnType<typeof home>, r: { problems: string[] }) => needsNow(db, { ...quiet, contract: { at: 5, maVersion: null, ok: false, checked: { players: 0, albums: 0 }, ...r } }).music!.troubles;
+const kinds = (db: ReturnType<typeof home>, r: { problems: string[] }) => needsNow(db, { ...quiet, contract: { at: 5, maVersion: null, ok: false, off: [], checked: { players: 0, albums: 0 }, ...r } }).music!.troubles;
 
 test("every line of the music check is read back, for the child it is about", async () => {
   const db = home();
   save(db, { playerId: "gone" }, KID);
   const deaf = { info: null, command: async () => [{ player_id: "here" }], albumTracks: async () => [] };
   assert.deepEqual(kinds(db, await contract(db, deaf)), [
-    { kind: "speaker", profile: KID, gone: true }, { kind: "speaker", profile: SIS, gone: false },
+    { kind: "speaker", profile: KID, gone: true, unheard: true }, { kind: "speaker", profile: SIS, gone: false },
     { kind: "record", profile: KID, uri: "qobuz://album/1", title: "Album 1" },
   ]);
   const other = { ...deaf, albumTracks: async () => [{ item_id: "9", uri: "qobuz://track/9" }] };
@@ -106,6 +108,24 @@ test("what the parent has put right since the check is not said again", async ()
   save(db, { playerId: "hers" }, SIS);
   crate.withdraw(db, KID, "qobuz://album/1");
   assert.deepEqual(kinds(db, r), []);
+});
+
+test("a speaker that is gone asks for another one only while its kiosk is on (2026-12-28)", async () => {
+  const db = home();
+  save(db, { playerId: "gone" }, KID); save(db, { playerId: "here" }, SIS);
+  const said = async () => kinds(db, r).filter((x) => x.kind === "speaker");
+  const hear = (agoMs: number) => {
+    forgetMachines(); forgetSeen();
+    recordMachine({ battery: { level: 58, status: "Not charging", health: null, cycles: null, limitStart: null, limitEnd: null }, system: null }, Date.now(), { id: "kiosk-1", profile: null });
+    noteLaptop("kiosk-1", "192.0.2.1", Date.now() - agoMs);
+  };
+  hear(20_000);
+  const r = await contract(db, { info: null, command: async () => [{ player_id: "here" }], albumTracks: async () => [] });
+  assert.deepEqual(await said(), [{ kind: "speaker", profile: KID, gone: true }]);
+  hear(LAPTOP_QUIET_MS + 5000);
+  assert.deepEqual(await said(), [], "switched off since the check: the page says that the kiosk is silent, and that is all");
+  forgetMachines(); forgetSeen();
+  assert.deepEqual(await said(), [{ kind: "speaker", profile: KID, gone: true, unheard: true }], "a server that has just started cannot tell");
 });
 
 test("an alarm whose chime cannot be played is read back too", async () => {

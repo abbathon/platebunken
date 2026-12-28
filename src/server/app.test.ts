@@ -842,7 +842,7 @@ test("the light and premiere do nothing unless premiere is on", async (t) => {
 /* ── /admin's first lines, and requests too large for a route ───────────── */
 
 test("what needs the parent is behind the parent's login, and read only", async (t) => {
-  const { call } = await serve(t, { contract: () => ({ at: 7, maVersion: null, ok: false, problems: [`${SIS}: no speaker chosen`], checked: { players: 2, albums: 0 } }) });
+  const { call } = await serve(t, { contract: () => ({ at: 7, maVersion: null, ok: false, problems: [`${SIS}: no speaker chosen`], off: [], checked: { players: 2, albums: 0 } }) });
   assert.equal((await call("/api/review/needs", { pin: null })).status, 401);
   assert.equal((await call("/api/review/needs", { pin: "00000000" })).status, 401);
   const n = (await call("/api/review/needs")).json;

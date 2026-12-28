@@ -26,6 +26,7 @@
 // on silk drawn from the music itself (sound.ts). Any key brings her wall straight back, except
 // Y, which shows the song's words under the record and leaves the scene as it is.
 import * as api from "./api.ts";
+import { Room } from "../room.ts";
 import type { ListenItem, NowPlaying, SearchAlbum, WallAlbum } from "./api.ts";
 import { KLOKKE, klokkeFor, timeInWords, type KlokkeId } from "./logic.ts";
 import { kindLabel, recordLine, trackToFocus } from "./logic.ts";
@@ -2979,6 +2980,7 @@ function renderSheet(): void {
         <button class="vg-sheet__x" type="button" data-nav data-key="s:x" data-close-sheet aria-label="Lukk"${sheet!.kind === "clock" || (sheet!.kind === "history" && !historyItems.length) ? " data-sheet-first" : ""}>${I.close}</button>
         ${body}
       </section>`;
+    sheetHost.querySelector("[data-room]")?.append(room.el);
   });
   const list = sheetHost.querySelector<HTMLElement>(".vg-tracks");
   if (list && listTop) list.scrollTop = listTop;
@@ -3102,6 +3104,8 @@ function sheetKey(e: KeyboardEvent): void {
     const first = scope.querySelector<HTMLElement>("[data-track]");
     if (first) { focus(first); showInList(first); return; }
   }
+  // In the drawing of her room: from lamp to lamp by where they are drawn, and past the last one to the buttons.
+  if (cur.matches(".room .lamp")) { focus(room.step(cur, d) ?? nearest(d, scope, cur, "[data-nav]:not(.lamp)") ?? cur); return; }
   focus(nearest(d, scope, cur) ?? cur);
 }
 
@@ -3894,6 +3898,8 @@ async function refreshAlarm(): Promise<void> {
  */
 let lightView: api.LightView | null = null;
 let lightShape = "";
+/** Her room, drawn, on top of the sheet (room.ts): one drawing, moved into the sheet when it opens. */
+const room = new Room({ tabStops: true, press: (k, on) => void pressLight({ do: "lamp", k, on }) });
 /** The cover Plate last sent; a new one is sent once, when the record changes. */
 let plateCover = "";
 
@@ -3917,8 +3923,19 @@ function paintLight(v: api.LightView): void {
   chip.style.setProperty("--bulb", v.on ? (v.colour ?? "#ffd27a") : "transparent");
   chip.setAttribute("aria-label", v.on ? `Lyset: ${v.mode === "fest" ? "fest" : v.mode === "plate" ? "følger platen" : `${v.level} prosent`}` : "Lyset: av");
   followRecord();
+  if (v.room) room.tell(v.room, !v.control);
   const shape = JSON.stringify(v);
-  if (shape !== lightShape) { lightShape = shape; if (sheet?.kind === "light") renderSheet(); }
+  if (shape === lightShape) return;
+  lightShape = shape;
+  if (sheet?.kind !== "light") return;
+  // With her room in the sheet only the rest is written anew: the drawing's own light fades from one state to the next.
+  const at = v.room ? sheetHost.querySelector<HTMLElement>(".vg-lightset--room") : null;
+  if (!at) { renderSheet(); return; }
+  const [side, below] = lightParts(v);
+  keepFocus(at, () => {
+    at.querySelector("[data-light-side]")!.innerHTML = side;
+    at.querySelector("[data-light-below]")!.innerHTML = below;
+  });
 }
 
 async function pressLight(p: api.LightPress): Promise<void> {
@@ -3948,6 +3965,16 @@ function followRecord(): void {
 function lightBody(): string {
   const v = lightView;
   if (!v?.lights) return `<div class="vg-lightset"><p class="vg-lightset__note">Lyset er ikke satt opp.</p></div>`;
+  const [side, below] = lightParts(v);
+  // `data-room`: renderSheet hangs the drawing there.
+  return v.room
+    ? `<div class="vg-lightset vg-lightset--room"><div class="vg-lightset__room" data-room></div>
+        <div class="vg-lightset__side" data-light-side>${side}</div><div class="vg-lightset__below" data-light-below>${below}</div></div>`
+    : `<div class="vg-lightset">${side}${below}</div>`;
+}
+
+/** The sheet in two parts: what every light does, and the moods and colours. */
+function lightParts(v: api.LightView): [string, string] {
   const locked = !v.control || !v.reachable;
   const dis = locked ? " disabled" : "";
   const pips = v.levels.map((l) => `<i class="${v.on && v.level >= l ? "on" : ""}"></i>`).join("");
@@ -3963,8 +3990,7 @@ function lightBody(): string {
     tile(`data-key="l:plate" data-light-plate`, "conic-gradient(from 90deg, #ff9a3c, #ff4fa3, #6a8bff, #39d0b5, #ff9a3c)", "Plate", v.mode === "plate"),
     v.fest ? tile(`data-key="l:fest" data-light-do="fest"`, "conic-gradient(#ffb03c, #ff4fa3, #9a5bff, #3c9bff, #3cdcae, #ffd23c, #ffb03c)", "Fest", v.mode === "fest") : "",
   ].join("") : "";
-  return `<div class="vg-lightset">
-    <header class="vg-lightset__head">
+  return [`<header class="vg-lightset__head">
       <span class="vg-lightset__bulb" data-on="${v.on}" style="--bulb:${v.on ? (v.colour ?? "#ffd27a") : "transparent"}">${I.bulb}</span>
       <div><h2 class="vg-sheet__h">Lyset</h2>${why ? `<p class="vg-lightset__note">${why}</p>` : ""}</div>
     </header>
@@ -3977,10 +4003,8 @@ function lightBody(): string {
         <button class="vg-lightset__step" type="button" data-nav data-key="l:up" data-light-do="brighter" aria-label="Lysere"${dis}>+</button>
       </div>
       ${special}
-    </div>
-    ${moods ? `<p class="vg-lightset__q">Stemning</p><div class="vg-lightset__row">${moods}</div>` : ""}
-    <p class="vg-lightset__q">${colours ? "Farge og hvitt" : "Hvitt"}</p><div class="vg-lightset__row">${colours}${whites}</div>
-  </div>`;
+    </div>`, `${moods ? `<p class="vg-lightset__q">Stemning</p><div class="vg-lightset__row">${moods}</div>` : ""}
+    <p class="vg-lightset__q">${colours ? "Farge og hvitt" : "Hvitt"}</p><div class="vg-lightset__row">${colours}${whites}</div>`];
 }
 
 function paintAlarmChip(): void {

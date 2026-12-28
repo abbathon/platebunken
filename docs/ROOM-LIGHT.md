@@ -32,15 +32,38 @@ A light chip by the clock; **F** (or the chip) opens the light sheet (**L** is t
 
 The sheet shows the lights as they really are, also when a switch or the HA app changed them.
 
+## The room, drawn
+
+Both children can have their own room as a drawing with its lamps to press (since 0.9.77). It is off
+until the parent turns it on, and each kiosk has its own room only.
+
+- **Her wall:** the drawing lies on top of the light sheet, with the moods and colours under it.
+- **His crate:** a bulb last on the right (its number is its key) opens the room over the whole screen.
+  Arrows go from lamp to lamp, Enter switches it, Esc goes back; a button in the corner takes them all.
+  It has no moods, no colours and no words. It is awake after bedtime too, as the light sheet is.
+
+A press shows at once. If the lamp has not followed in five seconds the drawing goes back to what is
+true, and a lamp that cannot be switched now (no contact, or Lysstyring off) shakes its head.
+
+1. **The drawing** is an SVG on the server, beside the store: `<data>/rooms/<profile id>.svg`. Never in
+   the repo: it shows a child's real room. Put a new one there and the kiosks have it within a minute.
+2. `/admin` → the child's Oppsett → **Lys**: tick the lights, choose which light each lamp in the drawing
+   is ("Bare pynt" for one that is none), and tick **Vis rommet**.
+
+What a drawing must have: `class="lamp" data-lamp="<key>" aria-label="<name>"` on each lamp, with a shape
+of class `hit` in it that says where to press, and its light following the CSS variables `--<key>` (0 to 1)
+and `--<key>-c` (a colour). `class="jul"` is there from 1 December to 13 January, and `data-sving="x y"`
+swings. One with a script, a handler, a picture or a link in it is not shown, and the log says why.
+
 ## In Home Assistant
 
-On her Platebunken device (MQTT), beside the alarm:
+On each child's Platebunken device (MQTT) once lights are chosen, beside the alarm (his has no Fest):
 
 | Entity | Kind | What it does |
 |---|---|---|
 | Lysstyring | switch | Off: the wall shows her lights but she cannot change them (e.g. off at bedtime from an automation). |
 | Fest tillatt | switch | Off: Fest stops at once (her lights are put back) and cannot start. |
-| Lys | event | What she pressed: `on`, `off`, `brighter`, `darker`, `mood`, `colour`, `white`, `plate`, `fest`. |
+| Lys | event | What she pressed: `on`, `off`, `brighter`, `darker`, `mood`, `colour`, `white`, `plate`, `fest`, `lamp` (one in the drawing). |
 | Tilstand | sensor | The alarm's phase. While it is `lyser`, its attributes `sunrise_start` and `sunrise_full` give the wall's sunrise (ISO times). |
 
 ## The alarm sunrise (HA manages it)

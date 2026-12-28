@@ -102,6 +102,8 @@ import { createRoomLight, type RoomLight } from "./roomLight.ts";
 import { lightParent, setLightParent } from "../store/light.ts";
 import { isRadioUri, NO_NRK_ART, type NrkArt } from "./nrkArt.ts";
 import { handleHer, isHerRoute } from "./herRoutes.ts";
+import { handleLight, isLightRoute, sendDrawing } from "./lightRoutes.ts";
+import { NO_ROOMS, type Rooms } from "./rooms.ts";
 import { createChartSource, type ChartSource } from "./chart.ts";
 import { createAlbumLookup, type AlbumLookup } from "./albumLookup.ts";
 import { useKeptTypes } from "./albumKind.ts";
@@ -148,7 +150,7 @@ function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/gift" || route === "/api/profile" || route === "/api/pin"
     || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill") || route === "/api/bedtime"
-    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isVideoChildRoute(route) || isGamesChildRoute(route)) return "child";
+    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isLightRoute(route) || isVideoChildRoute(route) || isGamesChildRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
 }
@@ -223,6 +225,8 @@ export interface AppDeps {
   nrk?: NrkArt;
   /** Her room light (roomLight.ts). index.ts makes one and ticks Fest; the default never runs Fest. */
   light?: RoomLight;
+  /** The drawings of the rooms (rooms.ts), beside the store. Without: none. */
+  rooms?: Rooms;
   /** Her chat's adults (telegram.ts). index.ts makes one when TELEGRAM_BOT_TOKEN is set; the default is off. */
   telegram?: { configured: boolean; link(code: string): string | null; nudge?(): Promise<void> };
   /** His music videos (videoRoutes.ts). index.ts makes them when Jellyfin is configured; the default is off. */
@@ -240,7 +244,8 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const gate = deps.gate ?? createPlayGate(db, maOrNull);
   const shelfCache = gate.shelves;
   const weather = deps.weather ?? createWeather(config.haWeather);
-  const light = deps.light ?? createRoomLight(db, createHaLights(config.haLights), { playing: () => false });
+  const rooms = deps.rooms ?? NO_ROOMS;
+  const light = deps.light ?? createRoomLight(db, createHaLights(config.haLights), { playing: () => false, rooms });
   const lyrics = createLyrics();
   const nrk = deps.nrk ?? NO_NRK_ART;
   const speech = deps.speech ?? createSpeech(config.haSpeech);
@@ -464,8 +469,11 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
       if (await handleHer({
         db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, world, albums, cards, albumTracks,
-        light, pin: (uri, from) => pinRecord(profile, uri, from),
+        pin: (uri, from) => pinRecord(profile, uri, from),
       })) return;
+
+      /* The child's own lights, and the drawing of the room (lightRoutes.ts): her wall's, and his crate's once it is on. */
+      if (await handleLight({ req, res, route, method, profile, light, rooms })) return;
 
       /* Her chat, and the parent's Meldinger (chatRoutes.ts). Her home only. */
       if (await handleChat({
@@ -1027,7 +1035,13 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        * GET also lists HA's lights for the picker; the ids are shown to the parent only.
        */
       if (route === "/api/review/light" && method === "GET") {
-        return json(res, 200, { ...lightParent(db, profileId), candidates: await light.all().catch(() => null), scenes: await light.scenes().catch(() => null) });
+        const drawing = rooms.of(profileId);
+        return json(res, 200, { ...lightParent(db, profileId), drawing: drawing && { v: drawing.v, lamps: drawing.lamps }, candidates: await light.all().catch(() => null), scenes: await light.scenes().catch(() => null) });
+      }
+      // The drawing itself, so the parent sees which lamp is which before the child does.
+      if (route === "/api/review/room" && method === "GET") {
+        const drawing = rooms.of(profileId);
+        return drawing ? sendDrawing(res, drawing) : json(res, 404, { ok: false, error: "no drawing" });
       }
       if (route === "/api/review/light" && method === "PUT") {
         const stored = setLightParent(db, profileId, await body(req));

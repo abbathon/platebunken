@@ -19,11 +19,11 @@
  * ISO times, null when no sunrise runs), so an HA automation can ramp her lamps in step with
  * the wall (plan §10: "a combo, HA manages it").
  *
- * A wall with room lights (store/light.ts) also gets:
+ * A child with room lights (store/light.ts) also gets:
  *
  *   switch  Lysstyring      she may change her lights     → light/set/control  ON | OFF
- *   switch  Fest tillatt    the Fest tile may run         → light/set/fest     ON | OFF
- *   event   Lys             what she pressed (on, off, brighter, darker, mood, colour, white, plate, fest)
+ *   switch  Fest tillatt    the Fest tile may run         → light/set/fest     ON | OFF (a wall only)
+ *   event   Lys             what she pressed (on, off, brighter, darker, mood, colour, white, plate, fest, lamp)
  *
  * The state is one retained JSON message per profile (`platebunken/<id>/alarm/state`),
  * published when it changes. HA writes go through the same store and validation as /admin,
@@ -95,10 +95,10 @@ export const hasSleepTimer = (p: Pick<Profile, "gate" | "text" | "search">): boo
  * The device-based discovery payload for one profile (HA docs: `dev`, `o` and `cmps` are required).
  * `sleep`: this profile's kiosk has the sleep timer.
  */
-export const LIGHT_EVENTS = ["on", "off", "brighter", "darker", "mood", "colour", "white", "plate", "fest"] as const;
+export const LIGHT_EVENTS = ["on", "off", "brighter", "darker", "mood", "colour", "white", "plate", "fest", "lamp"] as const;
 const lightBase = (profileId: string) => `platebunken/${profileId}/light`;
 
-export function discoveryPayload(profile: { id: string; label: string }, version: string, opts: { sleep?: boolean; lists?: boolean; radio?: readonly string[] | null; light?: boolean } = {}): Record<string, unknown> {
+export function discoveryPayload(profile: { id: string; label: string }, version: string, opts: { sleep?: boolean; lists?: boolean; radio?: readonly string[] | null; light?: boolean | "room" } = {}): Record<string, unknown> {
   const id = objectId(profile.id);
   const b = base(profile.id);
   const state = `${b}/state`;
@@ -132,10 +132,10 @@ export function discoveryPayload(profile: { id: string; label: string }, version
           state_topic: `${lightBase(profile.id)}/state`, value_template: "{{ value_json.control }}",
           command_topic: `${lightBase(profile.id)}/set/control`, icon: "mdi:lightbulb-on-outline",
         }),
-        c("light_fest", "switch", "Fest tillatt", {
+        ...(opts.light === "room" ? [] : [c("light_fest", "switch", "Fest tillatt", {
           state_topic: `${lightBase(profile.id)}/state`, value_template: "{{ value_json.fest }}",
           command_topic: `${lightBase(profile.id)}/set/fest`, icon: "mdi:party-popper",
-        }),
+        })]),
         c("light_event", "event", "Lys", { state_topic: `${lightBase(profile.id)}/event`, event_types: [...LIGHT_EVENTS] }),
       ] : []),
     ]),
@@ -363,7 +363,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     for (const p of all) {
       const radio = radioFor(p);
       const lit = !!house.light && lightParent(db, p.id).lights.length > 0;
-      put(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version, { sleep: hasSleepTimer(p), lists: hasSleepTimer(p) && !!house.walls, radio, light: lit })));
+      put(discoveryTopic(cfg.prefix, p.id), JSON.stringify(discoveryPayload(p, version, { sleep: hasSleepTimer(p), lists: hasSleepTimer(p) && !!house.walls, radio, light: lit && !hasSleepTimer(p) ? "room" : lit })));
       if (lit) put(`${lightBase(p.id)}/state`, lightStatePayload(lightParent(db, p.id)));
     }
     put(healthConfig, JSON.stringify(healthDiscoveryPayload(version)));

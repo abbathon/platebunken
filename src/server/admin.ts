@@ -350,6 +350,10 @@ const ADMIN_HTML = `<!doctype html>
   .note .light-list label { display: flex; gap: 10px; align-items: center; min-height: 44px; padding: 6px 0; font-size: 14px; font-weight: 400; border-bottom: 1px solid var(--line); }
   .note .light-list label:last-child { border-bottom: 0; }
   .note .light-list input { width: auto; padding: 0; margin: 0; accent-color: var(--yes); }
+  .room-pic { display: block; width: min(100%, 360px); margin: 8px 0; border-radius: 12px; background: #131a30; }
+  .note .room-lamp { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 44px; margin: 0 0 8px; font-size: 14px; font-weight: 400; }
+  .room-lamp span { flex: 0 0 140px; }
+  .note .room-lamp select { flex: 1 1 200px; width: auto; min-width: 0; margin: 0; }
   .light-list .sub { color: var(--dim); font-size: 12px; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
   .mood-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 2px 0; }
   .note .mood-row > input, .note .mood-row > select { width: auto; flex: none; }
@@ -988,11 +992,18 @@ const ADMIN_HTML = `<!doctype html>
       <p class="plan-status" id="alarm-status" role="status"></p>
     </div>
     <div class="note" id="light-box" data-jump="Lys" hidden>
-      <label for="light-filter">Lysene på rommet hennes</label>
+      <label for="light-filter" id="light-of">Lysene på rommet hennes</label>
       <p class="hint">Hvert lys for seg (aldri en gruppe). Farge går bare til lysene som kan vise farge, lysstyrke til alle.</p>
       <input id="light-filter" type="search" placeholder="Søk i lysene i Home Assistant" autocomplete="off">
       <div id="light-list" class="light-list"></div>
-      <label class="check"><input type="checkbox" id="light-control"> Hun kan styre lyset fra veggen (Lysstyring)</label>
+      <label class="check"><input type="checkbox" id="light-control"> <span id="light-control-of">Hun kan styre lyset fra veggen (Lysstyring)</span></label>
+      <div id="room-box">
+        <label class="check"><input type="checkbox" id="room-on"> <span id="room-of">Rommet: tegningen med lampene å trykke på</span></label>
+        <p class="hint" id="room-hint"></p>
+        <img id="room-pic" class="room-pic" alt="Tegningen av rommet" hidden>
+        <div id="room-lamps"></div>
+      </div>
+      <div id="light-hers">
       <label class="check"><input type="checkbox" id="light-fest"> Fest er lov (sakte fargeskifte mens musikken spiller, maks halv styrke)</label>
       <details class="fold" id="light-moods-fold">
       <summary>Stemninger hun kan velge</summary>
@@ -1003,6 +1014,7 @@ const ADMIN_HTML = `<!doctype html>
       </div>
       </details>
       <p class="hint">Vekkerklokka styrer ikke lampene selv: lag en automasjon i Home Assistant på «Tilstand» = lyser (attributtene sunrise_start og sunrise_full). Se docs/ROOM-LIGHT.md.</p>
+      </div>
       <p class="plan-status" id="light-status" role="status"></p>
     </div>
     <div class="note" id="kset-studio" data-jump="Studio" hidden>
@@ -1412,8 +1424,8 @@ const ADMIN_HTML = `<!doctype html>
     if (tab === "setup") { loadKset(); loadBedtime(); loadArcade(); }
     if (tab === "videos") loadVideos(); else vidPoll(false);
     if (tab === "chat" && herScope()) { weekProfile = scope; loadChat(); }
-    // Her shelves, her light and her alarm belong to her wall; his Oppsett is the kiosk card alone.
-    if (!herScope()) { $("shelf-box").hidden = true; $("light-box").hidden = true; $("alarm-box").hidden = true; }
+    // Her shelves and her alarm belong to her wall. The lamps are both children's.
+    if (!herScope()) { $("shelf-box").hidden = true; $("alarm-box").hidden = true; if (tab === "setup") loadLight(); }
     nowFollow();
     if (herScope()) { weekProfile = scope; loadWeek(); }
     // Lazily: most visits are for the queue, and this list is every record he owns.
@@ -2796,6 +2808,7 @@ const ADMIN_HTML = `<!doctype html>
     m.troubles.forEach(function (x) {
       var to = function (tab, id) { return function () { goTo(x.profile, tab, id); }; };
       if (x.kind === "ma") out.push({ level: "bad", text: "Music Assistant svarer ikke.", more: "Da starter ingen plater. Se etter på serveren." + at });
+      else if (x.kind === "speaker" && x.unheard) out.push({ level: "bad", text: "Høyttaleren til " + whose(x.profile) + " er borte.", more: "Er laptopen på? Hvis ikke, slå den på. Er den på, velg høyttaleren på nytt i Oppsett." + at, go: to("setup", "kset") });
       else if (x.kind === "speaker") out.push({ level: "bad", text: x.gone ? "Høyttaleren til " + whose(x.profile) + " finnes ikke lenger." : big(whose(x.profile)) + " har ingen høyttaler.", more: "Velg en i Oppsett." + at, go: to("setup", "kset") });
       else if (x.kind === "chime") out.push({ level: "bad", text: "Vekkerklokka får ikke spilt klokkespillet sitt.", more: "SERVER_URL på serveren må være adressen Music Assistant når den på." + at, go: to("setup", "alarm-box") });
       else if (x.kind === "ring" && x.heard === "late") out.push({ level: "warn", text: "Vekkerklokka ringte for sent sist.", more: "Music Assistant svarte ikke med en gang.", go: to("setup", "alarm-box") });
@@ -5624,7 +5637,9 @@ const ADMIN_HTML = `<!doctype html>
   });
 
   /* ── her room light (plan §10; roomLight.ts, store/light.ts) ── */
-  var lightBox = $("light-box"), lightStatus = $("light-status"), lightNow = null;
+  var lightBox = $("light-box"), lightStatus = $("light-status"), lightNow = null, lightSeq = 0;
+  /** Whose lamps the card is about: the child on screen. */
+  function lightOf() { return scope || defaultId; }
   /** Edits to the moods, and how many of them the server has: they differ while something is not saved. */
   var moodEdits = 0, moodsSaved = 0, moodsOf = null;
   ["input", "change"].forEach(function (t) { $("light-moods").addEventListener(t, function () { moodEdits++; }); });
@@ -5693,41 +5708,85 @@ const ADMIN_HTML = `<!doctype html>
     };
     return row;
   }
+  /** The drawing of the room (server: rooms.ts), its switch, and which light each lamp in it is. */
+  function paintRoom() {
+    var d = lightNow.drawing, his = !herScope(), box = $("room-on"), pic = $("room-pic"), lamps = $("room-lamps"), n = 0;
+    box.checked = !!lightNow.room;
+    box.disabled = !d && !lightNow.room;
+    $("room-of").textContent = his ? "Vis rommet hans på skjermen: tegningen med lampene å trykke på" : "Vis rommet hennes i lysarket: tegningen med lampene å trykke på";
+    pic.hidden = !d;
+    if (d) { var src = "/api/review/room?profile=" + encodeURIComponent(lightOf()) + "&v=" + d.v; if (pic.getAttribute("src") !== src) pic.src = src; }
+    lamps.textContent = "";
+    if (d) d.lamps.forEach(function (l) {
+      var row = document.createElement("label"), pick = document.createElement("select"), names = {};
+      row.className = "room-lamp";
+      (lightNow.candidates || []).forEach(function (c) { names[c.id] = c.name; });
+      function opt(text, value) { var o = el("option", null, text); o.value = value; pick.appendChild(o); }
+      opt("Bare pynt", "");
+      lightNow.lights.forEach(function (id) { opt(names[id] || id, id); });
+      pick.value = lightNow.lamps[l.k] || "";
+      if (pick.value) n++;
+      pick.addEventListener("change", function () {
+        var next = Object.assign({}, lightNow.lamps);
+        if (pick.value) next[l.k] = pick.value; else delete next[l.k];
+        saveLight({ lamps: next });
+      });
+      row.appendChild(el("span", null, l.label));
+      row.appendChild(pick);
+      lamps.appendChild(row);
+    });
+    $("room-hint").textContent = !d ? "Det ligger ingen tegning av rommet på serveren. Se docs/ROOM-LIGHT.md."
+      : !lightNow.lights.length ? "Velg lysene over først."
+      : !n ? "Velg hvilket lys hver lampe på tegningen er. Uten minst én vises ikke rommet."
+      : lightNow.room ? "Rommet er på. Det vises på skjermen innen et minutt." : "Klart. Det vises ikke før du krysser av over.";
+  }
   function paintLight(out) {
     lightNow = Object.assign({}, lightNow || {}, out);
     lightBox.hidden = false;
+    var his = !herScope();
+    $("light-of").textContent = his ? "Lysene på rommet hans" : "Lysene på rommet hennes";
+    $("light-control-of").textContent = his ? "Han kan styre lyset fra skjermen (Lysstyring)" : "Hun kan styre lyset fra veggen (Lysstyring)";
+    // Fest, the moods and the sunrise are her wall's.
+    $("light-hers").hidden = his;
+    paintRoom();
     $("light-control").checked = lightNow.control;
     $("light-fest").checked = lightNow.fest;
     // Moods changed and not saved stay, whatever else on this card is read again or saved.
-    if (moodsOf !== weekProfile) { moodsOf = weekProfile; moodsSaved = moodEdits; }
+    if (moodsOf !== lightOf()) { moodsOf = lightOf(); moodsSaved = moodEdits; }
     if (moodsSaved === moodEdits) {
       var moods = $("light-moods"); moods.textContent = "";
       lightNow.moods.forEach(function (m) { moods.appendChild(moodRow(m)); });
       $("light-moods-fold").querySelector("summary").textContent = "Stemninger hun kan velge (" + lightNow.moods.length + ")";
     }
     paintLightList();
-    lightStatus.textContent = (lightNow.lights.length ? lightNow.lights.length + " lys valgt." : "Ingen lys valgt: veggen viser ikke lyset.")
+    lightStatus.textContent = (lightNow.lights.length ? lightNow.lights.length + " lys valgt." : his ? "Ingen lys valgt." : "Ingen lys valgt: veggen viser ikke lyset.")
       + (moodsSaved === moodEdits ? "" : " Stemningene er endret, men ikke lagret.");
   }
   function loadLight() {
-    if (!weekProfile) return;
+    var id = lightOf(), n = ++lightSeq;
+    if (!id) return;
     lightNow = null;
-    getJSON("/api/review/light?profile=" + encodeURIComponent(weekProfile)).then(paintLight).catch(function () { lightBox.hidden = true; });
+    // Another child chosen meanwhile: this answer is not theirs.
+    getJSON("/api/review/light?profile=" + encodeURIComponent(id)).then(function (out) { if (n === lightSeq && id === lightOf()) paintLight(out); })
+      .catch(function () { if (n === lightSeq) lightBox.hidden = true; });
   }
   function saveLight(patch) {
-    if (!weekProfile) return;
+    var id = lightOf(), n = lightSeq;
+    if (!id) return;
     var edits = moodEdits;
     lightStatus.textContent = "Lagrer …";
-    fetch("/api/review/light?profile=" + encodeURIComponent(weekProfile), {
+    fetch("/api/review/light?profile=" + encodeURIComponent(id), {
       method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch),
     }).then(function (r) {
       return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (out) {
         if (!r.ok) throw new Error(out.error || "HTTP " + r.status);
+        if (n !== lightSeq) return;
         if (patch.moods) moodsSaved = edits;
         paintLight(out);
       });
-    }).catch(function (e) { lightStatus.textContent = sayError("Ikke lagret. ", e.message); });
+    }).catch(function (e) { if (n === lightSeq) { if (lightNow) paintLight({}); lightStatus.textContent = sayError("Ikke lagret. ", e.message); } });
   }
+  $("room-on").addEventListener("change", function () { saveLight({ room: $("room-on").checked }); });
   $("light-filter").addEventListener("input", paintLightList);
   $("light-control").addEventListener("change", function () { saveLight({ control: $("light-control").checked }); });
   $("light-fest").addEventListener("change", function () { saveLight({ fest: $("light-fest").checked }); });

@@ -1,0 +1,6 @@
+/* The child's own room (room.ts), on both kiosks. The drawing brings its own colours and light. */
+.room { display: grid; place-items: center; min-width: 0; min-height: 0; }
+.room > svg { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+/* The lamp the arrow keys are on is outlined where it can be pressed: a box round it would cover its neighbours. */
+.room .lamp:focus, .room .lamp[data-lit] { outline: none !important; scale: none; }
+.room .lamp[data-lit] .hit, .room .lamp:focus-visible .hit { stroke: #8ec5ff; stroke-opacity: 1; stroke-width: 6; }

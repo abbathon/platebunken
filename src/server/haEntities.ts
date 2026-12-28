@@ -211,6 +211,9 @@ export function roomState(ceiling: number, sleep: SleepView, endsAt: number | nu
 
 const onOff = (v: boolean | null) => (v === null ? null : v ? "ON" : "OFF");
 
+/** Is the laptop on? It asks for commands every minute, which says it sooner than three reports that did not come. */
+export const kioskOn = (m: KioskNow): boolean => (m.heardSec !== null ? m.heardSec * 1000 <= LAPTOP_QUIET_MS : m.ageMin < STALE_MIN);
+
 /**
  * One kiosk, as it last reported. A kiosk that has gone quiet keeps its history (when it last
  * spoke, updated, froze) and loses what would look current and is not: the battery, the charger.
@@ -221,8 +224,7 @@ export function kioskState(m: KioskNow | null): string {
   const b = fresh ? m.battery : null;
   const s = m?.system ?? null;
   const status = b && b.status !== "Unknown" ? b.status : null;
-  // It asks for commands every minute, which says it sooner than three reports that did not come.
-  const online = m === null ? null : m.heardSec !== null ? m.heardSec * 1000 <= LAPTOP_QUIET_MS : fresh;
+  const online = m && kioskOn(m);
   const page = online ? m!.page : null;
   return JSON.stringify({
     online: onOff(online),

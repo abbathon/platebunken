@@ -1003,8 +1003,8 @@ test("her light: nothing until the parent picks lights; then her presses reach H
   assert.deepEqual(calls.at(-1), { service: "turn_on", data: { entity_id: ["light.a", "light.b"], transition: 1 } });
   assert.equal((await call("/api/light", { profile: SIS, body: { do: "strobe" } })).status, 400);
 
-  // Her brother's kiosk has no light door.
-  assert.equal((await call("/api/light", { profile: KID, body: { do: "on" } })).status, 403);
+  // Her brother's kiosk has no light door before the parent has turned his room on (lightRoutes.test.ts).
+  assert.equal((await call("/api/light", { profile: KID, body: { do: "on" } })).status, 404);
 
   // Lysstyring is the parent's: the kiosk's own settings route cannot turn it back on.
   await call(`/api/review/light?profile=${SIS}`, { method: "PUT", body: { control: false } });

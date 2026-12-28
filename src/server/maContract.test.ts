@@ -5,7 +5,14 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkMaContract, type ContractInput } from "./maContract.ts";
+import { openStore } from "../store/db.ts";
+import { ensureProfile } from "../store/crate.ts";
+import { createProfile } from "../store/profiles.ts";
+import { config } from "./config.ts";
+import { forgetMachines, recordMachine } from "./machine.ts";
+import { checkMaContract, contractInput, type ContractInput } from "./maContract.ts";
+import { LAPTOP_QUIET_MS, forgetSeen, noteLaptop } from "./pageSeen.ts";
+import { save } from "./settings.ts";
 
 /** MA 2.10 as it answered on 2026-12-02: instance uris on tracks, raw squeezelite players. */
 function fakeMa(opts: { players?: string[]; tracks?: Record<string, { item_id: string; uri: string }[]>; version?: string } = {}) {
@@ -49,6 +56,39 @@ test("a profile's speaker that MA no longer has is a problem (the universal play
   const r = await checkMaContract(fakeMa({ players: ["something-else"] }), input({ players: [{ profile: "p1", id: "up-gone-player" }] }));
   assert.equal(r.ok, false);
   assert.match(r.problems[0], /p1.*up-gone-player/);
+  assert.match(r.problems[0], /if its kiosk is on, choose it again/, "and never only 'choose it again': it may be switched off");
+  assert.deepEqual(r.off, []);
+});
+
+test("a kiosk that is off takes its speaker with it: no problem of the music's, and the rest is still checked (2026-12-28)", async () => {
+  const players = [{ profile: "p1", id: "his", off: "kiosk-1" }, { profile: "p2", id: "hers" }];
+  const r = await checkMaContract(fakeMa({ players: ["hers"] }), input({ players }));
+  assert.deepEqual([r.ok, r.problems, r.off, r.checked], [true, [], ["kiosk-1"], { players: 1, albums: 2 }]);
+  const both = await checkMaContract(fakeMa({ players: [], tracks: {} }), input({ players }));
+  assert.equal(both.ok, false);
+  assert.equal(both.problems.length, 3, "her speaker is gone while her kiosk is on, and neither record is found");
+  assert.match(both.problems[0], /^p2: speaker hers/);
+  assert.deepEqual((await checkMaContract(fakeMa({ players: ["his", "hers"] }), input({ players }))).off, [], "a speaker that is there is checked, whatever the kiosk says");
+  const none = await checkMaContract(fakeMa(), input({ players: [{ profile: "p1", id: "", off: "kiosk-1" }] }));
+  assert.match(none.problems[0], /no speaker chosen/, "that needs the parent also while the kiosk is off");
+});
+
+test("which kiosks are off is what the server has heard of them itself", () => {
+  forgetMachines(); forgetSeen();
+  const db = openStore(":memory:"), his = config.profile.id, now = Date.now();
+  ensureProfile(db, his, "child A");
+  createProfile(db, { id: "child_b", label: "child B", gate: "open-with-review", text: true, search: true });
+  save(db, { playerId: "his" }, his); save(db, { playerId: "hers" }, "child_b");
+  const players = () => contractInput(db).players;
+  const battery = { level: 58, status: "Not charging", health: null, cycles: null, limitStart: null, limitEnd: null };
+  assert.deepEqual(players(), [{ profile: his, id: "his" }, { profile: "child_b", id: "hers" }], "nothing heard since the start: not known");
+  recordMachine({ battery, system: null }, now, { id: "kiosk-1", profile: null });
+  recordMachine({ battery, system: null }, now, { id: "kiosk-2", profile: "child_b" });
+  assert.ok(players().every((p) => !("off" in p)), "a report just now: on");
+  noteLaptop("kiosk-1", "192.0.2.1", now - LAPTOP_QUIET_MS - 5000);
+  noteLaptop("kiosk-2", "192.0.2.2", now - 30_000);
+  assert.deepEqual(players(), [{ profile: his, id: "his", off: "kiosk-1" }, { profile: "child_b", id: "hers" }]);
+  forgetMachines(); forgetSeen();
 });
 
 test("a profile with no speaker chosen is a problem", async () => {
@@ -85,7 +125,7 @@ test("MA not answering at all is one problem, not a throw", async () => {
 import { metricsText } from "./metrics.ts";
 import { healthDiscoveryPayload, healthState } from "./haBridge.ts";
 
-const report = (problems: string[]) => ({ at: 0, maVersion: "2.10.14", ok: problems.length === 0, problems, checked: { players: 2, albums: 4 } });
+const report = (problems: string[]) => ({ at: 0, maVersion: "2.10.14", ok: problems.length === 0, problems, off: [], checked: { players: 2, albums: 4 } });
 
 test("/metrics says whether the MA check passed, and how many problems it found", () => {
   const good = metricsText({ review: { waiting: 0, flagged: 0 }, contract: report([]) });

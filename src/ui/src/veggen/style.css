@@ -1735,6 +1735,12 @@ kbd {
 
 .vg-sheet--light { grid-template-columns: minmax(0, 1fr); width: min(980px, calc(calc(100vw / var(--room, 1)) - 96px)); overflow-y: auto; }
 .vg-lightset { display: grid; gap: 14px; min-width: 0; }
+/* With her room drawn: the room to the left, on top, what all the lights do beside it, and the moods and colours under both. */
+.vg-lightset--room { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); column-gap: 28px; }
+.vg-lightset__room { display: grid; height: min(51vh, 476px); border-radius: 26px; overflow: hidden; background: radial-gradient(110% 90% at 50% 10%, #26345c, #0b0f1d); }
+.vg-lightset__room .room { height: 100%; }
+.vg-lightset__side { display: grid; align-content: center; gap: 22px; min-width: 0; }
+.vg-lightset__below { grid-column: 1 / -1; display: grid; gap: 14px; min-width: 0; }
 .vg-lightset__head { display: flex; align-items: center; gap: 18px; padding-right: 72px; }
 .vg-lightset__head .vg-sheet__h { margin: 0; }
 .vg-lightset__bulb { width: 60px; height: 60px; }

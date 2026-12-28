@@ -33,6 +33,9 @@ test("a wall with lights gets Lysstyring, Fest tillatt and the Lys event; one wi
   const withLight = discoveryPayload({ id: "kid_b", label: "x" }, "0", { light: true }).cmps as Record<string, { name: string }>;
   const names = Object.values(withLight).map((c) => c.name);
   for (const n of ["Lysstyring", "Fest tillatt", "Lys"]) assert.ok(names.includes(n), n);
+  const room = Object.values(discoveryPayload({ id: "kid_a", label: "x" }, "0", { light: "room" }).cmps as Record<string, { name: string; event_types?: string[] }>);
+  assert.ok(room.some((c) => c.name === "Lysstyring") && !room.some((c) => c.name === "Fest tillatt"), "his kiosk has lamps and no Fest");
+  assert.ok(room.find((c) => c.name === "Lys")!.event_types!.includes("lamp"), "HA drops an event it was not told of");
   const without = Object.values(discoveryPayload({ id: "kid_b", label: "x" }, "0").cmps as Record<string, { name: string }>).map((c) => c.name);
   assert.equal(without.includes("Lysstyring"), false);
 });

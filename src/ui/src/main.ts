@@ -6,6 +6,7 @@
 // alternatives after the decision is one nobody trusts the decision of.
 // First, before anything that can throw: it is what reloads a page that broke while starting.
 import { recover } from "./recover";
+import { BULB, hisRoom } from "./lightRoom";
 import { enableCoverCache, loadCrate, loadSettings, loadStats, recordFavourite, recordPlay, saveSettings, type Album, type Crate, type Stats, type Track } from "./store";
 import { markSvg } from "./marks";
 import { coverSvg } from "./cover";
@@ -89,7 +90,7 @@ const ICON = {
  * are no longer the same thing: opening a sleeve does not start it, so he can look through the
  * crate while something plays without interrupting it.
  */
-type View = { name: "crate" } | { name: "album"; album: Album } | { name: "admin" } | { name: "studio" } | { name: "video" };
+type View = { name: "crate" } | { name: "album"; album: Album } | { name: "admin" } | { name: "studio" } | { name: "video" } | { name: "room" };
 type Shelf = "crate" | "new" | "recent" | "played" | "videos" | "spill";
 
 const state = {
@@ -562,6 +563,16 @@ function studioFromRail(): void {
   light.light(studioStart());
 }
 
+/** His room (lightRoom.ts): the very last slot, once the parent has switched it on. It is awake at night too, as the switch on the wall is. */
+const roomDigit = (): number => railShelves().length + (studioSlot() ? 1 : 0) + 1;
+function openRoom(): void {
+  light.off();
+  state.view = { name: "room" };
+  render();
+  // From the keyboard the light stands on a lamp at once; a finger or the pointer needs none.
+  if (keyed) light.light(first(".room .lamp[data-nav]") ?? first(".roomview__all"));
+}
+
 /** The slots on the rail now, top to bottom. The number on each is its key (onKey). */
 const railShelves = () => [...SHELVES, ...(videos.on ? [VIDEO_SHELF] : []), ...(arcade.on ? [ARCADE_SHELF] : [])];
 const shelfEmpty = (id: Shelf): boolean =>
@@ -581,6 +592,11 @@ function shelfRail(): HTMLElement {
   if (studioSlot()) {
     const b = el(`<button class="btn shelf-btn" aria-label="${STUDIO_SLOT.label}">${STUDIO_SLOT.icon}<kbd class="keycap" aria-hidden="true">${railShelves().length + 1}</kbd></button>`);
     if (night.asleep) sleepingSlot(b); else onPress(b, studioFromRail);
+    rail.append(b);
+  }
+  if (hisRoom.on) {
+    const b = el(`<button class="btn shelf-btn" aria-label="Rommet">${BULB}<kbd class="keycap" aria-hidden="true">${roomDigit()}</kbd></button>`);
+    onPress(b, openRoom);
     rail.append(b);
   }
   return rail;
@@ -2118,6 +2134,8 @@ const NOT_LIT = ".topbar__menu, .switch__theme, .flip, .tracks__page, .cover, .b
 
 /** A game, or a shelf in the studio, lies over the screen: what is under it cannot be pressed. */
 const inReach = (e: HTMLElement): boolean => {
+  // The lamps in the drawing of his room overlap, and nothing lies over that screen.
+  if (e.matches(".room .lamp")) return true;
   const r = e.getBoundingClientRect();
   const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return top !== null && (e.contains(top) || top.contains(e) && !(top as HTMLElement).matches(".takeover, .scene"));
@@ -2129,7 +2147,7 @@ const light = new KeyLight({
     // In a game the way back is Esc and ‹, not a key the light can stand on: one press too many
     // on an arrow, and Enter would have thrown him out.
     const game = document.querySelector<HTMLElement>(".takeover[data-open]");
-    return [...Array.from((game ?? app).querySelectorAll<HTMLElement>("button")), mark.el]
+    return [...Array.from((game ?? app).querySelectorAll<HTMLElement>("button, .room .lamp[data-nav]")), mark.el]
       .filter((e) => !e.matches(game ? `${NOT_LIT}, .home` : NOT_LIT) && pressable(e) && inReach(e));
   },
   main: () => (state.view.name === "crate" ? app.querySelector(".wall__grid, .billboard") : state.view.name === "album" ? app.querySelector(".tracks") : null),
@@ -2159,6 +2177,9 @@ function arrow(dir: Dir): void {
     const heart = lit.matches(".track__like");
     if (heart && dy !== 0 && moveTrack(dy)) { light.light(first(`.track__like[data-nav="like-${state.focusTrack}"]`)); return; }
     if (heart && dir === "left") { light.off(); return; }
+    // In his room: from lamp to lamp by where they are drawn, and past the last one to the buttons.
+    const lamp = lit.matches(".room .lamp") ? hisRoom.step(lit, dir) : null;
+    if (lamp) { light.light(lamp); return; }
     light.move(dir);
     return;
   }
@@ -2201,7 +2222,8 @@ function pressLit(): boolean {
   // What opens over the pads takes the light with it (`onPanel`), and so does a game (`onStudioGames`).
   enterOn = litPad(e);
   keyed = true;
-  try { e.click(); } finally { keyed = false; }
+  // A lamp in the drawing of his room is not an HTML element, and has no click() of its own.
+  try { if (e instanceof HTMLElement) e.click(); else (e as Element).dispatchEvent(new MouseEvent("click", { bubbles: true })); } finally { keyed = false; }
   if (!leaves) light.paint();
   return true;
 }
@@ -2227,6 +2249,8 @@ function spaceKey(): void {
 /** Esc: one step back, never two. The game, what lies over the pads, the studio; else the light, the screen, the shelf. */
 function stepBack(): void {
   if (state.view.name === "studio") { studioBack(); return; }
+  // In his room the light is on a lamp from the start, so putting it out first would be a press that does nothing.
+  if (state.view.name === "room") { light.off(); goHome(); return; }
   if (light.element()) { light.off(); return; }
   if (state.view.name !== "crate") { goHome(); return; }
   if (state.shelf !== "crate") setShelf("crate");
@@ -2239,6 +2263,7 @@ function digit(n: number): void {
     if (sh && night.asleep && (sh.id === "videos" || sh.id === "spill")) moonUp();
     else if (sh && !shelfEmpty(sh.id)) { light.off(); setShelf(sh.id); }
     else if (!sh && studioSlot() && n === railShelves().length + 1) studioFromRail();
+    else if (hisRoom.on && n === roomDigit()) { keyed = true; try { openRoom(); } finally { keyed = false; } }
   } else if (state.view.name === "album") {
     const album = state.view.album;
     if (album.tracks.some((t) => t.n === n)) { light.off(); play(album, n); }
@@ -2645,6 +2670,7 @@ function draw() {
   if (state.shelf === "videos" && vids().length === 0) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
   if (state.shelf === "spill" && (!arcade.on || arcade.list.length === 0 || night.asleep)) { state.shelf = "crate"; state.cursor = state.cursors.crate; }
   if (state.view.name === "video" && !player) state.view = { name: "crate" };
+  if (state.view.name === "room" && !hisRoom.on) state.view = { name: "crate" };
   const oldList = app.querySelector<HTMLElement>(".tracks");
   const keep = oldList && app.querySelector(".np") ? { album: String(oldList.dataset.album), top: oldList.scrollTop } : null;
   app.replaceChildren();
@@ -2691,6 +2717,9 @@ function draw() {
   } else if (state.view.name === "video" && player) {
     // The same for the player: its <video> must not be rebuilt by a redraw.
     app.append(player.el);
+  } else if (state.view.name === "room") {
+    // And for the drawing of his room, whose light fades from one state to the next.
+    app.append(hisRoom.el);
   } else if (state.shelf === "videos") {
     app.append(videoWall());
     app.append(videoCaption(vids()[state.cursor]));
@@ -2728,7 +2757,7 @@ function draw() {
   // The studio is a machine face edge to edge, with the mark printed on it; the rails would
   // cut it in three, and nothing on them is about what he is doing there. Its ‹ is his way back
   // to them.
-  if (state.view.name !== "admin" && state.view.name !== "studio" && state.view.name !== "video") {
+  if (state.view.name !== "admin" && state.view.name !== "studio" && state.view.name !== "video" && state.view.name !== "room") {
     app.append(topbar());
     const left = el(`<div class="rail rail--left"></div>`);
     left.append(themePicker(THEME, setTheme), volume());
@@ -2742,7 +2771,7 @@ function draw() {
   // Settings has its own close, in its own header, and Esc. The child's home target would be a
   // third way out of a screen he should not be on, sitting on top of the footnote.
   // (The studio draws its own, in the corner a game has it: studio/screen.ts.)
-  if (state.view.name === "album") {
+  if (state.view.name === "album" || state.view.name === "room") {
     const home = el(`<button class="btn home" aria-label="Tilbake til bunken">${ICON.home}</button>`) as HTMLButtonElement;
     onPress(home, goHome);
     app.append(home);
@@ -2756,7 +2785,7 @@ function draw() {
 
   // The development readout: on the dev server only. It was drawn in the built page too, so
   // an English pill with a theme button sat in the corner of his screen.
-  if (import.meta.env.DEV && state.view.name !== "admin" && state.view.name !== "studio" && state.view.name !== "video") app.append(switcher());
+  if (import.meta.env.DEV && state.view.name !== "admin" && state.view.name !== "studio" && state.view.name !== "video" && state.view.name !== "room") app.append(switcher());
 
   settleTrackList(keep);
   syncStudioScreen();
@@ -2809,6 +2838,9 @@ const nightKnown = heedNight();
 setInterval(() => void heedNight(), NIGHT_EVERY_MS);
 // His music videos: asked now and every minute, so the parent's switch needs no reload.
 watchVideos(() => { if (state.view.name !== "admin") render(); });
+// His room and its lamps: asked every minute if the parent has it on, and every other second while he looks at it.
+hisRoom.watch(() => state.view.name === "room", () => { if (state.view.name !== "admin") render(); });
+setInterval(() => { if (state.view.name === "room" && idleFor() > STILL_MS) goHome(); }, 10_000);
 // The games room (games/room.ts, PROTOTYPE): asked now and every minute. Back from a game
 // (`#spill`), the room opens again on the game he played.
 {

@@ -35,6 +35,10 @@ export interface LightParent {
   control: boolean;
   /** Fest tillatt: the Fest tile may run. */
   fest: boolean;
+  /** The drawing of the room is shown on the kiosk (server/rooms.ts). Off until the parent turns it on. */
+  room: boolean;
+  /** Which light each lamp in the drawing is, by the drawing's own name for it. Only lights that are in `lights`. */
+  lamps: Record<string, string>;
 }
 
 export const MAX_LIGHTS = 12;
@@ -51,7 +55,10 @@ export const DEFAULT_MOODS: readonly LightMood[] = [
   { label: "Skog", level: 45, rgb: [60, 200, 90], kelvin: null },
 ];
 
-export const PARENT_DEFAULTS: LightParent = { lights: [], moods: [...DEFAULT_MOODS], control: true, fest: true };
+export const PARENT_DEFAULTS: LightParent = { lights: [], moods: [...DEFAULT_MOODS], control: true, fest: true, room: false, lamps: {} };
+
+const LAMP_KEY = /^[a-z][a-z0-9-]{0,19}$/;
+export const isLampKey = (v: unknown): v is string => typeof v === "string" && LAMP_KEY.test(v);
 
 export const isLightEntity = (v: unknown): v is string => typeof v === "string" && /^light\.[a-z0-9_]{1,80}$/.test(v);
 export const isSceneEntity = (v: unknown): v is string => typeof v === "string" && /^scene\.[a-z0-9_]{1,80}$/.test(v);
@@ -80,7 +87,9 @@ function parentFrom(v: Record<string, unknown>): LightParent {
   const moods = Array.isArray(v.moods)
     ? v.moods.map(moodFrom).filter((m): m is LightMood => m !== null).slice(0, MAX_MOODS)
     : [...DEFAULT_MOODS];
-  return { lights, moods, control: v.control !== false, fest: v.fest !== false };
+  const lamps = Object.fromEntries(Object.entries(obj(v.lamps)).filter(([k, id]) => isLampKey(k) && lights.includes(id as string)).slice(0, MAX_LIGHTS)) as Record<string, string>;
+  // Strictly true, like every switch that shows a child something new.
+  return { lights, moods, control: v.control !== false, fest: v.fest !== false, room: v.room === true, lamps };
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
@@ -90,8 +99,8 @@ export function lightParent(db: DatabaseSync, profileId: string): LightParent {
 }
 
 /**
- * A patch of the parent's part. Unknown fields are ignored; `lights` and `moods` replace the
- * whole list, and their bad entries are dropped. Returns what is stored.
+ * A patch of the parent's part. Unknown fields are ignored; `lights`, `moods` and `lamps` replace
+ * the whole list, and their bad entries are dropped. Returns what is stored.
  */
 export function setLightParent(db: DatabaseSync, profileId: string, patch: Record<string, unknown>): LightParent {
   const cur = lightParent(db, profileId);
@@ -101,6 +110,8 @@ export function setLightParent(db: DatabaseSync, profileId: string, patch: Recor
     ...(Array.isArray(patch.moods) ? { moods: patch.moods } : {}),
     ...(typeof patch.control === "boolean" ? { control: patch.control } : {}),
     ...(typeof patch.fest === "boolean" ? { fest: patch.fest } : {}),
+    ...(typeof patch.room === "boolean" ? { room: patch.room } : {}),
+    ...(patch.lamps && typeof patch.lamps === "object" ? { lamps: patch.lamps } : {}),
   });
   setProfileSettings(db, profileId, { [KEY]: next });
   return next;

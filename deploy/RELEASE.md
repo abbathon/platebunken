@@ -6,6 +6,20 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.77
+
+Tagged 2026-12-28. The owner asked for it (2026-12-28). The children's rooms as drawings with lamps to press, and a kiosk that is off no longer makes the music check fail.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none. The lamps go over the Home Assistant connection that is there already.
+- **Routes:** new `GET /api/room` (a child's own, 404 until it is on) and `GET /api/review/room` (behind the parent's login). `/api/light` answers his kiosk too, once his room is on.
+- **Behind a switch:** the rooms, for each child: /admin → Oppsett → Lys → "Vis rommet". Off after the deploy.
+- **Not behind a switch:** the music check. A speaker that is gone while its kiosk is known to be off is no problem any more.
+- **Before it can be turned on:** the two drawings go into the store's folder as `rooms/<profile id>.svg`, readable for the container's user. They are not in the repo.
+- **Kiosks:** both pages must be reloaded. **Not tried before the release:** a real lamp, and the speed of the drawing on kiosk-1.
+- **After deploy:** the crate line in the boot log is unchanged; the light card in /admin shows the drawing for each child.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.76`, `docker compose up -d`. What was chosen for the rooms stays in the store and is not used.
+
 ## v0.9.76
 
 Tagged 2026-12-28. The owner asked for it (2026-12-28). The faults from the review of 27 December that should be gone before bedtime begins, and a better view for the parent.

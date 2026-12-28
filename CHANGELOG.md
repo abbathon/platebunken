@@ -5,6 +5,21 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.77] — 2026-12-28
+
+The children's own rooms on their kiosks, and an alarm less when a kiosk is off.
+
+### Added
+- **The children's own rooms, drawn, with the lamps to press.** On her wall the room lies on top of the light sheet, with moods and colours under it. On his kiosk a bulb last on the right opens it
+  over the whole screen: arrows and Enter, no words, and one button for every lamp. It is his first way to his own lights. Each kiosk has its own room only. Off until it is ticked in /admin → Oppsett → Lys,
+  where the parent also says which light each lamp in the drawing is. The drawings stay on the server and are not in this repo (docs/ROOM-LIGHT.md).
+- **One lamp at a time**, also in the event "Lys" in Home Assistant (`lamp`). His device there gets the switch Lysstyring once lights are chosen for him.
+
+### Fixed
+- **A kiosk that is off no longer makes the music check fail.** Its speaker is gone with it, and /admin said "Velg en i Oppsett" when the laptop only had to be switched on (kiosk-1, 28 December).
+  /admin now says only that the kiosk is silent, the alarm "the music check fails" stays quiet, and the speaker is looked at again when the kiosk is back. Records and everything else are
+  checked as before. Just after the server has started it cannot tell, and then it asks first if the laptop is on.
+
 ## [0.9.76] — 2026-12-28
 
 The faults from the review of 27 December that should be gone before bedtime begins on 4 January, and a better view for the parent.

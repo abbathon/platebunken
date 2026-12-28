@@ -14,7 +14,9 @@ import { listProfiles } from "../store/profiles.ts";
 import { nightOf, type Bedtime } from "../store/bedtime.ts";
 import { config } from "./config.ts";
 import type { DiskNow } from "./disk.ts";
+import { kioskFor, kioskOn } from "./haEntities.ts";
 import { homeFor } from "./home.ts";
+import { machinesNow } from "./machine.ts";
 import type { ContractReport } from "./maContract.ts";
 import { VERSION } from "./metrics.ts";
 import { load } from "./settings.ts";
@@ -22,7 +24,8 @@ import { load } from "./settings.ts";
 /** One thing the music check found, as the page can say it. `other` is a problem this file does not know yet. */
 export type MusicTrouble =
   | { kind: "ma" }
-  | { kind: "speaker"; profile: string; gone: boolean }
+  /** `unheard`: the server has not heard the child's kiosk, so it may only be off. */
+  | { kind: "speaker"; profile: string; gone: boolean; unheard?: true }
   | { kind: "record"; profile: string; title: string; uri: string }
   | { kind: "chime"; profile: string }
   | { kind: "ring"; profile: string; heard: "station" | "music" | "late" | "trying" | null }
@@ -70,7 +73,12 @@ export function troubleOf(db: DatabaseSync, line: string): MusicTrouble | null {
   const [, profile, what] = m as unknown as [string, string, string];
   if (what === "no speaker chosen") return load(db, profile).playerId ? null : { kind: "speaker", profile, gone: false };
   m = /^speaker (\S+) no longer exists/.exec(what);
-  if (m) return [null, m[1]].includes(load(db, profile).playerId) ? { kind: "speaker", profile, gone: true } : null;
+  if (m) {
+    if (![null, m[1]].includes(load(db, profile).playerId)) return null;
+    const k = kioskFor(machinesNow(), profile, config.profile.id);
+    // Switched off since the check: its speaker went with it, and the page says that the kiosk is silent.
+    return !k ? { kind: "speaker", profile, gone: true, unheard: true } : kioskOn(k) ? { kind: "speaker", profile, gone: true } : null;
+  }
   m = /^MA (?:finds no tracks on|could not read|no longer recognises the start track of) (\S+)/.exec(what);
   if (m) {
     const uri = m[1]!.replace(/:$/, "");
