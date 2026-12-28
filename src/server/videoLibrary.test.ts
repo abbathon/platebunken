@@ -79,7 +79,7 @@ function fakeJellyfin(items: JfItem[]) {
 /** The end of ffmpeg's log after ebur128. */
 const SUMMARY = (lufs: number) => `[Parsed_ebur128_0 @ 0x1] Summary:\n\n  Integrated loudness:\n    I:         ${lufs.toFixed(1)} LUFS\n    Threshold: -20.0 LUFS\n`;
 
-function setup(items: JfItem[], ffmpeg?: (args: readonly string[]) => Partial<ProcResult>, importing?: () => boolean) {
+function setup(items: JfItem[], ffmpeg?: (args: readonly string[]) => Partial<ProcResult>, importing?: () => boolean, low: () => boolean = () => false) {
   const root = mkdtempSync(join(tmpdir(), "pb-videos-"));
   const videoDir = join(root, "videos"), cacheDir = join(root, "cache");
   mkdirSync(videoDir);
@@ -97,7 +97,8 @@ function setup(items: JfItem[], ffmpeg?: (args: readonly string[]) => Partial<Pr
   };
   const db = openStore(":memory:");
   const fake = fakeJellyfin(items);
-  const lib = createVideoLibrary({ db, jellyfin: fake.jf, cacheDir, videoDir, ffmpegBin: "ffmpeg", importing, run, log: () => {} });
+  const lib = createVideoLibrary({ db, jellyfin: fake.jf, cacheDir, videoDir, ffmpegBin: "ffmpeg", importing, run, log: () => {},
+    disk: () => ({ freeBytes: low() ? 1e9 : 9e10, sizeBytes: 1e11, low: low() }) });
   /** Conversions only: the ffmpeg calls with sound (frames and preview clips have none). */
   const convs = () => runs.filter((a) => a.includes("-c:a"));
   /** What each measurement of the loudness read. */
@@ -297,4 +298,45 @@ test("a seek or a closed tab lets go of the file; it does not hold it open for g
   await new Promise((r) => setTimeout(r, 50));
 
   assert.equal(fds(), before, "the read stream must close with the response");
+});
+
+test("the store refuses to keep a failure: it is known all the same, tried once, and the loop goes on", async (t) => {
+  const bad = item("x", { container: "avi", video: { ...ok720, codec: "mpeg4" } });
+  const s = setup([bad, item("y", { container: "webm" })], (a) => (a.some((p) => p.includes("/x-")) ? { code: 1, stderr: "x.avi: Invalid data\n" } : {}));
+  t.after(s.done);
+  s.db.exec("CREATE TRIGGER full BEFORE INSERT ON setting WHEN NEW.key = 'videoConvertFailures' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  s.db.exec("CREATE TRIGGER full2 BEFORE UPDATE ON setting WHEN NEW.key = 'videoConvertFailures' BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  await s.lib.sync();
+  await s.lib.idle();
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.equal(s.convs().length, 2, "each once");
+  assert.match(s.lib.list()[0].failed!, /Invalid data/);
+  assert.equal(s.lib.list()[1].ready, true);
+});
+
+test("an error out of the loop does not end the server; the next sync goes on", async (t) => {
+  const s = setup([item("w", { container: "webm" })], undefined, undefined, () => { if (broken) throw new Error("no answer"); return false; });
+  let broken = true;
+  t.after(s.done);
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.equal(s.convs().length, 0);
+  broken = false;
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.equal(s.lib.list()[0].ready, true);
+});
+
+test("the disk is almost full: nothing is converted and nothing is marked as failed, until there is room", async (t) => {
+  let low = true;
+  const s = setup([item("w", { container: "webm" }), item("a")], undefined, undefined, () => low);
+  t.after(s.done);
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.deepEqual([s.runs.length, s.lib.list()[0].failed], [0, null]);
+  low = false;
+  await s.lib.sync();
+  await s.lib.idle();
+  assert.equal(s.lib.list()[0].ready, true);
 });

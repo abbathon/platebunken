@@ -81,6 +81,10 @@ export interface VideoCtx {
   videos: VideoFeature | null;
 }
 
+/** May he begin a video now: inside the video hours, and not after bedtime. His page and /admin get the same answer. */
+const openNow = (db: DatabaseSync, profileId: string): boolean =>
+  videosOpen(load(db, profileId).videoHours) && !asleepNow(db, profileId);
+
 type Cover = { sm: string; lg: string } | null;
 type WireRecord = { uri: string; artist: string; title: string; cover: Cover };
 const crateOf = (db: DatabaseSync, profileId: string): (CrateRecord & { cover: Cover })[] =>
@@ -129,7 +133,7 @@ export async function handleVideos(c: VideoCtx): Promise<boolean> {
       return json(res, 404, { ok: false, error: "not found" }), true;
     }
     if (route === "/api/videos" && method === "GET") {
-      const open = videosOpen(load(db, profile.id).videoHours) && !asleepNow(db, profile.id);
+      const open = openNow(db, profile.id);
       return json(res, 200, { open, videos: open ? childList(db, videos) : [] }), true;
     }
     if (route === "/api/videos/watched" && method === "POST") {
@@ -181,7 +185,7 @@ export async function handleVideos(c: VideoCtx): Promise<boolean> {
       profileId: videos.profileId,
       enabled: s.videosEnabled,
       hours: s.videoHours,
-      openNow: videosOpen(s.videoHours),
+      openNow: openNow(db, videos.profileId),
       ytdlp: await importer.version(),
       lastFailure: importer.lastFailure(),
       busy: importer.busy(),
@@ -270,7 +274,7 @@ export async function handleVideos(c: VideoCtx): Promise<boolean> {
       patch.videoHours = h;
     }
     const s = save(db, patch, videos.profileId);
-    return json(res, 200, { ok: true, enabled: s.videosEnabled, hours: s.videoHours, openNow: videosOpen(s.videoHours) }), true;
+    return json(res, 200, { ok: true, enabled: s.videosEnabled, hours: s.videoHours, openNow: openNow(db, videos.profileId) }), true;
   }
 
   /** record: undefined leaves it, null is the server's match, "" is none, else a uri in his crate. */

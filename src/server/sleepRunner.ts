@@ -118,6 +118,8 @@ export interface SleepRoom {
   pause(player: string): Promise<void>;
   /** How many times something has been put on, on this player (speaker.ts). */
   plays?(player: string): number;
+  /** What became of what was put on after the first `since`. Without it, all of it plays. */
+  putOn?(player: string, since: number): speaker.PutOn;
 }
 
 type Ma = (Pick<MassClient, "command" | "queue"> & Partial<Pick<MassClient, "player">>) | null;
@@ -132,6 +134,7 @@ export function maSleepRoom(ma: () => Promise<Ma> | null): SleepRoom {
     setVolume: async (p, level) => { await (await need()).command("players/cmd/volume_set", { player_id: p, volume_level: Math.round(level) }); },
     pause: async (p) => { await (await need()).command("players/cmd/pause", { player_id: p }); },
     plays: speaker.playsOn,
+    putOn: speaker.putOnSince,
   };
 }
 
@@ -187,6 +190,9 @@ export function createSleepRunner(
   let busy = false;
 
   const playsOn = (player: string) => room.plays?.(player) ?? 0;
+  /** What she has put on since. A record Music Assistant refused is nothing: what plays is what the moon is on. */
+  const putOnSince = (player: string, since: number): speaker.PutOn =>
+    room.putOn ? room.putOn(player, since) : playsOn(player) !== since ? "hers" : null;
   const timers = new Map<string, Timer | null>();
   const read = (pid: string): Timer | null => {
     if (!timers.has(pid)) {
@@ -239,7 +245,7 @@ export function createSleepRunner(
       if (!step(pid, was, t)) return;
       const quiet = await silence({
         low: () => room.setVolume(t.player, Math.min(ALMOST_NOTHING, ceilingFor(db, pid))),
-        stop: async () => { if (playsOn(t.player) === plays) await room.pause(t.player); },
+        stop: async () => { if (putOnSince(t.player, plays) === null) await room.pause(t.player); },
         playing: async () => (await room.queue(t.player))?.state === "playing",
         wait: opts.wait,
       }, (m) => say(pid).fault(`not silent yet, and kept at almost nothing: ${m}`));
@@ -294,7 +300,9 @@ export function createSleepRunner(
       else if (t.restore !== null && await restore(pid, t)) step(pid, t, { ...t, restore: null });
       return;
     }
-    if (typeof t.ending === "number" && playsOn(t.player) !== t.ending) return letGo(pid, t);
+    // Her last press is not answered yet: whether what plays is hers is known at a later tick, and nothing is touched before.
+    if (putOnSince(t.player, playsOn(t.player) - 1) === "asking") return;
+    if (typeof t.ending === "number" && putOnSince(t.player, t.ending) === "hers") return letGo(pid, t);
     if (t.mode === "time") {
       const left = t.endsAt! - now;
       if (left <= 0) return finish(pid, t, now, sounding);
@@ -307,7 +315,7 @@ export function createSleepRunner(
     if (!q || !q.current_item || (q.state !== "playing" && q.state !== "paused")) return finish(pid, t, now, false);
     const album = q.current_item.media_item?.album?.uri ?? null;
     // Put on since: the same record again is still the last one, but a list is another round of songs.
-    const putOn = !!t.seen && playsOn(t.player) !== t.seen.plays;
+    const putOn = !!t.seen && putOnSince(t.player, t.seen.plays) === "hers";
     // She put on something else. This record was not the last after all.
     if (album !== t.album ? putOn || !sameQueue(q, t.seen) : putOn && t.list) return letGo(pid, t);
     if (typeof t.ending === "number") return finish(pid, t, now, sounding);

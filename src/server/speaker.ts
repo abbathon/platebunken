@@ -14,7 +14,7 @@
  * now: `vite dev` proxies to this server, so what is developed against is what ships.
  */
 import { latestWins, SKIPPED } from "./latestWins.ts";
-import { MassClient } from "../ma/client.ts";
+import { MaLost, MassClient, MaTimeout } from "../ma/client.ts";
 import type { PlaybackState } from "../ma/types.ts";
 import type { Listen, NowPlaying } from "../ma/listens.ts";
 import { createListenRouter } from "./listenRouter.ts";
@@ -273,7 +273,17 @@ export async function play(req: PlayRequest, player: string = target(), ceiling 
   plays.set(player, mine);
   // The latest tap wins (latestWins.ts): a tap made while an earlier one is still waiting on MA
   // replaces any other waiting tap, so a slow MA never builds a backlog of records.
-  const resumed = await playLane(player, () => startRecord(req, player, level));
+  const unsure = unsureOn(player);
+  unsure.set(mine, "asking");
+  let asked = false, resumed: boolean | typeof SKIPPED;
+  try {
+    resumed = await playLane(player, () => startRecord(req, player, level, () => { asked = true; }));
+  } catch (e) {
+    // Slow, or the connection went, after MA had the command: it may still start, so it counts as hers.
+    if (asked && (e instanceof MaTimeout || e instanceof MaLost)) unsure.delete(mine); else unsure.set(mine, "refused");
+    throw e;
+  }
+  if (resumed === SKIPPED) unsure.set(mine, "refused"); else unsure.delete(mine);
   // The rest of a list goes in behind her taps, until she puts on something else. It used to be part of
   // the start, and gave up for any tap: next, previous or pause left her with 3 songs, or 15.
   if (req.songs?.length && resumed !== SKIPPED) {
@@ -290,6 +300,30 @@ const plays = new Map<string, number>();
  */
 export const playsOn = (player: string): number => plays.get(player) ?? 0;
 
+/** The presses that are not known to have put anything on: MA has not answered yet, or said no. */
+const unsures = new Map<string, Map<number, "asking" | "refused">>();
+function unsureOn(player: string): Map<number, "asking" | "refused"> {
+  let m = unsures.get(player);
+  if (!m) unsures.set(player, (m = new Map()));
+  return m;
+}
+
+export type PutOn = "hers" | "asking" | null;
+/**
+ * What became of the presses after the first `since` (a `playsOn` from before). "hers": one of them put
+ * something on. "asking": MA has not answered yet. null: none, or MA refused them all, so what plays is
+ * what played before.
+ */
+export function putOnSince(player: string, since: number): PutOn {
+  let asking = false;
+  for (let n = since + 1; n <= playsOn(player); n++) {
+    const s = unsures.get(player)?.get(n);
+    if (!s) return "hers";
+    if (s === "asking") asking = true;
+  }
+  return asking ? "asking" : null;
+}
+
 /**
  * The level a record starts at: the block the child is on, or VOLUME_START when the request
  * names none, and in either case not above the room's ceiling.
@@ -303,11 +337,12 @@ const playLane = latestWins();
 /** Pause, play, back and forward share the lane with play: one command in MA per speaker. */
 const transport = createTransport(ma, playLane);
 
-/** True when the record was carried on rather than started. */
-async function startRecord(req: PlayRequest, player: string, level: number): Promise<boolean> {
+/** True when the record was carried on rather than started. `asking`: called as MA is asked for the music itself. */
+async function startRecord(req: PlayRequest, player: string, level: number, asking: () => void): Promise<boolean> {
   const c = await ma();
 
   await c.setVolume(player, level);
+  asking();
 
   if (req.resume && queueHolds(c.queue(player), req.uri, req.trackUris ?? [])) {
     await held(c.play(player));

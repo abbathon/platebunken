@@ -198,6 +198,8 @@ test("video hours: outside them the shelf is closed and lists nothing", async (t
   const night = await call("/api/videos");
   assert.equal(night.json.open, false);
   assert.deepEqual(night.json.videos, []);
+  assert.equal((await call("/api/review/videos")).json.openNow, false, "and /admin says the same");
+  assert.equal((await call("/api/review/videos/settings", { body: { hours: null } })).json.openNow, false);
   save(db, { bedtime: null });
   assert.equal((await call("/api/videos")).json.open, true);
 });

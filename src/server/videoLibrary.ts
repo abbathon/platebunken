@@ -33,6 +33,7 @@ import { Readable, pipeline } from "node:stream";
 import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { setSettings, settings } from "../store/crate.ts";
 import type { Jellyfin, JfItem } from "./jellyfin.ts";
+import { diskNow, type DiskNow } from "./disk.ts";
 import { runProc, whyFailed, type RunProc } from "./proc.ts";
 import { type Assets, assetsDir, frameName, importKey, isAssetKey, itemKey, makeAssets, pruneAssets, readAssets } from "./videoAssets.ts";
 import { measureLoudness, readLoudness } from "./videoLoudness.ts";
@@ -151,6 +152,8 @@ export interface VideoLibraryDeps {
   /** An import is running (videoImport.ts): measuring waits until it is done. */
   importing?: () => boolean;
   run?: RunProc;
+  /** The room left where the store lives (disk.ts). */
+  disk?: () => DiskNow | null;
   log?: (m: string) => void;
 }
 
@@ -158,6 +161,7 @@ export type VideoLibrary = ReturnType<typeof createVideoLibrary>;
 
 export function createVideoLibrary(d: VideoLibraryDeps) {
   const run = d.run ?? runProc;
+  const disk = d.disk ?? (() => diskNow());
   const log = d.log ?? ((m: string) => console.log(`[videos] ${m}`));
   const convDir = join(d.cacheDir, "converted");
   const coverDir = join(d.cacheDir, "covers");
@@ -173,7 +177,24 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
 
-  const failures = (): Failures => (settings(d.db)[FAIL_KEY] as Failures | undefined) ?? {};
+  /** Failures the store would not take (a full disk). Kept here, or the same video would be tried again at once, for ever. */
+  const unsaved: Failures = {};
+  const failures = (): Failures => ({ ...(settings(d.db)[FAIL_KEY] as Failures | undefined), ...unsaved });
+  function noteFailure(key: string, reason: string): void {
+    unsaved[key] = { reason, at: new Date().toISOString() };
+    try {
+      setSettings(d.db, { [FAIL_KEY]: failures() });
+      for (const k of Object.keys(unsaved)) delete unsaved[k];
+    } catch (e) { log(`the failure is not stored: ${(e as Error).message}`); }
+  }
+  /** The children's music lives on this disk. A video can wait; the next sync looks again. */
+  let saidFull = false;
+  function full(): boolean {
+    const low = !!disk()?.low;
+    if (low && !saidFull) log("the disk is almost full; the videos wait for room");
+    saidFull = low;
+    return low;
+  }
   const keyOf = (it: JfItem) => convertedName(it.id, it.etag);
   const convertedPath = (it: JfItem) => join(convDir, keyOf(it));
 
@@ -257,7 +278,7 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
     rmSync(part, { force: true });
     // Never the token: it is in the arguments, not in ffmpeg's error lines, but say so anyway.
     const reason = whyFailed(r, "ffmpeg").replace(/MediaBrowser Token="[^"]*"/g, "<token>");
-    setSettings(d.db, { [FAIL_KEY]: { ...failures(), [keyOf(it)]: { reason, at: new Date().toISOString() } } });
+    noteFailure(keyOf(it), reason);
     log(`conversion of ${it.id} failed: ${reason}`);
   }
 
@@ -276,6 +297,7 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
             return !!it.durationSec && !assetFailed.has(k) && !readAssets(assetsDir(d.cacheDir, k));
           });
           if (bare) {
+            if (full()) return;
             const k = assetKey(bare.id);
             try { await assetsOne(bare, k); } catch (e) { assetFailed.add(k); log(`frames for ${bare.id} failed: ${(e as Error).message}`); }
             continue;
@@ -297,12 +319,17 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
           measuring = null;
           continue;
         }
+        if (full()) return;
         try { await convertOne(next); } catch (e) {
           converting = null;
-          setSettings(d.db, { [FAIL_KEY]: { ...failures(), [keyOf(next)]: { reason: (e as Error).message, at: new Date().toISOString() } } });
+          log(`conversion of ${next.id} failed: ${(e as Error).message}`);
+          noteFailure(keyOf(next), (e as Error).message);
         }
       }
-    })().finally(() => { converter = null; });
+    })().catch((e: Error) => {
+      // Nobody waits for this loop, so an error out of it would end the server. The next sync goes on.
+      log(`the videos stopped here until the next sync: ${e.message}`);
+    }).finally(() => { converter = null; });
     return converter;
   }
 
@@ -404,6 +431,7 @@ export function createVideoLibrary(d: VideoLibraryDeps) {
     retryConversion(id: string): boolean {
       const it = find(id);
       if (!it) return false;
+      delete unsaved[keyOf(it)];
       const f = failures();
       delete f[keyOf(it)];
       setSettings(d.db, { [FAIL_KEY]: f });

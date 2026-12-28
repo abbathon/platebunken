@@ -6,6 +6,20 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.79
+
+Tagged 2026-12-28. The owner asked for it (2026-12-28). Five small faults in the server: the alarm's Stop, the sleep timer, Telegram, the video conversion and what /admin is told about the videos at bedtime.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none.
+- **Routes:** none new. `openNow` in `GET /api/review/videos` is now false after bedtime too.
+- **Behind a switch:** nothing.
+- **Not behind a switch:** all of it. No video is converted, and no frames are made, while the server's disk has less than 2 GB left.
+- **Kiosks:** the pages themselves are not changed, but show an older release until they are reloaded. Nothing in the Ansible roles changes.
+- **Not tried before the release:** a record that Music Assistant refuses on the real speaker, at the alarm's Stop or as the sleep timer ends; a full disk.
+- **After deploy:** the crate line in the boot log is unchanged. No new line is expected.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.78`, `docker compose up -d`. Nothing is lost.
+
 ## v0.9.78
 
 Tagged 2026-12-28. The owner asked for it (2026-12-28). Seven more faults from the review of 27 December: four in the app, and the restore guide, the check for personal data and CI.

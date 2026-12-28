@@ -279,3 +279,33 @@ test("nudge without a token does nothing", async () => {
   const { db } = setup([]);
   await createTelegram({ db, token: null, fetch: async () => { throw new Error("no call"); } }).nudge();
 });
+
+test("a full disk: what is sent and what is received is not repeated while the store cannot be written", async () => {
+  const { db, dad } = setup([]);
+  const { code } = newEnrolCode(db, HER, dad.id);
+  const again = private_(1001, 2, { text: "Pizza?" });
+  const incoming: string[] = [];
+  const bot = fakeBot([[private_(1001, 1, { text: `/start ${code}` })], [], [again], [again], [again], []]);
+  const tg = createTelegram({ db, token: TOKEN, fetch: bot.f, onIncoming: (_p, m) => incoming.push(m.text), log: () => {} });
+  await tg.tick();
+  await tg.tick();
+  const before = bot.sent.length;
+  sendFromWall(db, HER, { contactId: dad.id, text: "hei" });
+  addContact(db, HER, { label: "Bestemor" }); // a notice to the parent
+  const refuse = "BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END";
+  db.exec(`CREATE TRIGGER f1 BEFORE UPDATE OF delivered_at ON chat_message ${refuse}`);
+  db.exec(`CREATE TRIGGER f2 BEFORE UPDATE OF notified_at ON chat_event ${refuse}`);
+  db.exec(`CREATE TRIGGER f3 BEFORE UPDATE ON setting WHEN NEW.key = 'telegramOffset' ${refuse}`);
+  db.exec(`CREATE TRIGGER f4 BEFORE INSERT ON setting WHEN NEW.key = 'telegramOffset' ${refuse}`);
+  await assert.rejects(tg.tick(), /disk is full/);
+  db.exec("DROP TRIGGER f1");
+  await assert.rejects(tg.tick(), /disk is full/);
+  await tg.nudge();
+  for (const f of ["f2", "f3", "f4"]) db.exec(`DROP TRIGGER ${f}`);
+  await tg.tick();
+  await tg.nudge();
+  const texts = bot.sent.slice(before).map((m) => m.text);
+  assert.equal(texts.filter((x) => x === "hei").length, 1);
+  assert.equal(texts.filter((x) => x === "Ny kontakt: Bestemor").length, 1);
+  assert.deepEqual([undelivered(db), unnotified(db), incoming, telegramOffset(db)], [[], [], ["Pizza?"], 3]);
+});

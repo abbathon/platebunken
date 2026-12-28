@@ -48,6 +48,8 @@ function fixture(opts: { chime?: "works" | "never" } = {}) {
 
   const s = {
     state: "idle", what: "", volume: HER_LEVEL, plays: 0,
+    /** What became of her press, when it did not simply play (speaker.ts putOnSince). */
+    press: "hers" as "hers" | "asking" | null,
     /** Not connected: every command fails at once, and what is known of the speaker is what it was. */
     away: false,
     /** Instead of the record starting at once. */
@@ -77,6 +79,7 @@ function fixture(opts: { chime?: "works" | "never" } = {}) {
     announce: async () => { there("chime"); return true; },
     hush: async () => { there("hush"); s.state = "idle"; },
     plays: (p: string) => (p === HERS ? s.plays : 0),
+    putOn: (p: string, since: number) => (p === HERS && s.plays !== since ? s.press : null),
   };
   const chime = { url: async () => "http://platebunken.example:8080/alarm/chime.wav", asked: async () => opts.chime === "works" && !s.away };
   const make = (started = START) =>
@@ -351,6 +354,41 @@ test("a record she puts on while it rings is hers too: the end of the ring does 
   putOn(25);
   await ticks(r, ringAt, 20_000, RING + MIN);
   assert.deepEqual([s.what, s.state, s.volume], ["hers", "playing", 25]);
+});
+
+test("a record of her own right after Stop, and Music Assistant refuses it: the alarm still goes quiet", async () => {
+  for (let step = 1; step <= 6; step++) {
+    for (const wait of [0, 2]) { // the no comes at once, or two half seconds later, in the middle of the fade out
+      const { s, make, ringAt } = fixture();
+      const r = make();
+      await r.tick(ringAt);
+      await ticks(r, ringAt, 0, MIN);
+      let n = 0;
+      s.onWait = () => {
+        if (++n === step) { s.plays++; s.volume = 33; s.press = "asking"; } // speaker.play sets her level first
+        if (n === step + wait) s.press = null;
+      };
+      await r.press(SIS, "stop", ringAt + 62_000);
+      s.press = null;
+      await ticks(r, ringAt, MIN, MIN + 10_000);
+      assert.deepEqual([s.state, s.volume], ["paused", HER_LEVEL], `half a second ${step}, the no after ${wait}`);
+    }
+  }
+});
+
+test("while Music Assistant has not answered her press nothing is touched; when it plays, it is hers", async () => {
+  const { s, make, ringAt } = fixture();
+  const r = make();
+  await r.tick(ringAt);
+  await ticks(r, ringAt, 0, 20_000);
+  s.plays++; s.volume = 33; s.press = "asking";
+  const sent = s.sent.length;
+  await r.press(SIS, "stop", ringAt + 21_000);
+  await ticks(r, ringAt, 20_000, 40_000);
+  assert.equal(s.sent.length, sent);
+  s.what = "hers"; s.press = "hers";
+  await ticks(r, ringAt, 40_000, MIN);
+  assert.deepEqual([s.what, s.state, s.volume, s.sent.length], ["hers", "playing", 33, sent]);
 });
 
 /* ── N14: the server is restarted in the middle of a ring ────────────────────────────────────── */

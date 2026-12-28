@@ -18,6 +18,8 @@ const PART_MS = 30;
 const sent: { cmd: string; args: Record<string, unknown> }[] = [];
 let queue: string[] = [];
 let open = 0, most = 0;
+/** MA says no to every play_media. */
+let refuse = false;
 
 class FakeWs extends EventTarget {
   static OPEN = 1;
@@ -34,6 +36,7 @@ class FakeWs extends EventTarget {
     most = Math.max(most, ++open);
     setTimeout(() => {
       open--;
+      if (refuse && m.command === "player_queues/play_media") return this.#say({ message_id: m.message_id, error_code: 3, details: "no such record" });
       if (m.command === "player_queues/play_media") {
         const media = [m.args.media].flat() as string[];
         queue = m.args.option === "replace" ? media : [...queue, ...media];
@@ -86,4 +89,21 @@ test("each time something is put on, on this speaker, is counted at the press", 
   await speaker.pause(SPEAKER);
   assert.equal(speaker.playsOn(SPEAKER), before + 1, "a pause puts nothing on");
   assert.equal(speaker.playsOn("his-speaker"), his);
+});
+
+test("what became of a press: asked for, then hers, and nothing at all when Music Assistant refuses", async () => {
+  reset();
+  const a = speaker.playsOn(SPEAKER);
+  assert.equal(speaker.putOnSince(SPEAKER, a), null);
+  const good = speaker.play({ uri: "qobuz://album/1", step: 3, steps: 7 }, SPEAKER, 50);
+  assert.equal(speaker.putOnSince(SPEAKER, a), "asking");
+  await good;
+  assert.equal(speaker.putOnSince(SPEAKER, a), "hers");
+  const b = speaker.playsOn(SPEAKER);
+  refuse = true;
+  try { await assert.rejects(speaker.play({ uri: "qobuz://album/2", step: 3, steps: 7 }, SPEAKER, 50)); } finally { refuse = false; }
+  assert.equal(speaker.putOnSince(SPEAKER, b), null, "refused: what plays is what played before");
+  assert.equal(speaker.putOnSince(SPEAKER, a), "hers", "the good one before it still counts");
+  await speaker.play({ uri: "qobuz://album/3", step: 3, steps: 7 }, SPEAKER, 50);
+  assert.equal(speaker.putOnSince(SPEAKER, b), "hers");
 });

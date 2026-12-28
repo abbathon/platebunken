@@ -39,6 +39,8 @@ function room() {
     pause: "works" as "works" | "fails" | "ignored", volumeFails: false,
     /** The loudest it has been while something played, since it was last set to 0. */
     loudest: 0, plays: 0,
+    /** What became of her press, when it did not simply play (speaker.ts putOnSince). */
+    press: "hers" as "hers" | "asking" | null,
   };
   const heard = () => { if (s.queue?.state === "playing") s.loudest = Math.max(s.loudest, s.volume); };
   const client = {
@@ -61,7 +63,7 @@ function fixture() {
   const db = openStore(":memory:");
   createProfile(db, { id: SIS, label: "child B", gate: "open-with-review" });
   const r = room();
-  const make = () => createSleepRunner(db, { ...maSleepRoom(r.ma), plays: () => r.s.plays }, { playerOf: () => SPEAKER, wait: async () => {} });
+  const make = () => createSleepRunner(db, { ...maSleepRoom(r.ma), plays: () => r.s.plays, putOn: (_p: string, since: number) => (r.s.plays > since ? r.s.press : null) }, { playerOf: () => SPEAKER, wait: async () => {} });
   return { ...r, make, db };
 }
 
@@ -332,4 +334,55 @@ test("a queue set to repeat starts over after its last song: that is the end too
   s.queue = queue(0, 1, { repeat_mode: "all" });
   await r.tick();
   assert.deepEqual([s.queue.state, s.volume, r.view(SIS).asleep], ["paused", 40, true]);
+});
+
+/** A station whose half hour is over at `end`. */
+async function station() {
+  const f = fixture(), start = Date.now(), end = start + RADIO_MS + 1000;
+  f.s.queue = queue(0, 10, { items: 1 }, null);
+  const r = f.make();
+  await r.start(SIS, start);
+  return { ...f, r, end };
+}
+
+test("a record she chooses as the timer ends, and Music Assistant refuses it: the music still stops", async () => {
+  const { s, r, end } = await station();
+  s.pause = "ignored"; // it is about to stop
+  await r.tick(end);
+  s.pause = "works";
+  s.plays++; s.volume = 33; s.press = "asking"; // speaker.play sets her level first
+  await r.tick(end + 5_000);
+  assert.deepEqual([s.queue!.state, s.volume, r.view(SIS).on], ["playing", 33, true], "nothing is touched before the answer");
+  s.press = null;
+  await r.tick(end + 10_000);
+  assert.deepEqual([s.queue!.state, s.volume, r.view(SIS).asleep], ["paused", 40, true]);
+});
+
+test("a record she chooses just before the timer ends: the end waits for Music Assistant's answer", async () => {
+  for (const answer of ["hers", null] as const) {
+    const { s, r, end } = await station();
+    s.plays++; s.press = "asking";
+    await r.tick(end);
+    assert.equal(s.calls.includes("players/cmd/pause"), false);
+    s.press = answer;
+    await r.tick(end + 5_000);
+    assert.equal(s.queue!.state, "paused", "the half hour is over, whatever plays, as before");
+  }
+});
+
+test("a list plays with the moon on, and a record is refused: the timer is not taken off", async () => {
+  const { s, make } = fixture(), start = Date.now();
+  const r = make();
+  s.queue = queue(0, 10);
+  await r.start(SIS, start);
+  s.queue = queue(1, 10, {}, "qobuz://album/2"); // the next song is from another record: a list
+  await r.tick(start + 5_000);
+  s.plays++; s.press = "asking";
+  await r.tick(start + 10_000);
+  s.press = null;
+  await r.tick(start + 15_000);
+  assert.equal(r.view(SIS).on, true);
+  s.plays++; s.press = "hers";
+  await r.tick(start + 20_000);
+  assert.equal(r.view(SIS).on, false, "a real one takes it off, as before");
 });

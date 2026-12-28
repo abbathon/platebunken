@@ -174,6 +174,8 @@ export interface AlarmRoom {
   hush(player: string): Promise<void>;
   /** How many times somebody has put something on, on this player. */
   plays?(player: string): number;
+  /** What became of what was put on after the first `since`. Without it, all of it plays. */
+  putOn?(player: string, since: number): speaker.PutOn;
 }
 
 const maRoom: AlarmRoom = {
@@ -194,6 +196,7 @@ const maRoom: AlarmRoom = {
     catch { await speaker.pausePlayer(player); }
   },
   plays: speaker.playsOn,
+  putOn: speaker.putOnSince,
 };
 
 /** `wait`: the tests' clock, for the steps of the fade out and the looks at the speaker. */
@@ -234,9 +237,13 @@ export function createAlarmRunner(
 
   const playsOn = (player: string) => room.plays?.(player) ?? 0;
   /** She has put on something herself since it rang: what plays is hers, and so is the level. */
-  const hers = (r: Live) => playsOn(r.player) !== r.plays;
-  /** Hers, or a newer ring has taken over: nothing more is this one's to do. */
-  const gone = (pid: string, r: Live) => rings.get(pid) !== r || hers(r);
+  const putOn = (r: Live): speaker.PutOn => (room.putOn ? room.putOn(r.player, r.plays) : playsOn(r.player) !== r.plays ? "hers" : null);
+  const hers = (r: Live) => putOn(r) === "hers";
+  /**
+   * Hers, or a newer ring has taken over: nothing more is this one's to do. Also while MA has not
+   * answered her press: nothing is touched then, but the ring is kept, for MA may say no.
+   */
+  const gone = (pid: string, r: Live) => rings.get(pid) !== r || putOn(r) !== null;
 
   /** What MA was asked to start and has not answered, by player. It may carry it out whenever it wakes up. */
   const held = new Map<string, number>();
@@ -458,24 +465,30 @@ export function createAlarmRunner(
   }
   async function toQuiet(pid: string, r: Live, now: number): Promise<void> {
     const done = () => { if (rings.get(pid) === r) rings.delete(pid); keep(pid); };
+    // Once let go, let go for this round, also if MA says no in the middle of it. The next tick begins again.
+    let left = false;
+    const off = () => (left ||= gone(pid, r));
+    const letGo = () => { if (rings.get(pid) !== r || hers(r)) done(); };
     const { player } = r;
     const p = await room.playerNow(player).catch(() => null);
     const plays = p?.state === "playing";
-    if (gone(pid, r) || (plays && r.old)) return done();
+    if (off()) return letGo();
+    if (plays && r.old) return done();
     if (r.sound || (plays && (r.low || r.asked !== null))) {
       const end = r.sound === "chime" ? room.hush : room.pause;
       const from = p?.volume ?? r.herLevel;
       const ease = !!r.sound && !r.eased && from > 1;
-      if (ease) await easeDown(pid, r, from);
+      if (ease) await easeDown(r, from, off);
+      if (off()) return letGo();
       r.low = true;
       const silent = await silence({
         // Down already, or not to be had: a slow MA is not asked for it a second time before the pause.
-        low: async () => { if (!ease && !gone(pid, r)) await room.setVolume(player, 0); },
-        stop: async () => { if (!gone(pid, r)) await end(player); },
-        playing: async () => !gone(pid, r) && (await room.playerNow(player))?.state === "playing",
+        low: async () => { if (!ease && !off()) await room.setVolume(player, 0); },
+        stop: async () => { if (!off()) await end(player); },
+        playing: async () => !off() && (await room.playerNow(player))?.state === "playing",
         wait,
       }, (m) => say(pid).fault(`the alarm is stopped and the speaker is not, trying again: ${m}`));
-      if (gone(pid, r)) return done();
+      if (off()) return letGo();
       if (!silent) return;
       r.sound = null;
       if (plays) r.asked = null; // it was here, and it is gone: nothing more to come
@@ -488,12 +501,12 @@ export function createAlarmRunner(
     done();
   }
 
-  async function easeDown(pid: string, r: Live, from: number): Promise<void> {
+  async function easeDown(r: Live, from: number, off: () => boolean): Promise<void> {
     r.eased = true;
     r.low = true;
     try {
       for (let i = FADE_OUT_STEPS - 1; i >= 0; i--) {
-        if (gone(pid, r)) return;
+        if (off()) return;
         await room.setVolume(r.player, Math.round((from * i) / FADE_OUT_STEPS));
         await wait(FADE_OUT_STEP_MS);
       }
@@ -576,6 +589,7 @@ export function createAlarmRunner(
   async function attend(pid: string, r: Live, source: string | null, now: number, fresh: boolean): Promise<void> {
     if (r.over) return quiet(pid, r, now);
     if (hers(r)) { rings.delete(pid); return; }
+    if (gone(pid, r)) return; // MA has not answered her press yet
     if (r.ends !== null && now >= r.ends) { // the chime is over
       r.sound = null;
       r.ends = null;
@@ -585,7 +599,7 @@ export function createAlarmRunner(
     // The fade up, one step per tick while it rings, until it is up or the child took the
     // volume (volumePressed). After that the level is theirs: it used to be set again on
     // every tick for as long as it rang.
-    if (r.sound !== "record" || !r.fading || r.over || hers(r)) return;
+    if (r.sound !== "record" || !r.fading || r.over || gone(pid, r)) return;
     const set = await room.setVolume(r.player, fadeLevel(now - r.since, r.herLevel, ceilingFor(db, pid))).then(() => true, () => false);
     if (set && now - r.since >= FADE_UP_MS) r.fading = false;
   }

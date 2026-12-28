@@ -101,6 +101,12 @@ export function createTelegram(o: {
   let sending: Promise<void> | null = null;
   /** Something new to send came while a round was under way: one more round after it. */
   let sendAgain = false;
+  /**
+   * What Telegram has taken and the store has not been told (a full disk): messages, events, updates.
+   * Only the store is asked again for these; nothing is sent or received a second time. In memory, so
+   * a restart in between can still repeat one: better twice than never.
+   */
+  const sent = new Set<number>(), told = new Set<number>(), taken = new Set<number>();
 
   async function call<T>(method: string, params: Record<string, unknown>, timeoutMs = 15_000): Promise<T> {
     const abort = new AbortController();
@@ -146,14 +152,18 @@ export function createTelegram(o: {
       const chat = telegramChatOf(db, m.contactId);
       if (!chat) continue;
       try {
-        await say(chat, m.text);
+        if (!sent.has(m.id)) await say(chat, m.text);
+        sent.add(m.id);
         markDelivered(db, m.id);
+        sent.delete(m.id);
       } catch (e) {
         if (!(e instanceof TgError) || !e.refused) throw e; // an outage or a 429: the round stops here
         sendFailed(db, m.id, now);
         log(`message ${m.id} refused: ${e.message}`);
       }
     }
+    const noted = (id: number) => { told.add(id); markNotified(db, id, now); told.delete(id); };
+    for (const id of [...told]) noted(id);
     const pending = unnotified(db, 200);
     const strangers = pending.filter((e) => e.kind === "stranger");
     const last = lastStrangerNotice(db);
@@ -167,7 +177,8 @@ export function createTelegram(o: {
         : `${strangers.length} ukjente skrev til boten og fikk ikke svar (${strangers.map((e) => e.detail).slice(0, 3).join(", ")}${strangers.length > 3 ? " …" : ""}). Ingen av dem kom fram til henne.`;
       try {
         for (const chat of to) await say(chat, text);
-        for (const e of strangers) markNotified(db, e.id, now);
+        for (const e of strangers) told.add(e.id); // all of them first: the store may stop at any one
+        for (const e of strangers) noted(e.id);
       } catch (e) {
         if (!(e instanceof TgError) || !e.refused) throw e;
         for (const x of strangers) noticeFailed(db, x.id, now);
@@ -177,7 +188,7 @@ export function createTelegram(o: {
     for (const e of pending.filter((x) => x.kind !== "stranger")) {
       try {
         for (const chat of parentChats(db, e.profileId)) await say(chat, NOTICE[e.kind](e.detail));
-        markNotified(db, e.id, now);
+        noted(e.id);
       } catch (err) {
         if (!(err instanceof TgError) || !err.refused) throw err;
         noticeFailed(db, e.id, now);
@@ -244,9 +255,12 @@ export function createTelegram(o: {
       offset: telegramOffset(db) || undefined, timeout: pollS, allowed_updates: ["message"],
     }, (pollS + 10) * 1000);
     for (const u of updates) {
-      try { await handle(u); } catch (e) { log(`update ${u.update_id}: ${(e as Error).message}`); }
+      if (!taken.has(u.update_id)) {
+        try { await handle(u); taken.add(u.update_id); } catch (e) { log(`update ${u.update_id}: ${(e as Error).message}`); }
+      }
       // Kept after each one: a restart mid-batch repeats nothing already handled.
       setTelegramOffset(db, u.update_id + 1);
+      taken.delete(u.update_id);
     }
     if (updates.length) await trySending();
   }

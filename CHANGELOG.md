@@ -5,6 +5,17 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.79] — 2026-12-28
+
+Five small faults, mended before bedtime begins on 4 January.
+
+### Fixed
+- **Stop on the alarm holds, also when she chooses a record in the same moment and Music Assistant refuses it.** The alarm took the press for a record that played, and let its own go on.
+- **The sleep timer in the same way:** a record that is refused no longer takes the timer off, so the music does not play on through the night.
+- **A full disk no longer sends the same message again and again**, to Telegram or to her wall. After a restart in the middle of it, one can still come twice.
+- **A video that cannot be converted while the store cannot be written no longer ends the server**, and no video is converted when the disk is almost full. It waits for room, and is not marked as failed.
+- **/admin is told that the videos are closed after bedtime**, and not only outside the video hours. His kiosk had it right.
+
 ## [0.9.78] — 2026-12-28
 
 More of the faults from the review of 27 December.
