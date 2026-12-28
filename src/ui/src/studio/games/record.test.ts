@@ -1,7 +1,7 @@
 // The studio games: his echo, a record's demo beat, the tape's bars and the bar-line hand-over.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEMO_STYLES, ECHO_CALLS, START_LAG, barSwitch, barsOf, echoes, freshSeconds, keyPad, newest, sounds, styleFor, tapeIsEnough } from "./record.ts";
+import { BACK_MS, DEMO_STYLES, ECHO_CALLS, START_LAG, barSwitch, barsOf, echoes, freshSeconds, hisRecordPlays, keyPad, newest, sounds, styleFor, tapeIsEnough, untilItPlays } from "./record.ts";
 
 const at = (beats: number[], jitter: number[] = []) => beats.map((b, i) => b * 0.5 + (jitter[i] ?? 0));
 
@@ -83,4 +83,28 @@ test("the record's bars in a tape: bar 1 on the kick, whole bars only", () => {
   const c = barsOf(beat(100, 10, rate, 0.3).subarray(Math.floor(0.3 * rate) + Math.floor(0.6 * 2.5 * rate)), rate, 100)!;
   assert.ok(Math.abs(c.start - 0.6 * 1.5) < 0.05, `start ${c.start}`);
   assert.equal(barsOf(new Float32Array(rate), rate, 120), null, "half a second is not a bar");
+});
+
+test("from one game straight to the next: the record on its way back to the speaker is still the one he plays", () => {
+  const now = 1_000_000, paused = { uri: "a", playing: false };
+  const last = { uri: "a", playing: true, endedAt: now - 1500 };
+  assert.equal(hisRecordPlays(paused, last, now), true, "the page still says paused");
+  assert.equal(hisRecordPlays({ uri: "a", playing: true }, null, now), true);
+  assert.equal(hisRecordPlays(paused, null, now), false, "paused, and no game before");
+  assert.equal(hisRecordPlays(paused, { ...last, playing: false }, now), false, "it was paused in the game before too");
+  assert.equal(hisRecordPlays(paused, { ...last, endedAt: now - BACK_MS }, now), false, "long since back: he paused it himself");
+  assert.equal(hisRecordPlays({ uri: "b", playing: false }, last, now), false, "another record");
+  assert.equal(hisRecordPlays({ uri: null, playing: false }, { ...last, uri: null }, now), false, "no record at all");
+});
+
+test("a record that begins in the middle of a game is waited for, for as long as the game is on", async () => {
+  let looks = 0, waits = 0;
+  const pause = async () => { waits++; };
+  assert.equal(await untilItPlays({ playing: true }, () => true, pause), true);
+  assert.equal(waits, 0, "already on: at once");
+  assert.equal(await untilItPlays({ playing: false, playsNow: () => ++looks > 200 }, () => true, pause), true);
+  assert.equal(waits, 200);
+  let left = 3;
+  assert.equal(await untilItPlays({ playing: false, playsNow: () => false }, () => --left > 0, pause), false, "he left the game");
+  assert.equal(await untilItPlays({ playing: false }, () => true, pause), false, "nobody to ask");
 });

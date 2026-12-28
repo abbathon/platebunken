@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+#
+# Refuse a commit message with a secret or a name in it: messages are published as files are.
+# It cannot be done in pre-commit, which runs before the message is written. Enabled with it.
+exec "$(git rev-parse --show-toplevel)/scripts/scan-secrets.sh" --message "$1"

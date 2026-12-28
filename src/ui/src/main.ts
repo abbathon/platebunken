@@ -1850,6 +1850,7 @@ function studioView(): StudioScreen {
           uri: state.now?.album.uri ?? null,
           cover: state.now?.album.cover?.lg ?? null,
           playing: state.playing,
+          playsNow: () => state.playing,
         }, studioScreen?.tileRect(id));
       },
     },

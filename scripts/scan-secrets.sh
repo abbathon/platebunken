@@ -2,8 +2,13 @@
 #
 # Refuse to publish a secret.
 #
-#   scripts/scan-secrets.sh            # every tracked file (what CI runs)
-#   scripts/scan-secrets.sh --staged   # what is about to be committed (what the hook runs)
+#   scripts/scan-secrets.sh                  # every tracked file (what CI runs)
+#   scripts/scan-secrets.sh --staged         # what is about to be committed (the pre-commit hook)
+#   scripts/scan-secrets.sh --message FILE   # the message it is committed with (the commit-msg hook)
+#
+# It reads what git holds, not what lies on the disk: a name staged and then washed out of the file
+# is still in the commit. The files' names are read too, and the text inside pictures and sound
+# files (an author, a place). **What a picture shows, it cannot see**: that takes a person.
 #
 # This repository is public, so a leak is public the moment it is pushed. Until now the check
 # was a grep ritual written down in a handoff document, which meant it ran only when whoever
@@ -19,8 +24,9 @@
 #
 #     .secret-patterns.local      (gitignored, one extended-regex per line, # for comments)
 #
-# That file is per-machine and never committed. Its absence is not an error: CI has no such
-# file and still catches every generic shape.
+# That file is per-machine and never committed. It lies in the main checkout, and the worktrees use
+# it from there. Its absence is not an error: CI has no such file and still catches every generic
+# shape.
 
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 2
@@ -29,9 +35,9 @@ MODE="${1:---tree}"
 
 # ── what NOT to scan ──────────────────────────────────────────────────────
 # package-lock.json is thousands of base64 `integrity` hashes and matches token shapes on
-# almost every line; the fonts are binary. Both were checked by hand and neither can carry a
-# credential that this scan would be the right place to find.
-EXCLUDE='^(package-lock\.json|.*\.woff2|.*\.png|.*\.ico|brand/favicon\.ico)$'
+# almost every line. Checked by hand: it cannot carry a credential that this scan would be the
+# right place to find.
+EXCLUDE='^package-lock\.json$'
 
 # ── generic patterns ──────────────────────────────────────────────────────
 # Each is a shape, not a value. Extended regex, case-insensitive where it helps.
@@ -65,41 +71,65 @@ PATTERNS=(
 ALLOW='10\.0\.0\.0|10\.0\.0\.5|example\.lan|kiosk\.lan|musicassistant\.lan|127\.0\.0\.1|0\.0\.0\.0'
 
 LOCAL=".secret-patterns.local"
+[[ -f "$LOCAL" ]] || LOCAL="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.secret-patterns.local"
 if [[ -f "$LOCAL" ]]; then
-  while IFS= read -r line; do
+  while IFS= read -r line || [[ -n "$line" ]]; do
     [[ -z "$line" || "$line" == \#* ]] && continue
     PATTERNS+=("$line")
   done < "$LOCAL"
 fi
 
 # ── gather ────────────────────────────────────────────────────────────────
+# Everything is laid out in a folder of its own, as git holds it, and read there.
+fail() { echo "scan-secrets: $1, so nothing was checked. Refusing." >&2; exit 2; }
+OUT="$(mktemp -d)" || fail "no temporary folder"
+trap 'rm -rf "$OUT"' EXIT
+mkdir "$OUT/tree"
+
 case "$MODE" in
-  --staged) FILES=$(git diff --cached --name-only --diff-filter=ACMR) ;;
-  --tree)   FILES=$(git ls-files) ;;
-  *) echo "usage: $0 [--tree|--staged]" >&2; exit 2 ;;
+  --staged) list() { git diff --cached --name-only --diff-filter=ACMRT -z; } ;;
+  --tree)   list() { git ls-files -z; } ;;
+  --message)
+    [[ -f "${2:-}" ]] || { echo "usage: $0 --message FILE" >&2; exit 2; }
+    # Without git's own comments, and without the diff that `commit -v` shows below its line.
+    sed '/^# -* >8 -*$/,$d' "$2" | git stripspace --strip-comments > "$OUT/tree/the commit message" || fail "could not read the message"
+    list() { :; } ;;
+  *) echo "usage: $0 [--tree|--staged|--message FILE]" >&2; exit 2 ;;
 esac
 
-FILES=$(echo "$FILES" | grep -vE "$EXCLUDE" || true)
-# Only files that are there to read. A tracked file deleted in the working tree would make grep
-# exit 2, and that now stops the scan rather than being taken for "no match".
-FILES=$(echo "$FILES" | while IFS= read -r f; do [[ -f "$f" ]] && echo "$f"; done)
-[[ -z "$FILES" ]] && exit 0
+if [[ "$MODE" != --message ]]; then
+  list > "$OUT/names" || fail "git could not list the files"
+  [[ -s "$OUT/names" ]] || exit 0
+  git checkout-index -z --stdin --prefix="$OUT/tree/" < "$OUT/names" || fail "git could not lay out the files"
+  tr '\0' '\n' < "$OUT/names" > "$OUT/tree/the names of the files"
+fi
+
+cd "$OUT/tree" || fail "no folder to read"
+find . -type f | sed 's|^\./||' | grep -vE "$EXCLUDE" > "$OUT/files"
+COUNT=$(wc -l < "$OUT/files" | tr -d ' ')
+
+# A picture, a font or a sound is no text to grep. What is written inside it is: its runs of
+# readable characters, a line for each.
+while IFS= read -r f; do
+  [[ -s "$f" ]] || continue
+  LC_ALL=C grep -qI '' "$f" && continue
+  LC_ALL=C tr -c '\040-\176' '\n' < "$f" | LC_ALL=C grep -E '.{6}' > "$OUT/text"
+  mv "$OUT/text" "$f" || fail "could not read $f"
+done < "$OUT/files"
 
 # ── scan ──────────────────────────────────────────────────────────────────
 # Every pattern goes in with -e: one that starts with "-", like the private-key header, is
 # otherwise read by grep as an option. grep exits 1 for "no match", which is fine, and 2 when
 # it could not search at all, which must stop the scan: a scan that errors quietly passes
 # everything, including the key it was written to catch.
-fail() { echo "scan-secrets: grep failed ($1), so nothing was checked. Refusing." >&2; exit 2; }
-
 hits=0
 n=0
 for pat in "${PATTERNS[@]}"; do
   n=$((n + 1))
   # xargs turns any non-zero grep into 123, so the wrapper keeps "no match" apart from failure.
   # -H names the file even when a batch holds only one.
-  found=$(echo "$FILES" | tr '\n' '\0' | xargs -0 sh -c 'grep -HinE -e "$0" -- "$@"; [ $? -le 1 ]' "$pat") \
-    || fail "pattern $n"
+  found=$(tr '\n' '\0' < "$OUT/files" | xargs -0 sh -c 'grep -HinE -e "$0" -- "$@"; [ $? -le 1 ]' "$pat") \
+    || fail "grep failed (pattern $n)"
   while IFS= read -r line; do
     [[ -z "$line" ]] && continue
     # Drop the documented placeholders, then see if anything is left on that line.
@@ -115,18 +145,6 @@ for pat in "${PATTERNS[@]}"; do
   done <<< "$found"
 done
 
-# Commit messages travel with the repository exactly like files do, and have leaked before.
-if [[ "$MODE" == "--staged" && -f .git/COMMIT_EDITMSG ]]; then
-  for pat in "${PATTERNS[@]}"; do
-    grep -qiE -e "$pat" .git/COMMIT_EDITMSG
-    case $? in
-      0) echo "  (commit message matches: $pat)" >&2; hits=$((hits + 1)) ;;
-      1) ;;
-      *) fail "commit message" ;;
-    esac
-  done
-fi
-
 if [[ $hits -gt 0 ]]; then
   echo >&2
   echo "  $hits line(s) above. This repository is PUBLIC." >&2
@@ -134,4 +152,4 @@ if [[ $hits -gt 0 ]]; then
   exit 1
 fi
 
-echo "scan-secrets: clean (${MODE#--}, $(echo "$FILES" | wc -l | tr -d ' ') files)"
+if [[ "$MODE" == --message ]]; then echo "scan-secrets: clean (message)"; else echo "scan-secrets: clean (${MODE#--}, $((COUNT - 1)) files)"; fi

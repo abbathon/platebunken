@@ -26,6 +26,7 @@ import type { PadKit } from "./synth.ts";
 import { createMaker, type Maker } from "./maker.ts";
 import { GAMES, warmGames, type Devices, type GameDef, type GameId, type Running } from "./games/games.ts";
 import type { DeckRecord } from "./games/deck.ts";
+import { hisRecordPlays, type LastGame } from "./games/record.ts";
 import { loadState, stateSaver } from "./keep.ts";
 import { OpenMic, askForMic, nextVoice, voiceLevel, voiceOnKnob, type MicState } from "./openMic.ts";
 import { volumeGain } from "./engine.ts";
@@ -330,7 +331,10 @@ export function onStudioChoice(fn: (pad: number) => boolean): void { choosing = 
 
 let devices: Devices = { pads: false, keys: false, mic: false };
 /** The game on screen; `run` is null while it is still opening. */
-let game: { id: GameId; run: Running | null } | null = null;
+let game: { id: GameId; run: Running | null; record: DeckRecord } | null = null;
+/** The game before it: its record may still be on its way back to the speaker (games/record.ts). */
+let lastGame: LastGame | null = null;
+const gameOver = (g: { record: DeckRecord }) => { lastGame = { uri: g.record.uri, playing: g.record.playing || recordHold.on, endedAt: Date.now() }; };
 const gameFns = new Set<() => void>();
 const gamesChanged = () => { if (!game) padLights.game(null); for (const fn of gameFns) fn(); };
 
@@ -426,14 +430,16 @@ export function startGame(id: GameId, record: DeckRecord, from?: DOMRect | null)
   const def = GAMES.find((g) => g.id === id);
   const e = engine;
   if (!def || !e || !def.needs(devices)) return;
-  const mine = { id, run: null as Running | null };
+  // Straight from another game: the record that one held is his, though the page still says paused.
+  record = { ...record, playing: hisRecordPlays(record, lastGame, Date.now()) };
+  const mine = { id, run: null as Running | null, record };
   game = mine;
   e.wake();
   hush(e);
   sting(e, id);
   gamesChanged();
   const ended = () => {
-    if (game === mine) { game = null; gamesChanged(); }
+    if (game === mine) { game = null; gameOver(mine); gamesChanged(); }
     pauseGame(false);
     listening.stop();
     giveMicBack();
@@ -456,6 +462,7 @@ export function stopGame(): void {
   if (!game) return;
   const g = game;
   game = null;
+  gameOver(g);
   pauseGame(false);
   g.run?.leave();
   recordHold.stop();

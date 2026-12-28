@@ -110,7 +110,8 @@ It prints how many albums and candidates are in the copy it just made. Check tha
 you expect before carrying it anywhere: the failure this replaces produced a file that opened
 cleanly and was simply out of date.
 
-Copy that file to the host, then load it into the named volume:
+Copy that file to the host, then load it into the named volume. This is for a **new, empty** volume.
+Over a store that has been in use, a plain copy gives a broken database: follow §6.1 instead.
 
 ```
 docker volume create platebunken-crate
@@ -227,6 +228,57 @@ schedule that reuses one name fails loudly rather than keeping a single rolling 
 
 `/tmp` because compose mounts the container `read_only:` with a tmpfs there; `/data/...` works
 too and lands in the volume you are backing up, which is usually not what you want.
+
+### 6.1 Putting a backup back
+
+**Never copy a backup over a store that is in the volume.** Beside `platebunken.sqlite` lie `-wal` and
+`-shm`, with what the old store had not yet written into the main file. They stay behind when the
+server was killed or lost its power, which is just when a backup is wanted. SQLite then plays the
+old store's changes into the backup, and the result is a broken database, or a mix of the two. So the
+old store is moved out of the way first, all of it.
+
+In the folder with `compose.yml`, on the host. Put the name of the backup in the first line:
+
+```
+BACKUP=platebunken-2026-12-28.sqlite
+docker compose stop
+docker run --rm -v platebunken-crate:/data -v "$PWD":/in:ro alpine sh -ec '
+  [ -s "/in/$1" ] || { echo "No such backup here: $1. Nothing was moved." >&2; exit 1; }
+  old=/data/before-restore-$(date +%Y%m%d-%H%M%S)
+  mkdir "$old"
+  for f in /data/platebunken.sqlite /data/platebunken.sqlite-wal /data/platebunken.sqlite-shm; do
+    if [ -e "$f" ]; then mv "$f" "$old/"; fi
+  done
+  cp "/in/$1" /data/platebunken.sqlite
+  chown -R 1000:1000 /data
+  ls -l /data "$old"' sh "$BACKUP"
+docker compose up -d
+```
+
+If the backup is not there, it stops before anything is moved. Then look at what came back:
+
+```
+docker compose exec platebunken pb backup /tmp/check.sqlite
+```
+
+This reads the whole store, checks it, and prints how many albums it holds: the same numbers as when
+the backup was made. `/healthz` alone says only that a store can be opened.
+
+- **The version.** Start the release that made the backup, or a newer one (`PLATEBUNKEN_TAG`, §5). A newer
+  one brings the store up to date by itself; an older one does not know what a newer store holds.
+- **What is lost** is what happened after the backup was made: what the children have played, saved and
+  recorded, and what was approved in /admin.
+- **To regret it**, put the old store back, all its files together (the name of the folder is in the list above):
+
+  ```
+  docker compose stop
+  docker run --rm -v platebunken-crate:/data alpine sh -ec '
+    test -s "/data/$1/platebunken.sqlite"
+    rm -f /data/platebunken.sqlite /data/platebunken.sqlite-wal /data/platebunken.sqlite-shm
+    mv "/data/$1"/platebunken.sqlite* /data/ && rmdir "/data/$1"' sh before-restore-20261228-210831
+  docker compose up -d
+  ```
+- **When it all works**, delete `before-restore-…`: it is a whole second store, with everything in it.
 
 ## 7. Reverse proxy, if one is used
 

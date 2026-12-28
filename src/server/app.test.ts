@@ -638,7 +638,7 @@ test("a track is saved and listed; the parent sees counts and clears it", async 
   assert.equal((await call("/api/studio/tracks")).json.tracks.length, 1);
   assert.deepEqual((await call(`/api/studio/tracks/${id}`)).json.track.events, events);
   assert.equal((await call("/api/studio/tracks", { body: { bpm: 100, lengthS: 2, events: [] } })).status, 400, "an empty track is nothing");
-  assert.deepEqual((await call("/api/studio/admin")).json, { chop: false, tracks: 1, clips: 0, songs: 0, voices: 0, band: false, pads: 0 });
+  assert.deepEqual((await call("/api/studio/admin")).json, { chop: false, tracks: 1, clips: 0, songs: 0, voices: 0, band: false, pads: 0, locked: false });
   assert.equal((await call("/api/studio/admin", { method: "DELETE" })).status, 200);
   assert.equal((await call("/api/studio/tracks")).json.tracks.length, 0);
 });

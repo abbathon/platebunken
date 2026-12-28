@@ -5,6 +5,25 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.78] — 2026-12-28
+
+More of the faults from the review of 27 December.
+
+### Fixed
+- **From one studio game straight to the next, his record plays on in the game.** The page still thought the record was paused, so the demo beat played for the whole game with the record on top of it from the
+  speaker. A record that begins in the middle of a game, from a phone, is now taken over in the same way.
+- **The children's voice recordings can no longer be fetched by anybody on the home Wi-Fi**, or pushed out by new ones: only by the child's own kiosk, by the key that her chat already needs. It holds for a
+  kiosk from the day it has a key (`pb chat device <profile>`, now for either child), and /admin says for each child whether it does.
+- **With the server away, kiosk-1 shows the page it showed last**, and not the first one it ever stored. A proxy's "Bad Gateway" counts as away.
+- **A retro game no longer begins from the beginning when the child's place could not be fetched**, to be kept over the real one two minutes later. It asks three times, and then the game sleeps and the place is
+  left alone.
+- **The guide for putting a backup back** (docs/DEPLOY.md §6.1). A plain copy over a store that was in use gives a broken database. Rehearsed on a copy, after a power cut, there and back.
+
+### Changed
+- **The check for personal data** reads what git holds and not the disk, the commit message (a new hook), the files' names, and the text inside pictures and sound files. In a worktree it uses the main
+  checkout's list of names, which it did not before. It has a test of its own.
+- **CI runs the laptops' own tests** (Python, `npm run test:kiosk`) before anything is published.
+
 ## [0.9.77] — 2026-12-28
 
 The children's own rooms on their kiosks, and an alarm less when a kiosk is off.

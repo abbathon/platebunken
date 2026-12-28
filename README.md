@@ -117,11 +117,12 @@ cp .env.example .env && $EDITOR .env
 
 npm run dev          # server + Vite, proxied
 npm test
+npm run test:kiosk   # what runs on the laptops themselves (Python)
 npm run typecheck
 npm run pb           # curate, seed and backup against ./data
 ```
 
-Enable the pre-commit secret scan once per clone:
+Enable the secret scan once per clone (the files, and the commit message):
 
 ```bash
 git config core.hooksPath .githooks
@@ -130,7 +131,8 @@ git config core.hooksPath .githooks
 It refuses commits containing token shapes, private addresses or LAN hostnames. CI runs the
 same script on every push and gates publishing on it. Site-specific patterns go in
 `.secret-patterns.local`, which is gitignored — the strings most worth catching are the ones
-that must not appear in a public repository.
+that must not appear in a public repository. The worktrees of a clone use the main checkout's
+list. What a picture shows, the scan cannot see: look at it before it is committed.
 
 There are no runtime dependencies — the store is `node:sqlite`, the server is `node:http`, and
 the runtime image carries no `node_modules`.

@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "ma:user": "node --env-file=.env scripts/ma-user.ts",
     "test": "node --test 'src/**/*.test.ts'",
+    "test:kiosk": "./scripts/test-kiosk.sh",
     "db:seed": "node --env-file=.env src/cli.ts seed",
     "curate": "node --env-file=.env src/cli.ts curate",
     "pb": "node --env-file=.env src/cli.ts"
@@ -29,5 +30,5 @@
     "vite": "^6.0.0",
     "world-atlas": "^2.0.2"
   },
-  "version": "0.9.77"
+  "version": "0.9.78"
 }

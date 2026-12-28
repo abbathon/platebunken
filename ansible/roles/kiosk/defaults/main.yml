@@ -84,7 +84,8 @@ kiosk_health_url: "{{ kiosk_origin }}/healthz"
 # server with `pb chat device <profile>`, kept ONLY in this kiosk's gitignored host_vars. Empty on
 # every other kiosk. When set, the page is opened at kiosk_url plus `device=<secret>`, and the
 # server answers with an HttpOnly cookie that her chat routes need, so a guest's phone on the
-# Wi-Fi cannot read her messages or send as her. The Chromium allowlist strips the query, so it
+# Wi-Fi cannot read her messages or send as her. The same key keeps a child's voice recordings to
+# the child's own kiosk, on either of them; kiosk_url must then name the profile (`?profile=<id>`). The Chromium allowlist strips the query, so it
 # needs no entry of its own. Only the launcher and the freeze watch carry it (their tasks show no
 # --diff); Chromium's HomepageLocation keeps the plain kiosk_url, as the cookie lasts a year.
 kiosk_device_secret: ""

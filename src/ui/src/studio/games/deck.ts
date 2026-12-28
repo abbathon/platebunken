@@ -8,13 +8,13 @@
  * choice, 2026-12-04): the game IS the record, so he never hears it twice, and it comes back
  * when the game ends (`stop`).
  *
- * No record, or one that is paused: the demo beat for the whole game, and the speaker is left
- * as it is.
+ * No record, or one that is paused: the demo beat, and the speaker is left as it is. If the record
+ * begins in the middle of the game, the hand-over comes then: never both at once.
  */
 import { estimateBpm } from "../pattern.ts";
 import { fetchTape } from "../tape.ts";
 import { decodeTape } from "../chop.ts";
-import { barsOf, newest, sounds, styleFor, tapeIsEnough } from "./record.ts";
+import { barsOf, newest, sounds, styleFor, tapeIsEnough, untilItPlays } from "./record.ts";
 import { ctx, demoSong, type Song } from "./sound.ts";
 
 /** What the page knows about the record on his speaker. */
@@ -22,7 +22,10 @@ export interface DeckRecord {
   uri: string | null;
   /** The big cover's URL, same origin (the server's image proxy), or null. */
   cover: string | null;
+  /** When he picked the game. */
   playing: boolean;
+  /** Now, as the page last heard it. */
+  playsNow?: () => boolean;
 }
 
 /** What holds the record on the speaker while the game plays it (index.ts, gameClaim("record")). */
@@ -72,12 +75,13 @@ export class GameDeck {
   /** The demo beat at once; the tape follows if the record is on his speaker. */
   static async open(rec: DeckRecord, hold: Hold): Promise<GameDeck> {
     const d = new GameDeck(await demoSong(styleFor(rec.uri ?? "")), hold);
-    if (rec.uri && rec.playing) void d.#waitTape();
+    if (rec.uri) void d.#waitTape(rec);
     return d;
   }
 
-  /** Ask the helper for its tape until it holds enough music, then hand over to it. */
-  async #waitTape(): Promise<void> {
+  /** Once the record plays, ask the helper for its tape until it holds enough music, then hand over to it. */
+  async #waitTape(rec: DeckRecord): Promise<void> {
+    if (!await untilItPlays(rec, () => this.#live, () => wait(500))) return;
     for (let tries = 0; tries < 20 && this.#live; tries++) {
       if (tries) await wait(1500);
       const raw = await fetchTape();

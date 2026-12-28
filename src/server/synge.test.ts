@@ -53,7 +53,7 @@ test("off until a parent turns it on, and only ever on her wall", async (t) => {
   assert.equal((await call("/api/synge/songs", { profile: SIS })).status, 404);
   assert.equal((await call("/api/review/synge")).status, 409, "not on her brother's kiosk");
   assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { enabled: "yes" } })).status, 400);
-  assert.deepEqual((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { enabled: true } })).json, { ok: true, enabled: true, songs: 0 });
+  assert.deepEqual((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { enabled: true } })).json, { ok: true, enabled: true, songs: 0, locked: false });
   assert.equal((await call("/api/synge", { profile: SIS })).status, 200);
   assert.equal((await call("/api/synge", { profile: KID })).status, 403);
   assert.deepEqual((await call("/api/synge/now", { profile: SIS })).json, { now: null });

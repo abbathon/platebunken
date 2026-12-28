@@ -6,6 +6,23 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.78
+
+Tagged 2026-12-28. The owner asked for it (2026-12-28). Seven more faults from the review of 27 December: four in the app, and the restore guide, the check for personal data and CI.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none.
+- **Routes:** none new. `/api/synge/songs*` and `/api/studio/songs*` (the children's voice recordings) answer 403 to anything but the child's own kiosk, once that kiosk has a device key. `GET /api/review/synge` and
+  `GET /api/studio/admin` also say `locked`.
+- **Behind a switch:** nothing.
+- **Not behind a switch:** all of it. A kiosk with a device key already has its recordings locked from the deploy. A kiosk without one is as before, and /admin says that they are open. The key is made with
+  `pb chat device <profile>`, and is a step of its own, not part of this deploy.
+- **Kiosks:** both pages must be reloaded. The younger child's page gets a new service worker by itself at that load. Nothing in the Ansible roles changes on a laptop.
+- **Not tried before the release:** a real retro game whose saved place cannot be fetched, and going from game to game with the real pads and speaker.
+- **CI:** a new job, `kiosk`, must be green before the image is published.
+- **After deploy:** the crate line in the boot log is unchanged. `GET /api/synge/songs` for the older child's profile, without the kiosk's cookie, answers 403.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.77`, `docker compose up -d`. The recordings are then open to the home network again; nothing is lost.
+
 ## v0.9.77
 
 Tagged 2026-12-28. The owner asked for it (2026-12-28). The children's rooms as drawings with lamps to press, and a kiosk that is off no longer makes the music check fail.

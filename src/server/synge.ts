@@ -18,6 +18,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import { profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { saveSong, songAudio, songs, validSongMeta } from "../store/studio.ts";
+import { voiceRefused } from "./device.ts";
 import { json, rawBody } from "./http.ts";
 
 const ENABLED_KEY = "syngeEnabled";
@@ -69,6 +70,8 @@ export async function handleSynge(c: SyngeCtx): Promise<void> {
     }
   }
 
+  // Her voice: her own kiosk alone (device.ts).
+  if (route.startsWith("/api/synge/songs") && voiceRefused(db, profileId, req)) return json(res, 403, { ok: false, error: "not this kiosk" });
   if (route === "/api/synge/songs" && method === "GET") return json(res, 200, { songs: songs(db, profileId, "syng") });
   if (route === "/api/synge/songs" && method === "POST") {
     const q = new URL(req.url ?? "/", "http://x").searchParams;

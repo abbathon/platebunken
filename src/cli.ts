@@ -112,8 +112,9 @@ const USAGE = `platebunken maintenance
                              delete her chat messages older than that date (all
                              profiles without --profile); old backups keep theirs
   pb chat device <profile> [--clear]
-                             a new device secret for her kiosk (printed once; only its
-                             hash is kept), for kiosk_device_secret in its host_vars
+                             a new device secret for a child's kiosk (printed once; only its
+                             hash is kept), for kiosk_device_secret in its host_vars. It locks
+                             the voice recordings to that kiosk, and her chat needs it
 
 Without --write, curate and seed do every lookup and change nothing.
 The store is ${config.databasePath} (DATABASE_PATH).
@@ -431,8 +432,8 @@ function cmdChat(): void {
   if (argv[1] === "device") {
     const id = argv[2];
     const p = id ? getProfile(db, id) : null;
-    if (!p || !p.text) { db.close(); die("pb chat device needs a profile with text (her wall). See pb profiles."); }
-    if (argv.includes("--clear")) { clearDeviceSecret(db, id!); db.close(); console.log(`${id}: device secret cleared; her chat is off until a new one is set.`); return; }
+    if (!p) { db.close(); die("pb chat device needs a profile. See pb profiles."); }
+    if (argv.includes("--clear")) { clearDeviceSecret(db, id!); db.close(); console.log(`${id}: device secret cleared. Chat is off, and the voice recordings are open to the home network, until a new one is set.`); return; }
     const secret = newDeviceSecret(db, id!);
     db.close();
     console.log(`${id}: a new device secret. Put it in the kiosk's gitignored host_vars as kiosk_device_secret, then run the kiosk role:`);

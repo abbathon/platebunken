@@ -20,7 +20,7 @@ import { volumeGain } from "../studio/engine.ts";
 import { keepTheScreenOurs, startCore, throughOurVolume, unpack, type Core } from "./core.ts";
 import { HOLD_PAD_MS, HOLD_TOUCH_MS, backHeld, backTo, createHold } from "./hold.ts";
 import { createPlayers, keyButton } from "./players.ts";
-import { coreId, openPlace, packPlace } from "./save.ts";
+import { coreId, packPlace, placeOf } from "./save.ts";
 
 type Playing = { game: { id: number; name: string; platform: string; cover: string | null }; core: string; ext: string; saved: string | null; words: boolean };
 
@@ -264,15 +264,6 @@ async function bytes(url: string): Promise<Uint8Array> {
   if (!r.ok) throw new Error(`${url} ${r.status}`);
   return d;
 }
-/** Where he was, if this very emulator made it. Anything else is no place. */
-async function placeOf(id: number): Promise<Awaited<ReturnType<typeof openPlace>>> {
-  const r = await fetch(`/api/games/${id}/save`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-  const d = new Uint8Array(await r.arrayBuffer());
-  if (r.status !== 200) return null;
-  const place = await openPlace(d);
-  if (place && r.headers.get("x-core") !== made) place.state = null;     // the battery any core can read
-  return place;
-}
 
 function draw(): void {
   root.innerHTML = `
@@ -306,6 +297,8 @@ function draw(): void {
   watchPads($(".padhold"));
 }
 
+const getPlace = (url: string) => fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+
 async function start(): Promise<void> {
   const since = performance.now();
   setTimeout(() => { if (mode === "loading") asleep("it took too long"); }, GIVE_UP_MS);
@@ -322,7 +315,7 @@ async function start(): Promise<void> {
   }
   const [packed, rom] = await Promise.all([bytes(`/games/emu/${d.core}.data`), bytes(`/games/rom/${d.game.id}`)]);
   made = coreId(d.core, packed);
-  const [pack, place] = await Promise.all([unpack(packed, "/games/emu/unpack.js"), d.saved ? placeOf(d.game.id).catch(() => null) : null]);
+  const [pack, place] = await Promise.all([unpack(packed, "/games/emu/unpack.js"), d.saved ? placeOf(`/api/games/${d.game.id}/save`, made, { get: getPlace, wait }) : null]);
   if (mode !== "loading") return;                            // he went home, or it gave up
   core = await startCore({ pack, rom, ext: d.ext, canvas: $<HTMLCanvasElement>("#canvas"), battery: place?.battery ?? null });
   if (place?.state) core.restore(place.state);

@@ -40,6 +40,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # First that it still catches what it should, on a made-up name; then the repository.
+      - run: ./scripts/scan-secrets.test.sh
       - run: ./scripts/scan-secrets.sh --tree
 
   # The image build runs `npm run typecheck` itself, but not the tests, and an image that
@@ -58,8 +60,20 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  # What runs on the laptops themselves: Python, put there by Ansible. The image does not hold it,
+  # but a tag is what the laptops are set up from too. The same Python as on them (Debian 13).
+  kiosk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install jinja2 pyyaml
+      - run: ./scripts/test-kiosk.sh
+
   publish:
-    needs: [test, scan]
+    needs: [test, scan, kiosk]
     runs-on: ubuntu-latest
     permissions:
       contents: read

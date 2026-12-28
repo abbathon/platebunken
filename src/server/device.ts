@@ -1,5 +1,5 @@
 /**
- * Kiosk-2's device secret (docs/plans/2026-12-12-kiosk-chat.md §5).
+ * A kiosk's device secret, first made for kiosk-2 (docs/plans/2026-12-12-kiosk-chat.md §5).
  *
  * Any device on the Wi-Fi can act as her profile with one header (profile.ts). That was fine for
  * a wall of records; it is not fine for her messages. So her chat takes one more thing: an
@@ -10,6 +10,8 @@
  *      `&device=<secret>` to the kiosk's launch URL.
  *   3. When the server serves her page at that URL, it sets `pb_device` (HttpOnly, SameSite=Strict),
  *      so the page's own fetches carry it and no script on the page can read it.
+ *
+ * The same key keeps a child's recorded voice to the child's own kiosk (`voiceRefused`), his as well as hers.
  *
  * Chat on her wall needs the parent's switch AND a secret set AND this cookie. Without them her
  * wall still shows what Pappa writes, the way the note always did; it cannot send or read her
@@ -52,6 +54,14 @@ function matches(db: DatabaseSync, profileId: string, secret: string | null): bo
 /** Does this request come from the profile's own kiosk? */
 export const deviceOk = (db: DatabaseSync, profileId: string, req: IncomingMessage): boolean =>
   matches(db, profileId, cookie(req, DEVICE_COOKIE));
+
+/**
+ * A child's recorded voice, asked for by something that is not the child's own kiosk. Once the kiosk
+ * has a key, nothing else on the Wi-Fi may list the recordings, fetch them, or push them out with new
+ * ones. Until then they are open, as they always were, and /admin says so (`locked`).
+ */
+export const voiceRefused = (db: DatabaseSync, profileId: string, req: IncomingMessage): boolean =>
+  deviceSecretSet(db, profileId) && !deviceOk(db, profileId, req);
 
 /**
  * The Set-Cookie for the page served at `url`, or null. Only for a URL naming a profile and the

@@ -74,6 +74,35 @@ export function sounds(mono: Float32Array): boolean {
   return n > 0 && Math.sqrt(s / n) > 0.004;
 }
 
+// ── is it playing? ─────────────────────────────────────────────────
+
+/** How long after a game his record may still be on its way back to the speaker: Music Assistant's start, and the page's look every 2 s. */
+export const BACK_MS = 10_000;
+
+/** The game before this one: its record, whether that played, and when the game ended (ms). */
+export interface LastGame { uri: string | null; playing: boolean; endedAt: number }
+
+/**
+ * Whether his record counts as playing when he picks a game. From one game straight to the next
+ * the page still says paused, because the first one held it: it is his record all the same.
+ */
+export const hisRecordPlays = (r: { uri: string | null; playing: boolean }, last: LastGame | null, now: number): boolean =>
+  r.playing || (last !== null && last.playing && r.uri !== null && last.uri === r.uri && now - last.endedAt < BACK_MS);
+
+/**
+ * Wait until his record plays; false if he left the game first. It can begin in the middle of a
+ * game (from a phone, or late after the game before), and then the demo beat must give way.
+ */
+export async function untilItPlays(r: { playing: boolean; playsNow?: () => boolean }, live: () => boolean, pause: () => Promise<unknown>): Promise<boolean> {
+  if (r.playing) return true;
+  if (!r.playsNow) return false;
+  while (live()) {
+    if (r.playsNow()) return true;
+    await pause();
+  }
+  return false;
+}
+
 // ── the record's bars in a tape ────────────────────────────────────
 
 const HOP = 256;

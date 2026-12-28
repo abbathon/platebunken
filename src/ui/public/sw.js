@@ -118,15 +118,24 @@ self.addEventListener("fetch", (e) => {
   }
 
   // The document: network-first, so a deploy lands on the next load — falling back to the
-  // cached shell only when the server cannot be reached at all.
+  // cached shell only when the server cannot be reached, or a proxy answers for it.
   if (req.mode === "navigate") {
+    const stored = () => caches.open(SHELL).then((c) => c.match("/"));
     e.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) caches.open(SHELL).then((c) => c.put("/", res.clone()));
+      fetch(req).then(
+        async (res) => {
+          if (res.status >= 502 && res.status <= 504) return (await stored()) ?? res;
+          // The copy is taken here and now. Taken once the cache was open, it came too late: the
+          // page had begun to read the answer, the copy threw, and the shell stayed the one from
+          // the worker's first day. And only his own page: /admin and a retro game come this way too.
+          if (res.ok && !res.redirected && url.pathname === "/") {
+            const copy = res.clone();
+            e.waitUntil(caches.open(SHELL).then((c) => c.put("/", copy)).catch(() => {}));
+          }
           return res;
-        })
-        .catch(() => caches.open(SHELL).then((c) => c.match("/")).then((hit) => hit ?? Response.error())),
+        },
+        () => stored().then((hit) => hit ?? Response.error()),
+      ),
     );
   }
 });

@@ -47,7 +47,7 @@ import { handleVideos, isVideoChildRoute, type VideoFeature } from "./videoRoute
 import { handleGames, isGamesChildRoute } from "./gamesRoutes.ts";
 import { handleBedtime } from "./bedtime.ts";
 import type { Romm } from "./romm.ts";
-import { deviceCookie } from "./device.ts";
+import { deviceCookie, deviceSecretSet, voiceRefused } from "./device.ts";
 import { wireStats } from "./stats.ts";
 import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings, tracks as storedTracks } from "../store/crate.ts";
 import { SKIPPED } from "./latestWins.ts";
@@ -1176,7 +1176,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
           if (typeof p.enabled !== "boolean") return json(res, 400, { ok: false, error: "enabled: true or false" });
           setSyngeEnabled(db, profileId, p.enabled);
         } else if (method === "DELETE") clearSongs(db, profileId);
-        return json(res, 200, { ok: true, enabled: syngeEnabled(db, profileId), songs: studioSongs(db, profileId, "syng").length });
+        return json(res, 200, { ok: true, enabled: syngeEnabled(db, profileId), songs: studioSongs(db, profileId, "syng").length, locked: deviceSecretSet(db, profileId) });
       }
       /* Synthen (synthen.ts), the instrument room on her wall: off until a parent turns it on. */
       if (route === "/api/review/synthen") {
@@ -1354,6 +1354,10 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
        */
       if (surface === "child" && route.startsWith("/api/studio/") && !isDefault) {
         return json(res, 404, { ok: false, error: "no studio for this profile" });
+      }
+      // His voice (songs, takes, his own sounds on the pads): his own kiosk alone, once it has a key.
+      if (route.startsWith("/api/studio/songs") && voiceRefused(db, profileId, req)) {
+        return json(res, 403, { ok: false, error: "not this kiosk" });
       }
       /*
        * The learning games' words (Telletromma, Bokstavbandet): Piper's audio for one of the
@@ -1621,7 +1625,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       // The parent's view of it, and the one way to clear it (/admin → Oppsett → Studio).
       if (route === "/api/studio/admin" && method === "GET") {
-        return json(res, 200, studioCounts(db, profileId));
+        return json(res, 200, { ...studioCounts(db, profileId), locked: deviceSecretSet(db, profileId) });
       }
       if (route === "/api/studio/admin" && method === "DELETE") {
         return json(res, 200, { ok: true, cleared: clearStudio(db, profileId) });

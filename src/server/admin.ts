@@ -3589,7 +3589,7 @@ const ADMIN_HTML = `<!doctype html>
         "Stemmer: " + (c.songs === 1 ? "én sang" : (c.songs || 0) + " sanger") + " (høyst 6, inntil 30 sekunder hver). " +
         "Bandet: " + (c.band ? "bandet hans er lagret" : "ikke noe band lagret") + ", " +
         (c.voices === 1 ? "ett stemmeopptak" : (c.voices || 0) + " stemmeopptak") + ". " +
-        "Egne lyder: " + (c.pads || 0) + " av 16 pader. Lagret på serveren, aldri delt.";
+        "Egne lyder: " + (c.pads || 0) + " av 16 pader. Lagret på serveren. " + whoHears(c.locked, "hans");
       $("kset-made-clear").hidden = !c.chop && !c.tracks && !clips && !c.songs && !c.voices && !c.band && !c.pads;
       paintOwn(c.pads || 0);
     }, function () { box.hidden = true; });
@@ -5460,6 +5460,11 @@ const ADMIN_HTML = `<!doctype html>
     saveBedtime().then(function (ok) { if (!ok) box.checked = !box.checked; });
   });
   whenSettled(["bt-from", "bt-until", "bt-starts"], function (t) { $("bt-status").textContent = t; }, saveBedtime);
+  /** Who can fetch a child's recordings (device.ts voiceRefused). */
+  function whoHears(locked, whose) {
+    return locked ? "Bare maskinen " + whose + " kan hente stemmeopptakene."
+      : "Så lenge maskinen " + whose + " ikke har sin egen nøkkel, kan alle på hjemmenettet hente stemmeopptakene.";
+  }
   /* Synge (synge.ts): the switch, and her recordings. Only on a profile with a wall. */
   var syArmed = null;
   function paintSynge(o) {
@@ -5468,7 +5473,7 @@ const ADMIN_HTML = `<!doctype html>
     $("sy-clear").hidden = !o.songs;
     $("sy-clear").textContent = "Slett opptakene";
     clearTimeout(syArmed); syArmed = null;
-    $("sy-status").textContent = o.songs ? o.songs + (o.songs === 1 ? " opptak er lagret." : " opptak er lagret.") : "Ingen opptak er lagret.";
+    $("sy-status").textContent = (o.songs ? o.songs + " opptak er lagret. " : "Ingen opptak er lagret. ") + whoHears(o.locked, "hennes");
   }
   function askSynge(method, payload) {
     return fetch(plPath("/api/review/synge"), { method: method, headers: payload ? { "content-type": "application/json" } : {}, body: payload ? JSON.stringify(payload) : undefined })

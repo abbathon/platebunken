@@ -35,3 +35,28 @@ export async function openPlace(packed: Uint8Array): Promise<Place | null> {
     return { state: n ? all.slice(4, 4 + n) : null, battery: all.length > 4 + n ? all.slice(4 + n) : null };
   } catch { return null; }
 }
+
+/** How many times his place is asked for before the start gives up. */
+const TRIES = 3;
+
+/**
+ * Where he was, if this very emulator made it; null when he is nowhere yet. A place that cannot be
+ * fetched is not the same as no place: the game would begin from the beginning and be kept over the
+ * real one two minutes later. So it is asked for again, and then this throws, and the game sleeps.
+ */
+export async function placeOf(url: string, made: string, deps: { get: (url: string) => Promise<Response>; wait: (ms: number) => Promise<unknown> }): Promise<Place | null> {
+  for (let n = 1; ; n++) {
+    try {
+      const r = await deps.get(url);
+      const d = new Uint8Array(await r.arrayBuffer());
+      if (r.status === 204) return null;
+      if (r.status !== 200) throw new Error(`${url} ${r.status}`);
+      const place = await openPlace(d);
+      if (place && r.headers.get("x-core") !== made) place.state = null;     // the battery any core can read
+      return place;
+    } catch (e) {
+      if (n >= TRIES) throw e;
+      await deps.wait(n * 1000);
+    }
+  }
+}
