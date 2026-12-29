@@ -16,8 +16,8 @@ test("every new game has a switch with the same name, and an id of its own", () 
 });
 
 test("every switch in /admin has something behind it", () => {
-  // "kloden" is the countries in Verden rundt (verden.ts), not a game in this room.
-  assert.deepEqual(NEW_GAMES.map((g) => g.id).filter((id) => id !== "kloden").sort(), NYE.map((g) => g.id).sort());
+  // "kloden", "horlandet" and "norge" are in Verden rundt (verden.ts), not games in this room.
+  assert.deepEqual(NEW_GAMES.map((g) => g.id).filter((id) => !["kloden", "horlandet", "norge"].includes(id)).sort(), NYE.map((g) => g.id).sort());
 });
 
 test("a round of a new game is full, its own answers pass, and the same seed gives it again", () => {

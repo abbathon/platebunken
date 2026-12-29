@@ -223,6 +223,18 @@ test("her passport: only with both switches on, only for her, and stamps are onl
   assert.deepEqual((await call("/api/kloden", { profile: SIS })).json.stamps, two.json.stamps, "turned off and on, it is all there");
 });
 
+test("«Hør landet» has a switch of its own: 404 until it is on, and never on her brother's kiosk", async (t) => {
+  const { db, calls, call } = await serve(t);
+  const { setNewGame } = await import("../store/newGames.ts");
+  setNewGame(db, SIS, "kloden", true);
+  assert.equal((await call("/api/horlandet", { profile: SIS })).status, 404);
+  assert.equal((await call("/api/horlandet", { profile: KID })).status, 403);
+  assert.equal(calls.length, 0, "Music Assistant is not asked");
+  setNewGame(db, SIS, "horlandet", true);
+  const r = await call("/api/horlandet", { profile: SIS });
+  assert.equal(r.status, 200); assert.ok(Array.isArray(r.json.songs));
+});
+
 test("/admin: each list's records after her filter, and whether the globe shows it", async (t) => {
   const { call } = await serve(t);
   const before = (await call(`/api/review/charts?profile=${SIS}`)).json;

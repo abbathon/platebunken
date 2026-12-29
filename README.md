@@ -143,6 +143,10 @@ the runtime image carries no `node_modules`.
 
 [MIT](LICENSE).
 
+The map of Norway's counties is **not** MIT: © [Kartverket](https://www.kartverket.no/),
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), simplified by us
+(`src/ui/src/veggen/norge/*.topo.json`).
+
 The three bundled typefaces are **not** MIT. Andika, Archivo and Lexend are each under the
 [SIL Open Font License 1.1](src/ui/public/fonts/OFL.txt), which ships beside them in
 `src/ui/public/fonts/` and is served at `/fonts/OFL.txt` by any running instance.

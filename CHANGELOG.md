@@ -5,6 +5,16 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.80] — 2026-12-29
+
+Two new things in the globe room.
+
+### Added
+- **«Hør landet», a new game on the globe, off until ticked in /admin.** She presses «Hør», her speaker plays a song, and she finds the country it
+  comes from: among four flags, among six, or on the whole globe. The songs are chosen by hand, and a parent's filter and block list apply to them.
+- **«Norge», a new part of the globe room, off until ticked in /admin.** A map of the fifteen counties with a card for each: its official names, its
+  neighbours and one thing about the land there. «Finn fylket» asks for them in three steps, the last without borders on the map.
+
 ## [0.9.79] — 2026-12-28
 
 Five small faults, mended before bedtime begins on 4 January.

@@ -59,9 +59,9 @@ const MAX_ARTIST_ALBUMS = 24;
  * 400 until Verden rundt: her shop's crates alone are some 20 × 24 = 480 records, and the room
  * adds the ten it shows per country (40 × 10 = 400, world.ts `worldFor`), so 1000 holds both
  * with room for her searches, and neither pushes the other's records out of what she may play
- * and pin.
+ * and pin. «Hør landet» (horLandet.ts) adds one record a song, some fifty.
  */
-const MEMO_LIMIT = 1000;
+const MEMO_LIMIT = 1100;
 
 const memo = new Map<string, Map<string, AlbumInput>>();
 

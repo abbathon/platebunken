@@ -204,8 +204,8 @@ export interface WayState {
   /** A page over the wall, the shop or Verden rundt. `named`: a shelf's name, asked from a record's page. */
   sheet: "page" | "named" | "now" | "song" | null;
   shop: "shop" | "cards" | "card" | null;
-  /** `list`: records come to from the strip of flags; `part`: the game, the passport or the music, beside the globe; `round`: in the game (kloden.ts). */
-  verden: "globe" | "records" | "list" | "part" | "round" | null;
+  /** `list`: records come to from the strip of flags; `part`: the game, the passport or the music, beside the globe; `round`: in the game (kloden.ts); `kart`: the levels beside the map of Norway. */
+  verden: "globe" | "records" | "list" | "part" | "round" | "kart" | null;
   synge: boolean;
   synthen?: boolean;
   /** The search, or an artist opened from it. */
@@ -228,7 +228,7 @@ export function wayBack(s: WayState): { to: string; faint: boolean } | null {
   if (s.arcade) return to("Veggen");
   if (s.sheet) return to(s.sheet === "named" ? "Plata" : s.sheet === "now" ? "Spilles nå" : s.sheet === "song" ? "Sangen" : room);
   if (s.shop) return to(s.shop === "card" ? "Kortene" : "Veggen");
-  if (s.verden) return to(s.verden === "globe" ? "Veggen" : s.verden === "list" ? "Platene" : s.verden === "round" ? "Nivåene" : "Kloden");
+  if (s.verden) return to(s.verden === "globe" ? "Veggen" : s.verden === "list" ? "Platene" : s.verden === "round" ? "Nivåene" : s.verden === "kart" ? "Kartet" : "Kloden");
   if (s.synge || s.synthen) return to("Veggen");
   if (s.search) return to(s.search === "artist" ? "Søket" : "Veggen");
   if (s.tema) return to("Veggen");

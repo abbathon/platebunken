@@ -11,6 +11,7 @@
  * request, until every tap of hers waits behind them. A timeout is a failed call like any other.
  */
 
+import type { Sang } from "./horLandet.ts";
 import type { RoomNow } from "../room.ts";
 
 /** A read, or a write the server does at once. */
@@ -380,6 +381,15 @@ export const playlists = async () => (await get<{ rows?: PlaylistRow[] } | null>
  * first ten in chart order. Only countries with ten or more come. [] when a parent has not
  * turned it on (404); null = unreachable: the caller keeps what it had.
  */
+/** «Hør landet» (server/horLandet.ts): the songs she may hear. Off is an empty list; null is no answer. */
+export async function heardSongs(): Promise<Sang[] | null> {
+  try {
+    const r = await fetch("/api/horlandet", { cache: "no-store", signal: giveUp(LOOKUP_MS) });
+    const j = (await r.json().catch(() => null)) as { songs?: unknown } | null;
+    if (r.status === 404) return [];
+    return r.ok && Array.isArray(j?.songs) ? (j.songs as Sang[]) : null;
+  } catch { return null; }
+}
 export async function world(): Promise<{ cc: string; records: number; albums: SearchAlbum[] }[] | null> {
   try {
     const r = await fetch("/api/world", { cache: "no-store", signal: giveUp(LOOKUP_MS) });

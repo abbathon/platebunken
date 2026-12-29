@@ -1250,13 +1250,14 @@ async function poll(): Promise<void> {
 }
 
 // ── doing things ─────────────────────────────────────────────────────
-function play(uri: string, from?: api.WallTrack): void {
+/** `counts` false: a song in a game, which is not one she chose to play. Answers whether the speaker took it. */
+async function play(uri: string, from?: api.WallTrack, counts = true): Promise<boolean> {
   const it = byUri.get(uri);
-  if (!it) return;
+  if (!it) return false;
   // The record already on: Enter resumes it if paused and otherwise leaves it alone.
   if (!from && playingUri() === uri && shown().state !== "idle") {
     if (shown().state === "paused") togglePause();
-    return;
+    return true;
   }
   const np: NowPlaying = it.kind === "album"
     ? { ...api.IDLE, state: "playing", uri, title: from?.title ?? it.album.title, sub: it.album.artist, cover: it.album.cover, track: from?.n ?? null }
@@ -1265,12 +1266,12 @@ function play(uri: string, from?: api.WallTrack): void {
   state.hope = { np, until: Date.now() + 5000 };
   volumeAt = Infinity;
   renderDock();
-  void api.play(uri, state.step, from).then((ok) => {
-    volumeAt = Date.now();
-    if (ok && it.kind === "album") void api.played(uri);
-    if (!ok) state.hope = null;
-    setTimeout(() => void poll(), 700);
-  });
+  const ok = await api.play(uri, state.step, from);
+  volumeAt = Date.now();
+  if (ok && counts && it.kind === "album") void api.played(uri);
+  if (!ok) state.hope = null;
+  setTimeout(() => void poll(), 700);
+  return ok;
 }
 
 function togglePause(): void {
@@ -3572,7 +3573,7 @@ function takePractice(got: Partial<api.Practice> | null): void {
   if (api.roundsWait()) for (const [k, n] of Object.entries(practice.stars)) stars[k] = Math.max(n, stars[k] ?? 0);
   const now: api.Practice = { stars, nine, fits, again, ukas, on };
   if (JSON.stringify(now) === JSON.stringify(practice)) return;
-  const globe = on.includes("kloden") !== practice.on.includes("kloden");
+  const globe = ["kloden", "horlandet", "norge"].some((id) => on.includes(id) !== practice.on.includes(id));
   practice = now;
   spillStarsChanged();
   // The countries were turned on or off: the room is another one, and may have a door where it had none.
@@ -3680,7 +3681,11 @@ initVerden({
     el?.focus();
   },
   kloden: {
-    on: () => practice.on.includes("kloden"), ...herRounds,
+    on: () => practice.on.includes("kloden"), hearOn: () => practice.on.includes("horlandet"), norgeOn: () => practice.on.includes("norge"), ...herRounds,
+    hear(x) {
+      byUri.set(x.album.uri, { kind: "album", album: albumOnWall(wallAlbums(), x.album) });
+      return play(x.album.uri, { n: 1, title: x.title, uri: x.uri }, false);
+    },
     asleep: () => (asleepNow() ? sleepLine() : null),
     found: () => state.found,
     nearest: (d, scope, from) => nearest(d, scope, from, "[data-kl-nav]"),

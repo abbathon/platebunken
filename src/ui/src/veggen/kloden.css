@@ -7,6 +7,8 @@
 .vd-stage[data-part]:not([data-part="plater"]) > :is(.vd-glow, .vd-globe, .vd-panel, .vd-strip) { display: none; }
 /* A star behind a word is a stroke on a letter: beside the globe they are faint. */
 .vd:has(.vd-stage[data-part]) .vd-stars { -webkit-mask-image: linear-gradient(90deg, #000 44%, rgb(0 0 0 / .1) 53%); mask-image: linear-gradient(90deg, #000 44%, rgb(0 0 0 / .1) 53%); }
+/* The stage is a little taller than a window with the strip of what plays: hidden, it could still be scrolled by the browser itself, and then the whole room hung too high. */
+.vd:has(.vd-stage[data-part]) { overflow: clip; }
 .kl[hidden], .kl-parts[hidden] { display: none; }
 .kl-parts { position: absolute; z-index: 21; right: 44px; top: 20px; display: flex; gap: 4px; padding: 5px; border-radius: 20px; background: rgb(255 255 255 / .07); }
 .vd .kl-part { display: flex; align-items: center; gap: 10px; height: 54px; padding: 0 18px; border-radius: 15px; font-weight: 700; font-size: 19px; color: #c5d2f2; white-space: nowrap; }
@@ -179,3 +181,27 @@
 .kl-turn i { width: 13px; height: 13px; border: solid currentColor; border-width: 0 0 4px 4px; rotate: 45deg; translate: 3px 0; } .kl-turn--on i { rotate: 225deg; translate: -3px 0; }
 
 @media (prefers-reduced-motion: reduce) { .kl-panel.is-new > *, .kl-seal.is-fresh { animation: none; } }
+/* Hør landet: the button that plays, the countries to choose among, and the record when it is over. */
+.kl-ask--hør { grid-template-columns: 148px minmax(0, 1fr) auto; min-height: 111px; } .kl-ask--hør img { width: 148px; height: 111px; }
+.kl-do--hør { margin-top: 0; }
+.kl-valg { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .vd .kl-valg .kl-btn { min-height: 76px; padding: 0 18px 0 12px; text-align: left; } .kl-valg img { width: 64px; height: 48px; border-radius: 7px; object-fit: cover; }
+.kl-sang { display: flex; align-items: center; gap: 20px; } .kl-sang img { width: 120px; height: 120px; border-radius: 12px; object-fit: cover; }
+.kl-sang b { display: block; font-size: 27px; line-height: 1.25; } .kl-sang span { display: block; margin-top: 6px; font-size: 20px; color: #c5d2f2; }
+.kl-spor--en li::before { content: "?"; }
+html[data-hemmelig] .vg-now :is(.vg-now__art, .vg-now__txt) { visibility: hidden; }
+
+/* ── Norge: a map of its own where the globe was (norge/norgeKart.ts) ── */
+.no-kart { position: absolute; z-index: 5; left: 36px; top: 104px; width: 820px; height: 836px; visibility: hidden; opacity: 0; }
+.kl[data-part="norge"][data-framme] .no-kart { visibility: visible; opacity: 1; transition: opacity .45s; }
+/* On its way there the globe takes no hand: stopped halfway, it would never hand over to the map. */
+.kl[data-part="norge"] .kl-globe { pointer-events: none; }
+.kl[data-part="norge"] .kl-zoom { display: none; } .kl[data-part="norge"][data-framme] :is(.kl-globe, .kl-glow) { visibility: hidden; transition: visibility 0s .45s; }
+.no-kart__flate { display: block; width: 820px; height: 836px; border-radius: 30px; outline: none; touch-action: manipulation; box-shadow: 0 22px 50px rgb(0 0 0 / .45); }
+.no-kart__knapp { position: absolute; right: 16px; bottom: 44px; } .vd .no-kart__knapp .kl-btn { min-height: 76px; padding: 0 22px; font-size: 20px; }
+.no-kart__kreditt { position: absolute; right: 22px; bottom: 12px; margin: 0; font-size: 13px; color: #e4edfb; }
+.no-hode { display: grid; gap: 10px; min-height: 104px; align-content: center; } .no-hode p { font-size: 20px; color: #a9bbe6; }
+.no-hode h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; font: 800 66px/1.1 Lexend, sans-serif; font-size: max(40px, min(66px, calc(1080px / var(--n)))); letter-spacing: -.02em; }
+.no-hode h2 i { width: 10px; height: 10px; border-radius: 50%; background: #7f97d6; }
+.no-hode h2.is-fire { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 2px 44px; font-size: 44px; } .no-hode h2.is-fire i { display: none; }
+.no-sier { gap: 24px; } .no-før { font-size: 19px; line-height: 1.4; color: #a9bbe6; }
+@media (prefers-reduced-motion: reduce) { .kl[data-part="norge"][data-framme] :is(.no-kart, .kl-globe, .kl-glow) { transition: none; } }

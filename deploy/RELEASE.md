@@ -6,6 +6,20 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.80
+
+Tagged 2026-12-29. The owner asked for it (2026-12-29). Two new things in the older child's globe room: the game «Hør landet», and a map of Norway's counties with the game «Finn fylket».
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none to new places. The first time «Hør landet» is opened after a start, the server looks up some fifty records through Music Assistant, one after another.
+- **Routes:** new `GET /api/horlandet` (404 until the game is on).
+- **Behind a switch:** both, each with its own tick among the new games in /admin: "Verden rundt: Hør landet" and "Verden rundt: Norge". Off after the deploy. "Verden rundt: landene" must be on too.
+- **Not behind a switch:** the globe room no longer scrolls while its parts are up.
+- **Kiosks:** the older child's page must be reloaded. Nothing in the Ansible roles changes.
+- **Not tried before the release:** any song of «Hør landet» on a real speaker; the Norway map's speed and touch on kiosk-2.
+- **After deploy:** the crate line in the boot log is unchanged. With the game on, `GET /api/horlandet` for the older child's profile lists the songs she may hear, up to 49.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.79`, `docker compose up -d`. The stars from the two games stay in the store and are not used.
+
 ## v0.9.79
 
 Tagged 2026-12-28. The owner asked for it (2026-12-28). Five small faults in the server: the alarm's Stop, the sleep timer, Telegram, the video conversion and what /admin is told about the videos at bedtime.

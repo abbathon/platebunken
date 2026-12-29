@@ -3,6 +3,7 @@
  *   Finn landet   finnLandet.ts: a name, a flag, a neighbour or a capital, and she finds it
  *   Landgåta      landgaata.ts: four clues, one at a time
  *   Naboveien     naboveien.ts: from one country to another, over one border at a time
+ *   Hør landet    horLandet.ts: a song on her speaker, and the country it comes from
  *
  * «Finn landet»: eight to a round. A tap
  * answers, or Enter on the country the arrows have brought her to; an unclear tap only brings the globe
@@ -26,6 +27,7 @@ import { esc, heatOf, list, missWords, stampDay, type Heat } from "./klodeOrd.ts
 import { LEVEL_WORDS, asked, askedText, finnLandet, helpAfter, judge, type Atlas, type Help } from "./finnLandet.ts";
 import { GÅTE_LEVELS, dømGåte, landgåta, sporene } from "./landgaata.ts";
 import { VEI_LEVELS, gå, korteste, naboveien, turen, veiMellom, videre } from "./naboveien.ts";
+import { HØR_LEVELS, hørLandet, sangene, valgene, type Sang } from "./horLandet.ts";
 import type { Mark } from "./klodeGlobe.ts";
 import { flagUrl } from "./klodenFlagg.ts";
 import type { Room } from "./kloden.ts";
@@ -41,6 +43,8 @@ const ORD: Readonly<Record<string, Ord>> = {
     task: (n) => `${stor(n)} ${n.startsWith("alle") ? "gåtene" : "gåter"} uten å bomme`, counts: "Ledetråder er gratis. Bruker du «Hjelp meg litt» etter den siste, teller ikke gåten. Stjerner du har fått, mister du aldri." },
   naboveien: { lead: "Reis fra land til land, over én grense om gangen. Alle veier som fører fram, er riktige.", levels: VEI_LEVELS, alle: "Du fant veien hver gang.", line: (r, n) => `${r} av ${n} reiser uten «Vis hele veien»`,
     board: "en reise", task: (n) => `Fullfør ${n} ${n.startsWith("alle") ? "reisene" : "reiser"} uten «Vis hele veien»`, counts: "Hjelp underveis er lov, og omveier også. Bruker du «Vis hele veien», teller ikke reisen. Stjerner du har fått, mister du aldri." },
+  horlandet: { lead: "Trykk på «Hør», så spiller høyttaleren en sang. Finn landet musikken kommer fra.", levels: HØR_LEVELS, alle: "Du fant alle på første forsøk.", line: roundLine,
+    counts: "Bare det første svaret ditt på hver sang teller. Ledetråden er gratis, men ikke «Hjelp meg litt». Stjerner du har fått, mister du aldri." },
 };
 /** Cold to warm, and never the only sign of it: the words say the same. */
 const HEAT = ["#6fb6ff", "#8fd6e8", "#ffe39a", "#ffb054", "#ff7a52"] as const;
@@ -61,36 +65,44 @@ interface Play {
   lest: number; brudd: number | null;
   /** Naboveien: the countries she has been through, by flag, the first one with them. */
   vei: readonly string[];
+  /** Hør landet: the songs of this country and which one she is at, whether it was heard, whether she has the clue, and the countries to choose among. */
+  sanger: readonly Sang[]; nr: number; lyd: null | "venter" | "spiller" | "stille"; spor: boolean; valg: readonly string[] | null;
 }
 type At = { at: "levels" } | ({ at: "play" } & Play) | { at: "done"; level: number; right: number; asked: number; had: number; found: string[] };
 
-const seed = () => (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-const stars = (n: number) => `<span class="sp-stars" role="img" aria-label="${n} av 3 stjerner">${[0, 1, 2].map((i) => `<i${i < n ? " class=on" : ""}></i>`).join("")}</span>`;
+export const seed = () => (Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0;
+export const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+export const stars = (n: number) => `<span class="sp-stars" role="img" aria-label="${n} av 3 stjerner">${[0, 1, 2].map((i) => `<i${i < n ? " class=on" : ""}></i>`).join("")}</span>`;
 
 export class Finn {
   #r: Room;
   #s: At = { at: "levels" };
   #atlas: Atlas;
-  #games: readonly Game[];
+  #games: readonly Game[] = [];
   #game: Game;
   #borders: Borders;
   constructor(room: Room) {
     this.#r = room;
     this.#atlas = { name: (cc) => room.byCc(cc)?.name ?? PLACES[cc]?.nb ?? cc, neighbours: (cc) => (NEIGHBOURS[cc] ?? []).filter((n) => room.byCc(n)), capital: (cc) => room.byCc(cc)?.capital ?? null };
-    this.#games = [finnLandet(this.#atlas), landgåta(), naboveien(this.#atlas.name)];
+    this.#deal();
     let was = ""; try { was = localStorage.getItem(GAME_KEY) ?? ""; } catch { /* the first */ }
     this.#game = this.#games.find((g) => g.id === was) ?? this.#games[0]!;
     this.#borders = new Borders((k) => room.globe.mainland(k));
   }
+  /** The games there are now: «Hør landet» only while there are songs for it. */
+  #deal(): void {
+    const songs = this.#r.songs();
+    this.#games = [finnLandet(this.#atlas), landgåta(), naboveien(this.#atlas.name), ...(songs.length ? [hørLandet(songs)] : [])];
+    if (this.#game) this.#game = this.#games.find((g) => g.id === this.#game.id) ?? this.#games[0]!;
+  }
   get playing(): boolean { return this.#s.at !== "levels"; }
 
-  enter(): void { if (this.#s.at !== "play") this.#s = { at: "levels" }; this.#draw(); }
+  enter(): void { if (this.#s.at !== "play") { this.#s = { at: "levels" }; this.#deal(); } this.#draw(); }
   /** Out of the room, or to another part: a round begun is over, and only its minutes are told. */
   leave(): void {
     const s = this.#s;
     if (s.at === "play") { this.#count(s); if (s.second || (s.end && s.i + 1 === s.qs.length)) this.#report(s); else if (s.i || s.tries.length || s.end) this.#r.host.left({ game: this.#game.id, subject: "samfunnsfag", level: s.level, seconds: Math.round(s.spent) }); }
-    this.#s = { at: "levels" };
+    this.#s = { at: "levels" }; this.#secret();
   }
   /** One step back inside the game. False: it is at its first page already. */
   back(): boolean {
@@ -100,7 +112,7 @@ export class Finn {
   }
   focus(): void {
     const first = this.#r.panel.querySelector<HTMLElement>("[data-kl-first]");
-    if (this.#s.at === "play" && !this.#s.end) this.#r.focusGlobe(); else (first ?? this.#r.panel.querySelector<HTMLElement>("[data-kl-nav]"))?.focus({ preventScroll: true });
+    if (this.#s.at === "play" && !this.#s.end && this.#game.id !== "horlandet") this.#r.focusGlobe(); else (first ?? this.#r.panel.querySelector<HTMLElement>("[data-kl-nav]"))?.focus({ preventScroll: true });
   }
 
   // ── a round ──
@@ -115,6 +127,12 @@ export class Finn {
   #ask(): void {
     const g = this.#r.globe, s = this.#s;
     g.show({ chosen: null, marks: [], arrow: null, glow: new Set(), line: null, route: [] });
+    if (s.at === "play" && this.#game.id === "horlandet") {
+      const a = s.qs[s.i]!, { about } = asked(a.q);
+      // Drawn anew each time it is asked: the country comes back, and not always with the same song.
+      s.sanger = sangene(this.#r.songs(), about, seed()); s.valg = valgene(this.#r.songs(), about, s.level, a.seed + a.i, this.#atlas.name);
+      this.#paintGlobe();
+    }
     if (s.at === "play" && s.vei.length) {
       this.#heleReisen(s, 1100); this.#paintGlobe();
     } else if (g.zoom > 1.05) g.flyTo(g.middle, 1, 900, () => this.#r.zoomButtons());
@@ -144,6 +162,7 @@ export class Finn {
     if (s.at !== "play" || s.end || !l) return;
     if (this.#game.id === "landgaata") return this.#gåte(s, key, l);
     if (this.#game.id === "naboveien") return this.#reis(s, l);
+    if (s.valg) return this.#velg(s, key, l);
     const a = s.qs[s.i]!, how = judge(a.q, l);
     if (how === "riktig") return this.#found(s, key);
     const { about } = asked(a.q), km = Math.min(...this.#rightKeys(s).map((k) => this.#borders.km(key, k) ?? 20_000));
@@ -155,6 +174,7 @@ export class Finn {
     if (s.tries.some((t) => t.key === key)) { s.said = { ...this.#words(s, l.name, km, s.tries.at(-1)!.km), feel: "Det har du prøvd." }; S.pop(false); this.#draw(); return; }
     s.said = this.#words(s, l.name, km, s.tries.at(-1)?.km ?? null);
     // Where the question is which country it is, «Det er Norge» would be the answer to it.
+    if (asked(a.q).kind === "hør") s.said.is = `Nei, musikken er ikke fra ${l.name}.`;
     if (asked(a.q).kind === "hovedstad") s.said.is = `Du valgte ${l.name}.${l.capital ? ` Hovedstaden der heter ${l.capital}.` : ""}`;
     this.#miss(s, a);
     s.tries.push({ key, name: l.name, km });
@@ -181,6 +201,39 @@ export class Finn {
     if (!s.tries.some((t) => t.key === key)) s.tries.push({ key, name: l.name, km: 20_000 });
     this.#paintGlobe(); this.#draw(); this.focus();
   }
+  // ── Hør landet: a song, and some countries to choose among or the whole globe ──
+  #hør(): void {
+    const s = this.#s;
+    if (s.at !== "play" || !s.sanger.length || s.lyd === "venter") return;
+    const x = s.sanger[s.nr]!, her = s.i, igjen = s.second;
+    s.lyd = "venter"; this.#draw(); this.focus();
+    void this.#r.host.hear(x).then((ok) => {
+      const n = this.#s;
+      // She may have gone on, or out, before the speaker answered.
+      if (n.at !== "play" || n.i !== her || n.second !== igjen || n.sanger[n.nr] !== x) return;
+      n.lyd = ok ? "spiller" : "stille";
+      const on = document.activeElement as HTMLElement | null, i = on ? Array.from(this.#r.panel.querySelectorAll<HTMLElement>("[data-kl-nav]")).indexOf(on) : -1;
+      this.#draw();
+      // The page is drawn anew: the light stays where she had moved it in the meantime.
+      if (i >= 0) this.#r.panel.querySelectorAll<HTMLElement>("[data-kl-nav]")[i]?.focus({ preventScroll: true });
+    });
+  }
+  /** One of the countries to choose among, by its flag or on the globe. */
+  #velg(s: Play, key: string, l: Land): void {
+    if (l.cc === asked(s.qs[s.i]!.q).about) return this.#found(s, key);
+    if (!l.cc || !s.valg!.includes(l.cc)) { s.said = { is: `Det er ${l.name}.`, far: "Velg et av landene på lista.", feel: "", heat: null }; S.pop(false); this.#draw(); this.focus(); return; }
+    this.#miss(s, s.qs[s.i]!);
+    this.#bort(s, l.cc, `Nei, musikken er ikke fra ${l.name}.`);
+    S.flick();
+  }
+  /** One that is not it is taken off the list. When only the right one is left, it is shown. */
+  #bort(s: Play, cc: string, is: string): void {
+    s.valg = s.valg!.filter((x) => x !== cc);
+    s.said = { is, far: "Hør gjerne en gang til.", feel: "", heat: null };
+    if (s.valg.length === 1) return this.#show(s, this.#aim(s));
+    this.#paintGlobe(); this.#draw(); this.focus();
+  }
+
   // ── Naboveien: one border at a time ──
   #reis(s: Play, l: Land): void {
     const her = s.vei.at(-1)!, navn = this.#atlas.name(her);
@@ -220,7 +273,9 @@ export class Finn {
     // One more clue is hers for the asking; so is a hand on the way.
     if (this.#game.id === "landgaata" && s.lest < sporene(s.qs[s.i]!.q).length) { s.lest++; s.brudd = null; s.said = null; S.pop(); this.#paintGlobe(); this.#draw(); this.focus(); return; }
     if (this.#game.id === "naboveien") { s.help = s.help ? 2 : 1; s.said = null; S.pop(); this.#paintGlobe(); this.#draw(); this.focus(); return; }
+    if (this.#game.id === "horlandet" && !s.spor) { s.spor = true; s.said = null; S.pop(); this.#draw(); this.focus(); return; }
     this.#miss(s, s.qs[s.i]!);
+    if (s.valg) { const { about } = asked(s.qs[s.i]!.q), vekk = s.valg.find((cc) => cc !== about)!; S.pop(); return this.#bort(s, vekk, `Musikken er ikke fra ${this.#atlas.name(vekk)}.`); }
     s.help = Math.min(5, Math.max(2, s.help + 1)) as Help;
     S.pop();
     this.#helpNow(s);
@@ -285,6 +340,7 @@ export class Finn {
     if (home && (s.help >= 2 || end)) marks.push({ key: home.id, color: "#fff", name: home.name });
     // The countries a clue names stand on the globe: a clue is of no use to one who does not know where they are.
     if (kind === "gåte") for (const cc of new Set(sporene(s.qs[s.i]!.q).slice(0, s.lest).flatMap((x) => x.navn))) { const n = this.#r.byCc(cc); if (n) marks.push({ key: n.id, color: "#fff", name: n.name }); }
+    if (s.valg && !end) for (const cc of s.valg) { const n = this.#r.byCc(cc); if (n) marks.push({ key: n.id, color: "#fff", name: n.name }); }
     if (end) marks.push({ key: end, color: FOUND, name: this.#r.land(end)?.name });
     g.show({
       marks, chosen: s.cursor && !end ? { key: s.cursor, quiet: true } : null,
@@ -305,7 +361,10 @@ export class Finn {
 
   // ── the page beside it ──
   #say(text: string): void { const el = this.#r.panel.querySelector("[data-kl-tip]"); if (el) el.textContent = text; }
+  /** While she guesses, the strip that says what plays keeps the song's name to itself: «Scotland the Brave» is no riddle. */
+  #secret(): void { const s = this.#s; document.documentElement.toggleAttribute("data-hemmelig", s.at === "play" && !s.end && !!s.lyd); }
   #draw(): void {
+    this.#secret();
     const s = this.#s, p = this.#r.panel;
     if (s.at === "levels") {
       this.#r.globe.show({ marks: [], route: [], arrow: null, chosen: null, glow: new Set() });
@@ -332,6 +391,7 @@ export class Finn {
     }
     const { q } = s.qs[s.i]!, { kind, about } = asked(q);
     if (kind === "reise") return this.#drawVei(s);
+    if (kind === "hør") return this.#drawHør(s);
     const l = this.#r.byCc(about), url = esc(flagUrl(about)), aim = this.#r.land(this.#aim(s));
     const hit = s.end === "found" ? this.#r.land(s.found.at(-1)!) : aim;
     // The flag would say it, where the riddle or the capital is the question.
@@ -372,6 +432,25 @@ export class Finn {
         : `<button type="button" class="kl-btn" data-kl-nav data-kl-go="help" tabindex="-1"><span>Hjelp meg litt</span><kbd>H</kbd></button><button type="button" class="kl-btn" data-kl-nav data-kl-go="vis" tabindex="-1"><span>Vis hele veien</span></button>`}</div>`;
     this.#r.hints(s.end ? `<span><kbd>Enter</kbd> neste</span>` : `<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> velg et land</span><span><kbd>Enter</kbd> reis dit</span><span><kbd>+</kbd><kbd>−</kbd> nærmere og lenger unna</span>`);
   }
+  /** The page of a song: to hear it, a clue, and the countries to choose among. What it is called is told when it is over. */
+  #drawHør(s: Play): void {
+    const { q } = s.qs[s.i]!, { about } = asked(q), navn = this.#atlas.name, x = s.sanger[s.nr]!, flagg = (cc: string) => `<img src="${esc(flagUrl(cc))}" alt="">`;
+    const lyd = s.lyd === "venter" ? "Høyttaleren finner fram sangen …" : s.lyd === "stille" ? "Det kom ingen lyd. Prøv en gang til." : s.lyd === "spiller" ? (s.valg ? "Hør etter, og velg et land." : "Hør etter, og finn landet på kloden.") : "Trykk på «Hør» når du er klar.";
+    const tried = s.valg ? "" : s.tries.length > 1 ? `<ol class="kl-tries" aria-label="Det du har prøvd">${s.tries.slice(-6).map((t) => `<li style="--heat:${HEAT[heatOf(t.km)]}">${flagUrl(this.#r.land(t.key)?.cc) ? flagg(this.#r.land(t.key)!.cc!) : ""}<span>${esc(t.name)}</span></li>`).join("")}</ol>` : "";
+    this.#r.panel.innerHTML = `
+      <div class="kl-pips" role="img" aria-label="${s.second ? "En gang til" : `Sang ${s.i + 1} av ${s.qs.length}`}">${s.qs.map((_, k) => `<i class="${k < s.i ? "done" : k === s.i ? "now" : ""}"></i>`).join("")}${s.second ? `<span>${s.qs.length === 1 ? "Vi tar denne en gang til" : "Vi tar disse en gang til"}</span>` : ""}</div>
+      <div class="kl-ask kl-ask--hør${s.end ? "" : " is-bare"}">${s.end ? flagg(about) : ""}<h2 style="--n:${s.end ? navn(about).length : 20}">${esc(s.end ? navn(about) : q.prompt)}</h2>${s.end === "found" ? `<span class="kl-seal is-found is-fresh"><b>Funnet</b><small>${stampDay(new Date().toISOString())}</small></span>` : ""}</div>
+      <div class="kl-answer">${s.end ? `<p class="${s.end === "found" ? "kl-right" : "kl-said"}">${s.end === "found" ? "Riktig!" : `Musikken er fra ${esc(navn(about))}.`}</p>
+          <div class="kl-sang">${x.album.cover ? `<img src="${esc(x.album.cover.sm)}" alt="" draggable="false">` : ""}<p><b>${esc(x.title)}</b><span>${esc(x.artist)}</span></p></div><p class="kl-fact"><i aria-hidden="true"></i>${esc(x.om)}</p>`
+        : `<div class="kl-do kl-do--hør"><button type="button" class="kl-btn is-main" data-kl-nav data-kl-go="hør" data-kl-first tabindex="-1"><span>${s.lyd ? "Hør igjen" : "Hør"}</span><kbd>L</kbd></button>${s.lyd && s.sanger.length > 1 ? `<button type="button" class="kl-btn" data-kl-nav data-kl-go="sang" tabindex="-1"><span>En annen sang</span></button>` : ""}</div>
+        ${s.said ? `<p class="kl-said">${esc(s.said.is)} ${esc(s.said.far)}</p>${s.said.feel ? `<p class="kl-feel"${s.said.heat === null ? "" : ` style="--heat:${HEAT[s.said.heat]}"`}><i aria-hidden="true"></i>${esc(s.said.feel)}</p>` : ""}` : `<p class="kl-said is-first">${lyd}</p>`}
+        ${s.spor ? `<ol class="kl-spor kl-spor--en"><li class="is-ny">${esc(x.spor)}</li></ol>` : ""}
+        ${s.valg ? `<div class="kl-valg" role="group" aria-label="Hvilket land?">${s.valg.map((cc) => `<button type="button" class="kl-btn" data-kl-nav data-kl-go="land" data-cc="${cc}" tabindex="-1">${flagg(cc)}<span>${esc(navn(cc))}</span></button>`).join("")}</div>` : tried}
+        <p class="kl-tip" data-kl-tip aria-live="polite">${s.said && s.lyd === "stille" ? lyd : HELP_WORDS[s.help]}</p>`}</div>
+      <div class="kl-do">${s.end ? `<button type="button" class="kl-btn is-main" data-kl-nav data-kl-go="next" data-kl-first tabindex="-1"><span>Neste</span><kbd>Enter</kbd></button>`
+        : `<button type="button" class="kl-btn" data-kl-nav data-kl-go="help" tabindex="-1"><span>${!s.spor ? "Gi meg en ledetråd" : s.help >= 4 ? "Vis meg landet" : "Hjelp meg litt"}</span><kbd>H</kbd></button>`}</div>`;
+    this.#r.hints(s.end ? `<span><kbd>Enter</kbd> neste</span>` : `<span><kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> ${s.valg ? "velg" : "gå til et land"}</span><span><kbd>Enter</kbd> svar</span><span><kbd>L</kbd> hør</span>`);
+  }
   #endWords(s: Play, name: string, fact?: string): string {
     const { q } = s.qs[s.i]!, { kind, about, right } = asked(q), rest = right.map((cc) => this.#atlas.name(cc)).filter((n) => n !== name);
     const also = kind === "nabo" ? `${name} grenser til ${this.#atlas.name(about)}.${rest.length ? ` Det gjør også ${list(rest)}.` : ""}` : kind === "hovedstad" ? `Hovedstaden heter ${this.#atlas.capital(about)}.` : "";
@@ -387,6 +466,9 @@ export class Finn {
     else if (go === "game") { const n = Number(t.dataset.game); this.#game = this.#games[n]!; try { localStorage.setItem(GAME_KEY, this.#game.id); } catch { /* for this visit */ } S.flick(); this.#draw(); this.#r.panel.querySelector<HTMLElement>(`[data-game="${n}"]`)?.focus({ preventScroll: true }); }
     else if (go === "vis" && s.at === "play" && !s.end) this.#framme(s, "shown");
     else if (go === "help") { this.help(); }
+    else if (go === "hør") this.#hør();
+    else if (go === "sang" && s.at === "play" && !s.end) { if (s.lyd === "venter") return; s.nr = (s.nr + 1) % s.sanger.length; this.#hør(); }
+    else if (go === "land" && s.at === "play" && !s.end) { const l = this.#r.byCc(t.dataset.cc!); if (l) this.#guess(l.id); }
     else if (go === "next") this.#next();
     else if (go === "again" && s.at === "done") this.#start(s.level);
     else if (go === "levels") { this.#s = { at: "levels" }; S.pop(false); this.#draw(); this.focus(); }
@@ -394,11 +476,14 @@ export class Finn {
   }
   key(e: KeyboardEvent): void {
     const s = this.#s, on = document.activeElement as HTMLElement | null, d = ({ ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" } as Record<string, Dir>)[e.key];
-    if (!d && e.key !== "Enter" && !/^h$/i.test(e.key)) return;
+    if (!d && e.key !== "Enter" && !/^[hl]$/i.test(e.key)) return;
     e.preventDefault();
     const inPanel = !!on && this.#r.panel.contains(on);
     if (s.at === "play" && !s.end) {
       if (/^h$/i.test(e.key)) return this.help();
+      if (/^l$/i.test(e.key)) { if (!e.repeat) this.#hør(); return; }
+      // Some countries to choose among: the arrows walk the page. With the whole globe they walk that, as in the other games.
+      if (d && s.valg) { (inPanel ? this.#r.host.nearest(d, this.#r.panel, on!) : this.#r.panel.querySelector<HTMLElement>("[data-kl-first]"))?.focus(); return; }
       if (e.key === "Enter") { if (e.repeat) return; if (inPanel) return on!.click(); if (s.cursor) this.#guess(s.cursor); else this.#say("Gå til et land med pilene, og svar med Enter."); return; }
       // On a journey the first arrow finds a country she can go to that way, if there is one. From Storbritannia it was five presses to Frankrike.
       const her = s.vei.at(-1), fra = s.cursor ?? (her ? this.#r.byCc(her)?.id ?? null : null);
@@ -418,7 +503,7 @@ export class Finn {
     if (line && level) line.innerHTML = this.#rungs(level);
   }
 }
-const fresh = (a?: Asked) => ({ tries: [] as Try[], help: 0 as Help, said: null, end: null, cursor: null, lest: 1, brudd: null, vei: a && asked(a.q).kind === "reise" ? [turen(a.q).fra] : [] });
+const fresh = (a?: Asked) => ({ tries: [] as Try[], help: 0 as Help, said: null, end: null, cursor: null, lest: 1, brudd: null, vei: a && asked(a.q).kind === "reise" ? [turen(a.q).fra] : [], sanger: [] as readonly Sang[], nr: 0, lyd: null, spor: false, valg: null });
 /** Of two ways that are as short, the one through countries she has met before. */
 const KJENT: ReadonlySet<string> = new Set(Object.keys(PLACES));
 const HELP_WORDS = ["", "", "Pila viser hvilken vei du skal.", "Kloden snudde seg halve veien for deg.", "Landet er ett av dem som lyser.", ""] as const;

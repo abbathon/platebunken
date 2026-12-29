@@ -48,8 +48,8 @@ export function finnLandet(a: Atlas): Game {
   };
 }
 
-/** The two last are games of their own on the same globe: landgaata.ts and naboveien.ts. */
-export type Kind = "finn" | "flagg" | "nabo" | "hovedstad" | "gåte" | "reise";
+/** The three last are games of their own on the same globe: landgaata.ts, naboveien.ts and horLandet.ts. */
+export type Kind = "finn" | "flagg" | "nabo" | "hovedstad" | "gåte" | "reise" | "hør";
 /** What is asked: the country it is about (its name or flag is on the screen), and the countries that are right. */
 export function asked(q: Question): { kind: Kind; about: string; right: readonly string[] } {
   const [kind, about] = (q.about ?? "").split(" ") as [Kind, string];
@@ -59,7 +59,7 @@ export function asked(q: Question): { kind: Kind; about: string; right: readonly
 /** For the parent's week: what she had to find, without the page around it. */
 export function askedText(q: Question, a: Atlas): string {
   const { kind, about } = asked(q);
-  return kind === "flagg" ? `Flagget til ${a.name(about)}` : kind === "gåte" ? `Gåten om ${a.name(about)}` : q.prompt;
+  return kind === "flagg" ? `Flagget til ${a.name(about)}` : kind === "gåte" ? `Gåten om ${a.name(about)}` : kind === "hør" ? `Musikk fra ${a.name(about)}` : q.prompt;
 }
 
 /**

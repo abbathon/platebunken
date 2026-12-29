@@ -5,11 +5,12 @@
  *   Se deg om      the globe by day and night; the country she chose, with its clock, how far it is from
  *                  home, how big it is beside Norway, and what is worth knowing
  *   Platene        the music room (verden.ts), for the countries that have a chart list
- *   Spill          the games: Finn landet, Landgåta and Naboveien (klodenFinn.ts)
+ *   Spill          the games: Finn landet, Landgåta, Naboveien and Hør landet (klodenFinn.ts)
  *   Passet         her stamps (klodenPass.ts)
+ *   Norge          the counties on a map of their own, and Finn fylket (norge/norgeRom.ts); a switch of its own
  *
  * Loaded only when it is on. Keys: ← → ↑ ↓ the next country that way · + and − nearer and farther · F the
- * plane from Oslo · Enter the country's records · Tab from the globe to the buttons and on · 1–4 the parts ·
+ * plane from Oslo · Enter the country's records · Tab from the globe to the buttons and on · 1–5 the parts ·
  * Esc one step back. What can be pressed is a box; what can only be read is not.
  *
  * Music is said nothing about where a country has no list, and the page asks for none: the records are
@@ -23,16 +24,20 @@ import { digitalClock } from "./spill/digital.ts";
 import { HOME_CC, PLACES, countryName, worldFrom, type RoomCountry } from "./verdenData.ts";
 import { AREAS, LAND, type Land } from "./verdenLand.ts";
 import { Klode, OSLO } from "./klodeGlobe.ts";
-import { MAX_ZOOM, kmBetween, nearer, nextThatWay, sunAt, sunOver, zoomFor, type Dir, type LonLat } from "./klodeGeo.ts";
+import { EARTH_KM, MAX_ZOOM, kmBetween, nearer, nextThatWay, sunAt, sunOver, zoomFor, type Dir, type LonLat } from "./klodeGeo.ts";
 import { NORWAY_KM, capital, digits, esc, kmText, kmWords, lightWords, list, peopleWords, round, sizeWords, stampDay, timeThere } from "./klodeOrd.ts";
 import { alone, beside } from "./klodeArt.ts";
 import { flagUrl } from "./klodenFlagg.ts";
 import { Finn } from "./klodenFinn.ts";
+import { nokSanger, type Sang } from "./horLandet.ts";
 import { Pass } from "./klodenPass.ts";
+import { Norge } from "./norge/norgeRom.ts";
+import { UTSNITT } from "./norge/norgeKart.ts";
+import { påJorda } from "./norge/norgeGeo.ts";
 
-export type Part = "se" | "plater" | "finn" | "pass";
-/** What the way back says (logic.ts, wayBack): the globe itself, another part of the room, or a round of the game. */
-export type KlodenPlace = "globe" | "part" | "round";
+export type Part = "se" | "plater" | "finn" | "pass" | "norge";
+/** What the way back says (logic.ts, wayBack): the globe itself, another part of the room, a round of a game, or the levels beside the map of Norway. */
+export type KlodenPlace = "globe" | "part" | "round" | "kart";
 
 export interface KlodenHost {
   /** The room laid out at 1707 × 960 (verden.ts). */
@@ -52,6 +57,12 @@ export interface KlodenHost {
   left(r: { game: string; subject: string; level: number; seconds: number }): void;
   /** The games sleep at night: what to say then, or null. */
   asleep(): string | null;
+  /** «Norge» is on. */
+  norgeOn(): boolean;
+  /** «Hør landet» is on. */
+  hearOn(): boolean;
+  /** Its song on her speaker. False: no sound came of it. */
+  hear(x: Sang): Promise<boolean>;
   /** Where each record on her wall was found. */
   found(): Record<string, Found>;
   nearest(d: Dir, scope: ParentNode, from: HTMLElement): HTMLElement | null;
@@ -65,6 +76,8 @@ export interface Room {
   land(key: string): Land | null;
   byCc(cc: string): Land | null;
   stamps(): Stamps;
+  /** The songs of «Hør landet»; none when it is off, or when there are too few for a round. */
+  songs(): readonly Sang[];
   /** True when it is a new one. */
   stamp(key: string, found: boolean): boolean;
   /** Turn to a country, near enough to see it. */
@@ -90,9 +103,9 @@ const CC = new Map(LAND.filter((l) => l.cc).map((l) => [l.cc!, l]));
 const HOME = CC.get(HOME_CC)!;
 
 let host: KlodenHost, box: HTMLElement, panel: HTMLElement, bar: HTMLElement, hint: HTMLElement;
-let globe: Klode, finn: Finn, pass: Pass, room: Room;
+let globe: Klode, finn: Finn, pass: Pass, norge: Norge, room: Room;
 let open = false, part: Part = "se", chosen = HOME.id;
-let mine: Stamps = {}, visit = 0, minute = 0;
+let mine: Stamps = {}, songs: readonly Sang[] = [], visit = 0, minute = 0;
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => box.querySelector<T>(sel);
 
@@ -104,6 +117,7 @@ export function mountKloden(h: KlodenHost): void {
       <div class="kl-glow" aria-hidden="true"></div>
       <div class="kl-globe"><div class="vd-shine" aria-hidden="true"></div></div>
       <div class="kl-zoom" data-kl-zoombox></div>
+      <div class="no-kart" data-no-kart></div>
       <section class="kl-panel" data-kl-panel aria-live="polite"></section>
     </div>`);
   box = h.stage.querySelector("[data-kl]")!; bar = h.stage.querySelector("[data-kl-parts]")!; hint = h.stage.querySelector("[data-vd-keys]")!;
@@ -113,10 +127,10 @@ export function mountKloden(h: KlodenHost): void {
   $(".kl-globe")!.prepend(globe.canvas);
   globe.canvas.setAttribute("aria-label", "Kloden");
   room = {
-    globe, panel, host, land: (k) => BY.get(k) ?? null, byCc: (cc) => CC.get(cc) ?? null, stamps: () => mine, stamp: addStamp, turnTo, focusGlobe, zoomButtons,
+    globe, panel, host, land: (k) => BY.get(k) ?? null, byCc: (cc) => CC.get(cc) ?? null, stamps: () => mine, songs: () => songs, stamp: addStamp, turnTo, focusGlobe, zoomButtons,
     hints: (html) => { hint.innerHTML = html; }, goTo: (p) => show(p), visit: (key) => { chosen = key; show("se"); }, thatWay,
   };
-  finn = new Finn(room); pass = new Pass(room);
+  finn = new Finn(room); pass = new Pass(room); norge = new Norge(room, $("[data-no-kart]")!);
   globe.onTap = (hit, at) => {
     if (part === "finn") return finn.tap(hit, at);
     if (!hit) return;
@@ -128,7 +142,7 @@ export function mountKloden(h: KlodenHost): void {
   };
   globe.onSettle = () => { if (part === "se" && globe.zoom < 1.5) { const n = globe.under(globe.middle) ?? nearby(); if (n) choose(n); } zoomButtons(); };
   globe.onHand = () => { clearTimeout(visit); zoomButtons(); if (part === "finn") finn.byHand(); };
-  globe.onNear = () => { if (open && part === "se") paintSize(); };
+  globe.onNear = () => { landRundt(); if (open && part === "se") paintSize(); };
   globe.onTrip = (k) => { const el = $("[data-kl-km]"), l = BY.get(chosen); if (el && l?.capitalAt) el.textContent = k >= 1 ? kmText(kmBetween(OSLO, l.capitalAt)) : kmText(Math.max(1000, kmBetween(OSLO, l.capitalAt)) * k); };
   h.stage.addEventListener("click", onClick);
 }
@@ -138,7 +152,16 @@ export async function refreshKloden(): Promise<boolean> {
   const got = await api.stamps();
   if (got === "off") return false;
   if (got) mine = { ...mine, ...got };
+  // Not while she is in the room: a round is dealt from the songs she had when it began.
+  if (!open) void refreshSongs();
   return true;
+}
+/** The songs, and once more in a minute when the server has not found them all yet. */
+async function refreshSongs(again = true): Promise<void> {
+  const list = host.hearOn() ? await api.heardSongs() : [];
+  if (open || !list) return;
+  songs = nokSanger(list) ? list : [];
+  if (again && host.hearOn() && !songs.length) setTimeout(() => void refreshSongs(false), 60_000);
 }
 function addStamp(key: string, found: boolean): boolean {
   const had = mine[key], isNew = !had || (found && !had.found);
@@ -158,7 +181,7 @@ export function openKloden(): void {
 }
 export function closeKloden(): void {
   if (!open) return;
-  if (part === "finn") finn.leave();
+  if (part === "finn") finn.leave(); else if (part === "norge") norge.leave();
   open = false;
   clearInterval(minute); clearTimeout(visit);
   globe.stop();
@@ -167,13 +190,13 @@ export function closeKloden(): void {
 }
 /** Something lies over the room (a record's page), or no longer does. */
 export function pauseKloden(): void { globe?.stop(); }
-export function resumeKloden(): void { if (open && part !== "plater") { globe.start(); focusHere(); } }
+export function resumeKloden(): void { if (open && part !== "plater") { if (part !== "norge" || !box.hasAttribute("data-framme")) globe.start(); focusHere(); } }
 
 export const partNow = (): Part => part;
-export const klodenPlace = (): KlodenPlace => (part === "se" ? "globe" : part === "finn" && finn.playing ? "round" : "part");
+export const klodenPlace = (): KlodenPlace => (part === "se" ? "globe" : part === "norge" ? norge.place : part === "finn" && finn.playing ? "round" : "part");
 
-const PARTS: readonly { id: Part; name: string }[] = [{ id: "se", name: "Se deg om" }, { id: "plater", name: "Platene" }, { id: "finn", name: "Spill" }, { id: "pass", name: "Passet" }];
-const partsNow = () => PARTS.filter((p) => p.id !== "plater" || host.hasMusic());
+const PARTS: readonly { id: Part; name: string }[] = [{ id: "se", name: "Se deg om" }, { id: "plater", name: "Platene" }, { id: "finn", name: "Spill" }, { id: "pass", name: "Passet" }, { id: "norge", name: "Norge" }];
+const partsNow = () => PARTS.filter((p) => (p.id !== "plater" || host.hasMusic()) && (p.id !== "norge" || host.norgeOn()));
 /** The parts anew: the music may have come, or gone. */
 export function paintParts(): void {
   if (!open) return;
@@ -185,6 +208,8 @@ export function paintParts(): void {
 /** One part of the room. `music`: which country's records the music room opens at. */
 function show(to: Part, first = false, music: string | null = null): void {
   if (part === "finn" && to !== "finn") finn.leave();
+  if (part === "norge") norge.leave();
+  delete box.dataset.framme;
   const was = part;
   part = to;
   host.stage.dataset.part = to;
@@ -201,12 +226,22 @@ function show(to: Part, first = false, music: string | null = null): void {
   globe.start();
   if (to === "se") { if (first) globe.setLook(at(chosen), 1); choose(chosen, false); }
   else if (to === "finn") finn.enter();
+  else if (to === "norge") tilNorge();
   else pass.enter();
   zoomButtons();
   if (stay) bar.querySelector<HTMLElement>("[aria-current]")?.focus(); else focusHere();
 }
+/** The globe flies there, and the map takes over: the same land, as near, seen from the same place. */
+function tilNorge(): void {
+  landRundt(); norge.enter();
+  const u = UTSNITT.hele;
+  // The middle of the globe is a little above and beside the middle of the map (kloden.css).
+  globe.flyTo(påJorda([u.x, u.y - 26 / u.k]), Math.min(MAX_ZOOM, (u.k * EARTH_KM) / globe.radius), 1300, () => { box.dataset.framme = ""; globe.stop(); if (document.activeElement === globe.canvas || document.activeElement === document.body) norge.focus(); });
+}
+function landRundt(): void { norge?.kart.rundt((id) => globe.outline(id)); }
+
 function focusHere(): void {
-  if (part === "se") focusGlobe(); else if (part === "finn") finn.focus(); else if (part === "pass") pass.focus(); else host.focusMusic();
+  if (part === "norge") norge.focus(); else if (part === "se") focusGlobe(); else if (part === "finn") finn.focus(); else if (part === "pass") pass.focus(); else host.focusMusic();
 }
 function focusGlobe(): void { globe.canvas.focus({ preventScroll: true }); }
 
@@ -271,6 +306,7 @@ function paintLand(l: Land): void {
       ${music ? `<button type="button" class="kl-door" data-kl-nav data-kl-do="music" tabindex="-1"><span class="kl-door__art">${music.albums.slice(0, 4).map((a) => (a.cover ? `<img src="${esc(a.cover.sm)}" alt="" draggable="false">` : "")).join("")}</span>
         <span class="kl-door__txt"><b>Se platene</b><small>${taken ? `Du har tatt med ${taken === 1 ? "én plate" : `${taken} plater`} hjem herfra` : "De ti som spilles mest denne uka"}</small></span><kbd>Enter</kbd></button>` : ""}
       ${far ? `<button type="button" class="kl-btn" data-kl-nav data-kl-do="fly" tabindex="-1">${PLANE}<span>Fly fra Oslo</span><kbd>F</kbd></button>` : ""}
+      ${home && host.norgeOn() ? `<button type="button" class="kl-btn" data-kl-nav data-kl-do="norge" tabindex="-1"><span>Se Norge nær</span></button>` : ""}
     </div>`;
   panel.classList.remove("is-new"); void panel.offsetWidth; panel.classList.add("is-new");
   paintClock(); paintSize(); paintSeal(false);
@@ -332,6 +368,7 @@ function zoomButtons(): void {
   if (el.dataset.is !== html) { el.dataset.is = html; el.innerHTML = html; }
 }
 function zoom(way: "in" | "out"): void {
+  if (part === "norge") { norge.zoom(way); return; }
   const z = globe.zoomTo;
   if ((way === "in" && z >= MAX_ZOOM - 0.1) || (way === "out" && z <= 1.02)) { S.nope(); return; }
   S.flick();
@@ -345,10 +382,12 @@ function onClick(e: MouseEvent): void {
   const t = (e.target as HTMLElement).closest<HTMLElement>("[data-kl-part],[data-kl-do],[data-kl-zoom],[data-kl-go]");
   if (!t) return;
   S.wake();
-  if (t.dataset.klPart) { const to = t.dataset.klPart as Part; if (to !== part || part === "finn") show(to); focusHere(); return; }
+  if (t.dataset.klPart) { const to = t.dataset.klPart as Part; if (to !== part || part === "finn" || part === "norge") show(to); focusHere(); return; }
   if (t.dataset.klZoom) { zoom(t.dataset.klZoom as "in" | "out"); focusGlobe(); return; }
   if (part === "finn") return finn.click(t);
   if (part === "pass") return pass.click(t);
+  if (part === "norge") return norge.click(t);
+  if (t.dataset.klDo === "norge") { show("norge"); focusHere(); return; }
   if (t.dataset.klDo === "music") return music();
   if (t.dataset.klDo === "fly") { fly(); focusGlobe(); }
 }
@@ -363,7 +402,7 @@ function thatWay(from: string | null, d: Dir, only?: ReadonlySet<string>): strin
 
 /** Tab: from the globe to what can be pressed beside it, on to the parts, and round. */
 function tab(back: boolean): void {
-  const now = document.activeElement as HTMLElement | null, stops: HTMLElement[] = [globe.canvas, ...Array.from(panel.querySelectorAll<HTMLElement>("[data-kl-nav]:not([disabled])")), bar.querySelector<HTMLElement>("[aria-current]")!];
+  const now = document.activeElement as HTMLElement | null, stops: HTMLElement[] = [part === "norge" ? norge.kart.canvas : globe.canvas, ...Array.from(panel.querySelectorAll<HTMLElement>("[data-kl-nav]:not([disabled])")), bar.querySelector<HTMLElement>("[aria-current]")!];
   const i = now ? stops.indexOf(now) : -1;
   stops[(i + (back ? -1 : 1) + stops.length) % stops.length]!.focus();
 }
@@ -371,7 +410,7 @@ function tab(back: boolean): void {
 export function klodenKey(e: KeyboardEvent): boolean {
   if (!open) return false;
   const k = e.key, on = document.activeElement as HTMLElement | null, use = () => { e.preventDefault(); return true; };
-  const nth = /^[1-4]$/.test(k) ? partsNow()[Number(k) - 1] : undefined;
+  const nth = /^[1-5]$/.test(k) ? partsNow()[Number(k) - 1] : undefined;
   if (nth) { if (nth.id !== part) { S.wake(); show(nth.id); focusHere(); } return use(); }
   if (on && bar.contains(on)) {
     const all = Array.from(bar.querySelectorAll<HTMLElement>("[data-kl-part]")), i = all.indexOf(on), d = DIRS[k];
@@ -390,6 +429,7 @@ export function klodenKey(e: KeyboardEvent): boolean {
   if (/^v$/i.test(k) || (/^h$/i.test(k) && klodenPlace() !== "round")) { host.leave(); return use(); }
   if (part === "finn") return finn.key(e), true;
   if (part === "pass") return pass.key(e), true;
+  if (part === "norge") return norge.key(e), true;
   if (/^f$/i.test(k)) { fly(); return use(); }
   const d = DIRS[k];
   if (d && on && panel.contains(on)) { const n = host.nearest(d, panel, on); if (n) n.focus(); else if (d === "left") focusGlobe(); return use(); }
@@ -400,7 +440,7 @@ export function klodenKey(e: KeyboardEvent): boolean {
 /** One step back: out of a round, then to the globe, then to her wall. */
 function back(): void {
   if (part === "se") return host.leave();
-  if (part === "finn" && finn.back()) return;
+  if ((part === "finn" && finn.back()) || (part === "norge" && norge.back())) return;
   S.pop(false);
   show("se");
   focusHere();

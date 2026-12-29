@@ -47,7 +47,7 @@ export interface VerdenHost {
   /** Back on her wall, where she was. */
   backToWall(): void;
   /** Every country, the game and the passport (kloden.ts): on when a parent has ticked it. The rest is what that needs. */
-  kloden: Pick<KlodenHost, "practice" | "report" | "left" | "asleep" | "found"> & { on(): boolean; nearest(d: Dir, scope: ParentNode, from: HTMLElement): HTMLElement | null };
+  kloden: Pick<KlodenHost, "practice" | "report" | "left" | "asleep" | "found" | "hear" | "hearOn" | "norgeOn"> & { on(): boolean; nearest(d: Dir, scope: ParentNode, from: HTMLElement): HTMLElement | null };
 }
 
 const W = 1707, H = 960, GLOBE = 600;
