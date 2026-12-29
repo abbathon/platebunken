@@ -378,7 +378,7 @@ export class Voice {
     this.#stream = stream; this.#opts = opts;
     this.#src = ctx.createMediaStreamSource(stream);
     const hp = filter("highpass", 110);
-    this.#an.fftSize = 2048;
+    this.#an.fftSize = 2048; this.#an.smoothingTimeConstant = 0;
     this.#out = gain(0.9);
     // The voice's own limiter, before the studio's: a shout into a close microphone, or the choir's
     // three voices at once, never reaches the ceiling hard enough to pump the record.
@@ -408,6 +408,9 @@ export class Voice {
     await loadShifter();
     return new Voice(stream, opts);
   }
+
+  /** What the microphone hears now, before any effect, as a spectrum in dB (toner.ts). */
+  spectrum(db: Float32Array<ArrayBuffer>): void { this.#an.getFloatFrequencyData(db); }
 
   /** Swap the effect with a short crossfade, so a tap mid-word does not click. */
   setEffect(id: EffectId): void {

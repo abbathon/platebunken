@@ -22,6 +22,14 @@ import { voiceRefused } from "./device.ts";
 import { json, rawBody } from "./http.ts";
 
 const ENABLED_KEY = "syngeEnabled";
+/** "Lampene" (veggen/syngeLys.ts): a lamp for each line she sings. Off until a parent turns it on. */
+const LAMPS_KEY = "syngeLamps";
+export const syngeLamps = (db: DatabaseSync, profileId: string): boolean => profileSettings(db, profileId)[LAMPS_KEY] === true;
+export const setSyngeLamps = (db: DatabaseSync, profileId: string, on: boolean): void => setProfileSettings(db, profileId, { [LAMPS_KEY]: on });
+/** "Treff tonen" (veggen/toner.ts): tunes to sing with the page's own band. Off until a parent turns it on. */
+const TONES_KEY = "syngeTones";
+export const syngeTones = (db: DatabaseSync, profileId: string): boolean => profileSettings(db, profileId)[TONES_KEY] === true;
+export const setSyngeTones = (db: DatabaseSync, profileId: string, on: boolean): void => setProfileSettings(db, profileId, { [TONES_KEY]: on });
 export const syngeEnabled = (db: DatabaseSync, profileId: string): boolean => profileSettings(db, profileId)[ENABLED_KEY] === true;
 export const setSyngeEnabled = (db: DatabaseSync, profileId: string, on: boolean): void => setProfileSettings(db, profileId, { [ENABLED_KEY]: on });
 
@@ -52,7 +60,7 @@ export async function handleSynge(c: SyngeCtx): Promise<void> {
   const { db, req, res, route, method, profileId } = c;
   if (!syngeEnabled(db, profileId)) return json(res, 404, { ok: false, error: "Synge is off" });
 
-  if (route === "/api/synge" && method === "GET") return json(res, 200, { ok: true });
+  if (route === "/api/synge" && method === "GET") return json(res, 200, { ok: true, lamps: syngeLamps(db, profileId), tones: syngeTones(db, profileId) });
 
   if (route === "/api/synge/now" && method === "GET") {
     const out = c.player(), client = out ? await c.ma() : null;

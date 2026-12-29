@@ -14,6 +14,12 @@
 // Lines are lit by their own timing and nothing finer; no word is ever lit on a guess. Nothing is
 // scored, and nothing fails: a song with no words here can still be sung to.
 //
+// "Lampene" (syngeLys.ts), a parent's tick of its own: one lamp for each line, over the words, that
+// fills while she sings it. Whether she sings is asked of two: the voice's own gate, and RoomLevel,
+// which knows how loud the record is and what the microphone makes of it. RoomLevel judges the
+// lamps only; what comes out of the speaker is as before. When the song is over a card says what
+// she did, "Neste" first. L, or "Bare syng", puts them away.
+//
 //   microphone ─► Voice (studio/games/voice.ts: high-pass, gate, effect, limiter) ─► duck ─┐
 //   microphone ─► Voice ─────────────────────────────────────────────────────────► duck ─┤
 //        tape of her voice ◄── voices ◄────────────────────────────────────────────────────┘
@@ -27,6 +33,9 @@
 // no room in it. Without the tape it is her voice alone. At most 90 s; the six newest are kept on
 // our server under her profile, and nowhere else. The microphones are open only in this room.
 //
+// "Treff tonen" (toner.ts), a tick of its own too: tunes with notes to hit, and the page's own band.
+// It lies over the whole room, pauses the record, and borrows the microphones and the way out.
+//
 // Two faces (syngeLogic.ts faceFor). While a song plays, the words own the screen, and the singer
 // stands small where her voice's line comes out. Without a song the voices own it: the singer is
 // large in the middle, and a press on a voice says her last sentence in it at once
@@ -34,8 +43,8 @@
 // speaks. The deck at the bottom is the same in both, and does not move.
 //
 // Keys: Space pause and play on, with no song her sentence once more (main.ts, spaceKey) · R ta
-// opp · 1–9 and 0 the voices · M her own · ← → the next voice · B backwards and S slowly (no song) ·
-// ↑ ↓ her voice louder and quieter · + − the music · F from the top · , . words earlier, later ·
+// opp · 1–9 and 0 the voices · M her own · T the tunes · ← → the next voice · B backwards and S slowly (no song) ·
+// ↑ ↓ her voice louder and quieter · + − the music · L the lamps, or just sing · F from the top · , . words earlier, later ·
 // Esc (or H) home.
 import * as api from "./api.ts";
 import type { NowPlaying } from "./api.ts";
@@ -46,12 +55,16 @@ import { CEILING, ceilingCurve } from "../studio/voices.ts";
 import { fromS16, toS16 } from "../studio/keep.ts";
 import { inputLister, type InputDevice, type MediaLike } from "../studio/mic.ts";
 import { bindSound, paletteFrom } from "../studio/games/sound.ts";
+import { recordFeed } from "../studio/openMic.ts";
+import { RoomLevel } from "../studio/roomLevel.ts";
 import { ICONS, SINGER } from "../studio/games/syngart.ts";
 import "../studio/games/costumes.css";
 import { MAKEUP_BACK, Voice, type Say } from "../studio/games/voice.ts";
 import { EFFECTS, mostUsed, pitchHeight, type EffectId } from "../studio/games/voicefx.ts";
 import { oneAtATime } from "./logic.ts";
 import { HOWL_MS, LOOK_AGAIN_MS, SongClock, TAKE_MAX_S, TAKE_RATE, comingUp, faceFor, howlBin, howlDown, howlForgive, lineView, mixTake, pickMics, readPlace, songEnding, spaceHere, takeClock, type Face } from "./syngeLogic.ts";
+import { Board, lampAt, told } from "./syngeLys.ts";
+import { closeToner, fitToner, initToner, openToner, tonerBack, tonerHear, tonerKey, tonerOpen, tonerPause } from "./toner.ts";
 import { roomHeight } from "./nowbar.ts";
 
 export interface SyngeHost {
@@ -83,7 +96,7 @@ const NAMES: Record<(typeof EFFECTS)[number], string> = {
 const LATE_S = 0.12;
 /** A line lights this long before it is sung: the eye is ahead of the voice (research note 23 §2). */
 const LEAD_S = 0.3;
-const VOICE_KEY = "veggen.synge.stemme", NUDGE_KEY = "veggen.synge.tekst";
+const VOICE_KEY = "veggen.synge.stemme", NUDGE_KEY = "veggen.synge.tekst", JUST_KEY = "veggen.synge.bare";
 /** A microphone that would not open is tried again this often while the room is up. */
 const MIC_RETRY_MS = 5000;
 
@@ -121,12 +134,16 @@ const TAP = `registerProcessor("pb-synge-tap", class extends AudioWorkletProcess
 });`;
 
 // ── state ─────────────────────────────────────────────────────────────
-interface Mic { id: string; voice: Voice; duck: GainNode; an: AnalyserNode; db: Float32Array<ArrayBuffer>; howl: number; since: number; level: number; tripped: number; held: boolean; line: { lv: number; y: number | null }[] }
+interface Mic { id: string; echo: boolean; voice: Voice; duck: GainNode; an: AnalyserNode; db: Float32Array<ArrayBuffer>; howl: number; since: number; level: number; tripped: number; held: boolean; line: { lv: number; y: number | null }[]; room: RoomLevel }
 interface Song { id: string | null; meta: Record<string, unknown>; buffer: AudioBuffer | null }
 
 let host: SyngeHost;
 let root: HTMLElement;
 let enabled = false;
+/** The room is remembered for 20 s and the record for a minute, in half seconds: a verse has a pause somewhere in 20 s. */
+const SONG_ROOM = 40, SONG_RATIOS = 120;
+/** The lamps: a parent's tick, and her own "Bare syng". */
+let lampsOn = false, justSing = false, tonesOn = false;
 let found: InputDevice[] = [];
 let open = false;
 /** Grows on every open and close: whatever was asked for before it is dropped when it comes. */
@@ -140,6 +157,11 @@ let mics: Mic[] = [];
 /** A microphone is plugged in and would not open: she is told, and it is tried again (MIC_RETRY_MS). */
 let micFailed = false;
 let plugging = false, plugAgain = false;
+/**
+ * The browser's echo cancelling: off for the record, which it cannot hear, and on for the tunes
+ * (toner.ts), whose band the page plays itself. A microphone is opened anew when it changes.
+ */
+let echo = false;
 let fx: EffectId = "plain";
 let stemme = 0.6, nudge = 0;
 
@@ -155,6 +177,12 @@ function song(): NowPlaying {
 }
 /** Who owns the screen (syngeLogic.ts), since when nothing has played, and whether she has pressed a voice since. */
 let face: Face = "words", stillSince = 0, asked = false;
+/** The song's lamps, whose song they are, whether it has come to its end, and how many sang. */
+let board: { b: Board; key: string; np: NowPlaying; ending: boolean; two: boolean; painted: string[]; at: string } | null = null;
+/** The card after a song: when it came, so that it goes by itself. */
+let cardAt = 0;
+let feed: ReturnType<typeof recordFeed> | null = null;
+let soundsAs = "";
 /** The microphone that heard her last sentence says it; the others are shut until then (page clock, ms). */
 let spokeTo = "", talkUntil = 0;
 const isSong = (np: NowPlaying) => np.state !== "idle" && !!np.duration && !np.seek;
@@ -177,12 +205,15 @@ let playing: { src: AudioBufferSourceNode; song: Song; resume: boolean } | null 
 const $ = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
 
 export const syngeOpen = () => open;
+/** For the button at the top left: open, or the name of the page Esc leads to inside it. */
+export const syngeWay = (): boolean | string => (open && tonerOpen() ? tonerBack() : open);
 /** A parent has it on and a microphone is plugged in. */
 export const syngeReady = () => enabled && found.length > 0;
 /** Space in here (main.ts, spaceKey): the song, the one it kept, or a recording that plays. */
 export const syngeHasSound = () => open;
 export function syngePause(): void {
   lastSung = Date.now();
+  if (tonerOpen()) { tonerPause(); return; }
   if (spaceHere({ state: host.now().state, kept: kept !== null, take: playing !== null }) === "say") talk(); else pause();
 }
 /** When she last sang, so the wall stays awake while she does (main.ts checkRest). */
@@ -196,7 +227,9 @@ export function initSynge(h: SyngeHost, el: HTMLElement): void {
       <header class="sy-top">
         <i class="vg-way-room" aria-hidden="true"></i>
         <p class="sy-status" data-sy-status role="status"></p>
+        <button type="button" class="sy-toner" data-sy="toner" data-sy-toner hidden><svg viewBox="0 0 34 24" aria-hidden="true"><rect x="0" y="15" width="12" height="7" rx="3.5"/><rect x="11" y="8" width="9" height="7" rx="3.5"/><rect x="21" y="1" width="13" height="7" rx="3.5"/></svg>Treff tonen<kbd>T</kbd></button>
         <div class="sy-tricks" data-sy-tricks><button type="button" data-sy="back">${I.back}<span>Baklengs</span><kbd>B</kbd></button><button type="button" data-sy="slow">${I.snail}<span>Sakte</span><kbd>S</kbd></button></div>
+        <button type="button" class="sy-just" data-sy="just" data-sy-just hidden></button>
         <div class="sy-nudge" data-sy-nudge><span>Teksten</span><button type="button" data-sy="earlier"><kbd>,</kbd>tidligere</button><button type="button" data-sy="later"><kbd>.</kbd>senere</button></div>
       </header>
       <aside class="sy-side">
@@ -207,6 +240,7 @@ export function initSynge(h: SyngeHost, el: HTMLElement): void {
         <h2>Mine opptak</h2>
         <div class="sy-takes" data-sy-takes></div>
       </aside>
+      <div class="sy-lamps" data-sy-lamps hidden aria-hidden="true"></div>
       <main class="sy-words" data-sy-words>
         <p class="sy-coming" data-sy-coming hidden><span></span><i><b></b></i></p>
         <div class="sy-count" data-sy-count aria-hidden="true"><i></i><i></i><i></i></div>
@@ -221,10 +255,19 @@ export function initSynge(h: SyngeHost, el: HTMLElement): void {
         <div class="sy-fx" role="group" aria-label="Stemmer"><button type="button" data-sy-fx="plain" aria-pressed="true">${I.own}<span>Min stemme</span><kbd>M</kbd></button>${EFFECTS.map((id, k) => `<button type="button" data-sy-fx="${id}" aria-pressed="false"><svg viewBox="0 0 64 64" aria-hidden="true">${ICONS[id]}</svg><span>${NAMES[id]}</span><kbd>${(k + 1) % 10}</kbd></button>`).join("")}</div>
         <div class="sy-mine"><span>Stemmevolum</span><div><button type="button" data-sy="down" aria-label="Stemmen lavere">−</button><div class="sy-mine__bar" data-sy-mine>${"<i></i>".repeat(10)}</div><button type="button" data-sy="up" aria-label="Stemmen høyere">+</button></div></div>
       </footer>
+      <div class="sy-card" data-sy-card role="dialog" aria-label="Sangen er ferdig" hidden></div>
     </div>
+    <div class="tn" data-tn-rot hidden></div>
   </section>`;
+  const inStage = $<HTMLElement>("[data-tn-rot]");
+  $(".sy-stage").append(inStage);
+  initToner({
+    sound, out: () => out,     mics: () => mics.map((m) => ({ rms: m.voice.rms, hz: m.voice.hz, spectrum: (db) => m.voice.spectrum(db) })),
+    sang: () => { lastSung = Date.now(); },
+    changed: (on) => { $<HTMLElement>(".sy").toggleAttribute("data-toner", on); if (echo !== on) { echo = on; if (open) void plug(visit); } if (!on) { fit(); if (open) $<HTMLElement>("[data-sy-toner]").focus({ preventScroll: true }); } },
+  }, inStage);
   root.addEventListener("click", onClick);
-  addEventListener("resize", () => { if (open) fit(); });
+  addEventListener("resize", () => { if (open) { fit(); fitToner(); } });
   navigator.mediaDevices?.addEventListener?.("devicechange", lookSoon);
   $("[data-sy-read]").addEventListener("wheel", (e) => { e.preventDefault(); readBy += (e as WheelEvent).deltaY; }, { passive: false });
   // And by finger: the text follows it. (The page's own scrolling would be undone by the drift, frame for frame.)
@@ -241,7 +284,9 @@ export function initSynge(h: SyngeHost, el: HTMLElement): void {
 
 /** Ask whether a parent has it on (every few minutes from her wall), and look for microphones if so. */
 export async function refreshSynge(): Promise<void> {
-  const on = await api.synge();
+  const said = await api.synge(), on = said && said.on;
+  if (said && said.tones !== tonesOn) { tonesOn = said.tones; paintDoor(); if (!tonesOn && tonerOpen()) closeToner(); }
+  if (said && said.lamps !== lampsOn) { lampsOn = said.lamps; if (open) { wordsFor = ""; syngeNow(); } }
   // Every few minutes anyway: a microphone the browser never told of is found all the same.
   if (on === null || on === enabled) { if (enabled && !open) await look(); return; }
   enabled = on;
@@ -330,14 +375,15 @@ async function plug(v: number): Promise<void> {
   } finally { plugging = false; }
 }
 async function plugNow(v: number): Promise<void> {
-  for (const m of mics.filter((x) => !found.some((d) => d.deviceId === x.id))) drop(m);
+  for (const m of mics.filter((x) => x.echo !== echo || !found.some((d) => d.deviceId === x.id))) drop(m);
   let failed = false;
   for (const d of found) {
     if (mics.some((m) => m.id === d.deviceId)) continue;
+    const clean = echo;
     let stream: MediaStream | null = null, duck: GainNode | null = null, an: AnalyserNode | null = null;
     try {
       const c = await sound();
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: d.deviceId }, echoCancellation: clean, noiseSuppression: false, autoGainControl: false } });
       if (v !== visit || mics.some((m) => m.id === d.deviceId)) { stream.getTracks().forEach((t) => t.stop()); continue; }
       duck = c.createGain(); an = c.createAnalyser();
       an.fftSize = 2048; an.smoothingTimeConstant = 0.3;
@@ -350,7 +396,7 @@ async function plugNow(v: number): Promise<void> {
       } });
       if (v !== visit) { voice.close(); duck.disconnect(); continue; }
       voice.setEffect(fx);
-      const m: Mic = { id: d.deviceId, voice, duck, an, db: new Float32Array(an.frequencyBinCount), howl: -1, since: 0, level: 1, tripped: 0, held: false, line: [] };
+      const m: Mic = { id: d.deviceId, echo: clean, voice, duck, an, db: new Float32Array(an.frequencyBinCount), howl: -1, since: 0, level: 1, tripped: -Infinity, held: false, line: [], room: new RoomLevel(SONG_ROOM, SONG_RATIOS) };
       mics.push(m);
       stream.getAudioTracks()[0]?.addEventListener("ended", () => { drop(m); status(); });
     } catch (e) {
@@ -382,6 +428,8 @@ function guard(): void {
   guardAt = now;
   // While a creature speaks its microphone is shut (voice.ts), and the other one is held shut here.
   const talking = Date.now() < talkUntil;
+  lampsHear(now, dt, talking);
+  if (tonerOpen()) { if (host.now().state === "playing") tonerPause(true); tonerHear(dt); }
   for (const m of mics) {
     if (m.held !== (talking && m.id !== talker()?.id)) {
       m.held = !m.held;
@@ -440,11 +488,12 @@ export function openSynge(): void {
   stillSince = 1; asked = false; spokeTo = ""; talkUntil = 0;
   const v = ++visit;
   stemme = load(VOICE_KEY, 0.5, 0.1, 1); nudge = load(NUDGE_KEY, 0, -2, 2);
+  justSing = load(JUST_KEY, 0, 0, 1) === 1; board = null; closeCard();
   fx = "plain"; shape = ""; wordsFor = ""; heardKey = "-"; clock.reset(); lastSung = Date.now(); micFailed = false; pausing = false;
   const room = $<HTMLElement>(".sy");
   room.hidden = false;
   host.setInert(true);
-  fit(); paintFx(); paintMine(); paintTakes(); paintRec(); syngeNow(); status(); tell();
+  fit(); paintDoor(); paintFx(); paintMine(); paintTakes(); paintRec(); syngeNow(); status(); tell();
   if (!rm()) room.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease-out" });
   $<HTMLElement>('[data-sy="rec"]').focus({ preventScroll: true });
   void plug(v);
@@ -459,7 +508,7 @@ export function openSynge(): void {
   const hearTick = oneAtATime(hear);
   // A microphone that would not open (a busy device, a worklet that failed) is asked for again.
   const retry = () => { if (found.some((d) => !mics.some((m) => m.id === d.deviceId))) void plug(visit); };
-  timers = [window.setInterval(() => void hearTick(), 1000), window.setInterval(guard, 33), window.setInterval(() => { levels(); watchRec(); setFace(); }, 250), window.setInterval(retry, MIC_RETRY_MS)];
+  timers = [window.setInterval(() => void hearTick(), 1000), window.setInterval(guard, 33), window.setInterval(() => { levels(); watchRec(); setFace(); watchEnd(); }, 250), window.setInterval(retry, MIC_RETRY_MS)];
   raf = requestAnimationFrame(frame);
 }
 
@@ -467,7 +516,10 @@ export function closeSynge(quiet = false): void {
   if (!open) return;
   if (rec) void stopRec();
   stopTake();
+  closeToner();
   open = false; visit++;
+  board = null; closeCard();
+  feed?.close(); feed = null;
   timers.forEach(clearInterval); timers = [];
   cancelAnimationFrame(raf);
   for (const m of [...mics]) drop(m);
@@ -499,6 +551,7 @@ export function syngeNow(): void {
   // The speaker let go of the song: it stands where it was, and so do its words.
   if (on.state === "idle" && kept && clock.playing) clock.hear(clock.at(Date.now()), Date.now(), false);
   if (key !== heardKey) {
+    endOf(true);
     heardKey = key; clock.reset(); shape = ""; readBy = 0; readAt = 0;
     void hear();
     $("[data-sy-title]").textContent = np.state === "idle" ? "" : np.title;
@@ -533,7 +586,8 @@ function words(np: NowPlaying): void {
   read.hidden = !plain;
   coming(null);
   if (plain) { read.innerHTML = l.data!.lines.map((x) => `<p>${esc(x.text) || "&nbsp;"}</p>`).join(""); read.scrollTop = 0; readBy = 0; readAt = 0; }
-  else if (!l.data) say(l.loading ? "Henter sangteksten …" : np.state === "idle" ? "" : "Denne sangen har ingen tekst her. Syng i vei likevel!");
+  setLamps(np, l.data);
+  if (!plain && !l.data) say(l.loading ? "Henter sangteksten …" : np.state === "idle" ? "" : "Denne sangen har ingen tekst her. Syng i vei likevel!");
 }
 function say(text: string): void {
   const now = $<HTMLElement>("[data-sy-now]");
@@ -561,6 +615,7 @@ function status(): void {
 
 function frame(): void {
   raf = requestAnimationFrame(frame);
+  if (tonerOpen()) return;
   const np = song();
   const e = clock.at(Date.now());
   $<HTMLElement>("[data-sy-bar]").style.transform = `scaleX(${np.duration ? Math.min(1, e / np.duration) : 0})`;
@@ -586,6 +641,7 @@ function frame(): void {
       $("[data-sy-next]").textContent = l.next; $("[data-sy-after]").textContent = l.after;
       if (moved && !rm()) now.animate([{ opacity: 0.4, transform: "translateY(.35em)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "cubic-bezier(.16,1,.3,1)" });
     }
+    if (board) paintLamps(e - nudge);
     count(still ? 0 : l.count);
     coming(still ?? comingUp(l));
   }
@@ -773,7 +829,7 @@ function pause(): void {
   if (host.now().state === "idle") {
     if (!kept || old) return;
     if (rec) void stopRec();
-    clock.reset(); shape = ""; readBy = 0;
+    clock.reset(); shape = ""; readBy = 0; relight();
     host.playAgain(kept);
     return;
   }
@@ -787,7 +843,156 @@ async function fromTop(): Promise<void> {
   stopTake();
   if (host.now().state === "idle") { pause(); return; }
   readBy = 0;
-  if (await api.syngeRestart()) { clock.reset(); clock.hear(0, Date.now(), host.now().state === "playing"); shape = ""; }
+  if (await api.syngeRestart()) { clock.reset(); clock.hear(0, Date.now(), host.now().state === "playing"); shape = ""; relight(); }
+}
+
+// ── the lamps (syngeLys.ts) ───────────────────────────────────────────
+/** The song's lamps, when its words are here and follow the music. The same song keeps those it has. */
+function setLamps(np: NowPlaying, data: api.Lyrics | null): void {
+  const can = lampsOn && !!data?.synced && np.state !== "idle", b = $<HTMLElement>("[data-sy-just]");
+  b.hidden = !can;
+  b.innerHTML = justSing ? `Tenn lampene<kbd>L</kbd>` : `Bare syng<kbd>L</kbd>`;
+  if (!can || justSing) board = null;
+  else if (board?.key !== heardKey) {
+    const made = new Board(data!.lines);
+    board = made.lamps.length ? { b: made, key: heardKey, np, ending: false, two: false, painted: [], at: "" } : null;
+  }
+  // The feed is open only while there are lamps to judge.
+  if (board) feed ??= recordFeed(); else { feed?.close(); feed = null; }
+  const el = $<HTMLElement>("[data-sy-lamps]");
+  el.hidden = !board;
+  $<HTMLElement>(".sy").toggleAttribute("data-lamps", !!board);
+  if (board) { board.painted = []; board.at = ""; el.innerHTML = lampsHtml(board.b); }
+}
+const paintDoor = (): void => { $<HTMLElement>("[data-sy-toner]").hidden = !tonesOn; };
+/** The tunes: the record waits, a recording ends, and no creature talks. */
+function toTunes(): void {
+  if (!tonesOn || rec || saving) return;
+  stopTake(); closeCard();
+  for (const m of mics) m.voice.hush();
+  talkUntil = 0;
+  if (host.now().state === "playing") host.togglePause();
+  openToner();
+}
+/** The song starts again, and its lamps with it. */
+function relight(): void {
+  closeCard();
+  if (!board) return;
+  board = null; wordsFor = ""; syngeNow();
+}
+/** One string: a wire that sags a little, and what hangs on it. A gold one is a star, so its shape says it too. */
+function lampsHtml(b: Board): string {
+  const n = b.lamps.length, size = Math.min(34, Math.max(20, 1207 / n - 8));
+  const y = (i: number) => 10 + 14 * Math.sin(Math.PI * (n === 1 ? 0.5 : i / (n - 1)));
+  const x = (i: number) => (n === 1 ? 50 : 1.6 + 96.8 * i / (n - 1));
+  const wires = b.lamps.slice(1).map((_, i) => `<line data-w="${i}" x1="${x(i)}%" y1="${y(i)}" x2="${x(i + 1)}%" y2="${y(i + 1)}"/>`).join("");
+  return `<svg>${wires}</svg>` + b.lamps.map((l, i) => `<i data-l="${i}"${l.gold ? " data-gold" : ""} style="left:${x(i).toFixed(2)}%;top:${y(i).toFixed(1)}px;width:${size.toFixed(0)}px;height:${size.toFixed(0)}px"><b></b></i>`).join("");
+}
+/** Only what changed is touched: a lamp's height moves in twentieths. */
+function paintLamps(e: number): void {
+  const s = board!, el = $<HTMLElement>("[data-sy-lamps]"), { i, on } = lampAt(s.b.lamps, e);
+  const hears = mics.some((m) => m.voice.open && m.room.open), at = `${i}|${on}|${hears}`;
+  if (at !== s.at) {
+    s.at = at;
+    el.querySelectorAll<HTMLElement>("[data-now]").forEach((x) => { x.removeAttribute("data-now"); x.removeAttribute("data-hears"); });
+    const now = el.querySelector<HTMLElement>(`[data-l="${i}"]`);
+    now?.setAttribute("data-now", on ? "sing" : "soon");
+    now?.toggleAttribute("data-hears", hears);
+  }
+  s.b.lamps.forEach((_, k) => paintLamp(el, s.b, k, s.painted));
+}
+function paintLamp(el: HTMLElement, b: Board, k: number, was: string[]): void {
+  const f = Math.round(b.fill(k) * 20) / 20, whose = b.whose(k), wire = b.wire(k), key = `${f}${whose}${wire}`;
+  if (was[k] === key) return;
+  was[k] = key;
+  const l = el.querySelector<HTMLElement>(`[data-l="${k}"]`)!;
+  l.dataset.who = whose;
+  l.toggleAttribute("data-lit", f >= 1);
+  l.querySelector<HTMLElement>("b")!.style.clipPath = f >= 1 ? "none" : `inset(${((1 - f) * 100).toFixed(0)}% 0 0 0)`;
+  el.querySelector(`[data-w="${k}"]`)?.toggleAttribute("data-lit", wire);
+}
+/** Thirty times a second (guard): who sings now, and what it does to the lamp of this line. */
+function lampsHear(now: number, dt: number, talking: boolean): void {
+  if (!board || !dt) return;
+  const plays = host.now().state === "playing" && clock.playing, record = plays ? feed?.level() ?? null : null;
+  // The music began, stopped, or is louder now: what the microphones made of it before says nothing (roomLevel.ts).
+  const sounds = `${plays}|${heardKey}|${host.level().level}`;
+  if (sounds !== soundsAs) { soundsAs = sounds; for (const m of mics) m.room.forget(); }
+  const heard = mics.map((m) => {
+    const room = m.room.hear(m.voice.rms, dt, record, plays);
+    return { sings: room && m.voice.open && !m.held && now - m.tripped > 700, rms: m.voice.rms, hz: m.voice.hz };
+  });
+  if (!plays || talking || playing) return;
+  if (heard.length > 1 && heard[1].sings) board.two = true;
+  const lit = board.b.hear(clock.at(Date.now()) - nudge, dt, heard);
+  if (lit < 0 || rm()) return;
+  $(`[data-l="${lit}"]`).animate([{ scale: "1" }, { scale: board.b.lamps[lit].gold ? "1.9" : "1.45", offset: 0.35 }, { scale: "1" }], { duration: board.b.lamps[lit].gold ? 620 : 380, easing: "cubic-bezier(.16,1,.3,1)" });
+}
+/** The end of a song: near enough to it, and then it is over or another one is on. */
+const NEAR_S = 2.5;
+function watchEnd(): void {
+  const c = $<HTMLElement>("[data-sy-card]");
+  if (!c.hidden) {
+    // It goes by itself when she is needed at the next song, or after a while.
+    const np = host.now(), data = np.state === "playing" ? host.words(np).data : null;
+    const v = data?.synced ? lineView(data.lines, clock.at(Date.now()) - nudge) : null;
+    if ((v && v.wait < 4 && clock.at(Date.now()) > 1) || Date.now() - cardAt > (np.state === "playing" ? 20_000 : 90_000)) closeCard();
+    return;
+  }
+  const d = board?.np.duration;
+  if (!board || !d) return;
+  if (clock.playing && clock.at(Date.now()) >= d - NEAR_S) board.ending = true;
+  if (board.ending && host.now().state === "idle") endOf(false);
+}
+/** The lamps' song is over. Sung to its end, it gets its card; left before that, nothing is said. */
+function endOf(next: boolean): void {
+  const s = board;
+  if (!s) return;
+  if (s.ending) { s.ending = false; showCard(s, next); }
+  if (next) board = null;
+}
+function showCard(s: NonNullable<typeof board>, next: boolean): void {
+  const t = told(s.b, s.two ? 2 : 1);
+  if (!t) return;
+  const c = $<HTMLElement>("[data-sy-card]");
+  c.innerHTML = `<h2>${esc(t.head)}</h2><div class="sy-lamps">${lampsHtml(s.b)}</div><p>${t.more.map(esc).join(" ") || "&nbsp;"}</p>
+    <div class="sy-card__go"><button type="button" data-sy="next" data-first>${next ? "Neste sang" : "Velg ny sang"}</button><button type="button" data-sy="again">Syng den igjen</button></div>`;
+  const row = c.querySelector<HTMLElement>(".sy-lamps")!;
+  s.b.lamps.forEach((_, k) => paintLamp(row, s.b, k, []));
+  c.hidden = false; cardAt = Date.now();
+  again = s.np; hasNext = next;
+  if (!rm()) c.animate([{ opacity: 0, transform: "translateY(18px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: "cubic-bezier(.16,1,.3,1)" });
+  c.querySelector<HTMLElement>("[data-first]")!.focus({ preventScroll: true });
+}
+let again: NowPlaying | null = null, hasNext = false;
+function closeCard(): void {
+  const c = $<HTMLElement>("[data-sy-card]");
+  if (c.hidden) return;
+  const had = c.contains(document.activeElement);
+  c.hidden = true; c.innerHTML = "";
+  if (had && open) $<HTMLElement>('[data-sy="rec"]').focus({ preventScroll: true });
+}
+/** "Neste": the song that has begun, from its start when she has read for a while; with none, her wall to choose from. */
+function goNext(): void {
+  const on = hasNext && host.now().state !== "idle";
+  closeCard();
+  if (!on) { closeSynge(); return; }
+  if (clock.at(Date.now()) > 6) void fromTop();
+}
+function singAgain(): void {
+  const np = again;
+  closeCard();
+  if (!np) return;
+  stopTake();
+  clock.reset(); board = null; wordsFor = ""; shape = "";
+  kept = np;
+  host.playAgain(np);
+}
+function setJust(): void {
+  if (!lampsOn) return;
+  justSing = !justSing;
+  store(JUST_KEY, justSing ? 1 : 0);
+  wordsFor = ""; syngeNow();
 }
 
 // ── input ─────────────────────────────────────────────────────────────
@@ -808,15 +1013,27 @@ function act(what: string): void {
   else if (what === "up" || what === "down") setMine(what === "up" ? 0.1 : -0.1);
   else if (what === "earlier" || what === "later") setNudge(what === "earlier" ? -0.2 : 0.2);
   else if (what === "own") setFx("plain");
+  else if (what === "just") setJust();
+  else if (what === "toner") toTunes();
+  else if (what === "next") goNext();
+  else if (what === "again") singAgain();
   else if (what === "back") talk({ back: true });
   else if (what === "slow") talk({ rate: SLOW });
 }
 
-const KEYS: Record<string, string> = { r: "rec", m: "own", b: "back", s: "slow", f: "top", Escape: "home", h: "home", Backspace: "home", ",": "earlier", ".": "later", ArrowUp: "up", ArrowDown: "down" };
+const KEYS: Record<string, string> = { l: "just", t: "toner", r: "rec", m: "own", b: "back", s: "slow", f: "top", Escape: "home", h: "home", Backspace: "home", ",": "earlier", ".": "later", ArrowUp: "up", ArrowDown: "down" };
 /** Every key while the room is up. Tab and Enter are the browser's: they walk and press the buttons. */
 export function syngeKey(e: KeyboardEvent): void {
   if (e.ctrlKey || e.metaKey || e.altKey || e.key === "Tab" || e.key === "Enter") return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  // The tunes have their own keys; only the speaker's volume is the same in here.
+  if (tonerOpen() && !["+", "=", "-", "_", "AudioVolumeUp", "AudioVolumeDown"].includes(k)) { e.preventDefault(); tonerKey(k); return; }
+  // The card after a song: the arrows go between its two buttons, Esc puts it away, and that is one step.
+  const card = $<HTMLElement>("[data-sy-card]");
+  if (!card.hidden) {
+    if (k === "Escape" || k === "Backspace") { e.preventDefault(); closeCard(); return; }
+    if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); card.querySelector<HTMLElement>(`[data-sy="${k === "ArrowLeft" ? "next" : "again"}"]`)!.focus(); return; }
+  }
   // The whole text is up to read: the arrows move it.
   if ((k === "ArrowUp" || k === "ArrowDown") && !$<HTMLElement>("[data-sy-read]").hidden) { e.preventDefault(); readBy += k === "ArrowDown" ? 140 : -140; return; }
   if (k === "+" || k === "=" || k === "AudioVolumeUp") { e.preventDefault(); host.volume(1); levels(); return; }

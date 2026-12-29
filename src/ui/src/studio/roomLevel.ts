@@ -33,6 +33,13 @@ const RATIOS = 40;
 const FEED_S = 0.4;
 
 export class RoomLevel {
+  /**
+   * How many half seconds the room is remembered. Longer for somebody who sings a whole song (synge.ts,
+   * toner.ts): with 6 s, a voice that never leaves half a second open becomes "the room" and is shut out.
+   */
+  readonly #keep: number;
+  readonly #keepRatios: number;
+  constructor(keep = PARTS, keepRatios = RATIOS) { this.#keep = keep; this.#keepRatios = keepRatios; }
   /** The loudest moment of each half second, oldest first, and of the one that is going. */
   #parts: number[] = [];
   #part = 0;
@@ -64,9 +71,9 @@ export class RoomLevel {
     this.#partS += dt;
     if (this.#partS >= PART_S) {
       this.#parts.push(this.#part);
-      if (this.#parts.length > PARTS) this.#parts.shift();
+      if (this.#parts.length > this.#keep) this.#parts.shift();
       if (this.#partFeed > 0.02) this.#ratios.push(this.#part / this.#partFeed);
-      if (this.#ratios.length > RATIOS) this.#ratios.shift();
+      if (this.#ratios.length > this.#keepRatios) this.#ratios.shift();
       this.#part = this.#partFeed = this.#partS = 0;
     }
     const quietest = this.#parts.length ? Math.min(...this.#parts) : 0;

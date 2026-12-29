@@ -6,6 +6,20 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.83
+
+Tagged 2026-12-29. The owner asked for it (2026-12-29). Two games in the older child's karaoke room, Synge: lamps that fill while she sings, and "Treff tonen", twelve tunes with notes to hit and a band of their own.
+
+- **Routine: yes.** No schema migration (the store stays at v14: both are profile settings), no compose change, no new or changed `.env` key.
+- **New traffic:** none.
+- **Routes:** none new. `GET /api/synge` also says `lamps` and `tones`; `PUT /api/review/synge` takes them.
+- **Behind a switch:** both, each with its own tick under Synge in /admin. Off after the deploy. Synge must be on, and a microphone plugged in.
+- **Not behind a switch:** nothing that is seen. With both off, Synge is as before.
+- **Kiosks:** the older child's page must be reloaded. Nothing in the Ansible roles changes.
+- **Not tried before the release:** a real microphone, a real voice, a real room, and the speed on the laptop. First test: one whole song and one tune with nobody singing. No lamp and no note may light.
+- **After deploy:** the crate line in the boot log is unchanged. `GET /api/synge` for the older child's profile answers with `lamps` and `tones`, both false.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.82`, `docker compose up -d`. The two settings stay in the store and are not used.
+
 ## v0.9.82
 
 Tagged 2026-12-29. The owner asked for it (2026-12-29). The map of Norway in the older child's globe room comes nearer in three steps, with 154 places, drawn signs, and up to five places that a parent sets.

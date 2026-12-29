@@ -206,7 +206,8 @@ export interface WayState {
   shop: "shop" | "cards" | "card" | null;
   /** `list`: records come to from the strip of flags; `part`: the game, the passport or the music, beside the globe; `round`: in the game (kloden.ts); `kart`: the levels beside the map of Norway. */
   verden: "globe" | "records" | "list" | "part" | "round" | "kart" | null;
-  synge: boolean;
+  /** A name: where Esc leads from the tunes in it (toner.ts). */
+  synge: boolean | string;
   synthen?: boolean;
   /** The search, or an artist opened from it. */
   search: "search" | "artist" | null;
@@ -229,7 +230,7 @@ export function wayBack(s: WayState): { to: string; faint: boolean } | null {
   if (s.sheet) return to(s.sheet === "named" ? "Plata" : s.sheet === "now" ? "Spilles nå" : s.sheet === "song" ? "Sangen" : room);
   if (s.shop) return to(s.shop === "card" ? "Kortene" : "Veggen");
   if (s.verden) return to(s.verden === "globe" ? "Veggen" : s.verden === "list" ? "Platene" : s.verden === "round" ? "Nivåene" : s.verden === "kart" ? "Kartet" : "Kloden");
-  if (s.synge || s.synthen) return to("Veggen");
+  if (s.synge || s.synthen) return to(typeof s.synge === "string" ? s.synge : "Veggen");
   if (s.search) return to(s.search === "artist" ? "Søket" : "Veggen");
   if (s.tema) return to("Veggen");
   return s.resting ? { to: "Veggen", faint: true } : null;

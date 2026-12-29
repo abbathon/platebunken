@@ -5,6 +5,15 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.83] — 2026-12-29
+
+Karaoke as a game: lamps to light in any song with timed words, and twelve tunes with notes to hit.
+
+### Added
+- **Lamps to light in Synge.** One lamp for each line of the song hangs over the words, and fills while she sings that line. Lines that come back are gold stars, and four in a row light the wire. No lamp goes out, and nothing is counted against her. After the song a card says what she did, with the next song first. Two microphones light the same lamps, each in its own colour. Off until ticked in /admin, and she can put them away with "Bare syng".
+- **Treff tonen, in Synge.** Twelve tunes, from Beethoven as rock to Kjerringa med staven, with a band of their own. The notes come as bars that say do, re, mi, and her voice is a creature that rises and falls. What she hits is painted in light, an arrow says "høyere" or "lavere" when she is beside the note, and the last line is gold. Every octave counts, "Lett" and "Vanlig" say how near is near enough, and the end says only what she hit. The record is paused, and the volume limit holds here too. Off until ticked in /admin.
+- The lamps listen better than the microphone's own gate: they also know how loud the record is, so that the record alone should not light them. Her voice through the speaker is as before.
+
 ## [0.9.82] — 2026-12-29
 
 The map of Norway in the globe room, in more detail and made for a finger.

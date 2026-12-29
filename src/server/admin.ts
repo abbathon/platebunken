@@ -1144,6 +1144,10 @@ const ADMIN_HTML = `<!doctype html>
     <div class="note" id="sy-box" data-jump="Synge" hidden>
       <label class="check"><input type="checkbox" id="sy-on"> Synge: karaoke på veggen hennes</label>
       <p class="hint">Når en USB-mikrofon er koblet til kiosken hennes, åpner «Syng» nederst på veggen et eget rom med sangteksten, stemmeeffekter og opptak. Uten mikrofon er alt som før. Opptakene er stemmen hennes: de lagres bare her på serveren (de seks nyeste, høyst 90 sekunder hver) og blir med i sikkerhetskopien.</p>
+      <label class="check"><input type="checkbox" id="sy-lamps"> Lampene: én lampe for hver linje i sangen</label>
+      <p class="hint">En lampe fylles mens barnet synger linjen. Linjer som kommer igjen, er gullstjerner. Ingen lampe slukkes, og ingenting er feil: rommet vet at noen synger, men ikke om tonen er riktig. Barnet kan slå lampene av med «Bare syng». De virker bare på sanger der teksten følger musikken. Prøv først en hel sang uten at noen synger. Tennes det en lampe da, hører mikrofonen plata: skru ned musikken, eller flytt høyttaleren lenger unna.</p>
+      <label class="check"><input type="checkbox" id="sy-tones"> Treff tonen: tolv melodier å synge til</label>
+      <p class="hint">Tonene i en melodi kommer som streker, og stemmen styrer en figur opp og ned. Kiosken spiller bandet selv, og musikken på høyttaleren settes på pause. Alle oktaver teller, og på «Lett» holder det å være to halvtoner unna. Ingen får vite hva de bommet på. Strekene sier do, re, mi, for bare melodiene er frie å bruke, ikke tekstene. Grensen for volum gjelder også her.</p>
       <div class="note-row"><button class="btn" type="button" id="sy-clear" hidden>Slett opptakene</button></div>
       <p class="plan-status" id="sy-status" role="status"></p>
     </div>
@@ -5537,6 +5541,9 @@ const ADMIN_HTML = `<!doctype html>
   function paintSynge(o) {
     $("sy-box").hidden = false;
     $("sy-on").checked = !!o.enabled;
+    $("sy-lamps").checked = !!o.lamps;
+    $("sy-tones").checked = !!o.tones;
+    $("sy-lamps").disabled = $("sy-tones").disabled = !o.enabled;
     $("sy-clear").hidden = !o.songs;
     $("sy-clear").textContent = "Slett opptakene";
     clearTimeout(syArmed); syArmed = null;
@@ -5557,6 +5564,16 @@ const ADMIN_HTML = `<!doctype html>
       .then(function (o) { paintSynge(o); toast(o.enabled ? "Synge er på hos henne" : "Synge er skjult", { ms: 3000 }); })
       .catch(function (e) { box.checked = !box.checked; $("sy-status").textContent = sayError("Ikke lagret. ", e.message); })
       .then(function () { box.disabled = false; });
+  });
+  [["sy-lamps", "lamps", "Lampene er på", "Lampene er av"], ["sy-tones", "tones", "Treff tonen er på", "Treff tonen er av"]].forEach(function (x) {
+    $(x[0]).addEventListener("change", function () {
+      var box = $(x[0]), want = {};
+      want[x[1]] = box.checked;
+      box.disabled = true;
+      askSynge("PUT", want)
+        .then(function (o) { paintSynge(o); toast(o[x[1]] ? x[2] : x[3], { ms: 3000 }); })
+        .catch(function (e) { box.checked = !box.checked; box.disabled = false; $("sy-status").textContent = sayError("Ikke lagret. ", e.message); });
+    });
   });
   $("sy-clear").addEventListener("click", function () {
     if (!syArmed) {

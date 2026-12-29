@@ -75,7 +75,7 @@ export function feedLevel(b: Uint8Array): number {
   for (let i = b.length - WAVE; i < b.length; i++) s += ((b[i] - 127.5) / 127.5) ** 2;
   return Math.sqrt(s / WAVE);
 }
-function recordFeed(): { level(): number | null; close(): void } {
+export function recordFeed(): { level(): number | null; close(): void } {
   let ws: WebSocket | null = null, last = 0, at = -Infinity;
   try {
     ws = new WebSocket(FEED_URL);

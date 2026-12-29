@@ -218,11 +218,12 @@ export interface Lyrics { uri: string; synced: boolean; lines: { t: number | nul
 export const lyrics = () => get<Lyrics | null>("/api/lyrics", null);
 
 /* ── Synge, her karaoke (server/synge.ts). ── */
-/** Whether a parent has it on: false is the server's own no, null is no answer (keep what she has). */
-export async function synge(): Promise<boolean | null> {
+/** Whether a parent has it on, and its two games: off is the server's own no, null is no answer (keep what she has). */
+export async function synge(): Promise<{ on: boolean; lamps: boolean; tones: boolean } | null> {
   try {
     const r = await fetch("/api/synge", { signal: giveUp() });
-    return r.ok ? true : r.status === 404 || r.status === 403 ? false : null;
+    if (r.ok) { const o = (await r.json()) as { lamps?: boolean; tones?: boolean }; return { on: true, lamps: o.lamps === true, tones: o.tones === true }; }
+    return r.status === 404 || r.status === 403 ? { on: false, lamps: false, tones: false } : null;
   } catch { return null; }
 }
 /** Synthen, her instrument room (server/synthen.ts): the same question, the same three answers. */

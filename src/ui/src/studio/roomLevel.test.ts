@@ -82,3 +82,11 @@ test("the bar a voice has to be over is told: unknown until the room is heard, t
   feed(music, 0.1, () => 0.1, () => 0.5);
   assert.equal(music.bar, Infinity, "another record: heard afresh");
 });
+
+test("a song sung without a pause: remembered long enough, she is not taken for the room", () => {
+  const go = (r: RoomLevel) => { let open = 0, n = 0; for (let t = 0; t < 40; t += 0.03) { const beat = 0.1 * (0.6 + 0.4 * Math.exp(-(t % 0.5) * 6)), on = r.hear(t < 3 ? beat : beat + 0.25, 0.03, beat, true); if (t > 4) { n++; if (on) open++; } } return open / n; };
+  assert.ok(go(new RoomLevel()) < 0.6, "the short memory loses her");
+  assert.ok(go(new RoomLevel(200, 200)) > 0.98);
+  const r = new RoomLevel(200, 200);
+  for (let t = 0; t < 40; t += 0.03) assert.equal(r.hear(0.1 * (0.6 + 0.4 * Math.exp(-(t % 0.5) * 6)), 0.03, 0.1 * (0.6 + 0.4 * Math.exp(-(t % 0.5) * 6)), true), false, "the record alone");
+});

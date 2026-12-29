@@ -53,8 +53,15 @@ test("off until a parent turns it on, and only ever on her wall", async (t) => {
   assert.equal((await call("/api/synge/songs", { profile: SIS })).status, 404);
   assert.equal((await call("/api/review/synge")).status, 409, "not on her brother's kiosk");
   assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { enabled: "yes" } })).status, 400);
-  assert.deepEqual((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { enabled: true } })).json, { ok: true, enabled: true, songs: 0, locked: false });
+  assert.deepEqual((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { enabled: true } })).json, { ok: true, enabled: true, lamps: false, tones: false, songs: 0, locked: false });
   assert.equal((await call("/api/synge", { profile: SIS })).status, 200);
+  assert.equal((await call("/api/synge", { profile: SIS })).json.lamps, false, "the lamps are a tick of their own");
+  assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { lamps: 1 } })).status, 400);
+  assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: {} })).status, 400);
+  assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { lamps: true } })).json.enabled, true, "and leave the room as it is");
+  assert.deepEqual((await call("/api/synge", { profile: SIS })).json, { ok: true, lamps: true, tones: false });
+  assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { tones: true, lamps: false } })).status, 200);
+  assert.deepEqual((await call("/api/synge", { profile: SIS })).json, { ok: true, lamps: false, tones: true });
   assert.equal((await call("/api/synge", { profile: KID })).status, 403);
   assert.deepEqual((await call("/api/synge/now", { profile: SIS })).json, { now: null });
   assert.deepEqual((await call("/api/synge/restart", { profile: SIS, method: "POST" })).json, { ok: false });

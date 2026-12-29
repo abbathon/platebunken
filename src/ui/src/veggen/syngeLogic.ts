@@ -28,7 +28,7 @@ export interface LineView {
 /** A line with no words after it for this long has been sung out, and the pause begins. */
 const PAUSE_S = 6;
 /** How long singing a line takes at most, by its words: the timing says when a line starts, never when it ends. */
-const sungOut = (text: string) => Math.max(3, text.split(/\s+/).length * 0.7 + 1.5);
+export const sungOut = (text: string) => Math.max(3, text.split(/\s+/).length * 0.7 + 1.5);
 
 /**
  * What to show at `e` seconds. Only the line's own start time is known (LRC), so no word is ever

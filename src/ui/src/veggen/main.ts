@@ -60,6 +60,7 @@ import "./butikk.css";
 import "./verden.css";
 import "./kloden.css";
 import "./synge.css";
+import "./toner.css";
 import "./arcade.css";
 import "./synthen.css";
 import "./spill/maal.css";
@@ -74,7 +75,7 @@ import "./spill/hylle.css";
 import { arcadeChanged, arcadeKey, arcadeOpen, arcadeReady, closeArcade, initArcade, openArcade } from "./arcade.ts";
 import { PAD_ICON, cameBack, watchArcade } from "../games/room.ts";
 import { HER_PAD, padKeys } from "../gamepad.ts";
-import { closeSynge, initSynge, openSynge, refreshSynge, syngeHasSound, syngeKey, syngeLastSung, syngeNow, syngeOpen, syngePause, syngeReady } from "./synge.ts";
+import { closeSynge, initSynge, openSynge, refreshSynge, syngeHasSound, syngeKey, syngeLastSung, syngeNow, syngeOpen, syngePause, syngeReady, syngeWay } from "./synge.ts";
 import { kindOf, strayTap, type Tap } from "./touch.ts";
 import { SYNTHEN_ICON } from "./synthenArt.ts";
 import { closeSynthen, initSynthen, openSynthen, refreshSynthen, synthenKey, synthenLastPlayed, synthenNow, synthenOn, synthenOpen, synthenReady } from "./synthen.ts";
@@ -4171,7 +4172,7 @@ function wayState(): WayState {
     first: guideOpen() || packOpen(), chat: chat.isOpen(), spill: spillAt(), within: spillWay(), arcade: arcadeOpen(),
     sheet: !sheet ? null : (sheet.kind === "shelf" && sheet.uri && byUri.has(sheet.uri)) || (sheet.kind === "song" && sheet.back?.kind === "detail") ? "named"
       : sheet.kind === "song" && sheet.back && shown().state !== "idle" ? "now" : sheet.kind === "list" && sheet.song ? "song" : "page",
-    shop: shopPlace(), verden: verdenPlace(), synge: syngeOpen(), synthen: synthenOpen(),
+    shop: shopPlace(), verden: verdenPlace(), synge: syngeWay(), synthen: synthenOpen(),
     search: !state.open ? null : state.artistView && !state.artistView.from ? "artist" : "search",
     tema: temaOpen, resting: rest !== "awake",
   };

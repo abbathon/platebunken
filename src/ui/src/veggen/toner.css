@@ -1,0 +1,57 @@
+/* "Treff tonen" (toner.ts): laid out on Synge's stage, 1707×960. The canvas is the only thing that
+   is redrawn, and only while a tune runs. No blur and no filter anywhere: the kiosk's graphics are old. */
+.tn { position: absolute; inset: 0; z-index: 6; --h1: 330; --h2: 220; --c1: oklch(.82 .14 var(--h1)); --c2: oklch(.82 .14 var(--h2)); }
+.sy[data-toner] { background: #15121f; }
+.sy[data-toner] .sy-beam, .sy[data-toner] .sy-stage > :not(.tn) { display: none !important; }
+.tn-hode { position: absolute; left: 290px; top: 24px; height: 76px; display: flex; flex-direction: column; justify-content: center; }
+.sy .tn-hode h1 { font-size: 34px; line-height: 1.15; font-weight: 700; white-space: nowrap; }
+.sy .tn-hode p { font-size: 19px; line-height: 1.3; color: rgb(255 247 234 / .8); }
+.sy .tn kbd { background: rgb(255 255 255 / .16); margin-left: 12px; }
+
+/* The chooser: each card shows the tune as the bars that will come. */
+.tn-sanger { position: absolute; left: 64px; right: 64px; top: 128px; bottom: 34px; display: grid; grid-template: repeat(3, 1fr) / repeat(4, 1fr); gap: 20px; }
+.sy .tn-sanger button { position: relative; display: grid; grid-template-rows: 1fr auto auto; align-items: end; text-align: left; padding: 22px 26px 20px; border-radius: 24px; overflow: hidden;
+  background: linear-gradient(150deg, oklch(.36 .09 var(--h1)), oklch(.25 .07 var(--h2))); transition: transform .18s var(--ease); }
+.tn-sanger svg { width: 100%; height: 100%; min-height: 0; fill: oklch(.84 .14 var(--h1)); }
+.sy .tn-sanger svg rect:nth-child(4n) { fill: oklch(.84 .13 var(--h2)); }
+.tn-sanger b { margin-top: 12px; font-size: 25px; line-height: 1.15; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn-sanger span { margin-top: 3px; font-size: 18px; color: rgb(255 247 234 / .84); }
+.sy .tn-sanger button:focus-visible { transform: scale(1.03); z-index: 1; }
+
+/* The stage behind the bars: a floor of light in the tune's two colours. */
+.tn-scene { position: absolute; left: -200px; right: -200px; top: -60px; bottom: -80px; background: radial-gradient(ellipse 60% 42% at 26% 100%, oklch(.42 .13 var(--h1) / .75), transparent), radial-gradient(ellipse 60% 46% at 82% 104%, oklch(.42 .13 var(--h2) / .7), transparent); }
+.tn-scene i { position: absolute; top: 0; left: 22%; width: 640px; height: 100%; clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); background: linear-gradient(oklch(.7 .13 var(--h1) / .24), transparent 80%); }
+.tn-scene i + i { left: 56%; background: linear-gradient(oklch(.7 .13 var(--h2) / .22), transparent 80%); }
+.tn canvas[data-tn-canvas] { position: absolute; left: 0; top: 186px; width: 1707px; height: 700px; }
+.tn-valg { position: absolute; right: 64px; top: 24px; display: flex; gap: 12px; }
+.sy .tn-valg button { height: 76px; padding: 0 24px; border-radius: 22px; background: rgb(255 255 255 / .12); font-size: 20px; font-weight: 600; display: inline-flex; align-items: center; }
+.sy .tn-valg button[aria-pressed="false"] { background: none; box-shadow: inset 0 0 0 3px rgb(255 255 255 / .16); color: rgb(255 247 234 / .7); }
+.sy .tn-valg button[aria-pressed="false"]::first-line { text-decoration: line-through; }
+.tn-valg span { padding: 9px 15px; border-radius: 13px; color: rgb(255 247 234 / .72); }
+.tn-valg span[data-on] { background: #fff7ea; color: #14121c; }
+/* A lamp for each line of the tune, as long as the line is. */
+.tn-linjer { position: absolute; left: 64px; right: 64px; top: 128px; height: 20px; display: flex; gap: 10px; }
+.tn-linjer i { display: block; border-radius: 10px; background: rgb(255 247 234 / .15); overflow: hidden; }
+.tn-linjer i[data-gold] { background: oklch(.6 .12 88 / .5); }
+.tn-linjer b { display: block; height: 100%; border-radius: 10px; background: var(--c1); opacity: .55; transform: scaleX(0); transform-origin: 0 0; transition: transform .5s var(--ease); }
+.tn-linjer i[data-lit] b { opacity: 1; } .tn-linjer i[data-gold] b { background: oklch(.87 .17 88); }
+.tn-linjer i[data-lit] { box-shadow: 0 0 16px 1px oklch(.82 .14 var(--h1) / .55); }
+.sy .tn-ros { position: absolute; left: 500px; top: 190px; font-size: 62px; line-height: 1.1; font-weight: 700; opacity: 0; pointer-events: none; text-shadow: 0 4px 0 #15121f, 0 0 26px #15121f; }
+
+.tn-pause { position: absolute; left: 0; right: 0; top: 186px; height: 700px; display: grid; place-content: center; justify-items: center; gap: 30px; background: rgb(21 18 31 / .78); }
+.sy .tn-pause p { font-size: 74px; font-weight: 700; }
+.sy .tn-pause button { height: 100px; padding: 0 54px; border-radius: 26px; background: #fff7ea; color: #14121c; font-size: 30px; font-weight: 700; }
+
+.tn-kort { position: absolute; left: 64px; right: 64px; top: 128px; bottom: 34px; box-sizing: border-box; padding: 62px 80px 56px; border-radius: 32px; display: flex; flex-direction: column; align-items: center; text-align: center; background: linear-gradient(150deg, oklch(.3 .08 var(--h1)), oklch(.22 .06 var(--h2))); }
+.sy .tn-kort h1 { font-size: 78px; line-height: 1.1; font-weight: 700; }
+.tn-kort canvas { width: 1240px; height: 230px; margin: 54px 0 34px; }
+.sy .tn-kort p { font-size: 31px; line-height: 1.35; color: rgb(255 247 234 / .9); }
+.tn-videre { margin-top: auto; display: flex; gap: 22px; }
+.sy .tn-videre button { min-width: 290px; height: 112px; padding: 0 38px; border-radius: 26px; background: rgb(255 255 255 / .14); font-size: 28px; font-weight: 700; }
+.sy .tn-videre button[data-first] { background: #fff7ea; color: #14121c; }
+.tn-videre small { display: block; margin-bottom: 3px; font-size: 18px; font-weight: 600; opacity: .72; }
+@media (prefers-reduced-motion: reduce) { .tn * { transition: none !important; } }
+
+/* The way in, from Synge: with a song on it lies in the top row, without one it is the second line under "Si noe". */
+.sy .sy-toner { display: inline-flex; align-items: center; gap: 12px; height: 56px; padding: 0 20px 0 16px; border-radius: 999px; background: #fff7ea; color: #14121c; font-weight: 700; font-size: 19px; }
+.sy-toner svg { width: 34px; height: 24px; } .sy .sy-toner kbd { background: rgb(20 18 28 / .12); }
