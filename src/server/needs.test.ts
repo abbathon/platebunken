@@ -21,6 +21,7 @@ const { setAlarmParent } = await import("../alarm/store.ts");
 const { diskProblems } = await import("./disk.ts");
 const { forgetMachines, recordMachine } = await import("./machine.ts");
 const { LAPTOP_QUIET_MS, forgetSeen, noteLaptop } = await import("./pageSeen.ts");
+const { press } = await import("../store/bedtime.ts");
 const { needsNow, tonightOf, troubleOf } = await import("./needs.ts");
 const { save } = await import("./settings.ts");
 const { config } = await import("./config.ts");
@@ -78,6 +79,8 @@ test("bedtime tonight: asleep, this evening, from a later day, or none", () => {
   assert.equal(tonightOf(b, at("2027-01-04T02:00")), "tonight", "the night to its first day is still free");
   assert.equal(tonightOf(b, at("2027-01-04T20:00")), "asleep");
   assert.equal(tonightOf({ ...b, starts: null }, at("2027-01-05T12:00")), "tonight");
+  const now = at("2027-01-03T18:00"), e = press("now", b, null, now);
+  assert.deepEqual([tonightOf(b, now, e), tonightOf(null, now, e)], ["asleep", "asleep"], "a press goes before the hours");
 });
 
 const contract = (db: ReturnType<typeof home>, ma: object) => checkMaContract(ma as never, contractInput(db));

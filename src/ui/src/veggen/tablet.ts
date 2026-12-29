@@ -22,7 +22,7 @@ import { kindOf, strayTap, type Tap } from "./touch.ts";
 import { AWAY_AFTER, backWord, closesAt, qobuzLink, stale, tripLine, type At } from "./tabletLogic.ts";
 import { forget, heardNow, keep, lastHeard, readKept } from "./tabletKept.ts";
 import { store, type Stored } from "./tabletTrip.ts";
-import { type Bedtime, nightOf } from "../../../store/bedtime.ts";
+import { type Bedtime, type Exception, nightOf } from "../../../store/bedtime.ts";
 // The games with a drawing of their own bring their own look.
 import "./spill/maal.css";
 import "./spill/kode.css";
@@ -82,7 +82,7 @@ const at = (): At => (spillOpen() ? spillAt()! : "wall");
 const shown = (): NowPlaying => (away ? api.IDLE : hope && Date.now() < hope.until ? hope.np : np);
 
 // ── at home or away ──────────────────────────────────────────────────
-let away = false, silent = 0, hours: Bedtime | null = null, stored: Stored | null = null;
+let away = false, silent = 0, hours: Bedtime | null = null, tonight: Exception | null = null, stored: Stored | null = null;
 /** After every question to the server: whether it answered. */
 function heard(yes: boolean): void {
   silent = yes ? 0 : silent + 1;
@@ -283,10 +283,10 @@ new MutationObserver(paintTop).observe(games, { childList: true, subtree: true }
 const sleepLine = () => `Alt unntatt musikken sover nå. ${wakeLine(night.until)}.`;
 function putToBed(): void { if (night.asleep && closesAt(at(), night.slept)) { closeGames(); say(sleepLine()); } }
 async function heedNight(): Promise<void> {
-  const said = await askNight() as (Night & { hours?: Bedtime | null }) | null;
-  if (said?.hours !== undefined) keep({ hours: (hours = said.hours) });
+  const said = await askNight() as (Night & { hours?: Bedtime | null; tonight?: Exception | null }) | null;
+  if (said?.hours !== undefined) keep({ hours: (hours = said.hours), tonight: (tonight = said.tonight ?? null) });
   // Away, the tablet goes by its own clock and the hours it was last told.
-  const got = said ?? nightOf(hours);
+  const got = said ?? nightOf(hours, new Date(), tonight);
   night = got;
   if (got.soon === null) noticed = false;
   else if (!noticed && spillOpen()) { noticed = true; say(soonLine(got.soon)); }
@@ -415,8 +415,8 @@ void (async () => {
   if (kept.title) named(kept.title);
   themed(kept.tema ?? null);
   if (kept.practice) practice = kept.practice;
-  hours = kept.hours ?? null;
-  night = nightOf(hours);
+  hours = kept.hours ?? null; tonight = kept.tonight ?? null;
+  night = nightOf(hours, new Date(), tonight);
   wall = kept.wall ?? null;
   paintTop();
   paintWall();

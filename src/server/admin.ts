@@ -3736,6 +3736,7 @@ const ADMIN_HTML = `<!doctype html>
     if (quiet) line("Stille. Sist hørt " + agoWords(quiet) + ". Er laptopen på, og på nettet? Knappene under virker ikke før den er det.", "bad");
     else if (p && !p.answers) line("Viser ikke Platebunken nå, eller svarer ikke" + (p.ageSec === null ? " (ikke siden serveren startet)" : " (sist " + agoWords(p.ageSec) + ")") + ". Er det ikke meningen: last siden på nytt.",
       p.ageSec === null || p.ageSec > PAGE_AWAY_S ? "warn" : null);
+    else if (p && p.away) line("Er på " + p.away + " siden " + agoWords(p.ageSec) + ". Shift og Esc på maskinen går tilbake.");
     else if (p && p.old) line("Viser en side fra før siste oppdatering" + (p.version ? " (" + p.version + ")" : "") + ". Last siden på nytt for å få den nye.", "warn");
     else if (p) line("Viser den nyeste siden.");
     var b = m.battery;
@@ -5413,7 +5414,10 @@ const ADMIN_HTML = `<!doctype html>
     put("bt-from", b ? b.from : "19:00"); put("bt-until", b ? b.until : "07:00"); put("bt-starts", (b && b.starts) || "");
     ["bt-from", "bt-until", "bt-starts"].forEach(function (id) { $(id).disabled = !b; });
     var d = b && b.starts ? new Date(b.starts + "T12:00:00") : null, later = d && d > new Date();
-    $("bt-status").textContent = !b ? "Ingen leggetid: alt er åpent hele døgnet."
+    // Tonight only, pressed in Home Assistant (haBridge.ts). It is over by itself in the morning.
+    var x = o.tonight, hm = function (ms) { var t = new Date(ms); return ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2); };
+    $("bt-status").textContent = x ? (o.now.asleep ? "Alt unntatt musikken sover nå, til klokka " + hm(x.until) + "." : "Lenger i kveld: alt unntatt musikken sover fra " + hm(x.from) + " til " + hm(x.until) + ".") + " Det er satt i Home Assistant og gjelder bare denne gangen."
+      : !b ? "Ingen leggetid: alt er åpent hele døgnet."
       : o.now.asleep ? "Alt unntatt musikken sover nå, til klokka " + b.until + "."
       : later ? "Ingen grenser før " + d.toLocaleDateString("nb-NO", { weekday: "long", day: "numeric", month: "long" }) + ". Da sover alt unntatt musikken fra " + b.from + " til " + b.until + "."
       : "Alt unntatt musikken sover fra " + b.from + " til " + b.until + ".";

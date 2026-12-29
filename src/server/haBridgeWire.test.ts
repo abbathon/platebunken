@@ -24,6 +24,9 @@ const { forgetMachines, recordMachine } = await import("./machine.ts");
 const { commandState, forgetCommands, queueCommand } = await import("./kioskCommands.ts");
 const { encodePublish, parsePublish, readPackets } = await import("./mqtt.ts");
 
+const { load, save } = await import("./settings.ts");
+const { asleepNow } = await import("./bedtime.ts");
+
 const KID = config.profile.id;
 const SIS = "kid_b";
 type Msg = { topic: string; payload: string; retain: boolean };
@@ -51,7 +54,7 @@ async function broker(t: { after: (fn: () => void) => void }) {
   return {
     port: (server.address() as AddressInfo).port,
     got,
-    say: (topic: string, payload: string) => client!.write(encodePublish(topic, payload, false)),
+    say: (topic: string, payload: string, retained = false) => client!.write(encodePublish(topic, payload, retained)),
   };
 }
 
@@ -61,7 +64,7 @@ const until = async (what: string, ok: () => boolean) => {
 };
 const settle = () => new Promise((r) => setTimeout(r, 60));
 
-async function fixture(t: { after: (fn: () => void) => void }) {
+async function fixture(t: { after: (fn: () => void) => void }, playing?: string[]) {
   const db = openStore(":memory:");
   crateStore.ensureProfile(db, KID, "Kid A");
   createProfile(db, { id: SIS, label: "Kid B", gate: "open-with-review", text: true, search: true });
@@ -84,7 +87,8 @@ async function fixture(t: { after: (fn: () => void) => void }) {
   forgetMachines();
   const b = await broker(t);
   const ha = startHaBridge(db, alarm, { host: "127.0.0.1", port: b.port, username: "", password: "", prefix: "homeassistant" }, "0.9.19",
-    { sleep, coverBase: "http://ma.example:8095", disk: () => ({ freeBytes: 14e9, sizeBytes: 50e9, low: false }) });
+    { sleep, coverBase: "http://ma.example:8095", disk: () => ({ freeBytes: 14e9, sizeBytes: 50e9, low: false }),
+      ...(playing && { radio: { stations: () => null, room: { playerOf: (p: string) => p, now: (p: string) => ({ state: playing.includes(p) ? "playing" : "paused", uri: null }) } as never } }) });
   t.after(() => ha.close());
   await until("the bridge announces itself", () => b.got.some((m) => m.topic === "platebunken/server/disk"));
   await settle();
@@ -102,7 +106,7 @@ test("on connect: discovery before any state, everything retained, and one of ea
     `homeassistant/device/platebunken_${SIS}/config`,
     "platebunken/server/disk",
     "platebunken/server/review",
-    ...[KID, SIS].flatMap((p) => [`platebunken/${p}/alarm/state`, `platebunken/${p}/kiosk/state`, `platebunken/${p}/played/state`, `platebunken/${p}/room/state`, `platebunken/${p}/week/state`]),
+    ...[KID, SIS].flatMap((p) => [`platebunken/${p}/alarm/state`, `platebunken/${p}/kiosk/order`, `platebunken/${p}/kiosk/state`, `platebunken/${p}/played/state`, `platebunken/${p}/room/state`, `platebunken/${p}/week/state`]),
   ].sort());
   assert.ok(got.every((m) => m.retain));
   const firstState = all.findIndex((x) => x.endsWith("/state"));
@@ -186,9 +190,54 @@ test("a kiosk's buttons from HA: queued for the laptop that shows the child, and
   assert.equal(commandState("kiosk-1"), null);
   queueCommand("kiosk-1", "restart");
   say(`platebunken/${KID}/kiosk/set/wake`, "PRESS");
-  say(`platebunken/${SIS}/kiosk/set/reboot`, "PRESS");
+  say(`platebunken/${SIS}/kiosk/set/restart`, "PRESS");
   say("platebunken/nobody/kiosk/set/reload", "PRESS");
   await settle();
   assert.equal(commandState("kiosk-1")?.command, "restart", "what the parent asked for in /admin stands");
   assert.equal(commandState("kiosk-2")?.command, "reload");
+});
+
+test("a restart from HA is queued and told; one the broker has kept is nobody's press, so a reconnect restarts nothing", async (t) => {
+  const { say, got } = await fixture(t);
+  forgetCommands();
+  t.after(forgetCommands);
+  recordMachine({ battery: null, system: { lastUpgrade: null, pending: 0, pendingSecurity: 0, rebootNeeded: false } } as never, Date.now(), { id: "kiosk-2", profile: SIS });
+  const order = () => JSON.parse(got.findLast((m) => m.topic === `platebunken/${SIS}/kiosk/order`)!.payload).text as string | null;
+  assert.equal(order(), null);
+  say(`platebunken/${SIS}/kiosk/set/restart`, "PRESS", true);
+  say(`platebunken/${SIS}/bedtime/set/now`, "PRESS", true);
+  await settle();
+  assert.equal(commandState("kiosk-2"), null);
+  say(`platebunken/${SIS}/kiosk/set/restart`, "PRESS");
+  await until("it is told", () => /start nettleseren på nytt: sendt$/.test(order() ?? ""));
+  assert.equal(commandState("kiosk-2")?.command, "restart");
+  say(`platebunken/${SIS}/kiosk/set/reload`, "PRESS");
+  await until("the refusal too", () => /ikke sendt, en annen ordre venter$/.test(order() ?? ""));
+  say(`platebunken/${KID}/kiosk/set/reload`, "PRESS");
+  await until("and a laptop that is not there", () => got.some((m) => m.topic === `platebunken/${KID}/kiosk/order` && /har ikke meldt seg/.test(m.payload)));
+});
+
+test("Sov nå and Vanlig leggetid from HA: that child's things sleep and wake again, and the hours are never touched", async (t) => {
+  const { db, say, got } = await fixture(t);
+  const hours = { from: "20:00", until: "07:00", starts: "2999-01-04" };
+  save(db, { bedtime: hours }, SIS);
+  const told = (p: string) => JSON.parse(got.findLast((m) => m.topic === `platebunken/${p}/room/state`)!.payload).bedtime;
+  say(`platebunken/${SIS}/bedtime/set/now`, "PRESS");
+  await until("she sleeps", () => told(SIS).state === "sover" && told(SIS).tonight === "sov nå");
+  assert.deepEqual([asleepNow(db, SIS), asleepNow(db, KID), load(db, SIS).bedtime], [true, false, hours]);
+  say(`platebunken/${SIS}/bedtime/set/normal`, "PRESS");
+  await until("and wakes", () => told(SIS).tonight === null);
+  assert.deepEqual([asleepNow(db, SIS), load(db, SIS).bedtime], [false, hours]);
+});
+
+test("a reboot from HA is refused while that child's music plays; the browser may be restarted all the same", async (t) => {
+  const { say, got } = await fixture(t, [SIS]);
+  forgetCommands();
+  t.after(forgetCommands);
+  recordMachine({ battery: null, system: null }, Date.now(), { id: "kiosk-2", profile: SIS });
+  say(`platebunken/${SIS}/kiosk/set/reboot`, "PRESS");
+  await until("the reason is told", () => got.some((m) => m.topic === `platebunken/${SIS}/kiosk/order` && /maskinen på nytt: ikke sendt, det spilles musikk/.test(m.payload)));
+  assert.equal(commandState("kiosk-2"), null);
+  say(`platebunken/${SIS}/kiosk/set/restart`, "PRESS");
+  await until("restarted", () => commandState("kiosk-2")?.command === "restart");
 });

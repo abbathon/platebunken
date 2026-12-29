@@ -32,6 +32,16 @@ kiosk_restart_when_hung: false
 # True on a laptop with a second, NVIDIA, graphics chip that draws nothing: it gets no driver.
 kiosk_nvidia_off: false
 
+# Kiosk 2 went dead on 2026-12-26 and 2026-12-29, both times while its Intel chip drew hard. The cause is NOT known;
+# these two are what can be taken away at little cost.
+# The chip's top speed in MHz; 0 leaves it alone. It holds from the run, with no restart.
+kiosk_graphics_max_mhz: 0
+# True: the panel is not left to refresh itself (i915's PSR), a known cause of freezes on laptops of this make.
+# It holds from the next restart.
+kiosk_panel_self_refresh_off: false
+# True: a line a second to the disk, and the power button, so that the next stop tells what it was.
+kiosk_recorder: false
+
 # When a restart may happen at night, "04:30", and only if an update needs one and no music plays.
 # Empty: a new kernel waits for a person.
 kiosk_night_restart: ""

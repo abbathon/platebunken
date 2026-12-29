@@ -4,9 +4,9 @@
  * The pictures of the records and the page itself are the worker's (tabletTrip.ts).
  */
 import type { Practice, WallAlbum } from "./api.ts";
-import { type Bedtime, bedtimeOf } from "../../../store/bedtime.ts";
+import { type Bedtime, type Exception, bedtimeOf, exceptionOf } from "../../../store/bedtime.ts";
 
-export interface Kept { id: string; title: string; tema: string | null; wall: WallAlbum[]; practice: Practice; hours: Bedtime | null }
+export interface Kept { id: string; title: string; tema: string | null; wall: WallAlbum[]; practice: Practice; hours: Bedtime | null; tonight: Exception | null }
 const KEY = "nettbrett.kept", HEARD = "nettbrett.heard";
 
 let last = "";
@@ -15,7 +15,7 @@ export function readKept(): Partial<Kept> {
     const v = JSON.parse((last = localStorage.getItem(KEY) ?? "{}")) as Partial<Kept> | null;
     if (!v || typeof v !== "object") return {};
     // Not what we wrote, or from a version that wrote something else: as if it was not there.
-    const out: Partial<Kept> = { ...v, hours: bedtimeOf(v.hours) };
+    const out: Partial<Kept> = { ...v, hours: bedtimeOf(v.hours), tonight: exceptionOf(v.tonight) };
     if (!Array.isArray(v.wall)) delete out.wall;
     if (!v.practice?.stars || !Array.isArray(v.practice.on)) delete out.practice;
     return out;

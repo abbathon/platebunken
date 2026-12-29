@@ -233,6 +233,9 @@ python3 -I -m unittest discover -s ansible/roles/audio/tests -v
 | `firmware` | none | adds Debian's firmware archive where it is missing | the copy beside `/etc/apt/sources.list` |
 | `gpu` | `kiosk_nvidia_off` | an NVIDIA chip that draws nothing gets no driver | `false`, run, restart |
 | `hang` | `kiosk_restart_when_hung` | a laptop that has frozen restarts itself | `false`, and remove the two files |
+| `graphics` | `kiosk_graphics_max_mhz` | a lower top speed for the Intel chip, at once | `systemctl disable --now platebunken-graphics` |
+| `graphics` | `kiosk_panel_self_refresh_off` | the panel does not refresh itself, from the next restart | `false`, run, restart |
+| `recorder` | `kiosk_recorder` | a line a second to `/var/log/platebunken-recorder.log`, and the power button | `systemctl disable --now platebunken-recorder` |
 | `night` | `kiosk_night_restart: "04:30"` | restarts at that hour if an update needs it and no music plays | `""`, run |
 | `ssh` | `kiosk_ssh_keys_only` | no passwords over ssh | `false`, run |
 | `unused` | `kiosk_unused_units` | printing, modem, network discovery and the like are masked | `systemctl unmask --now <unit>` |

@@ -17,7 +17,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { settings as readDefault, setSettings as writeDefault } from "../store/crate.ts";
 import { profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { config } from "./config.ts";
-import { bedtimeOf, type Bedtime } from "./bedtime.ts";
+import { bedtimeOf, exceptionOf, type Bedtime, type Exception } from "../store/bedtime.ts";
 import { ceilingFor, serverCeiling, startFor, volumeLimitOf } from "./ceiling.ts";
 import { isVoiceName, speakerNumber } from "./speech.ts";
 import { CRATE_THEMES, WALL_THEMES } from "./themeNames.ts";
@@ -174,6 +174,8 @@ export interface StoredSettings {
   gamesForTwo: number[];
   /** When everything but the music sleeps, or null for never (bedtime.ts). The parent's alone. */
   bedtime: Bedtime | null;
+  /** Tonight's exception to it (store/bedtime.ts), or null. Over by itself in the morning. */
+  bedtimeTonight: Exception | null;
   sources: { listenbrainz: boolean; lastfm: boolean; deezer: boolean; charts: boolean };
   /**
    * The parent's own volume limit for this kiosk, 10 to 100 (ceiling.ts), set in /admin. Null
@@ -241,6 +243,7 @@ export const DEFAULTS: StoredSettings = {
   gamesShown: null,
   gamesForTwo: [],
   bedtime: null,
+  bedtimeTonight: null,
   sources: { listenbrainz: true, lastfm: true, deezer: true, charts: false },
   volumeLimit: null,
   playerId: null,
@@ -323,6 +326,7 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
     gamesShown: gameIds(s.gamesShown),
     gamesForTwo: gameIds(s.gamesForTwo) ?? [],
     bedtime: bedtimeOf(s.bedtime),
+    bedtimeTonight: exceptionOf(s.bedtimeTonight),
     sources: {
       listenbrainz: bool(src.listenbrainz, true),
       lastfm: bool(src.lastfm, true),
@@ -349,7 +353,7 @@ export const gameIds = (x: unknown): number[] | null =>
  * screen writes (the theme, the studio switch and its record mode, the sources) is not here.
  */
 export const PARENT_SETTINGS: readonly (keyof StoredSettings)[] = [
-  "videosEnabled", "videoHours", "gamesEnabled", "gamesShown", "gamesForTwo", "bedtime", "studioGames", "studioSets", "studioLight", "studioMic", "studioKnobs",
+  "videosEnabled", "videoHours", "gamesEnabled", "gamesShown", "gamesForTwo", "bedtime", "bedtimeTonight", "studioGames", "studioSets", "studioLight", "studioMic", "studioKnobs",
   "studioPadLights", "studioPadLightLevel", "ttsVoice", "ttsSpeaker", "volumeLimit",
 ];
 

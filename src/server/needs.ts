@@ -11,7 +11,7 @@ import { getAlbum, inCrate, reviewQueue } from "../store/crate.ts";
 import { blockList } from "../store/blocks.ts";
 import { todos } from "../store/chat.ts";
 import { listProfiles } from "../store/profiles.ts";
-import { nightOf, type Bedtime } from "../store/bedtime.ts";
+import { clockOf, nightOf, type Bedtime, type Exception } from "../store/bedtime.ts";
 import { config } from "./config.ts";
 import type { DiskNow } from "./disk.ts";
 import { kioskFor, kioskOn } from "./haEntities.ts";
@@ -53,9 +53,10 @@ export interface Needs {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export function tonightOf(b: Bedtime | null, now = new Date()): Tonight {
+export function tonightOf(b: Bedtime | null, now = new Date(), e: Exception | null = null): Tonight {
+  if (nightOf(b, now, e).asleep) return "asleep";
+  if (e) return "tonight";
   if (!b) return "none";
-  if (nightOf(b, now).asleep) return "asleep";
   return b.starts && b.starts > `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` ? "later" : "tonight";
 }
 
@@ -106,8 +107,9 @@ export function needsNow(db: DatabaseSync, d: { contract: ContractReport | null;
     music: d.contract && { at: d.contract.at, troubles: d.contract.problems.map((line) => troubleOf(db, line)).filter((x) => x !== null) },
     disk: d.disk?.low ? { freeBytes: d.disk.freeBytes } : null,
     bedtime: profiles.filter((p) => p.id === config.profile.id || p.gate === "open-with-review").map((p) => {
-      const b = load(db, p.id).bedtime;
-      return { profile: p.id, tonight: tonightOf(b, now), from: b?.from ?? null, until: b?.until ?? null, starts: b?.starts ?? null };
+      // Tonight's exception goes before the hours, as on the child's own page.
+      const { bedtime: b, bedtimeTonight: e } = load(db, p.id);
+      return { profile: p.id, tonight: tonightOf(b, now, e), from: e ? clockOf(e.from) : b?.from ?? null, until: e ? clockOf(e.until) : b?.until ?? null, starts: b?.starts ?? null };
     }),
   };
 }

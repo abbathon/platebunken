@@ -12,9 +12,15 @@ export const NIGHT_EVERY_MS = 20_000;
 /** The release this page was built from, for the server to see (pageSeen.ts). The tablet's build leaves it empty. */
 const PAGE = typeof __PAGE_VERSION__ === "string" ? __PAGE_VERSION__ : "";
 
+/** Where the page is going, while it leaves for a site the kiosk may open: from there it cannot say that it is alive. */
+let away = "";
+globalThis.addEventListener?.("pageshow", (e) => { if ((e as PageTransitionEvent).persisted) away = ""; });
+export async function sayAway(site: string): Promise<void> { away = site; await askNight(); }
+
 export async function askNight(): Promise<Night | null> {
   try {
-    const r = await fetch("/api/bedtime", { cache: "no-store", signal: AbortSignal.timeout(8_000), headers: PAGE ? { "x-platebunken-page": PAGE } : {} });
+    const r = await fetch("/api/bedtime", { cache: "no-store", signal: AbortSignal.timeout(8_000), keepalive: !!away,
+      headers: { ...(PAGE && { "x-platebunken-page": PAGE }), ...(away && { "x-platebunken-away": away }) } });
     if (!r.ok) { drop(r); return null; }
     return await r.json() as Night;
   } catch { return null; }

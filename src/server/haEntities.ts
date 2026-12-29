@@ -8,6 +8,12 @@
  *                                             /admin. A dashboard hangs where children reach it.
  *   sensor         Sengetid                   ingen / våken / snart / sover, with the hours and the
  *                                             first evening as attributes. Read-only, as above.
+ *                                             Tonight's exception is told in `tonight*`.
+ *   sensor         Leggetid unntak til        a timestamp: how long tonight's exception holds
+ *   button         Lenger i kveld             half an hour more, two hours at most (store/bedtime.ts)
+ *   button         Sov nå                     sleeps until the morning, also with no bedtime set
+ *   button         Vanlig leggetid            takes the two back. None of them touches the hours,
+ *                                             and all are over by themselves in the morning.
  *   sensor         Sovetimer                  av / siste plate / tid / dempes / sover
  *   sensor         Sovetimer slutter          a timestamp, known only for the half hour of a
  *                                             station or a book; a record ends when it ends
@@ -18,11 +24,17 @@
  *                                             other kiosk 403, and so does this.)
  *   binary_sensor  Kiosk                      the laptop asked for commands in the last minutes, or
  *                                             (just after a restart) has reported within STALE_MIN
- *   binary_sensor  Kiosk side                 its page asks the server for things (pageSeen.ts)
+ *   binary_sensor  Kiosk side                 its page asks the server for things (pageSeen.ts), or is on a
+ *                                             site it said it was going to: its name is in `page_away`
  *   binary_sensor  Kiosk gammel side          the page is from another release than the server: it
  *   sensor         Kiosk sideversjon          shows what it showed before the last one, until reloaded
  *   button         Vekk skjermen              the two gentle ones of kioskCommands.ts. The laptop
- *   button         Last siden på nytt         fetches them within a minute; the others are /admin's.
+ *   button         Last siden på nytt         fetches them within a minute.
+ *   button         Start nettleseren på nytt  the two hard ones (owner, 2026-12-29: for the parents'
+ *   button         Start maskinen på nytt     own pages, with a question first; never where children
+ *                                             reach). A reboot is refused near the alarm and while
+ *                                             the laptop updates itself (haBridge.ts).
+ *   sensor         Kiosk siste ordre          what became of the last press, in words
  *   sensor         Kiosk batteri, batterihelse, sist meldt, sist oppdatert, ventende
  *                  oppdateringer, siste frys, frys siste 7 dager
  *   binary_sensor  Kiosk strøm, Kiosk lader, Kiosk trenger omstart
@@ -60,7 +72,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { dayStart } from "../alarm/alarm.ts";
 import { coverUrl } from "../ma/images.ts";
-import type { Bedtime, Night } from "../store/bedtime.ts";
+import { clockOf, type Bedtime, type Exception, type ExceptionPress, type Night } from "../store/bedtime.ts";
 import type { DiskNow } from "./disk.ts";
 import type { KioskCommand } from "./kioskCommands.ts";
 import type { KioskNow } from "./machine.ts";
@@ -83,6 +95,8 @@ export const topics = (profileId: string) => {
     room: `${root}/room/state`,
     kiosk: `${root}/kiosk/state`,
     kioskSet: `${root}/kiosk/set`,
+    kioskOrder: `${root}/kiosk/order`,
+    bedtimeSet: `${root}/bedtime/set`,
     played: `${root}/played/state`,
     cover: `${root}/played/cover`,
     sleepSet: `${root}/sleep/set`,
@@ -126,9 +140,14 @@ export function profileComponents(id: string, profileId: string, opts: { sleep: 
     }),
     c("bedtime", "sensor", "Sengetid", {
       state_topic: t.room, value_template: "{{ value_json.bedtime.state }}", device_class: "enum", options: [...BEDTIME_STATES],
-      json_attributes_topic: t.room, json_attributes_template: "{{ {'from': value_json.bedtime.from, 'until': value_json.bedtime.until, 'starts': value_json.bedtime.starts} | tojson }}",
+      json_attributes_topic: t.room, json_attributes_template: "{{ {'from': value_json.bedtime.from, 'until': value_json.bedtime.until, 'starts': value_json.bedtime.starts, 'tonight': value_json.bedtime.tonight, 'tonight_from': value_json.bedtime.tonight_from, 'tonight_until': value_json.bedtime.tonight_until} | tojson }}",
       icon: "mdi:bed-clock",
     }),
+    // A timestamp, unknown when there is none: until when tonight's exception holds.
+    c("bedtime_exception", "sensor", "Leggetid unntak til", { state_topic: t.room, value_template: "{{ value_json.bedtime.exception_ends or None }}", device_class: "timestamp", icon: "mdi:bed-clock" }),
+    c("bedtime_longer", "button", "Lenger i kveld", { command_topic: `${t.bedtimeSet}/longer`, icon: "mdi:clock-plus-outline" }),
+    c("bedtime_now", "button", "Sov nå", { command_topic: `${t.bedtimeSet}/now`, icon: "mdi:bed" }),
+    c("bedtime_normal", "button", "Vanlig leggetid", { command_topic: `${t.bedtimeSet}/normal`, icon: "mdi:restore" }),
     ...(opts.sleep ? [
       c("sleep", "sensor", "Sovetimer", {
         state_topic: t.room, value_template: "{{ value_json.sleep }}", device_class: "enum", options: [...SLEEP_STATES], icon: "mdi:weather-night",
@@ -140,11 +159,15 @@ export function profileComponents(id: string, profileId: string, opts: { sleep: 
 
     // A JSON null renders as "None", which Home Assistant shows as unknown: what a quiet kiosk is.
     kiosk("online", "binary_sensor", "Kiosk", "online", { device_class: "connectivity", json_attributes_topic: t.kiosk }),
-    kiosk("page", "binary_sensor", "Kiosk side", "page", { device_class: "connectivity" }),
+    kiosk("page", "binary_sensor", "Kiosk side", "page", { device_class: "connectivity", json_attributes_topic: t.kiosk, json_attributes_template: "{{ {'page_away': value_json.page_away} | tojson }}" }),
     kiosk("page_old", "binary_sensor", "Kiosk gammel side", "page_old", { device_class: "update" }),
     kiosk("page_version", "sensor", "Kiosk sideversjon", "page_version", { icon: "mdi:tag-outline" }),
     c("kiosk_wake", "button", "Vekk skjermen", { command_topic: `${t.kioskSet}/wake`, icon: "mdi:monitor-shimmer", entity_category: "config" }),
     c("kiosk_reload", "button", "Last siden på nytt", { command_topic: `${t.kioskSet}/reload`, device_class: "restart", entity_category: "config" }),
+    c("kiosk_restart", "button", "Start nettleseren på nytt", { command_topic: `${t.kioskSet}/restart`, device_class: "restart", entity_category: "config" }),
+    // Not "kiosk_reboot": that is the sensor "Kiosk trenger omstart", and the later of the two would win.
+    c("kiosk_reboot_now", "button", "Start maskinen på nytt", { command_topic: `${t.kioskSet}/reboot`, device_class: "restart", entity_category: "config" }),
+    c("kiosk_order", "sensor", "Kiosk siste ordre", { state_topic: t.kioskOrder, value_template: "{{ value_json.text }}", json_attributes_topic: t.kioskOrder, icon: "mdi:message-reply-text-outline", entity_category: "diagnostic" }),
     kiosk("battery", "sensor", "Kiosk batteri", "battery", { device_class: "battery", unit_of_measurement: "%", state_class: "measurement" }),
     kiosk("power", "binary_sensor", "Kiosk strøm", "power", { device_class: "plug" }),
     kiosk("charging", "binary_sensor", "Kiosk lader", "charging", { device_class: "battery_charging" }),
@@ -197,15 +220,16 @@ export const diskState = (d: DiskNow | null): string => JSON.stringify({ free_gb
 
 /** Bedtime as a word: whether there is one, and where the evening is. The minutes left are not said: they would be news every minute. */
 export const bedtimeState = (b: Bedtime | null, n: Night): (typeof BEDTIME_STATES)[number] =>
-  !b ? "ingen" : n.asleep ? "sover" : n.soon !== null ? "snart" : "våken";
+  n.asleep ? "sover" : n.soon !== null ? "snart" : b ? "våken" : "ingen";
 
 /** The room: its ceiling, its bedtime, and where the sleep timer is. No progress: that moves every few seconds. */
-export function roomState(ceiling: number, sleep: SleepView, endsAt: number | null, bedtime: Bedtime | null, night: Night): string {
+export function roomState(ceiling: number, sleep: SleepView, endsAt: number | null, bedtime: Bedtime | null, night: Night, e: Exception | null = null): string {
   return JSON.stringify({
     ceiling,
     sleep: sleepState(sleep),
     sleep_ends: endsAt === null ? null : new Date(endsAt).toISOString(),
-    bedtime: { state: bedtimeState(bedtime, night), from: bedtime?.from ?? null, until: bedtime?.until ?? null, starts: bedtime?.starts ?? null },
+    bedtime: { state: bedtimeState(bedtime, night), from: bedtime?.from ?? null, until: bedtime?.until ?? null, starts: bedtime?.starts ?? null,
+      tonight: e && (e.kind === "longer" ? "lenger" : "sov nå"), tonight_from: e && clockOf(e.from), tonight_until: e && clockOf(e.until), exception_ends: e && new Date(e.until).toISOString() },
   });
 }
 
@@ -229,6 +253,7 @@ export function kioskState(m: KioskNow | null): string {
   return JSON.stringify({
     online: onOff(online),
     page: onOff(page && page.answers),
+    page_away: page?.away ?? null,
     page_old: onOff(page?.answers ? page.old : null),
     page_version: page?.answers ? page.version ?? "eldre" : null,
     kiosk: m?.kiosk || null,
@@ -310,10 +335,28 @@ export function playedState(p: ReturnType<typeof playedToday>): string {
   });
 }
 
-/** Vekk skjermen, or Last siden på nytt: what a message on `platebunken/<id>/kiosk/set/<what>` asks for, or null. */
+/** The kiosk's four buttons: what a message on `platebunken/<id>/kiosk/set/<what>` asks for, or null. */
 export function parseKioskCommand(topic: string, payload: string): { profileId: string; command: KioskCommand } | null {
-  const m = /^platebunken\/([^/]+)\/kiosk\/set\/(wake|reload)$/.exec(topic);
+  const m = /^platebunken\/([^/]+)\/kiosk\/set\/(wake|reload|restart|reboot)$/.exec(topic);
   return m && payload.trim() === "PRESS" ? { profileId: m[1], command: m[2] as KioskCommand } : null;
+}
+
+/** What a message on `platebunken/<id>/bedtime/set/<longer|now|normal>` asks for, or null. */
+export function parseBedtimeCommand(topic: string, payload: string): { profileId: string; action: ExceptionPress } | null {
+  const m = /^platebunken\/([^/]+)\/bedtime\/set\/(longer|now|normal)$/.exec(topic);
+  return m && payload.trim() === "PRESS" ? { profileId: m[1], action: m[2] as ExceptionPress } : null;
+}
+
+/** How long before the alarm a reboot is refused: an order waits ten minutes at most, and the laptop needs some to start. */
+export const REBOOT_BEFORE_ALARM_MS = 15 * 60_000;
+/** Why the laptop must not be rebooted now, or null. The browser may always be restarted: the music is not in it. */
+export function noReboot(a: { phase: string; nextRing: number | null }, playing: boolean, now: Date): string | null {
+  if (["lyser", "ringer", "slumrer"].includes(a.phase)) return "vekkerklokka er i gang";
+  if (a.nextRing !== null && a.nextRing - now.getTime() <= REBOOT_BEFORE_ALARM_MS) return "vekkerklokka ringer snart";
+  if (playing) return "det spilles musikk";
+  // Updates run from 03:30, and the laptop restarts itself at 04:30 when one needs it (ansible, role base).
+  if (now.getHours() >= 3 && now.getHours() < 5) return "maskinen oppdaterer seg mellom 3 og 5";
+  return null;
 }
 
 export interface SleepCommand { profileId: string; action: "start" | "cancel" }

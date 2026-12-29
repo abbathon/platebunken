@@ -13,8 +13,9 @@ const { ensureProfile } = await import("../store/crate.ts");
 const { createApp } = await import("./app.ts");
 const { config } = await import("./config.ts");
 const { load, save, PARENT_SETTINGS } = await import("./settings.ts");
+const { pressTonight } = await import("./bedtime.ts");
 const { createRomm } = await import("./romm.ts");
-const { bedtimeOf, nightOf } = await import("./bedtime.ts");
+const { bedtimeOf, clockOf, exceptionOf, nightOf, press } = await import("./bedtime.ts");
 
 const KID = config.profile.id, SIS = "child_b";
 /** Local time, as the server reads it. */
@@ -51,6 +52,56 @@ test("none set, or one that makes no sense, is no bedtime", () => {
   }
 });
 
+const t0 = "2027-01-05T";
+test("longer tonight: half an hour more at each press, two hours at most, and the next evening is as before", () => {
+  let e = press("longer", his, null, at(`${t0}15:00`))!;
+  assert.deepEqual([clockOf(e.from), clockOf(e.until)], ["19:30", "07:00"]);
+  for (const [t, asleep] of [["19:00", false], ["19:29", false], ["19:30", true], ["23:59", true]] as const) assert.equal(nightOf(his, at(t0 + t), e).asleep, asleep, t);
+  assert.equal(nightOf(his, at(`${t0}18:57`), e).soon, null, "not said at the old time");
+  assert.equal(nightOf(his, at(`${t0}19:25`), e).soon, 5);
+  assert.equal(nightOf(his, at("2027-01-06T06:59"), e).asleep, true);
+  assert.equal(nightOf(his, at("2027-01-06T07:00"), e).asleep, false);
+  assert.equal(nightOf(his, at("2027-01-06T19:00"), e).asleep, true, "over by itself");
+  assert.equal(exceptionOf(e, at("2027-01-06T07:00")), null);
+  for (let i = 0; i < 9; i++) e = press("longer", his, e, at(`${t0}15:00`))!;
+  assert.equal(clockOf(e.from), "21:00");
+});
+
+test("longer when it sleeps already counts from now, past midnight too, and never past the morning", () => {
+  assert.equal(clockOf(press("longer", his, null, at(`${t0}20:10`))!.from), "20:40");
+  const e = press("longer", his, null, at("2027-01-06T00:30"))!;
+  assert.deepEqual([clockOf(e.from), nightOf(his, at("2027-01-06T00:45"), e).asleep, nightOf(his, at("2027-01-06T01:00"), e).asleep], ["01:00", false, true]);
+  const late = press("longer", his, null, at("2027-01-06T06:50"))!;
+  assert.deepEqual([clockOf(late.from), nightOf(his, at("2027-01-06T06:58"), late).asleep, nightOf(his, at("2027-01-06T06:58"), late).soon], ["07:00", false, null]);
+});
+
+test("longer has nothing to move without a bedtime this evening", () => {
+  assert.equal(press("longer", null, null, at(`${t0}15:00`)), undefined);
+  assert.equal(press("longer", his, null, at("2027-01-03T18:00")), undefined, "a holiday");
+  assert.equal(press("longer", null, press("now", null, null, at(`${t0}15:00`))!, at(`${t0}15:05`)), null, "but it wakes what a press put to sleep");
+});
+
+test("sleep now: until the morning, in a holiday and with no bedtime too; pressed again changes nothing", () => {
+  for (const b of [his, null]) {
+    const e = press("now", b, null, at("2026-12-30T17:00"))!;
+    assert.deepEqual([nightOf(b, at("2026-12-30T17:00"), e).asleep, nightOf(b, at("2026-12-30T17:20"), e).slept, nightOf(b, at("2026-12-31T06:59"), e).asleep, nightOf(b, at("2026-12-31T07:00"), e).asleep], [true, 20, true, false]);
+    assert.equal(press("now", b, e, at("2026-12-30T17:20")), undefined, "a round gets its last minutes once");
+    assert.equal(press("normal", b, e, at("2026-12-30T17:20")), null);
+  }
+  assert.equal(press("now", his, null, at(`${t0}05:00`)), undefined, "it sleeps at five already");
+  const e = press("longer", his, press("now", his, null, at(`${t0}18:00`))!, at(`${t0}18:10`))!;
+  assert.deepEqual([nightOf(his, at(`${t0}18:10`), e).asleep, clockOf(e.from)], [false, "19:30"], "the last press holds");
+  assert.equal(press("normal", his, null, at(`${t0}18:00`)), undefined);
+});
+
+test("a stored exception that makes no sense is none", () => {
+  const now = at(`${t0}18:00`), n = now.getTime(), h = 3_600_000;
+  for (const bad of [null, {}, { kind: "x", from: n, until: n + h }, { kind: "now", from: n, until: n - h }, { kind: "now", from: "1", until: n + h }, { kind: "now", from: n, until: n + 400 * h }, { kind: "longer", from: n + 90 * h, until: n + 99 * h }]) assert.equal(exceptionOf(bad, now), null, JSON.stringify(bad));
+  // The day in October with 25 hours, just after it woke.
+  const long = press("now", his, null, at("2027-10-30T07:01"))!;
+  assert.equal(nightOf(his, at("2027-10-30T07:02"), long).asleep, true);
+});
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (min: number) => { const d = new Date(Date.now() + min * 60_000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 
@@ -63,7 +114,7 @@ test("the parent sets it for each child, a kiosk cannot, and no game begins whil
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r)); t.after(() => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const put = (who: string, bedtime: unknown, pin = true) => fetch(`${base}/api/review/bedtime?profile=${who}`, { method: "PUT", headers: { "content-type": "application/json", ...(pin ? { "x-platebunken-pin": "246810" } : {}) }, body: JSON.stringify({ bedtime }) });
-  const night = async (who: string) => (await (await fetch(`${base}/api/bedtime?profile=${who}`)).json()) as { asleep: boolean; until: string | null; hours: unknown };
+  const night = async (who: string) => (await (await fetch(`${base}/api/bedtime?profile=${who}`)).json()) as { asleep: boolean; until: string | null; hours: unknown; tonight: { kind: string } | null };
 
   assert.deepEqual([(await night(KID)).asleep, (await night(KID)).hours, load(db, KID).bedtime], [false, null, null], "none from the start");
   assert.equal((await put(KID, his, false)).status, 401);
@@ -79,6 +130,14 @@ test("the parent sets it for each child, a kiosk cannot, and no game begins whil
   assert.notEqual((await play(SIS)).status, 302);
   // What was on keeps its place all the same: the page needs its other routes to do so.
   assert.equal((await fetch(`${base}/api/games?profile=${KID}`)).status, 200);
+
+  // Tonight's exception goes before the hours, in the game's door too, and is told to the tablet; new hours end it.
+  assert.equal(pressTonight(db, KID, "longer"), true);
+  assert.deepEqual([(await night(KID)).asleep, (await night(KID)).tonight?.kind], [false, "longer"]);
+  assert.notEqual((await play(KID)).status, 302);
+  assert.equal((await fetch(`${base}/api/settings`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ bedtimeTonight: null }) })).status, 401, "a kiosk cannot write it");
+  assert.equal((await put(KID, now)).status, 200);
+  assert.deepEqual([(await night(KID)).asleep, (await night(KID)).tonight], [true, null]);
 
   assert.equal((await put(KID, { from: "7", until: "8" })).status, 400);
   assert.equal((await night(KID)).asleep, true, "nonsense changes nothing");

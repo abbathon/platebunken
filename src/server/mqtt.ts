@@ -129,7 +129,8 @@ export interface MqttOptions {
   statusTopic: string;
   subscriptions: string[];
   onConnect(): void;
-  onMessage(topic: string, payload: string): void;
+  /** `retained`: the broker kept it from before, so nobody did anything now. */
+  onMessage(topic: string, payload: string, retained: boolean): void;
   log?(line: string): void;
 }
 
@@ -211,7 +212,7 @@ export function connectMqtt(o: MqttOptions): MqttClient {
       case PUBLISH: {
         const m = parsePublish(p);
         if (m.packetId !== null) s.write(Buffer.from([PUBACK << 4, 2, m.packetId >> 8, m.packetId & 0xff]));
-        try { o.onMessage(m.topic, m.payload); } catch (e) { log(`message on ${m.topic}: ${(e as Error).message}`); }
+        try { o.onMessage(m.topic, m.payload, (p.flags & 1) === 1); } catch (e) { log(`message on ${m.topic}: ${(e as Error).message}`); }
         break;
       }
       case SUBACK:

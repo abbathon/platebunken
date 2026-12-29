@@ -6,6 +6,21 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.81
+
+Tagged 2026-12-29. The owner asked for it (2026-12-29). Bedtime for one evening and the kiosk's restarts from Home Assistant, a kiosk on Kor Arti' is not told as dead, and settings for a laptop that freezes.
+
+- **Routine: yes.** No schema migration (the store stays at v14), no compose change, no new or changed `.env` key.
+- **New traffic:** none. Over MQTT it also listens to `platebunken/+/bedtime/set/+`; if the broker's user may not, the log says "the broker refused a subscription", and the three bedtime buttons are dead.
+- **Routes:** none new. `GET /api/bedtime` and `/api/review/bedtime` also say `tonight`.
+- **Behind a switch:** nothing in the app. The Ansible settings are off until set for a laptop.
+- **Not behind a switch:** the new Home Assistant entities, on each child's device. They belong on a page that children cannot reach. A retained command is ignored from now on, for the old buttons too.
+- **Kiosks:** the older child's page must be reloaded to say when it leaves for Kor Arti'. The bedtime buttons work on the pages that are there.
+- **Not tried before the release:** the buttons in the real Home Assistant, and a real reboot from one.
+- **After deploy:** the crate line in the boot log is unchanged. Each child's device in Home Assistant has "Lenger i kveld", "Sov nå", "Vanlig leggetid", "Leggetid unntak til", "Start nettleseren på nytt",
+  "Start maskinen på nytt" and "Kiosk siste ordre".
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.80`, `docker compose up -d`. An exception that holds is then forgotten: the usual hours apply at once. The new entities stand as unavailable.
+
 ## v0.9.80
 
 Tagged 2026-12-29. The owner asked for it (2026-12-29). Two new things in the older child's globe room: the game «Hør landet», and a map of Norway's counties with the game «Finn fylket».

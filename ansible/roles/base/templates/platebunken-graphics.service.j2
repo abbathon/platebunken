@@ -1,0 +1,17 @@
+# Managed by Ansible — platebunken/ansible/roles/base.
+# The graphics chip's top speed, {{ kiosk_graphics_max_mhz }} MHz, at every boot. Stopped, it is the chip's own again.
+[Unit]
+Description=Platebunken graphics top speed
+After=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The boost limit first: a chip may otherwise go over the other one for a moment.
+ExecStart=/bin/sh -c 'for c in /sys/class/drm/card[0-9]; do [ -w "$c/gt_max_freq_mhz" ] || continue; \
+  echo {{ kiosk_graphics_max_mhz }} > "$c/gt_boost_freq_mhz"; echo {{ kiosk_graphics_max_mhz }} > "$c/gt_max_freq_mhz"; done'
+ExecStop=/bin/sh -c 'for c in /sys/class/drm/card[0-9]; do [ -w "$c/gt_max_freq_mhz" ] || continue; \
+  cat "$c/gt_RP0_freq_mhz" > "$c/gt_max_freq_mhz"; cat "$c/gt_RP0_freq_mhz" > "$c/gt_boost_freq_mhz"; done'
+
+[Install]
+WantedBy=multi-user.target

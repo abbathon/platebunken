@@ -29,6 +29,7 @@ const { VERSION } = await import("./metrics.ts");
 const { needsNow } = await import("./needs.ts");
 const { forgetSeen, noteLaptop, notePage } = await import("./pageSeen.ts");
 const { load, save } = await import("./settings.ts");
+const { pressTonight } = await import("./bedtime.ts");
 const { lightParent } = await import("../store/light.ts");
 const { createRoomLight } = await import("./roomLight.ts");
 
@@ -511,4 +512,14 @@ test("every control in Meldinger says so when it could not save, and shows what 
   on.click();
   await until("a refusal", () => /sier serveren på norsk/.test(p.toast()));
   assert.equal(on.checked, true);
+});
+
+test("a bedtime that is another one tonight is told where it is set and in the summary, and the hours stand (2026-12-29)", async (t) => {
+  const hours = { from: "19:00", until: "07:00", starts: null };
+  const p = await open(t, {}, (db) => { save(db, { bedtime: hours }, SIS); pressTonight(db, SIS, "now"); });
+  assert.match(p.$("sum-bed").children[1]!.textContent, / sover til 07$/);
+  await p.go("hers", "setup");
+  await until("the card is drawn", () => /bare denne gangen/.test(p.$("bt-status").textContent));
+  assert.match(p.$("bt-status").textContent, /^Alt unntatt musikken sover nå, til klokka 07:00\. Det er satt i Home Assistant/);
+  assert.deepEqual([p.$("bt-from").value, p.$("bt-until").value], ["19:00", "07:00"]);
 });

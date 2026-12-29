@@ -36,7 +36,7 @@ import { GRACE_MS } from "../playback.ts";
 import { keepAwake } from "../awake.ts";
 import { dayRange, degrees, favouriteSongs, historyDays, isHearted, weatherWords } from "./logic.ts";
 import { albumOnWall, isLive, nowAfterPoll, repeatAllowed, stillPending, toastMs, wallShape, zoomCombo } from "./logic.ts";
-import { AWAKE, NIGHT_EVERY_MS, askNight, soonLine, wakeLine, type Night } from "../night.ts";
+import { AWAKE, NIGHT_EVERY_MS, askNight, sayAway, soonLine, wakeLine, type Night } from "../night.ts";
 import { ghostAsTile, gridColumns, hangable, heartHint, homeworkDue, recentRecords, sectionJump, spaceDoes, wakeSources, wayBack, weeklyHomework, type Light, type WayState } from "./logic.ts";
 import { lyricPair, parseSearches, rememberSearch, restBusy, saverDay, wallArtists } from "./logic.ts";
 import { childName } from "./logic.ts";
@@ -909,6 +909,8 @@ function putListBack(): boolean {
 /** Leaving the wall for the site: the record pauses first, so the two never sing over each other. */
 async function openDoor(): Promise<void> {
   if (shown().state === "playing") await api.playPause();
+  // Told first, or the parent is shown a page that does not answer. She does not wait for it.
+  void sayAway("korarti");
   location.assign(KORARTI);
 }
 

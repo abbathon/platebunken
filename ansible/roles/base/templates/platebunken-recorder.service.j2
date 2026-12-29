@@ -1,0 +1,16 @@
+# Managed by Ansible — platebunken/ansible/roles/base.
+[Unit]
+Description=Platebunken: the last seconds before a stop
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/platebunken-recorder.py
+Restart=on-failure
+RestartSec=30
+Nice=10
+MemoryMax=64M
+ProtectHome=true
+PrivateNetwork=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

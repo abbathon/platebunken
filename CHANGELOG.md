@@ -5,6 +5,26 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.81] — 2026-12-29
+
+More for the parent, from the home's own pages, before bedtime begins on 4 January.
+
+### Added
+- **Bedtime can be another one for a single evening, from Home Assistant.** "Lenger i kveld" gives half an hour more at each press, two hours at most. "Sov nå" puts everything but the music to sleep until the
+  morning, also in a holiday. "Vanlig leggetid" takes either back. The hours set in /admin are never touched, and the exception is over by itself in the morning. With more time the child is told five minutes before, as always; "Sov nå" comes within half a minute, and a film or a
+  round under way may end.
+- **The kiosk's browser and the laptop itself can be restarted from Home Assistant.** A reboot is refused while that child's music plays, while the alarm is on or rings within a quarter of an hour, and between
+  three and five at night, when the laptop updates itself. "Kiosk siste ordre" says what became of the last press.
+
+- **For a laptop that stops without a word** (Ansible, off from the start): a lower top speed for the graphics chip, no self-refresh of the panel, and a recorder that writes the last seconds to the disk, with the power
+  button. The older child's laptop has them since 2026-12-29. The cause of its two stops is not known.
+
+### Fixed
+- **A kiosk that shows Kor Arti' is no longer reported as a page that does not answer.** The page says so when it leaves, and /admin and Home Assistant name the site. After three hours there it is worth a look again.
+
+### Changed
+- **A press that the MQTT broker has kept from before is no longer obeyed**, so a reconnect can never repeat it.
+
 ## [0.9.80] — 2026-12-29
 
 Two new things in the globe room.

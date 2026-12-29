@@ -4,6 +4,7 @@
 
 (it needs jinja2 and yaml, which ansible brings)
 """
+import importlib.util
 import os
 import pathlib
 import re
@@ -29,6 +30,46 @@ def task(name):
 def render(name, **settings):
     env = jinja2.Environment(trim_blocks=True, keep_trailing_newline=True, undefined=jinja2.StrictUndefined)
     return env.from_string((ROLE / "templates" / name).read_text()).render(**settings)
+
+
+class Recorder(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("recorder", ROLE / "files" / "platebunken-recorder.py")
+        self.r = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.r)
+
+    def test_the_power_button_is_told_and_no_other_key_ever(self):
+        ev = self.r.EVENT.pack
+        data = ev(0, 0, 1, 30, 1) + ev(0, 0, 1, 116, 1) + ev(0, 0, 0, 0, 0) + ev(0, 0, 1, 116, 2) + ev(0, 0, 1, 116, 0) + b"half"
+        self.assertEqual(self.r.power_events(data), ["power down", "power up"])
+
+    def test_the_log_is_turned_over_and_never_grows(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "log")
+            self.r.os.fdatasync = getattr(os, "fdatasync", os.fsync)
+            log = self.r.Log(path, 200)
+            for n in range(40):
+                log.write(f"line {n}")
+            self.assertLess(os.path.getsize(path), 260)
+            self.assertLess(os.path.getsize(path + ".1"), 260)
+            self.assertEqual(sorted(os.listdir(d)), ["log", "log.1"])
+
+
+class Graphics(unittest.TestCase):
+    def test_the_top_speed_is_set_and_given_back(self):
+        unit = render("platebunken-graphics.service.j2", kiosk_graphics_max_mhz=800)
+        for scr in re.findall(r"^Exec(?:Start|Stop)=/bin/sh -c '(.*?)'$", unit, re.M | re.S):
+            with tempfile.TemporaryDirectory() as d:
+                card = pathlib.Path(d, "card0")
+                card.mkdir()
+                for f in ("gt_max_freq_mhz", "gt_boost_freq_mhz", "gt_RP0_freq_mhz"):
+                    (card / f).write_text("1150\n")
+                subprocess.run(["/bin/sh", "-c", scr.replace("/sys/class/drm", d)], check=True)
+                want = "800" if "echo 800" in scr else "1150"
+                self.assertEqual([(card / f).read_text().strip() for f in ("gt_max_freq_mhz", "gt_boost_freq_mhz")], [want, want])
+
+    def test_nothing_is_changed_on_a_laptop_that_did_not_ask(self):
+        self.assertEqual((DEFAULTS["kiosk_graphics_max_mhz"], DEFAULTS["kiosk_panel_self_refresh_off"], DEFAULTS["kiosk_recorder"]), (0, False, False))
 
 
 class FirmwareSource(unittest.TestCase):

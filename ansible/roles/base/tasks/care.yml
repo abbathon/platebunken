@@ -77,6 +77,78 @@
   ansible.builtin.command: update-initramfs -u -k all
   changed_when: true
 
+# ── graphics ─────────────────────────────────────────────────────────
+- name: The graphics chip's top speed
+  tags: [graphics]
+  when: kiosk_graphics_max_mhz | int > 0
+  ansible.builtin.template:
+    src: platebunken-graphics.service.j2
+    dest: /etc/systemd/system/platebunken-graphics.service
+    mode: "0644"
+  register: graphics_unit
+
+- name: It holds now and at every boot
+  tags: [graphics]
+  when: kiosk_graphics_max_mhz | int > 0 and not ansible_check_mode
+  ansible.builtin.systemd:
+    name: platebunken-graphics.service
+    enabled: true
+    daemon_reload: "{{ graphics_unit.changed }}"
+    state: "{{ 'restarted' if graphics_unit.changed else 'started' }}"
+
+- name: The panel does not refresh itself
+  tags: [graphics]
+  when: kiosk_panel_self_refresh_off | bool
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/platebunken-i915.conf
+    content: |
+      # Managed by Ansible — platebunken/ansible/roles/base.
+      options i915 enable_psr=0
+    mode: "0644"
+  register: psr_off
+
+- name: It may again when the setting is off
+  tags: [graphics]
+  when: not kiosk_panel_self_refresh_off | bool
+  ansible.builtin.file:
+    path: /etc/modprobe.d/platebunken-i915.conf
+    state: absent
+  register: psr_back
+
+- name: The early boot image knows it too, from the next restart
+  tags: [graphics]
+  when: (psr_off.changed or psr_back.changed) and not ansible_check_mode
+  ansible.builtin.command: update-initramfs -u -k all
+  changed_when: true
+
+# ── recorder ─────────────────────────────────────────────────────────
+- name: The recorder of the last seconds
+  tags: [recorder]
+  when: kiosk_recorder | bool
+  ansible.builtin.copy:
+    src: platebunken-recorder.py
+    dest: /usr/local/bin/platebunken-recorder.py
+    mode: "0755"
+  register: recorder_script
+
+- name: Its service
+  tags: [recorder]
+  when: kiosk_recorder | bool
+  ansible.builtin.template:
+    src: platebunken-recorder.service.j2
+    dest: /etc/systemd/system/platebunken-recorder.service
+    mode: "0644"
+  register: recorder_unit
+
+- name: It records now and at every boot
+  tags: [recorder]
+  when: kiosk_recorder | bool and not ansible_check_mode
+  ansible.builtin.systemd:
+    name: platebunken-recorder.service
+    enabled: true
+    daemon_reload: "{{ recorder_unit.changed }}"
+    state: "{{ 'restarted' if recorder_unit.changed or recorder_script.changed else 'started' }}"
+
 # ── night ────────────────────────────────────────────────────────────
 - name: The night restart's check
   tags: [night]
