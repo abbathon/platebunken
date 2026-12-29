@@ -122,3 +122,9 @@ test("Videoer starts hidden and appears only for the profile the server gives vi
   }
   assert.ok(page.includes("confirm: true"), "Slett fila sends its confirmation, after the two-step button");
 });
+
+test("a place's point is read as people copy it: with commas or points, either way round, or out of a link", () => {
+  const src = /function nkPoint\(text\) \{[\s\S]*?\n {2}\}/.exec(adminHtml())![0], read = new Function(`${src}; return nkPoint;`)() as (t: string) => [number, number] | null;
+  for (const t of ["59.75, 10.55", "59,75, 10,55", "10.55 59.75", "https://maps.example/@59.75,10.55,12z", "59.75,10.55"]) assert.deepEqual(read(t), [10.55, 59.75], t);
+  assert.equal(read("tull"), null); assert.equal(read(""), null); assert.equal(read("59.75"), null);
+});

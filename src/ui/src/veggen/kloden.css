@@ -196,12 +196,27 @@ html[data-hemmelig] .vg-now :is(.vg-now__art, .vg-now__txt) { visibility: hidden
 /* On its way there the globe takes no hand: stopped halfway, it would never hand over to the map. */
 .kl[data-part="norge"] .kl-globe { pointer-events: none; }
 .kl[data-part="norge"] .kl-zoom { display: none; } .kl[data-part="norge"][data-framme] :is(.kl-globe, .kl-glow) { visibility: hidden; transition: visibility 0s .45s; }
-.no-kart__flate { display: block; width: 820px; height: 836px; border-radius: 30px; outline: none; touch-action: manipulation; box-shadow: 0 22px 50px rgb(0 0 0 / .45); }
+.no-kart__flate { display: block; width: 820px; height: 836px; border-radius: 30px; outline: none; touch-action: none; box-shadow: 0 22px 50px rgb(0 0 0 / .45); }
 .no-kart__knapp { position: absolute; right: 16px; bottom: 44px; } .vd .no-kart__knapp .kl-btn { min-height: 76px; padding: 0 22px; font-size: 20px; }
+.no-kart__knapp { display: flex; gap: 8px; }
+.vd .no-kart__knapp .no-trinn { flex-direction: column; justify-content: center; gap: 8px; width: 110px; height: 84px; padding: 0; font-size: 15px; box-shadow: 0 8px 20px rgb(0 0 0 / .4); }
+.no-trinn i { position: relative; width: 28px; height: 5px; margin: 11px 0; border-radius: 3px; background: currentColor; }
+.no-trinn i:not(.is-ut)::after { content: ""; position: absolute; left: 11.5px; top: -11.5px; width: 5px; height: 28px; border-radius: 3px; background: currentColor; }
+/* The key: what each sign is, and a press lights all of that kind. */
+.no-kart__rad { position: absolute; left: 12px; bottom: 44px; display: flex; gap: 4px; } .no-kart__rad[hidden] { display: none; }
+.vd .no-tegn { display: grid; justify-items: center; align-content: center; gap: 5px; width: 76px; height: 84px; padding: 0; border-radius: 18px; background: rgb(7 16 44 / .82); color: #fff; font: 600 16px/1.1 Lexend, sans-serif; }
+.no-tegn svg { width: 38px; height: 38px; } .vd .no-tegn[aria-pressed="true"] { background: #ffe066; color: #1a1440; }
+.vd .no-tegn:focus { outline: none; box-shadow: 0 0 0 3px #070b22, 0 0 0 7px #ffe066; }
 .no-kart__kreditt { position: absolute; right: 22px; bottom: 12px; margin: 0; font-size: 13px; color: #e4edfb; }
 .no-hode { display: grid; gap: 10px; min-height: 104px; align-content: center; } .no-hode p { font-size: 20px; color: #a9bbe6; }
 .no-hode h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; font: 800 66px/1.1 Lexend, sans-serif; font-size: max(40px, min(66px, calc(1080px / var(--n)))); letter-spacing: -.02em; }
 .no-hode h2 i { width: 10px; height: 10px; border-radius: 50%; background: #7f97d6; }
 .no-hode h2.is-fire { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 2px 44px; font-size: 44px; } .no-hode h2.is-fire i { display: none; }
-.no-sier { gap: 24px; } .no-før { font-size: 19px; line-height: 1.4; color: #a9bbe6; }
+.no-sier { gap: 24px; } .no-sier--vårt { gap: 12px; } .no-sier--vårt .kl-say { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: baseline; }
+.no-sier--vårt .kl-say b { font-size: 21px; } .no-sier--vårt .kl-say span { margin: 0; font-size: 20px; color: #eef3ff; } .kl-panel:has(.no-sier--vårt) { gap: 18px; }
+.no-sol { display: flex; align-items: center; gap: 14px; font-size: 21px; } .no-sol .kl-sky { width: 26px; height: 26px; margin: 0; }
+.no-våre { margin-top: auto; display: grid; gap: 10px; } .no-våre p { font-size: 18px; color: #a9bbe6; } .no-våre.is-mange p { display: none; } .no-våre div { display: flex; flex-wrap: wrap; gap: 10px; } .no-våre + .kl-do { margin-top: 0; }
+.vd .no-våre .kl-btn { min-height: 76px; padding: 0 20px; gap: 10px; box-shadow: inset 0 0 0 2px #ffcb3d; } .vd .no-våre .kl-btn[aria-current] { background: #ffcb3d; color: #1a1440; }
+.no-våre i { width: 24px; height: 24px; background: #ffcb3d; clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); } .no-våre .kl-btn:is(:focus, [aria-current]) i { background: #1a1440; }
+ .no-før { font-size: 19px; line-height: 1.4; color: #a9bbe6; }
 @media (prefers-reduced-motion: reduce) { .kl[data-part="norge"][data-framme] :is(.no-kart, .kl-globe, .kl-glow) { transition: none; } }

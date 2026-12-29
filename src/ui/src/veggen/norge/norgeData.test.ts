@@ -41,7 +41,7 @@ test("each county has the number Kartverket gives it, and a shape", () => {
 test("a place known to be in a county is in that shape, so no number is on the wrong one", () => {
   const PLACES: Record<string, [number, number]> = {
     "31": [11.11, 59.28], "03": [10.75, 59.95], "32": [11.17, 60.14], "34": [10.47, 61.12], "33": [9.65, 59.67], "39": [10.25, 59.25], "40": [9.1, 59.42], "42": [7.8, 58.4],
-    "11": [5.75, 58.75], "46": [6.42, 60.63], "15": [7.7, 62.57], "50": [10.4, 63.35], "18": [14.14, 66.31], "55": [19.3, 69.0], "56": [25.5, 69.47],
+    "11": [5.75, 58.75], "46": [6.42, 60.63], "15": [8.7, 62.95], "50": [10.4, 63.35], "18": [14.14, 66.31], "55": [19.3, 69.0], "56": [25.5, 69.47],
   };
   for (const s of shapes) { assert.ok(geoContains(s.geo, PLACES[s.key]!), navn(s.key)); assert.ok(geoContains(s.geo, s.at), `${navn(s.key)}: its name stands on it`); }
 });

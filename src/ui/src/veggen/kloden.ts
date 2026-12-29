@@ -7,7 +7,7 @@
  *   Platene        the music room (verden.ts), for the countries that have a chart list
  *   Spill          the games: Finn landet, Landgåta, Naboveien and Hør landet (klodenFinn.ts)
  *   Passet         her stamps (klodenPass.ts)
- *   Norge          the counties on a map of their own, and Finn fylket (norge/norgeRom.ts); a switch of its own
+ *   Norge          the counties and the places on a map of their own, and Finn fylket (norge/norgeRom.ts); a switch of its own
  *
  * Loaded only when it is on. Keys: ← → ↑ ↓ the next country that way · + and − nearer and farther · F the
  * plane from Oslo · Enter the country's records · Tab from the globe to the buttons and on · 1–5 the parts ·
@@ -402,7 +402,7 @@ function thatWay(from: string | null, d: Dir, only?: ReadonlySet<string>): strin
 
 /** Tab: from the globe to what can be pressed beside it, on to the parts, and round. */
 function tab(back: boolean): void {
-  const now = document.activeElement as HTMLElement | null, stops: HTMLElement[] = [part === "norge" ? norge.kart.canvas : globe.canvas, ...Array.from(panel.querySelectorAll<HTMLElement>("[data-kl-nav]:not([disabled])")), bar.querySelector<HTMLElement>("[aria-current]")!];
+  const now = document.activeElement as HTMLElement | null, stops: HTMLElement[] = [part === "norge" ? norge.kart.canvas : globe.canvas, ...Array.from(panel.querySelectorAll<HTMLElement>("[data-kl-nav]:not([disabled])")), ...(part === "norge" ? norge.nøkkel : []), bar.querySelector<HTMLElement>("[aria-current]")!];
   const i = now ? stops.indexOf(now) : -1;
   stops[(i + (back ? -1 : 1) + stops.length) % stops.length]!.focus();
 }

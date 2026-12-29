@@ -5,6 +5,21 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.82] — 2026-12-29
+
+The map of Norway in the globe room, in more detail and made for a finger.
+
+### Added
+- **The map of Norway comes nearer, in three steps.** All of Norway, a part of the country, and near a place, with large buttons, + and −, or a second press on a county. Nearer, the map can be pulled with a finger, and a small Norway in the corner shows where one is. Nothing is drawn while the map is still.
+- **Towns, fjords, mountains, valleys, islands, plateaus and lakes**, 154 of them, each with a drawn sign and a card: where it is, its official Sami and Kven names, how far it is from a place one knows, and how long the sun is up there today. A press on a sign in the key lights all of that kind.
+- **«Steder vi kjenner».** A parent sets up to five places for each child in /admin, with a few lines of the family's own. They are in gold at every step, and one press goes there. They are kept only in the database.
+
+### Changed
+- The coast on the map is twice as fine. «Finn fylket» is played as before.
+
+### Fixed
+- A test of bedtime failed when it was run after seven in the evening.
+
 ## [0.9.81] — 2026-12-29
 
 More for the parent, from the home's own pages, before bedtime begins on 4 January.

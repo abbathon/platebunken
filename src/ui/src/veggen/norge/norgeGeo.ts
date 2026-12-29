@@ -1,5 +1,5 @@
 /**
- * The map of Norway as sums: where each county lies on it, the two views, what a tap means and where the arrow
+ * The map of Norway as sums: where each county lies on it, the views, what a tap means and where the arrow
  * keys go. No canvas and no page (norgeGeo.test.ts); norgeKart.ts draws.
  *
  * North is up and nothing is moved: the same orthographic projection as the globe, straight over the middle of
@@ -14,7 +14,9 @@ import { FYLKER, fylke } from "./norgeData.ts";
 /** The map's size on the stage (verden.css, 1707 × 960). */
 export const BREDDE = 820, HØYDE = 836;
 export type XY = [number, number];
-export type Syn = "hele" | "sør";
+/** The game has the first two, and they stand still. The atlas has three steps, "hele", "del" and "nær", and the last two can be moved. */
+export type Syn = "hele" | "sør" | "del" | "nær";
+export const TRINN = ["hele", "del", "nær"] as const;
 /** `k`: pixels to a kilometre; `x`, `y`: what is in the middle, in the map's kilometres. */
 export interface Utsnitt { k: number; x: number; y: number }
 
@@ -44,7 +46,22 @@ function rundt(r: Ramme): Utsnitt {
 }
 /** Those the nearer view has room for. */
 export const I_SØR: ReadonlySet<string> = new Set(FYLKER.filter((f) => f.del !== "Nord-Norge" && f.del !== "Trøndelag").map((f) => f.nr));
-export const utsnittene = (shapes: readonly Shape[]): Record<Syn, Utsnitt> => ({ hele: rundt(ramme(shapes)), sør: rundt(ramme(shapes.filter((s) => I_SØR.has(s.key)))) });
+/** Pixels to a kilometre at the two steps that can be moved: 585 km across, and 180. */
+export const NÆRT = { del: 1.4, nær: 4.5 } as const;
+/** So far out at sea, or into Sweden, the middle of the map may lie: some of Norway is always there to go by. */
+const UTENFOR_KM = { del: 90, nær: 35 } as const;
+/** A view with this in the middle, or as near as it may come. `kyst`: points along Norway's coast and borders (kystpunkter). */
+export function rundtPunkt(syn: "del" | "nær", [x, y]: XY, kyst: readonly XY[], inne: boolean): Utsnitt {
+  const u = { k: NÆRT[syn], x, y }, r = UTENFOR_KM[syn];
+  if (inne) return u;
+  let best: XY | null = null, minst = Infinity;
+  for (const p of kyst) { const d = Math.hypot(p[0] - x, p[1] - y); if (d < minst) { minst = d; best = p; } }
+  if (!best || minst <= r) return u;
+  return { ...u, x: best[0] + ((x - best[0]) * r) / minst, y: best[1] + ((y - best[1]) * r) / minst };
+}
+export const kystpunkter = (shapes: readonly Shape[]): XY[] => shapes.flatMap((s) => (s.geo.type === "Polygon" ? [s.geo.coordinates] : s.geo.coordinates).flatMap((p) => p[0]!.filter((_, i) => i % 3 === 0).map((q) => iKm(q as LonLat))));
+
+export const utsnittene = (shapes: readonly Shape[]): Record<"hele" | "sør", Utsnitt> => ({ hele: rundt(ramme(shapes)), sør: rundt(ramme(shapes.filter((s) => I_SØR.has(s.key)))) });
 
 export const påKartet = (u: Utsnitt, p: LonLat): XY => { const [x, y] = iKm(p); return [BREDDE / 2 + (x - u.x) * u.k, HØYDE / 2 + (y - u.y) * u.k]; };
 export const underPunkt = (u: Utsnitt, [x, y]: XY): LonLat => påJorda([(x - BREDDE / 2) / u.k + u.x, (y - HØYDE / 2) / u.k + u.y]);
@@ -83,8 +100,12 @@ export function treff(shapes: readonly Shape[], syn: Syn, u: Utsnitt, xy: XY, by
   // On the whole map as sure as the seven large ones allow (Agder has 18 pixels). Nearer, she has more room to aim: half as sure is enough, and inside the two smallest less still, or no finger could hit them there.
   const r = readTap(key, near, syn === "hele" ? SURE_PX[by] * 0.7 : (MERKER as readonly (string | null)[]).includes(key) ? 4 : SURE_PX[by] / 2, true);
   if (r !== "zoom") return r;
+  if (syn === "del") return "nærmere";
   return syn === "hele" && [key, ...near.map((n) => n.key)].some((k) => k && I_SØR.has(k)) ? "nærmere" : "grense";
 }
+
+/** The county a place belongs to: the one it lies in, or by the coast the nearest one. Null: far out at sea, or abroad. */
+export const fylketVed = (shapes: readonly Shape[], p: LonLat): string | null => landAt(shapes, p) ?? nearTo(shapes, p, iKm(p), 25, iKm, 1 / EARTH_KM)[0]?.key ?? null;
 
 /** The next county that way: a neighbour if one lies there, or else one that is not far off. Null: there is none. */
 export function nesteFylke(shapes: readonly Shape[], from: string, dir: Dir): string | null {

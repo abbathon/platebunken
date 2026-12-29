@@ -515,7 +515,8 @@ test("every control in Meldinger says so when it could not save, and shows what 
 });
 
 test("a bedtime that is another one tonight is told where it is set and in the summary, and the hours stand (2026-12-29)", async (t) => {
-  const hours = { from: "19:00", until: "07:00", starts: null };
+  // From tomorrow on: with a bedtime that has begun already there is nothing for "sleep now" to do, and this would fail every evening after seven.
+  const d = new Date(Date.now() + 86_400_000), hours = { from: "19:00", until: "07:00", starts: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` };
   const p = await open(t, {}, (db) => { save(db, { bedtime: hours }, SIS); pressTonight(db, SIS, "now"); });
   assert.match(p.$("sum-bed").children[1]!.textContent, / sover til 07$/);
   await p.go("hers", "setup");

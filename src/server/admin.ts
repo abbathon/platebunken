@@ -499,6 +499,7 @@ const ADMIN_HTML = `<!doctype html>
                            border-bottom: 2px solid var(--dim); transform: rotate(45deg); flex: none; }
   .fold[open] > summary::after { transform: rotate(225deg); margin-top: 4px; }
   .fold > summary .dim { font-weight: 500; font-size: 13.5px; }
+  .nk-one { display: grid; gap: 8px; margin: 14px 0; padding: 12px; border: 1px solid #8884; border-radius: 12px; } .nk-one label { display: grid; gap: 3px; } .nk-one input { width: 100%; box-sizing: border-box; } .nk-one .btn { justify-self: start; }
   .bt-row { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin: 10px 0; }
   .gm-row { display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); }
   .gm-row .check:last-child { flex: none; }
@@ -1132,6 +1133,14 @@ const ADMIN_HTML = `<!doctype html>
       <div id="sp-new" role="group" aria-labelledby="sp-new-h"></div>
       <p class="plan-status" id="sp-status" role="status"></p>
     </div>
+    <div class="note" id="nk-box" data-jump="Steder på Norgeskartet" hidden>
+      <div class="field-label">Steder vi kjenner, på kartet over Norge i Verden rundt</div>
+      <p class="hint">Inntil fem steder dere kjenner: hytta, besteforeldrene, der dere bodde før. De står alltid i gull på kartet, og ett trykk fører dit. Gi stedet et navn som passer på et kart, for eksempel Hytta. Punktet er to tall, breddegrad og lengdegrad. I Google Maps holder du fingeren på stedet eller høyreklikker, og kopierer tallene. Linjene under er dine egne ord til barnet, og kan stå tomme.</p>
+      <p class="hint">Stedene lagres bare her på serveren.</p>
+      <div id="nk-list"></div>
+      <div class="bt-row"><button class="btn" type="button" id="nk-add">Legg til et sted</button> <button class="btn" type="button" id="nk-save">Lagre stedene</button></div>
+      <p class="plan-status" id="nk-status" role="status"></p>
+    </div>
     <div class="note" id="sy-box" data-jump="Synge" hidden>
       <label class="check"><input type="checkbox" id="sy-on"> Synge: karaoke på veggen hennes</label>
       <p class="hint">Når en USB-mikrofon er koblet til kiosken hennes, åpner «Syng» nederst på veggen et eget rom med sangteksten, stemmeeffekter og opptak. Uten mikrofon er alt som før. Opptakene er stemmen hennes: de lagres bare her på serveren (de seks nyeste, høyst 90 sekunder hver) og blir med i sikkerhetskopien.</p>
@@ -1421,7 +1430,7 @@ const ADMIN_HTML = `<!doctype html>
     // Each tab keeps its own place: going to Søk and back must not lose row 90 of the queue.
     window.scrollTo(0, scrollAt[(scope || "") + tab] || 0);
     if (tab === "stats") loadStats();
-    if (tab === "setup") { loadKset(); loadBedtime(); loadArcade(); }
+    if (tab === "setup") { loadKset(); loadBedtime(); loadPlaces(); loadArcade(); }
     if (tab === "videos") loadVideos(); else vidPoll(false);
     if (tab === "chat" && herScope()) { weekProfile = scope; loadChat(); }
     // Her shelves and her alarm belong to her wall. The lamps are both children's.
@@ -5464,6 +5473,60 @@ const ADMIN_HTML = `<!doctype html>
     saveBedtime().then(function (ok) { if (!ok) box.checked = !box.checked; });
   });
   whenSettled(["bt-from", "bt-until", "bt-starts"], function (t) { $("bt-status").textContent = t; }, saveBedtime);
+  /* The family's own places on the map of Norway (places.ts), for the child with the wall. */
+  var nkMax = 5, nkLines = {}, nkTurn = 0;
+  function nkPath() { return "/api/review/steder?profile=" + encodeURIComponent(gmProfile()); }
+  var NK_FIELDS = [["n", "Navn", "Hytta"], ["p", "Punkt (breddegrad, lengdegrad)", "61.2000, 8.6000"], ["eget", "Fra dere", "Her fant du krabben."], ["land", "Naturen: hvordan ser det ut der?", ""], ["folk", "Folk: hvem bor der, og hva gjør de?", ""], ["navn", "Navnet: hva betyr det?", ""]];
+  /** "59.75, 10.55", with decimal commas too, or a link with the numbers in it. North first, and turned when they are the other way. */
+  function nkPoint(text) {
+    var t = String(text), m = t.match(/[0-9]+[.][0-9]+/g);
+    if (!m || m.length < 2) m = t.replace(/([0-9]),([0-9])/g, "$1.$2").match(/[0-9]+(?:[.][0-9]+)?/g);
+    if (!m || m.length < 2) return null;
+    var a = Number(m[0]), b = Number(m[1]);
+    return a >= b ? [b, a] : [a, b];
+  }
+  function nkRow(x) {
+    var box = el("div", "nk-one");
+    NK_FIELDS.forEach(function (f) {
+      var label = el("label", null, f[1]), input = document.createElement("input");
+      input.type = "text"; input.autocomplete = "off"; input.placeholder = f[2]; input.setAttribute("data-nk", f[0]);
+      if (nkLines[f[0]]) input.maxLength = nkLines[f[0]];
+      input.value = f[0] === "p" ? (x.p ? x.p[1] + ", " + x.p[0] : "") : x[f[0]] || "";
+      input.addEventListener("input", function () { $("nk-status").textContent = "Ikke lagret ennå."; });
+      label.appendChild(input); box.appendChild(label);
+    });
+    var gone = el("button", "btn", "Fjern stedet"); gone.type = "button";
+    gone.addEventListener("click", function () { box.remove(); nkCount(); $("nk-status").textContent = "Ikke lagret ennå."; });
+    box.appendChild(gone);
+    return box;
+  }
+  function nkCount() { $("nk-add").hidden = $("nk-list").children.length >= nkMax; }
+  function paintPlaces(o) {
+    nkMax = o.max; nkLines = o.lines;
+    $("nk-list").textContent = "";
+    o.places.forEach(function (x) { $("nk-list").appendChild(nkRow(x)); });
+    nkCount();
+  }
+  function loadPlaces() {
+    var turn = ++nkTurn;
+    $("nk-box").hidden = true; $("nk-status").textContent = "";
+    if (!herScope()) return Promise.resolve();
+    return getJSON(nkPath()).then(function (o) { if (turn === nkTurn) { paintPlaces(o); $("nk-box").hidden = false; } }).catch(function () {});
+  }
+  $("nk-add").addEventListener("click", function () { var r = nkRow({}); $("nk-list").appendChild(r); nkCount(); r.querySelector("input").focus(); });
+  $("nk-save").addEventListener("click", function () {
+    var wrong = "", places = Array.prototype.map.call($("nk-list").children, function (box) {
+      var x = {};
+      NK_FIELDS.forEach(function (f) { var v = box.querySelector('[data-nk="' + f[0] + '"]').value.trim(); if (f[0] === "p") x.p = nkPoint(v); else if (v) x[f[0]] = v; });
+      if (!x.n) wrong = "Et av stedene mangler navn."; else if (!x.p) wrong = "Punktet til " + x.n + " må være to tall, for eksempel 61.2000, 8.6000.";
+      return x;
+    });
+    if (wrong) { $("nk-status").textContent = "Ikke lagret. " + wrong; return; }
+    var path = nkPath(), turn = nkTurn;
+    fetch(path, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ places: places }) }).then(answered)
+      .then(function (o) { if (turn !== nkTurn) return; paintPlaces(o); $("nk-status").textContent = "Lagret. Barnet ser stedene neste gang kartet åpnes."; })
+      .catch(function (e) { if (turn === nkTurn) $("nk-status").textContent = /^places:/.test(e.message) ? "Ikke lagret. Hvert sted må ha sitt eget navn og ligge på fastlandet i Norge eller på øyene langs kysten." : sayError("Ikke lagret. ", e.message); });
+  });
   /** Who can fetch a child's recordings (device.ts voiceRefused). */
   function whoHears(locked, whose) {
     return locked ? "Bare maskinen " + whose + " kan hente stemmeopptakene."

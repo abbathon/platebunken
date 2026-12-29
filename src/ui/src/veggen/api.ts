@@ -12,6 +12,7 @@
  */
 
 import type { Sang } from "./horLandet.ts";
+import type { Vårt } from "./norge/norgeSteder.ts";
 import type { RoomNow } from "../room.ts";
 
 /** A read, or a write the server does at once. */
@@ -478,6 +479,8 @@ export const FROM_SEARCH = "søk";
 /** Where and when each record on her wall was found. `known` false: from before there were stories. */
 export interface Found { at: string; from: string | null; known: boolean }
 /** null = unreachable: the caller keeps what it had. */
+/** The family's own places on the map of Norway (server/places.ts). null: not reached, or the map is off. */
+export const places = async () => (await get<{ places?: Vårt[] } | null>("/api/steder", null))?.places ?? null;
 export const found = async () => (await get<{ items?: Record<string, Found> } | null>("/api/found", null))?.items ?? null;
 
 /** Samlekort (server/cards.ts): an artist on her wall, and the set to collect. */

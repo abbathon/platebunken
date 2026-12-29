@@ -26,7 +26,7 @@ export const NEW_GAMES: readonly NewGame[] = [
   { id: "kloden", name: "Verden rundt: landene", about: "Alle land svarer med navn, flagg, klokke og fakta, og spillene «Finn landet», «Landgåta» og «Naboveien». Verden rundt må også være på." },
   { id: "horlandet", name: "Verden rundt: Hør landet", about: "Hun hører en sang og finner landet den kommer fra. Sangene er valgt ut for hånd. «Verden rundt: landene» må også være på.",
     note: ["Sangen spilles på høyttaleren hennes, i stedet for det som spilles der. Den starter bare når hun trykker på «Hør». Etterpå fortsetter plata til hun stopper den."] },
-  { id: "norge", name: "Verden rundt: Norge", about: "Et kart over Norge med de femten fylkene, og spillet «Finn fylket». «Verden rundt: landene» må også være på." },
+  { id: "norge", name: "Verden rundt: Norge", about: "Et kart over Norge som kan vises på tre avstander, med fylker, byer, fjorder, fjell og steder dere kjenner. Spillet «Finn fylket» er også med. «Verden rundt: landene» må også være på." },
 ];
 
 const KEY = "newGames";

@@ -46,6 +46,7 @@ import { handleChat, isChatRoute, wakeFor } from "./chatRoutes.ts";
 import { handleVideos, isVideoChildRoute, type VideoFeature } from "./videoRoutes.ts";
 import { handleGames, isGamesChildRoute } from "./gamesRoutes.ts";
 import { handleBedtime } from "./bedtime.ts";
+import { handlePlaces } from "./places.ts";
 import type { Romm } from "./romm.ts";
 import { deviceCookie, deviceSecretSet, voiceRefused } from "./device.ts";
 import { wireStats } from "./stats.ts";
@@ -149,7 +150,7 @@ function surfaceOf(route: string): Surface | null {
   if (route.startsWith("/api/studio/")) return "child";
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/gift" || route === "/api/profile" || route === "/api/pin"
-    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill") || route === "/api/bedtime"
+    || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill") || route === "/api/bedtime" || route === "/api/steder"
     || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isLightRoute(route) || isVideoChildRoute(route) || isGamesChildRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
@@ -487,6 +488,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       /* Bedtime (bedtime.ts): when everything but the music sleeps, for each child. */
       if (await handleBedtime({ db, req, res, route, method, profile })) return;
+
+      /* The family's own places on the map of Norway (places.ts). */
+      if (await handlePlaces({ db, req, res, route, method, profile })) return;
 
       /* The games room (gamesRoutes.ts, PROTOTYPE): RomM's games, off per profile until /admin. */
       if (await handleGames({ db, req, res, route, method, profile, romm: deps.romm ?? null, serveStatic })) return;

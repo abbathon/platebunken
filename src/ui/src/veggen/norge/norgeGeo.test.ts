@@ -2,13 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { Dir } from "../klodeGeo.ts";
-import { BREDDE, HØYDE, INNFELT, I_SØR, KNAPP, MERKER, MERKE_B, MERKE_H, fylkeFormer, iKm, merkePlass, nesteFylke, påJorda, påKartet, ramme, retning, treff, underPunkt, utsnittene, type Syn, type XY } from "./norgeGeo.ts";
+import { BREDDE, HØYDE, INNFELT, I_SØR, KNAPP, MERKER, MERKE_B, MERKE_H, fylkeFormer, iKm, merkePlass, nesteFylke, påJorda, påKartet, ramme, retning, treff, underPunkt, utsnittene, type XY } from "./norgeGeo.ts";
 import { FYLKER, navn } from "./norgeData.ts";
 import { STORE } from "./finnFylket.ts";
 
 const shapes = fylkeFormer(JSON.parse(readFileSync(new URL("./fylker.topo.json", import.meta.url), "utf8")));
 const U = utsnittene(shapes), at = (nr: string) => shapes.find((s) => s.key === nr)!.at;
-const boks = (syn: Syn, nr: string) => { const r = ramme(shapes.filter((s) => s.key === nr)), u = U[syn]; return { x0: BREDDE / 2 + (r.x0 - u.x) * u.k, x1: BREDDE / 2 + (r.x1 - u.x) * u.k, y0: HØYDE / 2 + (r.y0 - u.y) * u.k, y1: HØYDE / 2 + (r.y1 - u.y) * u.k }; };
+const boks = (syn: "hele" | "sør", nr: string) => { const r = ramme(shapes.filter((s) => s.key === nr)), u = U[syn]; return { x0: BREDDE / 2 + (r.x0 - u.x) * u.k, x1: BREDDE / 2 + (r.x1 - u.x) * u.k, y0: HØYDE / 2 + (r.y0 - u.y) * u.k, y1: HØYDE / 2 + (r.y1 - u.y) * u.k }; };
 
 test("there and back again, and north is up", () => {
   for (const s of shapes) for (const u of [U.hele, U.sør]) { const p = underPunkt(u, påKartet(u, s.at)); assert.ok(Math.hypot(p[0] - s.at[0], p[1] - s.at[1]) < 1e-6); }
@@ -39,7 +39,7 @@ test("Svalbard's own map and the two signs lie at sea, clear of each other", () 
 
 test("a finger can hit every county: on the map, or on its sign", () => {
   for (const f of FYLKER) {
-    const syn: Syn = I_SØR.has(f.nr) ? "sør" : "hele", p = påKartet(U[syn], at(f.nr));
+    const syn: "hele" | "sør" = I_SØR.has(f.nr) ? "sør" : "hele", p = påKartet(U[syn], at(f.nr));
     assert.deepEqual(treff(shapes, syn, U[syn], p, "touch", { merker: true }), { hit: f.nr }, f.names[0]);
     // And with the finger a little off, it is that one, or unclear, and never another. Oslo is so small that its sign is for that.
     if (f.nr === "03") continue;

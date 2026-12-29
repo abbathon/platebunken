@@ -6,10 +6,10 @@
  * Facts: Store norske leksikon, the article named by each, read 2026-12-29 and said in our own words. Inhabitants:
  * the same encyclopedia's rounded figures for 2026, in the county's own article.
  *
- * The map (fylker.topo.json, vann.topo.json): © Kartverket, CC BY 4.0, simplified to about a kilometre by us. The
+ * The map (fylker.topo.json, vann.topo.json): © Kartverket, CC BY 4.0, simplified to about 500 metres by us. The
  * counties are «Administrative enheter fylker» cut along the coast of N2000, the lakes N2000's over 20 km²; both
- * fetched 2026-12-29. Made with mapshaper, in UTM 33: «-simplify visvalingam weighted interval=1000 keep-shapes
- * -filter-islands min-area=2000000», and 500 m for the lakes (docs/research/43-norway-geography-mode.md, §4).
+ * fetched 2026-12-29. Made with mapshaper, in UTM 33: «-simplify visvalingam weighted interval=500 keep-shapes
+ * -filter-islands min-area=500000», and 500 m for the lakes (docs/research/43-norway-geography-mode.md, §4).
  *
  * No county may be asked for by something it shares: Mjøsa lies in two, and «størst» depends on Svalbard (§5).
  */

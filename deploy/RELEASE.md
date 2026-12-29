@@ -6,6 +6,20 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.82
+
+Tagged 2026-12-29. The owner asked for it (2026-12-29). The map of Norway in the older child's globe room comes nearer in three steps, with 154 places, drawn signs, and up to five places that a parent sets.
+
+- **Routine: yes.** No schema migration (the store stays at v14: the places are a profile setting), no compose change, no new or changed `.env` key.
+- **New traffic:** none. All map data is in the page.
+- **Routes:** new `GET /api/steder` (a child's own places, 404 while the map is off) and `GET`/`PUT /api/review/steder` (behind the parent's login).
+- **Behind a switch:** the map's own tick in /admin, "Verden rundt: Norge", as before. Where it is on already, the new map comes at the next load of the page.
+- **Not behind a switch:** the card for the places in /admin.
+- **Kiosks:** the older child's page must be reloaded. Nothing in the Ansible roles changes.
+- **Not tried before the release:** a real finger, and the map's speed on kiosk-2.
+- **After deploy:** the crate line in the boot log is unchanged. `GET /api/steder` for the older child's profile answers 200 with an empty list until a parent has set some.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.81`, `docker compose up -d`. The places stay in the store and are not used.
+
 ## v0.9.81
 
 Tagged 2026-12-29. The owner asked for it (2026-12-29). Bedtime for one evening and the kiosk's restarts from Home Assistant, a kiosk on Kor Arti' is not told as dead, and settings for a laptop that freezes.
