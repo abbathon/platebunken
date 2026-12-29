@@ -218,12 +218,12 @@ export interface Lyrics { uri: string; synced: boolean; lines: { t: number | nul
 export const lyrics = () => get<Lyrics | null>("/api/lyrics", null);
 
 /* ── Synge, her karaoke (server/synge.ts). ── */
-/** Whether a parent has it on, and its two games: off is the server's own no, null is no answer (keep what she has). */
-export async function synge(): Promise<{ on: boolean; lamps: boolean; tones: boolean } | null> {
+/** Whether a parent has it on, and its three games: off is the server's own no, null is no answer (keep what she has). */
+export async function synge(): Promise<{ on: boolean; lamps: boolean; tones: boolean; refreng: boolean } | null> {
   try {
     const r = await fetch("/api/synge", { signal: giveUp() });
-    if (r.ok) { const o = (await r.json()) as { lamps?: boolean; tones?: boolean }; return { on: true, lamps: o.lamps === true, tones: o.tones === true }; }
-    return r.status === 404 || r.status === 403 ? { on: false, lamps: false, tones: false } : null;
+    if (r.ok) { const o = (await r.json()) as { lamps?: boolean; tones?: boolean; refreng?: boolean }; return { on: true, lamps: o.lamps === true, tones: o.tones === true, refreng: o.refreng === true }; }
+    return r.status === 404 || r.status === 403 ? { on: false, lamps: false, tones: false, refreng: false } : null;
   } catch { return null; }
 }
 /** Synthen, her instrument room (server/synthen.ts): the same question, the same three answers. */

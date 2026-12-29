@@ -79,13 +79,13 @@ function sky(w: World): string {
 
 // ── creatures (Remiks, Konsert's star) ─────────────────────────────
 
-const BODIES = [
+export const BODIES = [
   `<circle class="bd" cx="50" cy="82" r="44"/>`,
   `<rect class="bd" x="8" y="40" width="84" height="86" rx="22"/>`,
   `<rect class="bd" x="20" y="10" width="60" height="116" rx="30"/>`,
   `<path class="bd" d="M50 16c6 0 9 4 12 10l34 84c4 10-2 16-12 16H16c-10 0-16-6-12-16l34-84c3-6 6-10 12-10z"/>`,
 ];
-const EYES_Y = [72, 70, 46, 76];
+export const EYES_Y = [72, 70, 46, 76];
 export function creature(kind: number): string {
   const ey = EYES_Y[kind % 4];
   return `<svg viewBox="0 0 100 130" preserveAspectRatio="xMidYMax" aria-hidden="true">${BODIES[kind % 4]}

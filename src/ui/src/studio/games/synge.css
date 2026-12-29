@@ -1,0 +1,4 @@
+/* Synge on his kiosk (synge.ts): her room (veggen/synge.css) with the way back of his games. */
+.takeover.synge-way { inset: auto; left: 0; top: 0; z-index: 120; }
+.takeover.synge-way .home { position: fixed; left: 16px; top: 8px; height: 76px; scale: .8; transform-origin: 0 0; }
+.sy .vg-way-room { flex: none; width: 176px; }

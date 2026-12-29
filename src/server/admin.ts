@@ -1044,6 +1044,19 @@ const ADMIN_HTML = `<!doctype html>
           <p class="hint">Av som standard. Et spill vises bare når utstyret det trenger er koblet til. Ingen poeng eller stjerner: når han får det til, blir musikken større.</p>
           <p class="hint" id="kset-games-off" hidden>Studioet er av, så han ser ingen av dem ennå. Kryss av nå; de kommer når du slår på studioet over.</p>
           <div id="kset-games-list"></div>
+          <div id="kset-synge" hidden>
+            <h3>Synge hos ham</h3>
+            <label class="check"><input type="checkbox" id="kset-synge-lamps"> Lampene: én lampe for hver linje i sangen</label>
+            <label class="check"><input type="checkbox" id="kset-synge-tones"> Treff tonen: tolv melodier å synge til</label>
+            <p class="hint">Som på kiosk 2. Opptakene hans fra Synge blir med når du sletter alt han har laget i studioet.</p>
+            <p class="hint" id="kset-synge-status" role="status"></p>
+          </div>
+          <div id="kset-refreng" hidden>
+            <h3>Rop refrenget: sangene hans</h3>
+            <p class="hint">Dette er det han spiller mest. Kryss av fire til seks. Da leter serveren én gang etter tekst som følger musikken, og finner linjen som kommer oftest igjen. Bare tidene lagres, ikke teksten. Linjen vises her når du krysser av, så du kan øve på den med ham.</p>
+            <div id="kset-refreng-list"></div>
+            <p class="hint" id="kset-refreng-status" role="status"></p>
+          </div>
           <div class="field-label" style="margin-top: 16px">Nye lyder i kassen</div>
           <p class="hint">Av som standard: hør på dem først. Hvert sett er 16 opptak på padbank 2, sist i kassen med omslagene, og de andre lydene hans flytter seg ikke.</p>
           <div id="kset-sets-list"></div>
@@ -1148,6 +1161,9 @@ const ADMIN_HTML = `<!doctype html>
       <p class="hint">En lampe fylles mens barnet synger linjen. Linjer som kommer igjen, er gullstjerner. Ingen lampe slukkes, og ingenting er feil: rommet vet at noen synger, men ikke om tonen er riktig. Barnet kan slå lampene av med «Bare syng». De virker bare på sanger der teksten følger musikken. Prøv først en hel sang uten at noen synger. Tennes det en lampe da, hører mikrofonen plata: skru ned musikken, eller flytt høyttaleren lenger unna.</p>
       <label class="check"><input type="checkbox" id="sy-tones"> Treff tonen: tolv melodier å synge til</label>
       <p class="hint">Tonene i en melodi kommer som streker, og stemmen styrer en figur opp og ned. Kiosken spiller bandet selv, og musikken på høyttaleren settes på pause. Alle oktaver teller, og på «Lett» holder det å være to halvtoner unna. Ingen får vite hva de bommet på. Strekene sier do, re, mi, for bare melodiene er frie å bruke, ikke tekstene. Grensen for volum gjelder også her.</p>
+      <label class="check"><input type="checkbox" id="sy-refreng"> Rop refrenget: et show som vokser</label>
+      <p class="hint">Den ekte plata spiller, og en figur synger den på en scene. Før refrenget strekker figuren mikrofonen ut, og tre lamper teller ned. Når barnet roper eller synger, får scenen mer lys, og for hvert refreng blir showet større. Knappen kommer øverst i Synge. Ingenting blir tatt opp.</p>
+      <div id="sy-refreng-box" hidden><p class="hint">Kryss av fire til seks av sangene som spilles mest. Bare tidene lagres, ikke teksten.</p><div id="sy-refreng-list"></div><p class="hint" id="sy-refreng-status" role="status"></p></div>
       <div class="note-row"><button class="btn" type="button" id="sy-clear" hidden>Slett opptakene</button></div>
       <p class="plan-status" id="sy-status" role="status"></p>
     </div>
@@ -3183,6 +3199,8 @@ const ADMIN_HTML = `<!doctype html>
     ["snurr", "Snurr", "Plata hans fyller skjermen og snurrer. Så lenge han holder en pad, skjer det noe med den: første kolonne hakker et slag i biter, andre skratsjer, bremser, stopper eller snur plata, tredje dykker den under vann, fjerde gir ekko. Lenger opp er mer. Slipper han, er sangen der den ville ha vært. Han kan holde flere på en gang. (Pads eller keyboard)"],
     ["loype", "Lysløypa", "Han lærer en melodi ved å følge lyset på padene: Bjørnen sover, Lisa gikk til skolen, Bjelleklang, Mikkel rev og Fader Jakob, valgt med bilde. Figuren spiller først, så venter sangen på ham, og et band følger farten hans. Lyset kommer litt senere når han klarer seg uten, og da blir det kveld i skogen. Ingen poeng, og ingenting er feil. Det han spiller, blir ikke lagret; kiosken husker bare hvor lenge hvert stykke skal vente med lyset. Plata venter så lenge. (Pads eller tastatur)"],
     ["dunk", "Dunk", "Et lite band spiller en rytme: Foten på basstromma, Klappen på skarptromma og Tikken på hi-haten. Så setter én seg ned, og han tar plassen. Alle slag høres, og en myk hjelper holder takten når han stopper. Etter åtte takter vinker den neste. Bildene på de to øverste padradene er åtte rytmer, fra «Kjempen går» til «Toget». Padden med to barn på gjør spillet til to spillere: venstre halvdel har foten, høyre halvdel hendene. Ingenting telles eller lagres. (Pads eller keyboard)"],
+    ["refreng", "Rop refrenget", "På fra starten, men vises først når du har krysset av sanger under. Den ekte plata hans spiller, og en figur synger den på en scene. Før refrenget strekker figuren mikrofonen ut mot ham, og tre lamper teller ned. Når han roper eller synger, hopper publikum og scenen får mer lys, og for hvert refreng blir showet større. Ingenting slukker, og spillet vet bare at han roper, ikke om det er riktig. Padene og Enter virker også. Ingenting blir tatt opp eller lagret. Prøv først en hel sang uten at noen synger. Lyser det da, hører mikrofonen plata: skru ned musikken, eller flytt høyttaleren lenger unna. Velg sangene under. (Mikrofon)"],
+    ["synge", "Synge", "På fra starten. Karaoke: sangteksten til det som spilles, stemmeeffekter og opptak, det samme rommet som på kiosk 2. Med mikrofonen kan han synge til enhver sang fra kassa. Lampene og «Treff tonen» krysser du av under. (Mikrofon)"],
     ["premiere", "Premiere", "Av og til, når han har laget en løkke og lytter: stemmen presenterer låten og lyset fester. Aldri to ganger på rad. (Høyttaler, stemme)"],
   ];
   // Shown while the studio is off too, so the games can be ticked ahead of time (his Christmas
@@ -3207,6 +3225,8 @@ const ADMIN_HTML = `<!doctype html>
       list.appendChild(el("p", "hint", g[2]));
     });
     paintSets(s);
+    paintRefreng(on.indexOf("refreng") >= 0);
+    paintHisSynge(on.indexOf("synge") >= 0);
     var ha = s.studioHa || {};
     var light = $("kset-light");
     if (document.activeElement !== light) light.value = s.studioLight || "";
@@ -3221,6 +3241,69 @@ const ADMIN_HTML = `<!doctype html>
     var picked = Array.prototype.map.call($("kset-games-list").querySelectorAll("input:checked"), function (x) { return x.getAttribute("data-game"); });
     putKset({ studioGames: picked }, cb.checked ? "Spillet er på." : "Spillet er av.", true);
   });
+  // Synge on his kiosk (synge.ts): its two parts. The room itself is the game's tick above.
+  var hisSynge = false;
+  function askHisSynge(payload) {
+    return fetch(ksetPath("/api/review/synge"), { method: payload ? "PUT" : "GET", headers: payload ? { "content-type": "application/json" } : {}, body: payload ? JSON.stringify(payload) : undefined })
+      .then(function (r) { return r.json(); })
+      .then(function (o) { if (!o.ok) throw new Error(o.error || "Ikke lagret."); $("kset-synge-lamps").checked = !!o.lamps; $("kset-synge-tones").checked = !!o.tones; });
+  }
+  function paintHisSynge(on) {
+    $("kset-synge").hidden = !on;
+    if (!on || hisSynge) { hisSynge = on; return; }
+    hisSynge = true;
+    askHisSynge(null).catch(function (e) { hisSynge = false; $("kset-synge-status").textContent = sayError("", e.message); });
+  }
+  [["kset-synge-lamps", "lamps"], ["kset-synge-tones", "tones"]].forEach(function (x) {
+    $(x[0]).addEventListener("change", function () {
+      var box = $(x[0]), want = {};
+      want[x[1]] = box.checked;
+      askHisSynge(want).then(function () { $("kset-synge-status").textContent = "Lagret."; }, function (e) { box.checked = !box.checked; $("kset-synge-status").textContent = sayError("Ikke lagret. ", e.message); });
+    });
+  });
+  // "Rop refrenget" (refreng.ts): his songs in it, chosen among what he plays most.
+  // On her kiosk the same list stands under Synge.
+  function refrengPanel(box, list, st, path) {
+    var shown = "";
+    function rows(r) {
+      list.textContent = "";
+      (r.songs || []).forEach(function (x) {
+        var lab = el("label", "check"), cb = document.createElement("input");
+        cb.type = "checkbox"; cb.checked = !!x.on; cb.setAttribute("data-uri", x.uri); cb.setAttribute("data-n", String(x.n));
+        lab.appendChild(cb); lab.appendChild(document.createTextNode(" " + x.title + " "));
+        lab.appendChild(el("span", "dim", x.artist + (x.on ? " · " + x.calls + " rop" : "")));
+        list.appendChild(lab);
+      });
+      if (!(r.songs || []).length) list.appendChild(el("p", "hint", "Ingenting er spilt på denne kiosken ennå."));
+    }
+    list.addEventListener("change", function (ev) {
+      var cb = ev.target; if (!cb.getAttribute || !cb.getAttribute("data-uri")) return;
+      var on = cb.checked, boxes = Array.prototype.slice.call(list.querySelectorAll("input"));
+      st.textContent = on ? "Leter etter teksten …" : "Lagrer …";
+      boxes.forEach(function (b) { b.disabled = true; });
+      fetch(path("/api/review/refreng"), {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri: cb.getAttribute("data-uri"), n: Number(cb.getAttribute("data-n")), on: on })
+      }).then(function (r) {
+        return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (out) { if (!r.ok) throw new Error(out.error || "HTTP " + r.status); return out; });
+      }).then(function (out) {
+        rows(out);
+        st.textContent = on ? "Linjen er «" + out.phrase + "», og den kommer " + out.calls + " ganger." : "Sangen er tatt bort.";
+      }).catch(function (e) {
+        cb.checked = !on;
+        boxes.forEach(function (b) { b.disabled = false; });
+        st.textContent = e.message;
+      });
+    });
+    return function (on) {
+      box.hidden = !on;
+      var at = on ? path("/api/review/refreng") : "";
+      if (at === shown) return;
+      shown = at;
+      if (!on) return;
+      getJSON(at).then(function (r) { if (at === shown) rows(r); }, function (e) { if (at === shown) { shown = ""; st.textContent = sayError("", e.message); } });
+    };
+  }
+  var paintRefreng = refrengPanel($("kset-refreng"), $("kset-refreng-list"), $("kset-refreng-status"), function (p) { return ksetPath(p); });
   // The newest sound sets (studio/samples.ts, ASKED_FOR): recordings, so the parent hears them first.
   var SETS = [
     ["vehicles", "Kjøretøy", "Brannbil, politi, ambulanse, tog, bil, sykkelbjelle, traktor, ferje, helikopter, fly og rakett. Tre av lydene er sirener."],
@@ -5536,19 +5619,22 @@ const ADMIN_HTML = `<!doctype html>
     return locked ? "Bare maskinen " + whose + " kan hente stemmeopptakene."
       : "Så lenge maskinen " + whose + " ikke har sin egen nøkkel, kan alle på hjemmenettet hente stemmeopptakene.";
   }
-  /* Synge (synge.ts): the switch, and her recordings. Only on a profile with a wall. */
+  /* Synge (synge.ts): the switch, and her recordings. On his kiosk it is one of the studio's games (paintHisSynge). */
   var syArmed = null;
   function paintSynge(o) {
     $("sy-box").hidden = false;
     $("sy-on").checked = !!o.enabled;
     $("sy-lamps").checked = !!o.lamps;
     $("sy-tones").checked = !!o.tones;
-    $("sy-lamps").disabled = $("sy-tones").disabled = !o.enabled;
+    $("sy-refreng").checked = !!o.refreng;
+    $("sy-lamps").disabled = $("sy-tones").disabled = $("sy-refreng").disabled = !o.enabled;
+    paintHerRefreng(!!o.enabled && !!o.refreng);
     $("sy-clear").hidden = !o.songs;
     $("sy-clear").textContent = "Slett opptakene";
     clearTimeout(syArmed); syArmed = null;
     $("sy-status").textContent = (o.songs ? o.songs + " opptak er lagret. " : "Ingen opptak er lagret. ") + whoHears(o.locked, "hennes");
   }
+  var paintHerRefreng = refrengPanel($("sy-refreng-box"), $("sy-refreng-list"), $("sy-refreng-status"), function (p) { return plPath(p); });
   function askSynge(method, payload) {
     return fetch(plPath("/api/review/synge"), { method: method, headers: payload ? { "content-type": "application/json" } : {}, body: payload ? JSON.stringify(payload) : undefined })
       .then(function (r) { return r.json(); })
@@ -5565,7 +5651,7 @@ const ADMIN_HTML = `<!doctype html>
       .catch(function (e) { box.checked = !box.checked; $("sy-status").textContent = sayError("Ikke lagret. ", e.message); })
       .then(function () { box.disabled = false; });
   });
-  [["sy-lamps", "lamps", "Lampene er på", "Lampene er av"], ["sy-tones", "tones", "Treff tonen er på", "Treff tonen er av"]].forEach(function (x) {
+  [["sy-lamps", "lamps", "Lampene er på", "Lampene er av"], ["sy-tones", "tones", "Treff tonen er på", "Treff tonen er av"], ["sy-refreng", "refreng", "Rop refrenget er på", "Rop refrenget er av"]].forEach(function (x) {
     $(x[0]).addEventListener("change", function () {
       var box = $(x[0]), want = {};
       want[x[1]] = box.checked;

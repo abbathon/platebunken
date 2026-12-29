@@ -111,13 +111,12 @@ const worldMade = new Map<string, string | null>();
 export async function handleHer(c: HerCtx): Promise<boolean> {
   const { db, req, res, route, method, profile } = c;
   if (!MINE.has(`${method} ${route}`) && !isSyngeRoute(route) && !isPerlerRoute(route) && !isListRoute(route)) return false;
-  if (homeFor(profile) !== "veggen") { json(res, 403, { ok: false, error: "only on a wall" }); return true; }
-
-  /** Synge, her karaoke (synge.ts): its switch, the song's place, her recordings. */
+  /** Synge, the karaoke of both kiosks (synge.ts): its switch, the song's place, the recordings. */
   if (isSyngeRoute(route)) {
     await handleSynge({ db, req, res, route, method, profileId: profile.id, player: c.player, ma: c.ma });
     return true;
   }
+  if (homeFor(profile) !== "veggen") { json(res, 403, { ok: false, error: "only on a wall" }); return true; }
 
   /** Perlekoden's shelf (perler.ts): the bead patterns she kept. */
   if (isPerlerRoute(route)) {

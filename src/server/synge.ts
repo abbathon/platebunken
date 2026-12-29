@@ -11,27 +11,47 @@
  *                          profile. Her voice is personal data: it is served back to her own page
  *                          only, never logged, and the parent can delete it all in /admin
  *
- * Her home only: handleHer (herRoutes.ts) has refused every other profile before this is called.
+ * Both kiosks have it (owner, 2026-12-30). On her wall the switch is a setting of its own; on his
+ * kiosk Synge is one of the studio's games, so there the switch is that game's tick, and it is on
+ * only while the studio is.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import { profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { saveSong, songAudio, songs, validSongMeta } from "../store/studio.ts";
+import { config } from "./config.ts";
+import { load as loadSettings, refrengHasSongs, save } from "./settings.ts";
 import { voiceRefused } from "./device.ts";
 import { json, rawBody } from "./http.ts";
 
 const ENABLED_KEY = "syngeEnabled";
-/** "Lampene" (veggen/syngeLys.ts): a lamp for each line she sings. Off until a parent turns it on. */
+/** "Lampene" (veggen/syngeLys.ts): a lamp for each line she sings. On until a parent turns it off. */
 const LAMPS_KEY = "syngeLamps";
-export const syngeLamps = (db: DatabaseSync, profileId: string): boolean => profileSettings(db, profileId)[LAMPS_KEY] === true;
+export const syngeLamps = (db: DatabaseSync, profileId: string): boolean => profileSettings(db, profileId)[LAMPS_KEY] !== false;
 export const setSyngeLamps = (db: DatabaseSync, profileId: string, on: boolean): void => setProfileSettings(db, profileId, { [LAMPS_KEY]: on });
-/** "Treff tonen" (veggen/toner.ts): tunes to sing with the page's own band. Off until a parent turns it on. */
+/** "Treff tonen" (veggen/toner.ts): tunes to sing with the page's own band. On until a parent turns it off. */
 const TONES_KEY = "syngeTones";
-export const syngeTones = (db: DatabaseSync, profileId: string): boolean => profileSettings(db, profileId)[TONES_KEY] === true;
+export const syngeTones = (db: DatabaseSync, profileId: string): boolean => profileSettings(db, profileId)[TONES_KEY] !== false;
 export const setSyngeTones = (db: DatabaseSync, profileId: string, on: boolean): void => setProfileSettings(db, profileId, { [TONES_KEY]: on });
-export const syngeEnabled = (db: DatabaseSync, profileId: string): boolean => profileSettings(db, profileId)[ENABLED_KEY] === true;
-export const setSyngeEnabled = (db: DatabaseSync, profileId: string, on: boolean): void => setProfileSettings(db, profileId, { [ENABLED_KEY]: on });
+/** "Rop refrenget" (refreng.ts) as a door in her Synge. On his kiosk it is a game of its own, with its own tick. */
+const REFRENG_KEY = "syngeRefreng";
+export const syngeRefreng = (db: DatabaseSync, profileId: string): boolean => !isHis(profileId) && profileSettings(db, profileId)[REFRENG_KEY] !== false;
+export const setSyngeRefreng = (db: DatabaseSync, profileId: string, on: boolean): void => setProfileSettings(db, profileId, { [REFRENG_KEY]: on });
+const isHis = (profileId: string): boolean => profileId === config.profile.id;
+/** The parent's switch, as /admin shows it. */
+export const syngeTicked = (db: DatabaseSync, profileId: string): boolean =>
+  (isHis(profileId) ? loadSettings(db).studioGames.includes("synge") : profileSettings(db, profileId)[ENABLED_KEY] === true);
+/** Whether the room can be opened now. */
+export const syngeEnabled = (db: DatabaseSync, profileId: string): boolean =>
+  syngeTicked(db, profileId) && (!isHis(profileId) || loadSettings(db).studioEnabled);
+export function setSyngeEnabled(db: DatabaseSync, profileId: string, on: boolean): void {
+  if (!isHis(profileId)) return setProfileSettings(db, profileId, { [ENABLED_KEY]: on });
+  const rest = loadSettings(db).studioGames.filter((g) => g !== "synge");
+  save(db, { studioGames: on ? [...rest, "synge"] : rest });
+}
+/** Songs from before 2026-12-24 lie among his recordings: six new ones must not push them out. */
+const HIS_KEPT = 12;
 
 /** 90 s of mono s16 at 24 kHz is 4.32 MB (synge page, TAKE_MAX_S). Six of them: about 26 MB. */
 export const SYNGE_MAX_BYTES = 4_500_000;
@@ -60,7 +80,7 @@ export async function handleSynge(c: SyngeCtx): Promise<void> {
   const { db, req, res, route, method, profileId } = c;
   if (!syngeEnabled(db, profileId)) return json(res, 404, { ok: false, error: "Synge is off" });
 
-  if (route === "/api/synge" && method === "GET") return json(res, 200, { ok: true, lamps: syngeLamps(db, profileId), tones: syngeTones(db, profileId) });
+  if (route === "/api/synge" && method === "GET") return json(res, 200, { ok: true, lamps: syngeLamps(db, profileId), tones: syngeTones(db, profileId), refreng: syngeRefreng(db, profileId) && refrengHasSongs(db, profileId) });
 
   if (route === "/api/synge/now" && method === "GET") {
     const out = c.player(), client = out ? await c.ma() : null;
@@ -89,7 +109,7 @@ export async function handleSynge(c: SyngeCtx): Promise<void> {
     if (!meta) return json(res, 400, { ok: false, error: "meta" });
     const pcm = await rawBody(req, SYNGE_MAX_BYTES);
     if (!pcm || pcm.length < 2 || pcm.length % 2) return json(res, 400, { ok: false, error: "audio" });
-    return json(res, 200, { ok: true, song: saveSong(db, profileId, { kind: "syng", rate, meta }, pcm) });
+    return json(res, 200, { ok: true, song: saveSong(db, profileId, { kind: "syng", rate, meta }, pcm, isHis(profileId) ? HIS_KEPT : undefined) });
   }
   const one = /^\/api\/synge\/songs\/([\w-]{1,64})\.pcm$/.exec(route);
   if (one && method === "GET") {

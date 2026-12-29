@@ -24,7 +24,7 @@ import { createMine, type Mine, type MineView } from "./mineKit.ts";
 import { MINE } from "./mine.ts";
 import type { PadKit } from "./synth.ts";
 import { createMaker, type Maker } from "./maker.ts";
-import { GAMES, warmGames, type Devices, type GameDef, type GameId, type Running } from "./games/games.ts";
+import { GAMES, warmGames, type Devices, type GameDef, type GameId, type Running, type Speaker } from "./games/games.ts";
 import type { DeckRecord } from "./games/deck.ts";
 import { hisRecordPlays, type LastGame } from "./games/record.ts";
 import { loadState, stateSaver } from "./keep.ts";
@@ -319,7 +319,8 @@ function handle(ev: StudioEvent): void {
     if (ev.kind === "pad" && mine && engine.kit(ev.bank) === mine.kit) hit = mine.hit(ev); else engine.play(ev);
     if (hit) maker?.played(ev);
   }
-  if (ev.kind === "pad" || (ev.kind === "key" && ev.on)) reporter?.played();
+  // Over his record a hit must not turn it down or stop it, whatever the parent's mode.
+  if (!overRecord() && (ev.kind === "pad" || (ev.kind === "key" && ev.on))) reporter?.played();
   for (const fn of eventListeners) fn(ev);
 }
 
@@ -332,6 +333,8 @@ export function onStudioChoice(fn: (pad: number) => boolean): void { choosing = 
 let devices: Devices = { pads: false, keys: false, mic: false };
 /** The game on screen; `run` is null while it is still opening. */
 let game: { id: GameId; run: Running | null; record: DeckRecord } | null = null;
+/** The game on screen is played over his real record, which must play on (games.ts GameDef). */
+const overRecord = (): boolean => Boolean(game && GAMES.find((g) => g.id === game!.id)?.overRecord);
 /** The game before it: its record may still be on its way back to the speaker (games/record.ts). */
 let lastGame: LastGame | null = null;
 const gameOver = (g: { record: DeckRecord }) => { lastGame = { uri: g.record.uri, playing: g.record.playing || recordHold.on, endedAt: Date.now() }; };
@@ -378,6 +381,7 @@ const STINGS: Record<GameId, readonly [number, number]> = {
   papegoye: [880, 698.5], syng: [440, 587.3], remiks: [293.7, 440], band: [261.6, 392], snurr: [349.2, 233.1],
   loype: [329.6, 523.3],
   dunk: [130.8, 196],
+  refreng: [392, 587.3], synge: [440, 659.3],
 };
 function sting(e: StudioEngine, id: GameId): void {
   STINGS[id].forEach((hz, k) => {
@@ -420,6 +424,17 @@ async function gameMic(): Promise<MediaStream> {
   return media.getUserMedia(micConstraints(mic.deviceId));
 }
 
+/** A game over his record has the microphone: his creature voice waits, and the record does not (startGame). */
+let micLent = false;
+async function overMic(): Promise<MediaStream> {
+  const mic = micDevice, media = navigator.mediaDevices;
+  if (!mic || !media?.getUserMedia) throw new Error("no studio microphone");
+  return media.getUserMedia(micConstraints(mic.deviceId));
+}
+/** The page's play and pause, for a game that plays his real record (main.ts). */
+let speaker: Speaker | undefined;
+export function setGameSpeaker(s: Speaker): void { speaker = s; }
+
 /**
  * Start a game over the whole screen (stopping any other), opening out of `from` (its tile in
  * the chooser), with the record on his speaker. Nothing if the studio is off or the game
@@ -437,6 +452,11 @@ export function startGame(id: GameId, record: DeckRecord, from?: DOMRect | null)
   e.wake();
   hush(e);
   sting(e, id);
+  if (def.overRecord) {
+    if (live?.on) { liveBack = true; live.stop(); }
+    micLent = true;
+    micChanged();
+  }
   gamesChanged();
   const ended = () => {
     if (game === mine) { game = null; gameOver(mine); gamesChanged(); }
@@ -445,7 +465,7 @@ export function startGame(id: GameId, record: DeckRecord, from?: DOMRect | null)
     giveMicBack();
   };
   void def.start({
-    ctx: e.ctx, out: e.gameIn, record, hold: recordHold, mic: gameMic, duet: false, devices, ended,
+    ctx: e.ctx, out: e.gameIn, record, hold: recordHold, mic: def.overRecord ? overMic : gameMic, speaker, duet: false, devices, ended,
     on: (s) => switches.includes(s),
   }, from, () => game !== mine).then((run) => {
     if (!run) return;
@@ -494,6 +514,8 @@ function pauseGame(on: boolean): void {
 }
 /** A key of the game's own (games.ts Running.key): true when it took it. */
 export const gameKey = (k: string): boolean => (!gamePaused && game?.run?.key?.(k)) || false;
+/** A key for a game that has the whole keyboard: true when nobody else is to see it. */
+export const gameOwnKey = (e: KeyboardEvent): boolean => game?.run?.own?.(e) ?? false;
 /** Space: the game waits, or goes on. */
 export function toggleGamePause(): void { if (game?.run) pauseGame(!gamePaused); }
 
@@ -512,13 +534,13 @@ export function setRoomPlays(fn: () => boolean): void { roomPlays = fn; }
 
 export function micState(): MicState {
   return {
-    here: micDevice !== null && !listening.on, on: live?.on ?? false, voice: live?.voice ?? "mus",
+    here: micDevice !== null && !listening.on && !micLent, on: live?.on ?? false, voice: live?.voice ?? "mus",
     hears: live?.hears ?? false, level: live?.level ?? 0, held: live?.held ?? 1, sleepy: live?.sleepy ?? false,
   };
 }
 function mike(): OpenMic | null {
   const e = engine;
-  if (!e || !micDevice || listening.on) return null;
+  if (!e || !micDevice || listening.on || micLent) return null;
   return (live ??= new OpenMic({
     ctx: e.ctx, out: e.gameIn,
     stream: () => {
@@ -546,10 +568,11 @@ function micKnob(ev: StudioEvent): void {
 }
 /** A game that listened is over: his microphone is his again, once its last tail has gone. */
 function giveMicBack(): void {
+  micLent = false;
   micChanged();
   if (!liveBack) return;
   liveBack = false;
-  setTimeout(() => { if (!listening.on) void mike()?.start(false); }, 400);
+  setTimeout(() => { if (!listening.on && !micLent) void mike()?.start(false); }, 400);
 }
 
 function setDevices(d: Partial<Devices>): void {

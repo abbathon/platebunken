@@ -36,6 +36,9 @@
 // "Treff tonen" (toner.ts), a tick of its own too: tunes with notes to hit, and the page's own band.
 // It lies over the whole room, pauses the record, and borrows the microphones and the way out.
 //
+// "Rop refrenget" (studio/games/refreng/), a third tick: the concert his kiosk has. It opens from here,
+// takes the screen and the microphone, and this room is closed under it and opens again after.
+//
 // Two faces (syngeLogic.ts faceFor). While a song plays, the words own the screen, and the singer
 // stands small where her voice's line comes out. Without a song the voices own it: the singer is
 // large in the middle, and a press on a voice says her last sentence in it at once
@@ -43,7 +46,7 @@
 // speaks. The deck at the bottom is the same in both, and does not move.
 //
 // Keys: Space pause and play on, with no song her sentence once more (main.ts, spaceKey) · R ta
-// opp · 1–9 and 0 the voices · M her own · T the tunes · ← → the next voice · B backwards and S slowly (no song) ·
+// opp · 1–9 and 0 the voices · M her own · T the tunes · C the concert · ← → the next voice · B backwards and S slowly (no song) ·
 // ↑ ↓ her voice louder and quieter · + − the music · L the lamps, or just sing · F from the top · , . words earlier, later ·
 // Esc (or H) home.
 import * as api from "./api.ts";
@@ -66,6 +69,7 @@ import { HOWL_MS, LOOK_AGAIN_MS, SongClock, TAKE_MAX_S, TAKE_RATE, comingUp, fac
 import { Board, lampAt, told } from "./syngeLys.ts";
 import { closeToner, fitToner, initToner, openToner, tonerBack, tonerHear, tonerKey, tonerOpen, tonerPause } from "./toner.ts";
 import { roomHeight } from "./nowbar.ts";
+import type { Running } from "../studio/games/games.ts";
 
 export interface SyngeHost {
   now(): NowPlaying;
@@ -143,7 +147,9 @@ let enabled = false;
 /** The room is remembered for 20 s and the record for a minute, in half seconds: a verse has a pause somewhere in 20 s. */
 const SONG_ROOM = 40, SONG_RATIOS = 120;
 /** The lamps: a parent's tick, and her own "Bare syng". */
-let lampsOn = false, justSing = false, tonesOn = false;
+let lampsOn = false, justSing = false, tonesOn = false, refrengOn = false;
+/** The concert, while it has the screen. */
+let concert: Running | null = null, concertLent = false;
 let found: InputDevice[] = [];
 let open = false;
 /** Grows on every open and close: whatever was asked for before it is dropped when it comes. */
@@ -204,15 +210,16 @@ let playing: { src: AudioBufferSourceNode; song: Song; resume: boolean } | null 
 
 const $ = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
 
-export const syngeOpen = () => open;
+export const syngeOpen = () => open || concertLent;
 /** For the button at the top left: open, or the name of the page Esc leads to inside it. */
-export const syngeWay = (): boolean | string => (open && tonerOpen() ? tonerBack() : open);
+export const syngeWay = (): boolean | string => (concertLent ? "Synge" : open && tonerOpen() ? tonerBack() : open);
 /** A parent has it on and a microphone is plugged in. */
 export const syngeReady = () => enabled && found.length > 0;
 /** Space in here (main.ts, spaceKey): the song, the one it kept, or a recording that plays. */
-export const syngeHasSound = () => open;
+export const syngeHasSound = () => open || concertLent;
 export function syngePause(): void {
   lastSung = Date.now();
+  if (concertLent) { concert?.key?.(" "); return; }
   if (tonerOpen()) { tonerPause(); return; }
   if (spaceHere({ state: host.now().state, kept: kept !== null, take: playing !== null }) === "say") talk(); else pause();
 }
@@ -228,6 +235,7 @@ export function initSynge(h: SyngeHost, el: HTMLElement): void {
         <i class="vg-way-room" aria-hidden="true"></i>
         <p class="sy-status" data-sy-status role="status"></p>
         <button type="button" class="sy-toner" data-sy="toner" data-sy-toner hidden><svg viewBox="0 0 34 24" aria-hidden="true"><rect x="0" y="15" width="12" height="7" rx="3.5"/><rect x="11" y="8" width="9" height="7" rx="3.5"/><rect x="21" y="1" width="13" height="7" rx="3.5"/></svg>Treff tonen<kbd>T</kbd></button>
+        <button type="button" class="sy-toner" data-sy="refreng" data-sy-refreng hidden>${I.mic}Rop refrenget<kbd>C</kbd></button>
         <div class="sy-tricks" data-sy-tricks><button type="button" data-sy="back">${I.back}<span>Baklengs</span><kbd>B</kbd></button><button type="button" data-sy="slow">${I.snail}<span>Sakte</span><kbd>S</kbd></button></div>
         <button type="button" class="sy-just" data-sy="just" data-sy-just hidden></button>
         <div class="sy-nudge" data-sy-nudge><span>Teksten</span><button type="button" data-sy="earlier"><kbd>,</kbd>tidligere</button><button type="button" data-sy="later"><kbd>.</kbd>senere</button></div>
@@ -286,11 +294,12 @@ export function initSynge(h: SyngeHost, el: HTMLElement): void {
 export async function refreshSynge(): Promise<void> {
   const said = await api.synge(), on = said && said.on;
   if (said && said.tones !== tonesOn) { tonesOn = said.tones; paintDoor(); if (!tonesOn && tonerOpen()) closeToner(); }
+  if (said && said.refreng !== refrengOn) { refrengOn = said.refreng; paintDoor(); }
   if (said && said.lamps !== lampsOn) { lampsOn = said.lamps; if (open) { wordsFor = ""; syngeNow(); } }
   // Every few minutes anyway: a microphone the browser never told of is found all the same.
-  if (on === null || on === enabled) { if (enabled && !open) await look(); return; }
+  if (on === null || on === enabled) { if (enabled && !syngeOpen()) await look(); return; }
   enabled = on;
-  if (!on && open) closeSynge();
+  if (!on && syngeOpen()) closeSynge();
   await look();
 }
 
@@ -513,7 +522,13 @@ export function openSynge(): void {
 }
 
 export function closeSynge(quiet = false): void {
-  if (!open) return;
+  if (concertLent) { const c = concert, v = visit; endConcert(); c?.leave(); setTimeout(() => { if (v === visit) void ctx?.suspend(); }, 3000); }
+  else if (!open) return;
+  else closeSyngeRoom();
+  host.setInert(false);
+  if (!quiet) host.backToWall();
+}
+function closeSyngeRoom(): void {
   if (rec) void stopRec();
   stopTake();
   closeToner();
@@ -525,10 +540,8 @@ export function closeSynge(quiet = false): void {
   for (const m of [...mics]) drop(m);
   // Nothing runs on behind her wall: the sound sleeps once the last echo has gone.
   const c = ctx, v = visit;
-  setTimeout(() => { if (v === visit) void c?.suspend(); }, 3000);
+  setTimeout(() => { if (v === visit && !concertLent) void c?.suspend(); }, 3000);
   $<HTMLElement>(".sy").hidden = true;
-  host.setInert(false);
-  if (!quiet) host.backToWall();
 }
 
 /** Where the song is, to the fraction of a second, asked once a second. */
@@ -864,7 +877,54 @@ function setLamps(np: NowPlaying, data: api.Lyrics | null): void {
   $<HTMLElement>(".sy").toggleAttribute("data-lamps", !!board);
   if (board) { board.painted = []; board.at = ""; el.innerHTML = lampsHtml(board.b); }
 }
-const paintDoor = (): void => { $<HTMLElement>("[data-sy-toner]").hidden = !tonesOn; };
+const paintDoor = (): void => { $<HTMLElement>("[data-sy-toner]").hidden = !tonesOn; $<HTMLElement>("[data-sy-refreng]").hidden = !refrengOn; };
+function endConcert(): void { concert = null; concertLent = false; document.querySelector(".sy-refreng-rot")?.remove(); }
+/** "Rop refrenget": the room closes under it, for there is one microphone, and opens again when it is over. */
+async function toConcert(): Promise<void> {
+  if (!refrengOn || rec || saving || !found.length) return;
+  const mic = found[0].deviceId;
+  const c = await sound();
+  if (!open) return;
+  concertLent = true;
+  closeSyngeRoom();
+  const v = visit, over = () => { if (v !== visit || !concertLent) return; endConcert(); host.setInert(false); openSynge(); };
+  const rot = document.createElement("div");
+  rot.className = "sy-refreng-rot";
+  document.body.append(rot);
+  host.setInert(true);
+  try {
+    const { startRefreng } = await import("../studio/games/refreng/refreng.ts");
+    const state = () => host.now().state;
+    const run = await startRefreng({
+      ctx: c, out: c.destination, root: rot, ownWay: true, duet: false, devices: { pads: false, keys: false, mic: true },
+      record: { uri: null, cover: null, playing: false }, hold: { start() { /* the record plays on */ }, stop() { /* the same */ } },
+      mic: () => navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: mic }, echoCancellation: true, noiseSuppression: false, autoGainControl: false } }),
+      speaker: {
+        play: (uri, n, s) => host.playAgain({ ...api.IDLE, uri, track: n, title: s?.title ?? "", song: s?.track ?? undefined, cover: s?.cover ? { sm: s.cover, lg: s.cover } : null }),
+        pause: () => { if (state() === "playing") host.togglePause(); },
+        resume: () => { if (state() !== "playing") host.togglePause(); },
+        level: () => host.level().level, volume: (by) => host.volume(by),
+      },
+      ended: over,
+    }, null, () => v !== visit || !concertLent);
+    if (run) concert = run; else over();
+  } catch (e) { console.info(`[synge] Rop refrenget: ${(e as Error).message}`); over(); }
+}
+/** Its keys: the arrows between the covers, Enter one of them or a clap, Esc one step back. */
+function concertKey(e: KeyboardEvent, k: string): void {
+  const run = concert;
+  lastSung = Date.now();
+  if (k === "+" || k === "=" || k === "AudioVolumeUp" || k === "-" || k === "_" || k === "AudioVolumeDown") { e.preventDefault(); host.volume(k === "+" || k === "=" || k === "AudioVolumeUp" ? 1 : -1); return; }
+  if (k === "Tab") return;
+  e.preventDefault();
+  if (!run || e.repeat) return;
+  if (k === "Escape" || k === "Backspace" || k === "h") { if (!run.back?.()) run.leave(); }
+  else if (k === "Enter") run.enter?.();
+  else if (k.startsWith("Arrow")) {
+    const all = Array.from(document.querySelectorAll<HTMLElement>(".sy-refreng-rot .shelf:not([hidden]) button")), at = all.findIndex((b) => b === document.activeElement || (!all.includes(document.activeElement as HTMLElement) && b.hasAttribute("data-first")));
+    all[Math.max(0, Math.min(all.length - 1, at + (k === "ArrowRight" || k === "ArrowDown" ? 1 : -1)))]?.focus();
+  } else run.key?.(k);
+}
 /** The tunes: the record waits, a recording ends, and no creature talks. */
 function toTunes(): void {
   if (!tonesOn || rec || saving) return;
@@ -1015,15 +1075,17 @@ function act(what: string): void {
   else if (what === "own") setFx("plain");
   else if (what === "just") setJust();
   else if (what === "toner") toTunes();
+  else if (what === "refreng") void toConcert();
   else if (what === "next") goNext();
   else if (what === "again") singAgain();
   else if (what === "back") talk({ back: true });
   else if (what === "slow") talk({ rate: SLOW });
 }
 
-const KEYS: Record<string, string> = { l: "just", t: "toner", r: "rec", m: "own", b: "back", s: "slow", f: "top", Escape: "home", h: "home", Backspace: "home", ",": "earlier", ".": "later", ArrowUp: "up", ArrowDown: "down" };
+const KEYS: Record<string, string> = { l: "just", t: "toner", c: "refreng", r: "rec", m: "own", b: "back", s: "slow", f: "top", Escape: "home", h: "home", Backspace: "home", ",": "earlier", ".": "later", ArrowUp: "up", ArrowDown: "down" };
 /** Every key while the room is up. Tab and Enter are the browser's: they walk and press the buttons. */
 export function syngeKey(e: KeyboardEvent): void {
+  if (concertLent && !e.ctrlKey && !e.metaKey && !e.altKey) return concertKey(e, e.key.length === 1 ? e.key.toLowerCase() : e.key);
   if (e.ctrlKey || e.metaKey || e.altKey || e.key === "Tab" || e.key === "Enter") return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   // The tunes have their own keys; only the speaker's volume is the same in here.

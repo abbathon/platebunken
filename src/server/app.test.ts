@@ -702,7 +702,7 @@ test("the parent's switches take the login; the kiosk's own settings do not", as
   }
   const now = (await call("/api/settings")).json;
   assert.equal(now.videosEnabled, false);
-  assert.deepEqual(now.studioGames, []);
+  assert.deepEqual(now.studioGames, ["refreng", "synge"]);
   assert.equal(now.studioLight, null);
   assert.notEqual(now.theme, "hav", "a refused PUT stores none of it");
   const kiosk = await call("/api/settings", { method: "PUT", pin: null, body: { theme: "hav", studioMix: 1, studioEnabled: true } });
@@ -712,11 +712,23 @@ test("the parent's switches take the login; the kiosk's own settings do not", as
 
 test("Syng med is the parent's too: off until switched on, stored in its place, and it listens", async (t) => {
   const { call } = await serve(t);
-  assert.deepEqual((await call("/api/settings")).json.studioGames, [], "off by default, as every game");
+  assert.deepEqual((await call("/api/settings")).json.studioGames, ["refreng", "synge"], "off by default, as every game but the karaoke");
   const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["premiere", "syng", "remiks"] } });
   assert.deepEqual(r.json.studioGames, ["remiks", "syng", "premiere"]);
   const { STUDIO_MIC_GAMES } = await import("./settings.ts");
   assert.ok(STUDIO_MIC_GAMES.includes("syng"), "while he sings, the record on the speaker waits");
+});
+
+test("the karaoke is on until the parent turns it off, also under a list from before it existed", async (t) => {
+  const { db, call } = await serve(t);
+  const games = async () => (await call("/api/settings")).json.studioGames;
+  crateStore.setSettings(db, { studioGames: ["dunk"] });
+  assert.deepEqual(await games(), ["dunk", "refreng", "synge"]);
+  await call("/api/settings", { method: "PUT", body: { studioGames: ["dunk", "refreng"] } });
+  assert.deepEqual(await games(), ["dunk", "refreng"], "turned off");
+  await call("/api/settings", { method: "PUT", body: { theme: "hav" } });
+  assert.deepEqual(await games(), ["dunk", "refreng"], "and it stays off");
+  assert.equal((await call("/api/settings")).json.refrengReady, false, "no song is ticked: his page shows no tile");
 });
 
 test("the learning games and Bokstavbandet's call are switches of their own, in the shelf's order", async (t) => {
@@ -727,7 +739,7 @@ test("the learning games and Bokstavbandet's call are switches of their own, in 
 
 test("Dunk is the parent's to switch on, and listens to nobody", async (t) => {
   const { call } = await serve(t);
-  assert.deepEqual((await call("/api/settings")).json.studioGames, [], "off by default");
+  assert.deepEqual((await call("/api/settings")).json.studioGames, ["refreng", "synge"], "off by default");
   const r = await call("/api/settings", { method: "PUT", body: { studioGames: ["premiere", "dunk", "kjempe"] } });
   assert.deepEqual(r.json.studioGames, ["kjempe", "dunk", "premiere"]);
   const { STUDIO_MIC_GAMES } = await import("./settings.ts");

@@ -64,6 +64,8 @@ export interface Settings {
   studioMix?: number;
   /** The studio games the parent switched on (plan §9b), set from the phone's /admin. */
   studioGames?: string[];
+  /** "Rop refrenget" has a song (server/refreng.ts). Absent from an older server. */
+  refrengReady?: boolean;
   studioSets?: string[];
   /** The studio's microphone, by part of its name; empty takes the plugged-in one. From /admin. */
   studioMic?: string;

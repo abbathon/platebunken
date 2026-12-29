@@ -6,6 +6,19 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.84
+
+Tagged 2026-12-30. The owner asked for it (2026-12-30). Karaoke on both kiosks: "Rop refrenget", a concert that grows when the refrain is shouted, and Synge on the younger child's kiosk too.
+
+- **Routine: yes.** No schema migration (the store stays at v14: the ticks and the songs' times are settings), no compose change, no new or changed `.env` key.
+- **New traffic:** none new in kind. When a parent ticks a song, Music Assistant is asked once for its words, as Synge does.
+- **Routes:** new `GET /api/refreng` and `GET /api/refreng/now` (404 while it is off), `GET`/`PUT /api/review/refreng` (behind the parent's login). `/api/synge*` and `/api/review/synge` now answer for the younger child's kiosk too, and both also say `refreng`. `/api/lyrics` answers there while Synge is on.
+- **Behind a switch:** all of it, and ON after the deploy (the owner, 2026-12-30): Synge on the younger child's kiosk while the studio is on, and the lamps and Treff tonen on both, unless a parent has turned them off. "Rop refrenget" is on too, but is not seen until a song is ticked in /admin.
+- **Kiosks:** both pages must be reloaded. Nothing in the Ansible roles changes.
+- **Not tried before the release:** a real microphone, a real voice, a real speaker, the speed on the laptops, and the refrains of real songs. First test: one whole song with nobody singing. Nothing may light.
+- **After deploy:** the crate line in the boot log is unchanged. `GET /api/synge` answers 200 with `lamps` and `tones` true for both profiles; `GET /api/refreng` 200 with no songs. Then tick the songs.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.83`, `docker compose up -d`. The settings stay in the store and are not used.
+
 ## v0.9.83
 
 Tagged 2026-12-29. The owner asked for it (2026-12-29). Two games in the older child's karaoke room, Synge: lamps that fill while she sings, and "Treff tonen", twelve tunes with notes to hit and a band of their own.

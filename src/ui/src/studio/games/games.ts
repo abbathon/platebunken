@@ -40,9 +40,11 @@ import { telle } from "./learn/telle.ts";
 import { bokstav } from "./learn/bokstav.ts";
 import { startLoype } from "./learn/loype.ts";
 import { LOYPE_ICON } from "./learn/loypeArt.ts";
+import { REFRENG_ICON, startRefreng } from "./refreng/refreng.ts";
+import { SYNGE_ICON, startSynge } from "./synge.ts";
 import { WINDOWS, afterCall, afterRound, letterQueue, lettersFrom, showsWhere, store, swapOne, telleFrom } from "./learn/progress.ts";
 
-export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band" | "telle" | "bokstav" | "snurr" | "loype" | "dunk";
+export type GameId = "remiks" | "papegoye" | "kjempe" | "konsert" | "syng" | "band" | "telle" | "bokstav" | "snurr" | "loype" | "dunk" | "refreng" | "synge";
 
 /** Bokstavbandet's call ("rop"): a switch of its own in /admin, read every bar, so it works at once. */
 export const BOKSTAV_CALL = "bokstavrop";
@@ -61,6 +63,8 @@ export interface GameDef {
   icon: string;
   /** Offered only with something to play it on. */
   needs(d: Devices): boolean;
+  /** It listens over his record, which plays on: the speaker does not wait for this game, nor for his hits in it. */
+  overRecord?: boolean;
   /** Up over the whole screen, opening out of `from`; null if `cancelled()` before it was up. */
   start(d: TakeoverDeps, from: DOMRect | null | undefined, cancelled: () => boolean): Promise<Running | null>;
 }
@@ -162,6 +166,10 @@ export const GAMES: readonly GameDef[] = [
   { id: "loype", label: "Lysløypa", needs: anyHands, start: startLoype, icon: LOYPE_ICON },
   // The groove game (dunk/dunk.ts): he takes a place in the band, alone or two together.
   { id: "dunk", label: "Dunk", needs: anyHands, start: scene(dunk), icon: DUNK_ICON },
+  // His real record on a stage, and the refrain is his (refreng/refreng.ts). Only with the microphone.
+  { id: "refreng", label: "Rop refrenget", needs: (d) => d.mic, start: startRefreng, icon: REFRENG_ICON, overRecord: true },
+  // Karaoke with the words, the same room as on her wall (synge.ts).
+  { id: "synge", label: "Synge", needs: (d) => d.mic, start: startSynge, icon: SYNGE_ICON, overRecord: true },
 ];
 
 let warmed = false;
@@ -177,6 +185,17 @@ export function warmGames(): void {
   for (const s of Object.keys(STYLES) as (keyof typeof STYLES)[]) idle(() => void demoSong(s).catch(() => { /* rendered again when a game asks */ }));
 }
 
+/** The page's own play and pause (main.ts), so that the now-playing bar and his play log stay true. */
+export interface Speaker {
+  /** This song of a record in his crate, from its start; the record goes on after it. */
+  play(uri: string, n: number, song?: { title: string; track?: string | null; cover: string | null }): void;
+  pause(): void;
+  resume(): void;
+  /** The volume, in the page's own steps, and a step up or down. */
+  level(): number;
+  volume(by: 1 | -1): void;
+}
+
 /** What a game needs from the studio core (index.ts). */
 export interface TakeoverDeps {
   ctx: AudioContext;
@@ -187,6 +206,10 @@ export interface TakeoverDeps {
   hold: Hold;
   /** The studio's microphone; the record stays quiet while it is open. */
   mic(): Promise<MediaStream>;
+  /** His speaker, for a game that plays his real record on it (`overRecord`); absent on a page without. */
+  speaker?: Speaker;
+  /** The page has a way back of its own in that corner. */
+  ownWay?: boolean;
   /** Two children: the lower eight pads are one, the upper eight the other. */
   duet: boolean;
   /** What is plugged in now: the band has a voice track only with the studio's microphone. */
@@ -205,6 +228,8 @@ export interface Running {
   input(e: StudioEvent): boolean;
   /** A key on the keyboard that is this game's own (a digit, Space, N); true when it took it. */
   key?(k: string): boolean;
+  /** A game with a whole keyboard of its own: every key goes to it first; true when it is done with it. */
+  own?(e: KeyboardEvent): boolean;
   /** One step back inside the game (‹, Esc); false when there is none, and the game ends. */
   back?(): boolean;
   /** Enter, when the game knows better than the light which pad it is for; true when it took it. */

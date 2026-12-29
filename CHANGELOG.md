@@ -5,6 +5,20 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.84] — 2026-12-30
+
+Both kiosks have the same karaoke: a concert that grows when the refrain is shouted, and Synge with the words.
+
+### Added
+- **Rop refrenget.** The real record plays, and a figure sings the verses on a stage. Before the refrain it holds the microphone out, and three lamps count down. A shout or a song makes the crowd jump, and every refrain puts one more thing on the stage: lights, a drummer, a guitar, a wall of light, dancers, a mirror ball, fire. Nothing goes out when a refrain is let go by. There is nothing to read, and it works by keys, by the JP-1's pads, and by finger. The next song comes first at the end. Nothing is recorded.
+- On the younger child's kiosk it is a game of its own (pad 12). On the older child's kiosk it is a button in Synge (C). On by default, and shown once a song is ticked in /admin.
+- **The songs for it are ticked in /admin**, among those the child plays most. The server then looks for words with timing once, finds the short line that comes back most, and shows it. Only its times are kept, never the words.
+- **Synge on the younger child's kiosk** (pad 13): the same room as on the other kiosk, with the words, the voices, recordings, the lamps and Treff tonen. On by default. Up to twelve of his recordings are kept, so that new ones do not push out the songs from before Christmas.
+
+### Changed
+- **The lamps and Treff tonen in Synge are on by default**, on both kiosks. What a parent turned off, or turns off, stays off.
+- A game can now be played over the record on the speaker. Until now every game that listened paused it.
+
 ## [0.9.83] — 2026-12-29
 
 Karaoke as a game: lamps to light in any song with timed words, and twelve tunes with notes to hit.

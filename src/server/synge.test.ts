@@ -18,7 +18,8 @@ const { SYNGE_MAX_BYTES, songAt } = await import("./synge.ts");
 
 const KID = config.profile.id, SIS = "child_b";
 
-async function serve(t: { after: (fn: () => void) => void }) {
+const serve = async (t: { after: (fn: () => void) => void }) => (await both(t)).call;
+async function both(t: { after: (fn: () => void) => void }) {
   const db = openStore(":memory:");
   crateStore.ensureProfile(db, KID, "child A");
   createProfile(db, { id: SIS, label: "child B", gate: "open-with-review", text: true, search: true });
@@ -26,7 +27,7 @@ async function serve(t: { after: (fn: () => void) => void }) {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return async (path: string, o: { profile?: string; method?: string; json?: unknown; raw?: Uint8Array<ArrayBuffer> } = {}) => {
+  const call = async (path: string, o: { profile?: string; method?: string; json?: unknown; raw?: Uint8Array<ArrayBuffer> } = {}) => {
     const headers: Record<string, string> = {};
     if (o.profile) headers["x-platebunken-profile"] = o.profile;
     if (o.json !== undefined) headers["content-type"] = "application/json";
@@ -35,6 +36,7 @@ async function serve(t: { after: (fn: () => void) => void }) {
     const bytes = new Uint8Array(await r.arrayBuffer());
     return { status: r.status, bytes, rate: r.headers.get("x-rate"), json: (() => { try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return null; } })() };
   };
+  return { db, call };
 }
 
 test("where the song is: ticking while it plays, still while paused, nothing without a length", () => {
@@ -47,22 +49,21 @@ test("where the song is: ticking while it plays, still while paused, nothing wit
   assert.equal(songAt(undefined, 101), null);
 });
 
-test("off until a parent turns it on, and only ever on her wall", async (t) => {
+test("off until a parent turns it on", async (t) => {
   const call = await serve(t);
   assert.equal((await call("/api/synge", { profile: SIS })).status, 404);
   assert.equal((await call("/api/synge/songs", { profile: SIS })).status, 404);
-  assert.equal((await call("/api/review/synge")).status, 409, "not on her brother's kiosk");
   assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { enabled: "yes" } })).status, 400);
-  assert.deepEqual((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { enabled: true } })).json, { ok: true, enabled: true, lamps: false, tones: false, songs: 0, locked: false });
+  assert.deepEqual((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { enabled: true } })).json, { ok: true, enabled: true, lamps: true, tones: true, refreng: true, songs: 0, locked: false });
   assert.equal((await call("/api/synge", { profile: SIS })).status, 200);
-  assert.equal((await call("/api/synge", { profile: SIS })).json.lamps, false, "the lamps are a tick of their own");
+  assert.equal((await call("/api/synge", { profile: SIS })).json.lamps, true, "the lamps are on until they are turned off");
   assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { lamps: 1 } })).status, 400);
   assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: {} })).status, 400);
   assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { lamps: true } })).json.enabled, true, "and leave the room as it is");
-  assert.deepEqual((await call("/api/synge", { profile: SIS })).json, { ok: true, lamps: true, tones: false });
+  assert.deepEqual((await call("/api/synge", { profile: SIS })).json, { ok: true, lamps: true, tones: true, refreng: false });
   assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "PUT", json: { tones: true, lamps: false } })).status, 200);
-  assert.deepEqual((await call("/api/synge", { profile: SIS })).json, { ok: true, lamps: false, tones: true });
-  assert.equal((await call("/api/synge", { profile: KID })).status, 403);
+  assert.deepEqual((await call("/api/synge", { profile: SIS })).json, { ok: true, lamps: false, tones: true, refreng: false });
+  assert.equal((await call("/api/synge", { profile: KID })).status, 404);
   assert.deepEqual((await call("/api/synge/now", { profile: SIS })).json, { now: null });
   assert.deepEqual((await call("/api/synge/restart", { profile: SIS, method: "POST" })).json, { ok: false });
 });
@@ -84,7 +85,36 @@ test("her recordings: kept, the newest few, hers alone, and gone when the parent
   const one = await call(`/api/synge/songs/${id}.pcm`, { profile: SIS });
   assert.deepEqual([...one.bytes], [SONGS_KEPT.syng + 1, 0, 1, 0]);
   assert.equal(one.rate, "24000");
-  assert.equal((await call(`/api/synge/songs/${id}.pcm`, { profile: KID })).status, 403);
+  assert.equal((await call(`/api/synge/songs/${id}.pcm`, { profile: KID })).status, 404);
   assert.equal((await call(`/api/review/synge?profile=${SIS}`, { method: "DELETE" })).json.songs, 0);
   assert.equal((await call(`/api/synge/songs/${id}.pcm`, { profile: SIS })).status, 404);
+});
+
+test("his kiosk has it too: one of the studio's games, on only while the studio is, and apart from hers", async (t) => {
+  const { db, call } = await both(t);
+  const { load, save } = await import("./settings.ts");
+  assert.equal((await call("/api/synge")).status, 404);
+  assert.equal((await call("/api/lyrics")).json, null);
+  save(db, { studioGames: [] });
+  assert.equal((await call("/api/review/synge", { method: "PUT", json: { enabled: true, lamps: true } })).json.enabled, true, "the parent's tick");
+  assert.deepEqual(load(db).studioGames, ["synge"], "is the game's own");
+  assert.equal((await call("/api/synge")).status, 404, "with the studio off there is no way in");
+  save(db, { studioEnabled: true });
+  assert.deepEqual((await call("/api/synge")).json, { ok: true, lamps: true, tones: true, refreng: false });
+  assert.equal((await call("/api/synge", { profile: SIS })).status, 404, "hers is a switch of its own");
+  assert.equal((await call("/api/synge/songs", { method: "POST" })).status, 400);
+  await call("/api/review/synge", { method: "PUT", json: { enabled: false } });
+  assert.equal((await call("/api/synge")).status, 404);
+  assert.deepEqual(load(db).studioGames, []);
+});
+
+test("six new recordings of his do not push out the ones from before", async (t) => {
+  const { db, call } = await both(t);
+  const { save } = await import("./settings.ts"), { saveSong } = await import("../store/studio.ts");
+  save(db, { studioEnabled: true, studioGames: ["synge"] });
+  const pcm = new Uint8Array([1, 0, 2, 0]), old = Array.from({ length: 6 }, () => saveSong(db, KID, { kind: "syng", rate: 24000, meta: {} }, pcm).id);
+  for (let i = 0; i < 6; i++) assert.equal((await call("/api/synge/songs?rate=24000&meta=%7B%7D", { method: "POST", raw: pcm })).status, 200);
+  const ids = (await call("/api/synge/songs")).json.songs.map((s: { id: string }) => s.id);
+  assert.equal(ids.length, 12);
+  assert.ok(old.every((id) => ids.includes(id)));
 });

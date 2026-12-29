@@ -399,7 +399,7 @@ export function validSongMeta(raw: string | null): Record<string, unknown> | nul
 }
 
 export function saveSong(db: DatabaseSync, profileId: string,
-  s: { kind: SongKind; rate: number; meta: Record<string, unknown> }, pcm: Uint8Array): SongMeta {
+  s: { kind: SongKind; rate: number; meta: Record<string, unknown> }, pcm: Uint8Array, keep = SONGS_KEPT[s.kind]): SongMeta {
   const out: SongMeta = { id: randomUUID(), kind: s.kind, madeAt: now(), rate: s.rate, meta: s.meta };
   db.exec("BEGIN");
   try {
@@ -408,7 +408,7 @@ export function saveSong(db: DatabaseSync, profileId: string,
     db.prepare(`
       DELETE FROM studio_song WHERE profile_id = ? AND kind = ? AND id NOT IN
         (SELECT id FROM studio_song WHERE profile_id = ? AND kind = ? ORDER BY made_at DESC, rowid DESC LIMIT ?)
-    `).run(profileId, s.kind, profileId, s.kind, SONGS_KEPT[s.kind]);
+    `).run(profileId, s.kind, profileId, s.kind, keep);
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");

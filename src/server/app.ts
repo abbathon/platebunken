@@ -50,7 +50,7 @@ import { handlePlaces } from "./places.ts";
 import type { Romm } from "./romm.ts";
 import { deviceCookie, deviceSecretSet, voiceRefused } from "./device.ts";
 import { wireStats } from "./stats.ts";
-import { appendPlay, crateAlphabetical, getAlbum, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings, tracks as storedTracks } from "../store/crate.ts";
+import { appendPlay, crateAlphabetical, getAlbum, inCrate, recordPlay, reviewCounts, setManualFavourite, setSettings, settings as storedSettings, tracks as storedTracks } from "../store/crate.ts";
 import { SKIPPED } from "./latestWins.ts";
 import { getProfile, listProfiles, pin, type Profile } from "../store/profiles.ts";
 import { block, blockList, blocks, unblock } from "../store/blocks.ts";
@@ -83,7 +83,8 @@ import { CHART_LISTS, type createChartLists } from "./chartLists.ts";
 import { replaceWallPlaylists, wallPlaylistEntries } from "../store/playlists.ts";
 import { playlistRowsFor } from "./playlists.ts";
 import { WORLD_MIN, setVerdenEnabled, verdenEnabled, worldRows } from "./world.ts";
-import { setSyngeEnabled, setSyngeLamps, setSyngeTones, syngeEnabled, syngeLamps, syngeTones } from "./synge.ts";
+import { handleRefreng, handleRefrengAdmin, isRefrengRoute } from "./refreng.ts";
+import { setSyngeEnabled, setSyngeLamps, setSyngeRefreng, setSyngeTones, syngeEnabled, syngeLamps, syngeRefreng, syngeTicked, syngeTones } from "./synge.ts";
 import { setSynthenEnabled, synthenEnabled } from "./synthen.ts";
 import { clearSongs } from "../store/studio.ts";
 import { IDLE, nowFrom, queueState } from "./nowPlaying.ts";
@@ -151,7 +152,7 @@ function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/gift" || route === "/api/profile" || route === "/api/pin"
     || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill") || route === "/api/bedtime" || route === "/api/steder"
-    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isLightRoute(route) || isVideoChildRoute(route) || isGamesChildRoute(route)) return "child";
+    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isRefrengRoute(route) || isLightRoute(route) || isVideoChildRoute(route) || isGamesChildRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
 }
@@ -461,12 +462,14 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       const player = () => (isDefault ? speaker.target() : load(db, profileId).playerId ?? "");
       /** This profile's room: VOLUME_CEILING, or its own (ceiling.ts). Every level below is under it. */
       const ceiling = () => ceilingFor(db, profileId);
+      const refrengCtx = () => ({ db, req, res, route, method, profileId, player, ma: maOrNull, lyrics, inCrate: (uri: string) => inCrate(db, profileId, uri) });
       /**
        * Who else already plays to this speaker (assignments.ts, P5). Asked before Music
        * Assistant is, so a refusal never depends on whether MA happens to answer.
        */
       const takenBy = (id: string) => ownerOf(assignments(db, config.profile.id, speaker.target()), id, profileId);
 
+      if (isRefrengRoute(route)) return handleRefreng(refrengCtx());
       /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
       if (await handleHer({
         db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, world, albums, cards, albumTracks,
@@ -964,11 +967,11 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       }
 
       /**
-       * The words to what plays on her speaker now (lyrics.ts). Only her home asks. null when
+       * The words to what plays on her speaker now (lyrics.ts). Her home asks, and his in Synge. null when
        * nothing plays, MA is away, or LRCLIB has nothing for the song: the page then says so.
        */
       if (route === "/api/lyrics" && method === "GET") {
-        if (homeFor(profile) !== "veggen") return json(res, 200, null);
+        if (homeFor(profile) !== "veggen" && !syngeEnabled(db, profileId)) return json(res, 200, null);
         const out = player();
         const client = out ? await maOrNull() : null;
         const media = client?.queue(out)?.current_item?.media_item ?? null;
@@ -1172,18 +1175,22 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "the shelf is only on her wall" });
         return handleHylle({ db, req, res, route, method, profileId });
       }
-      /* Synge (synge.ts), karaoke on her wall: off until a parent turns it on, and her recordings. */
+      /* "Rop refrenget" (refreng.ts): which songs are in the game. */
+      if (route === "/api/review/refreng") {
+        return handleRefrengAdmin(refrengCtx());
+      }
+      /* Synge (synge.ts), karaoke on both kiosks: off until a parent turns it on, and the recordings. */
       if (route === "/api/review/synge") {
-        if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "Synge is only on her wall" });
         if (method === "PUT") {
           const p = await body(req);
-          const { enabled, lamps, tones } = p, sent = [enabled, lamps, tones].filter((x) => x !== undefined);
-          if (!sent.length || sent.some((x) => typeof x !== "boolean")) return json(res, 400, { ok: false, error: "enabled, lamps, tones: true or false" });
+          const { enabled, lamps, tones, refreng } = p, sent = [enabled, lamps, tones, refreng].filter((x) => x !== undefined);
+          if (!sent.length || sent.some((x) => typeof x !== "boolean")) return json(res, 400, { ok: false, error: "enabled, lamps, tones, refreng: true or false" });
           if (typeof enabled === "boolean") setSyngeEnabled(db, profileId, enabled);
           if (typeof lamps === "boolean") setSyngeLamps(db, profileId, lamps);
           if (typeof tones === "boolean") setSyngeTones(db, profileId, tones);
+          if (typeof refreng === "boolean") setSyngeRefreng(db, profileId, refreng);
         } else if (method === "DELETE") clearSongs(db, profileId);
-        return json(res, 200, { ok: true, enabled: syngeEnabled(db, profileId), lamps: syngeLamps(db, profileId), tones: syngeTones(db, profileId), songs: studioSongs(db, profileId, "syng").length, locked: deviceSecretSet(db, profileId) });
+        return json(res, 200, { ok: true, enabled: syngeTicked(db, profileId), lamps: syngeLamps(db, profileId), tones: syngeTones(db, profileId), refreng: syngeRefreng(db, profileId), songs: studioSongs(db, profileId, "syng").length, locked: deviceSecretSet(db, profileId) });
       }
       /* Synthen (synthen.ts), the instrument room on her wall: off until a parent turns it on. */
       if (route === "/api/review/synthen") {

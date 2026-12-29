@@ -20,7 +20,7 @@ import { createPress } from "./press";
 import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setGameSwitches, setPremiere,
-  backInGame, gameEnter, gameIsUp, gameKey, gameLight, micRoomChanged, micState, nextMicVoice, onMic, onStudioChoice, setRoomPlays, stopMic, toggleGamePause, toggleMic, studioHasKeys, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
+  backInGame, gameEnter, gameIsUp, gameKey, gameLight, gameOwnKey, micRoomChanged, micState, nextMicVoice, onMic, onStudioChoice, setGameSpeaker, setRoomPlays, stopMic, toggleGamePause, toggleMic, studioHasKeys, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
   onStudioMine, studioMine, onStudioKits, putStudioKit, studioKits, studioChop, centreStudioPitch, onStudioPadBank,
 } from "./studio/index.ts";
 import { padLights } from "./studio/lights.ts";
@@ -1992,7 +1992,8 @@ onStudioPadBank((bank) => {
 });
 /** The chooser's games: the parent's choice, narrowed to the hardware plugged in now. */
 function paintGames(): void {
-  const enabled = state.settings.studioGames ?? [];
+  // Without a song "Rop refrenget" has nothing to play: no tile, rather than one that does nothing.
+  const enabled = (state.settings.studioGames ?? []).filter((g) => g !== "refreng" || state.settings.refrengReady !== false);
   setPremiere(enabled.includes("premiere"));
   setGameSwitches(enabled);
   studioScreen?.games(availableGames(enabled).map((g) => ({ id: g.id, label: g.label, icon: g.icon })), activeGame());
@@ -2016,7 +2017,7 @@ onStudioGames(() => {
   let tries = 20;
   const settle = () => {
     if (activeGame() !== id || state.view.name !== "studio") return;
-    const e = id ? first(".takeover[data-open] .board .p[data-first]") ?? (tries < 6 ? first(".takeover[data-open] button:not(.home)") : null)
+    const e = id ? first(".takeover[data-open] .board .p[data-first], .takeover[data-open] .refreng [data-first]") ?? (tries < 6 ? first(".takeover[data-open] button:not(.home)") : null)
       : first(`.studio .game[data-id="${was}"]`);
     if (e) light.light(e);
     else if (--tries > 0) setTimeout(settle, 100);
@@ -2290,6 +2291,14 @@ function videoKey(): void {
 const mark = micMark(toggleMic);
 document.body.append(mark.el);
 setRoomPlays(() => state.playing || player !== null);
+// "Rop refrenget" plays his real record: with the page's own play, so the bar and his play log are true.
+setGameSpeaker({
+  play: (uri, n) => { play(slots().find((a) => a?.uri === uri), n); },
+  pause,
+  resume: () => { if (state.now) resumeOrPlay(state.now.album, state.now.track || 1); },
+  level: () => state.volume,
+  volume: (by) => setVolume(by),
+});
 let micTimer = 0, micWake: { release(): Promise<void> } | null = null;
 function micTick(): void {
   const s = micState(), quiet = state.view.name === "admin" || app.inert || asleep();
@@ -2410,6 +2419,8 @@ function onKey(e: KeyboardEvent): void {
     p.wake();
   }
 
+  // Synge has the whole keyboard, the same on both kiosks (studio/games/synge.ts).
+  if (activeGame() && gameOwnKey(e)) return;
   // Some games have keys of their own: the voices on the digits, the last sentence on Space.
   if (activeGame() && /^([0-9]| |n)$/i.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && gameKey(e.key.toLowerCase())) { e.preventDefault(); return; }
 

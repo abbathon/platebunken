@@ -69,13 +69,22 @@ export type StudioRecordMode = (typeof STUDIO_RECORD_MODES)[number];
  * only when its hardware is there (the page decides that). An id from the first round of
  * games (2026-11) is not known any more and drops out of the stored setting.
  */
-export const STUDIO_GAMES = ["remiks", "papegoye", "kjempe", "konsert", "syng", "band", "telle", "bokstav", "bokstavrop", "snurr", "loype", "dunk", "premiere"] as const;
+export const STUDIO_GAMES = ["remiks", "papegoye", "kjempe", "konsert", "syng", "band", "telle", "bokstav", "bokstavrop", "snurr", "loype", "dunk", "refreng", "synge", "premiere"] as const;
 export type StudioGame = (typeof STUDIO_GAMES)[number];
+/**
+ * On until the parent turns them off (owner, 2026-12-30: the karaoke is on by default). What was
+ * turned off is kept by itself, so a list from before these games existed does not read as a no.
+ */
+export const GAMES_ON: readonly StudioGame[] = ["refreng", "synge"];
+const GAMES_OFF_KEY = "studioGamesOff";
 /** The sound sets the parent listens to first (src/ui/src/studio/samples.ts, ASKED_FOR). */
 export const STUDIO_SETS = ["vehicles", "house", "forest"] as const;
 export type StudioSet = (typeof STUDIO_SETS)[number];
 
-/** The games that listen through the microphone. While one runs, the record waits (studio.ts). */
+/**
+ * The games that listen through the microphone. While one runs, the record waits (studio.ts). Not
+ * "refreng" and "synge": they listen too, but over his record, which plays on.
+ */
 export const STUDIO_MIC_GAMES: readonly StudioGame[] = ["papegoye", "konsert", "syng", "band"];
 
 /**
@@ -282,6 +291,8 @@ const str = (v: unknown, fallback: string) => (typeof v === "string" && v ? v : 
  * be able to put an unknown value in front of the child — an unrecognised mark would render as
  * nothing and read as a bug, and an unrecognised theme would render as no theme at all.
  */
+const offOf = (s: object): unknown[] => { const v = (s as Record<string, unknown>)[GAMES_OFF_KEY]; return Array.isArray(v) ? v : []; };
+
 export function load(db: DatabaseSync, profileId?: string): StoredSettings {
   const s = read(db, profileId) as Partial<StoredSettings>;
   const src = (s.sources ?? {}) as Partial<StoredSettings["sources"]>;
@@ -306,8 +317,8 @@ export function load(db: DatabaseSync, profileId?: string): StoredSettings {
     studioMix: Number.isInteger(s.studioMix) && Math.abs(s.studioMix as number) <= STUDIO_MIX_STEPS
       ? s.studioMix as number : DEFAULTS.studioMix,
     // Only known games, each once, in the canonical order: a stray value switches nothing on.
-    studioGames: Array.isArray(s.studioGames)
-      ? STUDIO_GAMES.filter((g) => (s.studioGames as unknown[]).includes(g)) : [],
+    studioGames: STUDIO_GAMES.filter((g) => (Array.isArray(s.studioGames) && (s.studioGames as unknown[]).includes(g))
+      || (GAMES_ON.includes(g) && !offOf(s).includes(g))),
     studioSets: Array.isArray(s.studioSets) ? STUDIO_SETS.filter((x) => (s.studioSets as unknown[]).includes(x)) : [],
     studioLight: isLightEntity(s.studioLight) ? s.studioLight : null,
     // A name to look for, not markup: control characters go, and it is short.
@@ -362,9 +373,17 @@ export function save(db: DatabaseSync, patch: Record<string, unknown>, profileId
   const allowed = new Set(Object.keys(DEFAULTS));
   const clean: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(patch)) if (allowed.has(k)) clean[k] = v;
+  const games = clean.studioGames;
+  if (Array.isArray(games)) clean[GAMES_OFF_KEY] = GAMES_ON.filter((g) => !games.includes(g));
   if (Object.keys(clean).length) write(db, clean, profileId);
   return load(db, profileId);
 }
+
+/** Some song is ticked for "Rop refrenget" (refreng.ts keeps them). */
+export const refrengHasSongs = (db: DatabaseSync, profileId: string): boolean => {
+  const v = profileSettings(db, profileId).refreng;
+  return Array.isArray(v) && v.length > 0;
+};
 
 /** What the page receives: the stored settings plus the read-only facts from the environment. */
 export function wireSettings(db: DatabaseSync, profileId?: string) {
@@ -391,6 +410,8 @@ export function wireSettings(db: DatabaseSync, profileId?: string) {
     videosOpenNow: videosOpen(videoHours(load(db, profileId).videoHours)),
     /** The studio's record guard acts on the default profile's speaker only (app.ts, studio.ts). */
     studioAvailable: isDefaultProfile(profileId),
+    /** "Rop refrenget" has a song to play (refreng.ts): without one its tile is not shown. */
+    refrengReady: refrengHasSongs(db, profileId || config.profile.id),
     /** What the studio games can reach: a room light (HA), and a voice for "Premiere". */
     studioHa: { light: config.haLight !== null, voice: config.haSpeech !== null },
     /**
