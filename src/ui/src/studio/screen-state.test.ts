@@ -210,7 +210,7 @@ test("KNOB BANK 2's first knob is the mix: five steps across its turn", async ()
 test("the chooser: every game has a pad of its own, eight on the two rows nearest him and the new ones above", () => {
   assert.equal(new Set(GAME_PADS).size, GAME_PADS.length);
   assert.deepEqual(GAME_PADS.map(padOfGame), GAME_PADS.map((_, i) => i));
-  // Learned by heart: these stay for good. On the third row Snurr has 9, Lysløypa 10, Dunk 11, Rop refrenget 12, and Synge 13 on the fourth.
+  // Learned by heart: these stay for good. On the third row Snurr has 9, Lysløypa 10, Dunk 11, Sangstjerner 12, and Synge 13 on the fourth.
   assert.deepEqual(GAME_PADS.slice(0, 8), ["kjempe", "bokstav", "telle", "konsert", "papegoye", "syng", "remiks", "band"]);
   assert.deepEqual(["snurr", "loype", "dunk", "refreng", "synge"].map((g) => padOfGame(g) + 1), [9, 10, 11, 12, 13]);
   assert.equal(padOfGame("nothing we have"), -1);

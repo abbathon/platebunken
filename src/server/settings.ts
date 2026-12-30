@@ -16,6 +16,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { settings as readDefault, setSettings as writeDefault } from "../store/crate.ts";
 import { profileSettings, setProfileSettings } from "../store/profiles.ts";
+import { sangReady } from "./sangShelf.ts";
 import { config } from "./config.ts";
 import { bedtimeOf, exceptionOf, type Bedtime, type Exception } from "../store/bedtime.ts";
 import { ceilingFor, serverCeiling, startFor, volumeLimitOf } from "./ceiling.ts";
@@ -379,12 +380,6 @@ export function save(db: DatabaseSync, patch: Record<string, unknown>, profileId
   return load(db, profileId);
 }
 
-/** Some song is ticked for "Rop refrenget" (refreng.ts keeps them). */
-export const refrengHasSongs = (db: DatabaseSync, profileId: string): boolean => {
-  const v = profileSettings(db, profileId).refreng;
-  return Array.isArray(v) && v.length > 0;
-};
-
 /** What the page receives: the stored settings plus the read-only facts from the environment. */
 export function wireSettings(db: DatabaseSync, profileId?: string) {
   return {
@@ -410,8 +405,8 @@ export function wireSettings(db: DatabaseSync, profileId?: string) {
     videosOpenNow: videosOpen(videoHours(load(db, profileId).videoHours)),
     /** The studio's record guard acts on the default profile's speaker only (app.ts, studio.ts). */
     studioAvailable: isDefaultProfile(profileId),
-    /** "Rop refrenget" has a song to play (refreng.ts): without one its tile is not shown. */
-    refrengReady: refrengHasSongs(db, profileId || config.profile.id),
+    /** "Sangstjerner" (its id is "refreng") has a song to sing (sangShelf.ts): without one its tile is not shown. */
+    refrengReady: sangReady(db, profileId || config.profile.id),
     /** What the studio games can reach: a room light (HA), and a voice for "Premiere". */
     studioHa: { light: config.haLight !== null, voice: config.haSpeech !== null },
     /**

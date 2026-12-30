@@ -36,7 +36,7 @@
 // "Treff tonen" (toner.ts), a tick of its own too: tunes with notes to hit, and the page's own band.
 // It lies over the whole room, pauses the record, and borrows the microphones and the way out.
 //
-// "Rop refrenget" (studio/games/refreng/), a third tick: the concert his kiosk has. It opens from here,
+// "Sangstjerner" (studio/games/sang/), a third tick: the bars and stars his kiosk has too. It opens from here,
 // takes the screen and the microphone, and this room is closed under it and opens again after.
 //
 // Two faces (syngeLogic.ts faceFor). While a song plays, the words own the screen, and the singer
@@ -156,7 +156,7 @@ let open = false;
 let visit = 0;
 
 let ctx: AudioContext | null = null;
-let voices: GainNode, mine: GainNode, out: GainNode, tap: AudioWorkletNode | null = null;
+let voices: GainNode, mine: GainNode, out: GainNode, shows: AudioNode, tap: AudioWorkletNode | null = null;
 /** The sound being made: two callers at once (a microphone and a recording) share one context. */
 let making: Promise<AudioContext> | null = null;
 let mics: Mic[] = [];
@@ -235,7 +235,7 @@ export function initSynge(h: SyngeHost, el: HTMLElement): void {
         <i class="vg-way-room" aria-hidden="true"></i>
         <p class="sy-status" data-sy-status role="status"></p>
         <button type="button" class="sy-toner" data-sy="toner" data-sy-toner hidden><svg viewBox="0 0 34 24" aria-hidden="true"><rect x="0" y="15" width="12" height="7" rx="3.5"/><rect x="11" y="8" width="9" height="7" rx="3.5"/><rect x="21" y="1" width="13" height="7" rx="3.5"/></svg>Treff tonen<kbd>T</kbd></button>
-        <button type="button" class="sy-toner" data-sy="refreng" data-sy-refreng hidden>${I.mic}Rop refrenget<kbd>C</kbd></button>
+        <button type="button" class="sy-toner" data-sy="refreng" data-sy-refreng hidden>${I.mic}Sangstjerner<kbd>C</kbd></button>
         <div class="sy-tricks" data-sy-tricks><button type="button" data-sy="back">${I.back}<span>Baklengs</span><kbd>B</kbd></button><button type="button" data-sy="slow">${I.snail}<span>Sakte</span><kbd>S</kbd></button></div>
         <button type="button" class="sy-just" data-sy="just" data-sy-just hidden></button>
         <div class="sy-nudge" data-sy-nudge><span>Teksten</span><button type="button" data-sy="earlier"><kbd>,</kbd>tidligere</button><button type="button" data-sy="later"><kbd>.</kbd>senere</button></div>
@@ -360,6 +360,7 @@ function graph(): AudioContext {
   const back = c.createGain(); back.gain.value = 0.52;
   voices.connect(mine).connect(limiter).connect(back).connect(ceiling).connect(out).connect(c.destination);
   bindSound(c, limiter);
+  shows = limiter;
   return c;
 }
 
@@ -558,6 +559,7 @@ export function syngeNow(): void {
   if (isSong(on)) kept = on;
   // A station or a story is on now: the song before it is not what Space should play.
   else if (on.state !== "idle") kept = null;
+  if (concertLent) levels();   // the volume may have moved, on her wall or on a phone
   if (!open) return;
   setFace();
   const np = song(), key = np.state === "idle" ? "" : host.songKey(np);
@@ -878,25 +880,27 @@ function setLamps(np: NowPlaying, data: api.Lyrics | null): void {
   if (board) { board.painted = []; board.at = ""; el.innerHTML = lampsHtml(board.b); }
 }
 const paintDoor = (): void => { $<HTMLElement>("[data-sy-toner]").hidden = !tonesOn; $<HTMLElement>("[data-sy-refreng]").hidden = !refrengOn; };
-function endConcert(): void { concert = null; concertLent = false; document.querySelector(".sy-refreng-rot")?.remove(); }
-/** "Rop refrenget": the room closes under it, for there is one microphone, and opens again when it is over. */
+function endConcert(): void { concert = null; concertLent = false; document.querySelector(".sy-sang-rot")?.remove(); }
+/** "Sangstjerner": the room closes under it, for there is one microphone, and opens again when it is over. */
 async function toConcert(): Promise<void> {
   if (!refrengOn || rec || saving || !found.length) return;
   const mic = found[0].deviceId;
   const c = await sound();
   if (!open) return;
+  levels();
   concertLent = true;
   closeSyngeRoom();
   const v = visit, over = () => { if (v !== visit || !concertLent) return; endConcert(); host.setInert(false); openSynge(); };
   const rot = document.createElement("div");
-  rot.className = "sy-refreng-rot";
-  document.body.append(rot);
+  rot.className = "sy-sang-rot";
+  // In the wall, not on the body: the wall is a layer of its own, and the way back in it must lie over the game.
+  (document.getElementById("vg") ?? document.body).append(rot);
   host.setInert(true);
   try {
-    const { startRefreng } = await import("../studio/games/refreng/refreng.ts");
+    const { startSang } = await import("../studio/games/sang/sang.ts");
     const state = () => host.now().state;
-    const run = await startRefreng({
-      ctx: c, out: c.destination, root: rot, ownWay: true, duet: false, devices: { pads: false, keys: false, mic: true },
+    const run = await startSang({
+      ctx: c, out: shows, voiceLevel: () => stemme * stemme * 4, reads: true, sang: () => { lastSung = Date.now(); }, root: rot, ownWay: true, duet: false, devices: { pads: false, keys: false, mic: true },
       record: { uri: null, cover: null, playing: false }, hold: { start() { /* the record plays on */ }, stop() { /* the same */ } },
       mic: () => navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: mic }, echoCancellation: true, noiseSuppression: false, autoGainControl: false } }),
       speaker: {
@@ -908,21 +912,25 @@ async function toConcert(): Promise<void> {
       ended: over,
     }, null, () => v !== visit || !concertLent);
     if (run) concert = run; else over();
-  } catch (e) { console.info(`[synge] Rop refrenget: ${(e as Error).message}`); over(); }
+  } catch (e) { console.info(`[synge] Sangstjerner: ${(e as Error).message}`); over(); }
 }
 /** Its keys: the arrows between the covers, Enter one of them or a clap, Esc one step back. */
 function concertKey(e: KeyboardEvent, k: string): void {
   const run = concert;
   lastSung = Date.now();
-  if (k === "+" || k === "=" || k === "AudioVolumeUp" || k === "-" || k === "_" || k === "AudioVolumeDown") { e.preventDefault(); host.volume(k === "+" || k === "=" || k === "AudioVolumeUp" ? 1 : -1); return; }
+  if (k === "+" || k === "=" || k === "AudioVolumeUp" || k === "-" || k === "_" || k === "AudioVolumeDown") { e.preventDefault(); host.volume(k === "+" || k === "=" || k === "AudioVolumeUp" ? 1 : -1); levels(); return; }
   if (k === "Tab") return;
   e.preventDefault();
   if (!run || e.repeat) return;
   if (k === "Escape" || k === "Backspace" || k === "h") { if (!run.back?.()) run.leave(); }
   else if (k === "Enter") run.enter?.();
   else if (k.startsWith("Arrow")) {
-    const all = Array.from(document.querySelectorAll<HTMLElement>(".sy-refreng-rot .shelf:not([hidden]) button")), at = all.findIndex((b) => b === document.activeElement || (!all.includes(document.activeElement as HTMLElement) && b.hasAttribute("data-first")));
-    all[Math.max(0, Math.min(all.length - 1, at + (k === "ArrowRight" || k === "ArrowDown" ? 1 : -1)))]?.focus();
+    // The nearest one that way: the covers lie in two rows.
+    const all = Array.from(document.querySelectorAll<HTMLElement>(".sy-sang-rot .shelf:not([hidden]) button")), from = all.find((b) => b === document.activeElement) ?? all.find((b) => b.hasAttribute("data-first"));
+    if (!from) return;
+    const mid = (b: HTMLElement) => { const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, at = mid(from), flat = k === "ArrowLeft" || k === "ArrowRight", way = k === "ArrowRight" || k === "ArrowDown" ? 1 : -1;
+    const near = all.map((b) => { const m = mid(b), on = (flat ? m.x - at.x : m.y - at.y) * way; return { b, on, d: on + 3 * Math.abs(flat ? m.y - at.y : m.x - at.x) }; }).filter((x) => x.on > 20).sort((x, y) => x.d - y.d)[0];
+    (near?.b ?? from).focus();
   } else run.key?.(k);
 }
 /** The tunes: the record waits, a recording ends, and no creature talks. */

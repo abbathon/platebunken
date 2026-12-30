@@ -5,6 +5,24 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.86] — 2026-12-30
+
+Sangstjerner: sing along to the real record, with the tones as bars, the words, and stars. On both kiosks, in place of "Rop refrenget".
+
+### Added
+- **Sangstjerner.** Up to twelve covers to choose from, and the real record plays. One line of the song stands on the screen at a time, high tones high and low tones low, with the words under it. The voice walks through the line as a small creature and fills the bars it hits, and the words light up as they are sung. Any octave counts. For the younger child it is enough to be near; the older one chooses Lett or Vanlig. The singing time in a line counts, not each tone, so a fast song can be sung too.
+- **Up to five stars**, that fill while the song goes. At the end the next song stands first, and for the one who reads it says what the next star takes. The covers show the most stars of each song.
+- **The voice comes out of the speaker** all through the song. Nothing is recorded.
+- A long intro can be jumped over with Enter. A microphone whose own button is off is shown as a crossed-out microphone.
+- **The songs are prepared beforehand** and chosen in /admin, twelve for each child. They need not be in the child's crate. Only the one song plays, so nothing starts under the applause.
+
+### Changed
+- "Rop refrenget" is gone. The new game has its place: pad 12 on the younger child's kiosk, and the button in Synge (C) on the older one's. Songs ticked for the old game are not carried over.
+
+### Fixed
+- **A record that began after a silence could come out through the microphone's voice** for up to a minute, in Synge as well. The microphone hears a record a little later than it is played, and one half second at the start could make it look nearly silent.
+- On the older child's kiosk the way back at the top left is seen in the game from Synge. It lay under the picture.
+
 ## [0.9.85] — 2026-12-30
 
 Songs for "Rop refrenget" can be ticked one right after the other.

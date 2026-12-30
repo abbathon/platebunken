@@ -19,6 +19,7 @@ import { whoSings } from "./syngeLys.ts";
 import { GUIDE, makeBand, type Band } from "./tonerBand.ts";
 import { BandEar, partsOf } from "./tonerEar.ts";
 import { LAG_S, LETT, LINE_LIT, Lag, NAVN, Take, VANLIG, offBy, ros, sagt, toneAt, tuneOf, type Tune } from "./tonerLogic.ts";
+import { BALL, creature, light, pill, INK, PAPER, type Figure } from "./tonerFigur.ts";
 import { SANGER } from "./tonerSanger.ts";
 
 export interface TonerHost {
@@ -35,8 +36,8 @@ export interface TonerHost {
 const W = 1707, H = 700, PAD = 84;
 /** Where "now" is on the stage, and how fast the bars come (a second is this many pixels). */
 const NOW = 430, V = 250;
-const BAR = 46, BALL = 38, SIDE = 128;
-const GOLD = "oklch(.87 .17 88)", INK = "#14121c", PAPER = "#fff7ea";
+const BAR = 46, SIDE = 128;
+const GOLD = "oklch(.87 .17 88)";
 const LEVEL_KEY = "veggen.toner.vanlig", GUIDE_KEY = "veggen.toner.stille", LAG_KEY = "veggen.toner.sent";
 
 let host: TonerHost, root: HTMLElement;
@@ -49,7 +50,7 @@ let run: {
   from: number; held: number | null; off: number | null; ears: BandEar[]; an: AnalyserNode; db: Float32Array<ArrayBuffer>; two: boolean; line: number; litLines: string[];
   voices: Voice[]; sparks: Spark[]; raf: number; last: number;
 } | null = null;
-interface Voice { /** Where the creature is drawn, and where it wants to be, in MIDI. */ y: number; want: number; loud: number; mouth: number; sings: boolean; quietS: number; offS: number; dir: number; trail: { t: number; m: number; w: number }[] }
+interface Voice extends Figure { /** Where the creature is drawn, and where it wants to be, in MIDI. */ y: number; want: number; quietS: number; trail: { t: number; m: number; w: number }[] }
 interface Spark { x: number; y: number; vx: number; vy: number; age: number; life: number; size: number; colour: string }
 let lag: Lag;
 /** Grows with every start and stop: a band that is ready too late is not played. */
@@ -60,7 +61,6 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const rm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const store = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* this visit only */ } };
-const light = (hue: number, l = 0.82, c = 0.14) => `oklch(${l} ${c} ${hue})`;
 
 export const tonerOpen = () => shown !== "";
 /** Where Esc goes from here, for the button at the top left. */
@@ -276,7 +276,6 @@ export function fitToner(): void {
   scale = Math.min(1.5, Math.max(0.75, (cv.getBoundingClientRect().width / W) * devicePixelRatio));
   cv.width = Math.round(W * scale); cv.height = Math.round(H * scale);
 }
-function pill(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void { g.beginPath(); g.roundRect(x, y, Math.max(1, w), h, Math.min(h, Math.max(1, w)) / 2); }
 
 function burst(r: NonNullable<typeof run>, i: number, midis: readonly (number | null)[]): void {
   if (rm()) return;
@@ -395,30 +394,6 @@ function frame(): void {
     g.font = "700 150px Lexend, sans-serif"; g.fillStyle = PAPER; g.globalAlpha = 1 - into * 0.75;
     g.save(); g.translate(NOW + 190, H / 2); g.scale(1.15 - 0.2 * into, 1.15 - 0.2 * into); g.fillText(String(left), 0, 0); g.restore(); g.globalAlpha = 1;
   }
-}
-/** Her voice's own face: the mouth is as open as she is loud, and an arrow says which way when she is beside the tone. */
-function creature(g: CanvasRenderingContext2D, x: number, y: number, colour: string, v: Voice, here: boolean, beat: number): void {
-  g.save(); g.translate(x, y);
-  const s = v.sings ? 1 + v.loud * 0.12 : 0.94 + beat * 0.03;
-  g.save(); g.scale(s, s);
-  g.globalAlpha = v.sings ? 0.28 : 0; g.fillStyle = colour; g.beginPath(); g.arc(0, 0, BALL + 13, 0, 7); g.fill();
-  g.globalAlpha = here ? 1 : 0.4;
-  g.beginPath(); g.arc(0, 0, BALL, 0, 7); g.fill(); g.lineWidth = 5; g.strokeStyle = INK; g.stroke();
-  g.fillStyle = PAPER; for (const e of [-13, 13]) { g.beginPath(); g.arc(e, -9, 9.5, 0, 7); g.fill(); }
-  // It looks ahead, where the tones come from.
-  g.fillStyle = INK; for (const e of [-13, 13]) { g.beginPath(); g.arc(e + 4, -8, 4.8, 0, 7); g.fill(); }
-  g.beginPath();
-  if (v.mouth > 0.06) { g.ellipse(2, 15, 11 + v.mouth * 3, 3 + v.mouth * 11, 0, 0, 7); g.fill(); }
-  else { g.lineWidth = 4.5; g.lineCap = "round"; g.arc(2, 8, 10, 0.25 * Math.PI, 0.75 * Math.PI); g.stroke(); }
-  g.restore();
-  if (v.offS > 0.4) {
-    // Up or down, in shape and in word: never "wrong".
-    const d = v.dir, top = -d * (BALL + 30);
-    g.strokeStyle = PAPER; g.lineWidth = 8; g.lineCap = g.lineJoin = "round";
-    g.beginPath(); g.moveTo(-17, top + d * 8); g.lineTo(0, top - d * 8); g.lineTo(17, top + d * 8); g.stroke();
-    g.fillStyle = PAPER; g.font = "700 24px Lexend, sans-serif"; g.textAlign = "center"; g.fillText(d > 0 ? "høyere" : "lavere", 0, top - d * 32);
-  }
-  g.restore();
 }
 
 // ── input ─────────────────────────────────────────────────────────────

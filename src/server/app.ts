@@ -83,7 +83,7 @@ import { CHART_LISTS, type createChartLists } from "./chartLists.ts";
 import { replaceWallPlaylists, wallPlaylistEntries } from "../store/playlists.ts";
 import { playlistRowsFor } from "./playlists.ts";
 import { WORLD_MIN, setVerdenEnabled, verdenEnabled, worldRows } from "./world.ts";
-import { handleRefreng, handleRefrengAdmin, isRefrengRoute } from "./refreng.ts";
+import { handleSang, handleSangAdmin, isSangRoute } from "./sang.ts";
 import { setSyngeEnabled, setSyngeLamps, setSyngeRefreng, setSyngeTones, syngeEnabled, syngeLamps, syngeRefreng, syngeTicked, syngeTones } from "./synge.ts";
 import { setSynthenEnabled, synthenEnabled } from "./synthen.ts";
 import { clearSongs } from "../store/studio.ts";
@@ -152,7 +152,7 @@ function surfaceOf(route: string): Surface | null {
   if (route === "/api/crate" || route === "/api/played" || route === "/api/favourite" || route === "/api/stats"
     || route === "/api/settings" || route === "/api/gift" || route === "/api/profile" || route === "/api/pin"
     || route === "/api/search" || route === "/api/listen-shelves" || route === "/api/ukeplan" || route === "/api/weather" || route === "/api/history" || route === "/api/played-often" || route === "/api/lyrics" || isChatRoute(route) || route.startsWith("/api/spill") || route === "/api/bedtime" || route === "/api/steder"
-    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isRefrengRoute(route) || isLightRoute(route) || isVideoChildRoute(route) || isGamesChildRoute(route)) return "child";
+    || route.startsWith("/api/speaker/") || route.startsWith("/api/alarm") || isHerRoute(route) || isSangRoute(route) || isLightRoute(route) || isVideoChildRoute(route) || isGamesChildRoute(route)) return "child";
   if (route.startsWith("/api/review") || route === "/api/profiles") return "parent";
   return null;
 }
@@ -464,14 +464,21 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
       const player = () => (isDefault ? speaker.target() : load(db, profileId).playerId ?? "");
       /** This profile's room: VOLUME_CEILING, or its own (ceiling.ts). Every level below is under it. */
       const ceiling = () => ceilingFor(db, profileId);
-      const refrengCtx = () => ({ db, req, res, route, method, profileId, player, ma: maOrNull, lyrics, inCrate: (uri: string) => inCrate(db, profileId, uri) });
+      const sangCtx = () => ({
+        db, req, res, route, method, profileId, player, ma: maOrNull,
+        play: (uri: string) => {
+          // At the volume it has: the child's own block, never above the room's ceiling.
+          const out = player(), top = ceiling(), now = speaker.volumeNow(out);
+          return speaker.play({ uri, songs: [uri], step: now === null ? undefined : Math.min(now, top), steps: top }, out, top);
+        },
+      });
       /**
        * Who else already plays to this speaker (assignments.ts, P5). Asked before Music
        * Assistant is, so a refusal never depends on whether MA happens to answer.
        */
       const takenBy = (id: string) => ownerOf(assignments(db, config.profile.id, speaker.target()), id, profileId);
 
-      if (isRefrengRoute(route)) return handleRefreng(refrengCtx());
+      if (isSangRoute(route)) return handleSang(sangCtx());
       /* What she can do on her wall beyond playing and pinning (herRoutes.ts). Her home only. */
       if (await handleHer({
         db, req, res, route, method, profile, player, ceiling, ma: maOrNull, sleep, chart, playlists, world, albums, cards, albumTracks,
@@ -1177,9 +1184,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         if (homeFor(profile) !== "veggen") return json(res, 409, { ok: false, error: "the shelf is only on her wall" });
         return handleHylle({ db, req, res, route, method, profileId });
       }
-      /* "Rop refrenget" (refreng.ts): which songs are in the game. */
-      if (route === "/api/review/refreng") {
-        return handleRefrengAdmin(refrengCtx());
+      /* "Sangstjerner" (sang.ts): which of the prepared songs this child has. */
+      if (route === "/api/review/sang") {
+        return handleSangAdmin(sangCtx());
       }
       /* Synge (synge.ts), karaoke on both kiosks: off until a parent turns it on, and the recordings. */
       if (route === "/api/review/synge") {

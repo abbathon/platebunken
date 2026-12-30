@@ -6,6 +6,21 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.86
+
+Tagged 2026-12-30. The owner asked for it (2026-12-30), with the copying of the song files. "Sangstjerner" on both kiosks, in place of "Rop refrenget": the real record, its tones as bars, the words, and stars.
+
+- **Routine: yes.** No schema migration (the store stays at v14: the ticks are profile settings), no compose change, no new or changed `.env` key.
+- **Files on the data volume:** the prepared songs go into the folder `sanger` beside the database, one JSON file each, about 2 MB in all, readable by the server's user. They are the family's own and are in neither the repository nor the image. The server looks again at every question, so no restart is needed. Without the folder the game is not seen.
+- **New traffic:** none.
+- **Routes:** new `GET /api/sang`, `/api/sang/song`, `/api/sang/now`, `POST /api/sang/play`, `/api/sang/skip` (404 while it is off), `GET`/`PUT /api/review/sang` (behind the parent's login). `/api/refreng*` and `/api/review/refreng` are gone.
+- **Behind a switch:** the same ticks as "Rop refrenget", on by default. Each child has the first twelve songs meant for them until a parent chooses in /admin.
+- **Not behind a switch:** the microphone's gate (Synge, the studio's open microphone) keeps the record out better.
+- **Kiosks:** both pages must be reloaded. Nothing in the Ansible roles changes.
+- **Not tried before the release:** a real microphone, a real voice, how late the speaker is, any tune by ear, and the speed on the laptops. First test: one whole song with nobody singing. No bar may fill.
+- **After deploy:** copy the files, then `GET /api/sang` for each profile answers with twelve songs. The crate line in the boot log is unchanged.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.85`, `docker compose up -d`. The folder and the ticks stay and are not used; the old game's ticks are still there.
+
 ## v0.9.85
 
 Tagged 2026-12-30. The owner asked for it (2026-12-30). One fault mended in /admin: a song ticked for "Rop refrenget" less than thirty seconds after another was told to have no words.

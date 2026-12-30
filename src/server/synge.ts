@@ -21,7 +21,8 @@ import type { MassClient } from "../ma/client.ts";
 import { profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { saveSong, songAudio, songs, validSongMeta } from "../store/studio.ts";
 import { config } from "./config.ts";
-import { load as loadSettings, refrengHasSongs, save } from "./settings.ts";
+import { sangReady } from "./sangShelf.ts";
+import { load as loadSettings, save } from "./settings.ts";
 import { voiceRefused } from "./device.ts";
 import { json, rawBody } from "./http.ts";
 
@@ -34,7 +35,7 @@ export const setSyngeLamps = (db: DatabaseSync, profileId: string, on: boolean):
 const TONES_KEY = "syngeTones";
 export const syngeTones = (db: DatabaseSync, profileId: string): boolean => profileSettings(db, profileId)[TONES_KEY] !== false;
 export const setSyngeTones = (db: DatabaseSync, profileId: string, on: boolean): void => setProfileSettings(db, profileId, { [TONES_KEY]: on });
-/** "Rop refrenget" (refreng.ts) as a door in her Synge. On his kiosk it is a game of its own, with its own tick. */
+/** "Sangstjerner" (sang.ts) as a door in her Synge. On his kiosk it is a game of its own, with its own tick. */
 const REFRENG_KEY = "syngeRefreng";
 export const syngeRefreng = (db: DatabaseSync, profileId: string): boolean => !isHis(profileId) && profileSettings(db, profileId)[REFRENG_KEY] !== false;
 export const setSyngeRefreng = (db: DatabaseSync, profileId: string, on: boolean): void => setProfileSettings(db, profileId, { [REFRENG_KEY]: on });
@@ -80,7 +81,7 @@ export async function handleSynge(c: SyngeCtx): Promise<void> {
   const { db, req, res, route, method, profileId } = c;
   if (!syngeEnabled(db, profileId)) return json(res, 404, { ok: false, error: "Synge is off" });
 
-  if (route === "/api/synge" && method === "GET") return json(res, 200, { ok: true, lamps: syngeLamps(db, profileId), tones: syngeTones(db, profileId), refreng: syngeRefreng(db, profileId) && refrengHasSongs(db, profileId) });
+  if (route === "/api/synge" && method === "GET") return json(res, 200, { ok: true, lamps: syngeLamps(db, profileId), tones: syngeTones(db, profileId), refreng: syngeRefreng(db, profileId) && sangReady(db, profileId) });
 
   if (route === "/api/synge/now" && method === "GET") {
     const out = c.player(), client = out ? await c.ma() : null;

@@ -90,3 +90,19 @@ test("a song sung without a pause: remembered long enough, she is not taken for 
   const r = new RoomLevel(200, 200);
   for (let t = 0; t < 40; t += 0.03) assert.equal(r.hear(0.1 * (0.6 + 0.4 * Math.exp(-(t % 0.5) * 6)), 0.03, 0.1 * (0.6 + 0.4 * Math.exp(-(t % 0.5) * 6)), true), false, "the record alone");
 });
+
+test("a record that begins after a silence stays out, wherever in a half second it begins (2026-12-30)", () => {
+  for (const loud of [0.08, 0.2]) for (const late of [0.1, 0.25]) for (const at of [0, 0.1, 0.2, 0.3, 0.4]) {
+    const r = new RoomLevel(40, 120), song = (t: number) => (t < 5 + at ? 0 : 0.3 * (0.55 + 0.45 * Math.abs(Math.sin(t * 6.3))));
+    let open = 0;
+    for (let t = 0; t < 40; t += DT) if (r.hear(Math.max(0.003, song(t - late) * loud / 0.3), DT, song(t), t >= 5 + at) && t > 7) open++;
+    assert.equal(open, 0, `${loud}, ${late} s late, begun at ${at}`);
+  }
+});
+
+test("who sings from the first second is let in after a few breaths, not taken for the record", () => {
+  const r = new RoomLevel(40, 120), m = (t: number) => 0.06 * beat(Math.max(0, t - 0.1));
+  feed(r, 12, (t) => m(t) + (t % 4 < 3.2 ? 0.3 : 0), beat);
+  const share = feed(r, 20, (t) => m(t) + (t % 4 < 3.2 ? 0.3 : 0), beat);
+  assert.ok(share > 0.7 && share < 0.95, `open ${share.toFixed(2)} of the time`);
+});

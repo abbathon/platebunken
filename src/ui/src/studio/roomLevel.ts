@@ -31,6 +31,14 @@ const PART_S = 0.5, PARTS = 12;
 const RATIOS = 40;
 /** The record is heard here a little after the feed has it: its loudest of this long back. */
 const FEED_S = 0.4;
+/**
+ * Only the feed from the first two tenths of a half second is compared with the microphone: the rest of it
+ * may not be heard before the next. A song that began right at the end of one looked like a record
+ * the microphone hardly hears, and the gate stood open to it for as long as that was remembered.
+ */
+const FEED_FIRST = 2;
+/** Such a half second is looked for in steps of a tenth: between two words there is seldom one that begins just where a part does. */
+const TENTHS = 5;
 
 export class RoomLevel {
   /**
@@ -43,7 +51,10 @@ export class RoomLevel {
   /** The loudest moment of each half second, oldest first, and of the one that is going. */
   #parts: number[] = [];
   #part = 0;
-  #partFeed = 0;
+  #tenths: { mic: number; feed: number }[] = [];
+  #tenth = { mic: 0, feed: 0, s: 0 };
+  /** The least the microphone has made of the record in this part. */
+  #least = Infinity;
   #partS = 0;
   /** The microphone's level for a level of 1 in the feed, one a half second in which the record sounded. */
   #ratios: number[] = [];
@@ -67,14 +78,21 @@ export class RoomLevel {
     const record = Math.max(0, ...this.#feeds.map((f) => f.v));
 
     this.#part = Math.max(this.#part, rms);
-    this.#partFeed = Math.max(this.#partFeed, record);
+const ten = this.#tenth;
+    ten.mic = Math.max(ten.mic, rms); ten.feed = Math.max(ten.feed, feed ?? 0); ten.s += dt;
+    if (ten.s >= PART_S / TENTHS) {
+      this.#tenths.push({ mic: ten.mic, feed: ten.feed }); this.#tenth = { mic: 0, feed: 0, s: 0 };
+      if (this.#tenths.length > TENTHS) this.#tenths.shift();
+      const first = Math.max(...this.#tenths.slice(0, FEED_FIRST).map((x) => x.feed));
+      if (this.#tenths.length === TENTHS && first > 0.02) this.#least = Math.min(this.#least, Math.max(...this.#tenths.map((x) => x.mic)) / first);
+    }
     this.#partS += dt;
     if (this.#partS >= PART_S) {
       this.#parts.push(this.#part);
       if (this.#parts.length > this.#keep) this.#parts.shift();
-      if (this.#partFeed > 0.02) this.#ratios.push(this.#part / this.#partFeed);
+      if (this.#least < Infinity) this.#ratios.push(this.#least);
       if (this.#ratios.length > this.#keepRatios) this.#ratios.shift();
-      this.#part = this.#partFeed = this.#partS = 0;
+      this.#part = this.#partS = 0; this.#least = Infinity;
     }
     const quietest = this.#parts.length ? Math.min(...this.#parts) : 0;
     const ofRecord = this.#ratios.length ? Math.min(...this.#ratios) * record : 0;
@@ -89,7 +107,8 @@ export class RoomLevel {
   /** The music or its volume changed: what was heard before says nothing now. */
   forget(): void {
     this.#parts = []; this.#ratios = []; this.#feeds = [];
-    this.#part = this.#partFeed = this.#partS = this.#heardS = this.#held = 0;
+    this.#tenths = []; this.#tenth = { mic: 0, feed: 0, s: 0 }; this.#least = Infinity;
+    this.#part = this.#partS = this.#heardS = this.#held = 0;
     this.open = false;
   }
 }

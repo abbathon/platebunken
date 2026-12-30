@@ -1992,7 +1992,7 @@ onStudioPadBank((bank) => {
 });
 /** The chooser's games: the parent's choice, narrowed to the hardware plugged in now. */
 function paintGames(): void {
-  // Without a song "Rop refrenget" has nothing to play: no tile, rather than one that does nothing.
+  // Without a prepared song "Sangstjerner" (its id is "refreng") has nothing to play: no tile, rather than one that does nothing.
   const enabled = (state.settings.studioGames ?? []).filter((g) => g !== "refreng" || state.settings.refrengReady !== false);
   setPremiere(enabled.includes("premiere"));
   setGameSwitches(enabled);
@@ -2017,7 +2017,7 @@ onStudioGames(() => {
   let tries = 20;
   const settle = () => {
     if (activeGame() !== id || state.view.name !== "studio") return;
-    const e = id ? first(".takeover[data-open] .board .p[data-first], .takeover[data-open] .refreng [data-first]") ?? (tries < 6 ? first(".takeover[data-open] button:not(.home)") : null)
+    const e = id ? first(".takeover[data-open] .board .p[data-first], .takeover[data-open] .sang [data-first]") ?? (tries < 6 ? first(".takeover[data-open] button:not(.home)") : null)
       : first(`.studio .game[data-id="${was}"]`);
     if (e) light.light(e);
     else if (--tries > 0) setTimeout(settle, 100);
@@ -2291,7 +2291,7 @@ function videoKey(): void {
 const mark = micMark(toggleMic);
 document.body.append(mark.el);
 setRoomPlays(() => state.playing || player !== null);
-// "Rop refrenget" plays his real record: with the page's own play, so the bar and his play log are true.
+// Synge plays his real record: with the page's own play, so the bar and his play log are true.
 setGameSpeaker({
   play: (uri, n) => { play(slots().find((a) => a?.uri === uri), n); },
   pause,

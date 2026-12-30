@@ -40,7 +40,7 @@ import { telle } from "./learn/telle.ts";
 import { bokstav } from "./learn/bokstav.ts";
 import { startLoype } from "./learn/loype.ts";
 import { LOYPE_ICON } from "./learn/loypeArt.ts";
-import { REFRENG_ICON, startRefreng } from "./refreng/refreng.ts";
+import { SANG_ICON, startSang } from "./sang/sang.ts";
 import { SYNGE_ICON, startSynge } from "./synge.ts";
 import { WINDOWS, afterCall, afterRound, letterQueue, lettersFrom, showsWhere, store, swapOne, telleFrom } from "./learn/progress.ts";
 
@@ -166,8 +166,8 @@ export const GAMES: readonly GameDef[] = [
   { id: "loype", label: "Lysløypa", needs: anyHands, start: startLoype, icon: LOYPE_ICON },
   // The groove game (dunk/dunk.ts): he takes a place in the band, alone or two together.
   { id: "dunk", label: "Dunk", needs: anyHands, start: scene(dunk), icon: DUNK_ICON },
-  // His real record on a stage, and the refrain is his (refreng/refreng.ts). Only with the microphone.
-  { id: "refreng", label: "Rop refrenget", needs: (d) => d.mic, start: startRefreng, icon: REFRENG_ICON, overRecord: true },
+  // His real record, its tones as bars, and stars (sang/sang.ts). It took the place of "Rop refrenget", and kept its id: his tick and its pad are the same.
+  { id: "refreng", label: "Sangstjerner", needs: (d) => d.mic, start: startSang, icon: SANG_ICON, overRecord: true },
   // Karaoke with the words, the same room as on her wall (synge.ts).
   { id: "synge", label: "Synge", needs: (d) => d.mic, start: startSynge, icon: SYNGE_ICON, overRecord: true },
 ];
@@ -208,6 +208,12 @@ export interface TakeoverDeps {
   mic(): Promise<MediaStream>;
   /** His speaker, for a game that plays his real record on it (`overRecord`); absent on a page without. */
   speaker?: Speaker;
+  /** How loud she has set her own voice (Synge's Stemmevolum), as a gain; absent, 1. */
+  voiceLevel?(): number;
+  /** Who plays can read: words on the picture, and Lett or Vanlig to choose. */
+  reads?: boolean;
+  /** Told while somebody sings, so that the screen stays awake. */
+  sang?(): void;
   /** The page has a way back of its own in that corner. */
   ownWay?: boolean;
   /** Two children: the lower eight pads are one, the upper eight the other. */
