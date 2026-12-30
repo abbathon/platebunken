@@ -16,7 +16,7 @@ const { createApp } = await import("./app.ts");
 const { config } = await import("./config.ts");
 const { save } = await import("./settings.ts");
 const { restoreTarget } = await import("./speaker.ts");
-const { SHELF_MAX, preparedSongs, sangFolder } = await import("./sangShelf.ts");
+const { preparedSongs, sangFolder } = await import("./sangShelf.ts");
 const { handleSang } = await import("./sang.ts");
 
 const KID = config.profile.id, SIS = "child_b";
@@ -51,6 +51,7 @@ test("the folder is beside the database, and a file that is not a song is left o
   put(song("b", "his", 2), song("a", "his", 1));
   writeFileSync(join(DIR, "broken.json"), "{");
   writeFileSync(join(DIR, "half.json"), JSON.stringify({ ...song("half"), lines: [{ t: 1, notes: [] }] }));
+  writeFileSync(join(DIR, "group.json"), JSON.stringify({ ...song("group"), group: "polka" }));
   writeFileSync(join(DIR, "note.txt"), "x");
   assert.deepEqual(preparedSongs().map((s) => s.id), ["a", "b"]);
   writeFileSync(join(DIR, "a.json"), JSON.stringify({ ...song("a", "his", 1), title: "En ny tittel" }));
@@ -73,19 +74,34 @@ test("off with the studio, off without songs, and hers behind Synge", async (t) 
   assert.equal((await call("/api/synge", { profile: SIS })).json.refreng, false);
 });
 
-test("each child has the songs meant for them, until the parent chooses", async (t) => {
+test("both children have every song, their own kind first, until a parent takes one away", async (t) => {
   put(song("a", "his", 1), song("b", "hers", 2), song("c", "both", 3), ...Array.from({ length: 14 }, (_, i) => song(`m${i}`, "his", 10 + i)));
   const { db, call } = await serve(t);
   save(db, { studioEnabled: true }); setProfileSettings(db, SIS, { syngeEnabled: true });
-  assert.deepEqual(ids(await call("/api/sang", { profile: SIS })), ["b", "c"]);
-  assert.equal(ids(await call("/api/sang")).length, SHELF_MAX);
-  const set = (id: string, on: boolean) => call("/api/review/sang", { json: { id, on } });
-  assert.equal((await set("b", true)).status, 409, "twelve is what the screen holds");
-  assert.equal((await set("a", false)).json.songs.filter((s: { on: boolean }) => s.on).length, SHELF_MAX - 1);
-  assert.equal((await set("b", true)).status, 200);
-  assert.equal(ids(await call("/api/sang")).at(-1), "b", "what is ticked last stands last");
+  const his = ids(await call("/api/sang")), hers = ids(await call("/api/sang", { profile: SIS }));
+  assert.deepEqual([his.length, his.slice(0, 2), his.at(-1)], [17, ["a", "c"], "b"]);
+  assert.deepEqual([hers.length, hers.slice(0, 3)], [17, ["b", "c", "a"]]);
+  const set = (id: string, on: unknown) => call("/api/review/sang", { json: { id, on } });
+  assert.equal((await set("a", false)).json.songs.filter((s: { on: boolean }) => s.on).length, 16);
+  assert.equal(ids(await call("/api/sang")).includes("a"), false);
+  assert.equal(ids(await call("/api/sang", { profile: SIS })).length, 17, "hers are her own");
+  assert.equal((await set("a", true)).status, 200);
+  assert.equal(ids(await call("/api/sang"))[0], "a", "back where it stood");
   assert.equal((await set("zz", true)).status, 400);
-  assert.deepEqual(ids(await call("/api/sang", { profile: SIS })), ["b", "c"], "hers are her own");
+  assert.equal((await set("a", "ja")).status, 400);
+});
+
+test("a heart is the child's own, and is kept", async (t) => {
+  put(song("a"), song("b"));
+  const { db, call } = await serve(t);
+  save(db, { studioEnabled: true }); setProfileSettings(db, SIS, { syngeEnabled: true });
+  const heart = (id: string, on: unknown, profile?: string) => call("/api/sang/heart", { method: "POST", json: { id, on }, profile });
+  const hearts = async (profile?: string) => (await call("/api/sang", { profile })).json.songs.filter((s: { heart: boolean }) => s.heart).map((s: { id: string }) => s.id);
+  assert.equal((await heart("b", true)).status, 200);
+  assert.deepEqual([await hearts(), await hearts(SIS)], [["b"], []]);
+  await heart("b", true); await heart("a", true); await heart("b", false);
+  assert.deepEqual(await hearts(), ["a"]);
+  assert.deepEqual([(await heart("zz", true)).status, (await heart("a", "ja")).status], [404, 400]);
 });
 
 test("a song's tones, where the record is, and only songs on the shelf", async (t) => {
@@ -93,6 +109,7 @@ test("a song's tones, where the record is, and only songs on the shelf", async (
   const { db, call } = await serve(t);
   save(db, { studioEnabled: true });
   assert.equal((await call("/api/sang/song?id=a")).json.lines.length, 2);
+  assert.equal((await call("/api/review/sang", { json: { id: "b", on: false } })).status, 200);
   assert.equal((await call("/api/sang/song?id=b")).status, 404);
   const { now } = (await call("/api/sang/now")).json;
   assert.deepEqual([now.id, now.playing, Math.round(now.elapsed)], ["a", true, 13]);

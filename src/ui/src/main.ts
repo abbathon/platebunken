@@ -20,7 +20,7 @@ import { createPress } from "./press";
 import { syncVisualiser, wakeVisualiser } from "./visualiser";
 import {
   activeGame, availableGames, onStudioActivity, onStudioEcho, onStudioEvent, onStudioGames, onStudioMaker, setGameSwitches, setPremiere,
-  backInGame, gameEnter, gameIsUp, gameKey, gameLight, gameOwnKey, micRoomChanged, micState, nextMicVoice, onMic, onStudioChoice, setGameSpeaker, setRoomPlays, stopMic, toggleGamePause, toggleMic, studioHasKeys, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
+  backInGame, gameArrow, gameEnter, gameIsUp, gameKey, gameLight, gameOwnKey, micRoomChanged, micState, nextMicVoice, onMic, onStudioChoice, setGameSpeaker, setRoomPlays, stopMic, toggleGamePause, toggleMic, studioHasKeys, setStudioVolume, startGame, studioAgain, stopGame, studioActive, studioInput, studioMaker, syncStudio,
   onStudioMine, studioMine, onStudioKits, putStudioKit, studioKits, studioChop, centreStudioPitch, onStudioPadBank,
 } from "./studio/index.ts";
 import { padLights } from "./studio/lights.ts";
@@ -2174,6 +2174,8 @@ function arrow(dir: Dir): void {
   const here = gameLight();
   if (here) light.light(here);
   const lit = light.element();
+  const to = gameArrow(dir, lit);
+  if (to) { light.light(to); return; }
   if (lit) {
     // The hearts beside the tracks: up and down walk the list, and the heart goes with it.
     const heart = lit.matches(".track__like");
@@ -2422,7 +2424,7 @@ function onKey(e: KeyboardEvent): void {
   // Synge has the whole keyboard, the same on both kiosks (studio/games/synge.ts).
   if (activeGame() && gameOwnKey(e)) return;
   // Some games have keys of their own: the voices on the digits, the last sentence on Space.
-  if (activeGame() && /^([0-9]| |n)$/i.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && gameKey(e.key.toLowerCase())) { e.preventDefault(); return; }
+  if (activeGame() && /^([0-9]| |n|f)$/i.test(e.key) && !e.ctrlKey && !e.altKey && !e.metaKey && !e.repeat && gameKey(e.key.toLowerCase())) { e.preventDefault(); return; }
 
   switch (e.key) {
     case "ArrowLeft":

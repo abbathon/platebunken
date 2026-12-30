@@ -1053,7 +1053,7 @@ const ADMIN_HTML = `<!doctype html>
           </div>
           <div id="kset-refreng" hidden>
             <h3>Sangstjerner: sangene hans</h3>
-            <p class="hint">Bare sanger som er gjort klare, med toner som følger plata, står her. Kryss av opptil tolv; de står på skjermen i den rekkefølgen du krysser dem av.</p>
+            <p class="hint">Bare sanger som er gjort klare, med toner som følger plata, står her. Alle vises til du tar bort krysset. Hjertene setter barnet selv.</p>
             <div id="kset-refreng-list"></div>
             <p class="hint" id="kset-refreng-status" role="status"></p>
           </div>
@@ -1163,7 +1163,7 @@ const ADMIN_HTML = `<!doctype html>
       <p class="hint">Tonene i en melodi kommer som streker, og stemmen styrer en figur opp og ned. Kiosken spiller bandet selv, og musikken på høyttaleren settes på pause. Alle oktaver teller, og på «Lett» holder det å være to halvtoner unna. Ingen får vite hva de bommet på. Strekene sier do, re, mi, for bare melodiene er frie å bruke, ikke tekstene. Grensen for volum gjelder også her.</p>
       <label class="check"><input type="checkbox" id="sy-refreng"> Sangstjerner: syng med på ekte sanger, og få stjerner</label>
       <p class="hint">Den ekte plata spiller. Tonene kommer linje for linje som streker, med teksten under, og stemmen fyller strekene hun treffer. Alle oktaver teller. Hun får opptil fem stjerner og får vite hva som skal til for den neste. Stemmen kommer ut av høyttaleren hele sangen. Knappen kommer øverst i Synge. Ingenting blir tatt opp.</p>
-      <div id="sy-refreng-box" hidden><p class="hint">Bare sanger som er gjort klare, med toner som følger plata, står her. Kryss av opptil tolv; de står på skjermen i den rekkefølgen du krysser dem av.</p><div id="sy-refreng-list"></div><p class="hint" id="sy-refreng-status" role="status"></p></div>
+      <div id="sy-refreng-box" hidden><p class="hint">Bare sanger som er gjort klare, med toner som følger plata, står her. Alle vises til du tar bort krysset. Hjertene setter barnet selv.</p><div id="sy-refreng-list"></div><p class="hint" id="sy-refreng-status" role="status"></p></div>
       <div class="note-row"><button class="btn" type="button" id="sy-clear" hidden>Slett opptakene</button></div>
       <p class="plan-status" id="sy-status" role="status"></p>
     </div>
@@ -3279,7 +3279,7 @@ const ADMIN_HTML = `<!doctype html>
           list.appendChild(lab);
         });
       }
-      st.textContent = songs.length ? on + " av " + r.max + " plasser er i bruk. " + songs.length + " sanger er klare." : "Ingen sanger er gjort klare ennå.";
+      st.textContent = songs.length ? on + " av " + songs.length + " sanger vises." : "Ingen sanger er gjort klare ennå.";
     }
     list.addEventListener("change", function (ev) {
       var cb = ev.target; if (!cb.getAttribute || !cb.getAttribute("data-id")) return;

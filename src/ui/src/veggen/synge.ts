@@ -49,6 +49,7 @@
 // opp · 1–9 and 0 the voices · M her own · T the tunes · C the concert · ← → the next voice · B backwards and S slowly (no song) ·
 // ↑ ↓ her voice louder and quieter · + − the music · L the lamps, or just sing · F from the top · , . words earlier, later ·
 // Esc (or H) home.
+import { DIR_OF } from "../keynav.ts";
 import * as api from "./api.ts";
 import type { NowPlaying } from "./api.ts";
 import { decodeTape } from "../studio/chop.ts";
@@ -925,6 +926,8 @@ function concertKey(e: KeyboardEvent, k: string): void {
   if (k === "Escape" || k === "Backspace" || k === "h") { if (!run.back?.()) run.leave(); }
   else if (k === "Enter") run.enter?.();
   else if (k.startsWith("Arrow")) {
+    const lit = document.activeElement instanceof HTMLElement && document.activeElement.closest(".sy-sang-rot") ? document.activeElement : null, to = run.arrow?.(DIR_OF[k]!, lit);
+    if (to) { to.focus({ preventScroll: true }); return; }
     // The nearest one that way: the covers lie in two rows.
     const all = Array.from(document.querySelectorAll<HTMLElement>(".sy-sang-rot .shelf:not([hidden]) button")), from = all.find((b) => b === document.activeElement) ?? all.find((b) => b.hasAttribute("data-first"));
     if (!from) return;

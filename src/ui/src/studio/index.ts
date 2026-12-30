@@ -11,6 +11,7 @@
  * studio screen lights up and how a hit on the crate brings the screen up (main.ts).
  * Pads never control Platebunken's records (plan §1).
  */
+import type { Dir } from "../keynav.ts";
 import { StudioEngine } from "./engine.ts";
 import { studioConnection, type StudioConnection } from "./connection.ts";
 import { ActivityReporter } from "./activity.ts";
@@ -495,6 +496,7 @@ export function stopGame(): void {
 export function backInGame(): void { if (!game?.run?.back?.()) stopGame(); }
 /** Enter and the arrows, for a game that knows which pad they are for (games.ts Running). */
 export const gameEnter = (): boolean => game?.run?.enter?.() || false;
+export const gameArrow = (dir: Dir, lit: HTMLElement | null): HTMLElement | null => game?.run?.arrow?.(dir, lit) ?? null;
 export const gameLight = (): HTMLElement | null => game?.run?.light?.() ?? null;
 
 // ── Space in a game ──────────────────────────────────────────────────

@@ -5,6 +5,19 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.88] — 2026-12-30
+
+Sangstjerner: every song on both kiosks, favourites, and words that are there in time.
+
+### Added
+- **Favourites.** A heart on each cover: F on the keyboard, or a finger. It can be set on the covers, during a song and after it. The first heart gives the shelf a part of its own for them. Each child has their own, kept on the server.
+- **The shelf has parts**, a picture each: favourites, all, rock, dance, film, calm and Christmas. The arrows turn the page at its edge, and so does a finger.
+- **«Overrask meg»**, the die (0): it picks a song, and rather one that has no stars yet.
+
+### Changed
+- **Both children have every prepared song**, their own kind first. There is no longer a limit of twelve. In /admin a song is taken away from a child instead of given.
+- **Two lines of words, equally large.** While one is sung the next one is there to be read, and it does not move when its turn comes. Before, the next line was small and dim, and jumped up when it was to be sung. A long line is written smaller and never broken in two.
+
 ## [0.9.87] — 2026-12-30
 
 In Sangstjerner the voice is heard to the end of the song.

@@ -1,7 +1,7 @@
 /** "Sangstjerner" (rules.ts). The tune is invented. node --test src/ui/src/studio/games/sang/ */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LATE_S, Late, NEAR_HIS, STARS, Take, nextOf, noteAt, placeAt, ros, sagt, starFill, sungAt, type Line } from "./rules.ts";
+import { LATE_S, Late, NEAR_HIS, STARS, Take, nextOf, noteAt, placeAt, ros, sagt, starFill, sungAt, type Line, pagesOf, stepOn, surprise } from "./rules.ts";
 
 const MIDI = [60, 64, 67, 65, 62, 69];
 const line = (t: number, d = 0.4, tone = true): Line => ({ t, text: "la la la", notes: MIDI.map((midi, k) => ({ t: t + k * 0.5, d, midi, text: "la ", gold: k === 5, tone })) });
@@ -76,6 +76,26 @@ test("the stars fill one after the other, and the words say what the next one ta
   assert.equal(sagt(0).head, "Takk for sangen!"); assert.equal(sagt(1).head, "Fem stjerner!"); assert.equal(sagt(STARS[0]).head, "Én stjerne!");
   assert.equal(ros(0.3, 0), null); assert.ok(ros(1, 1));
   assert.deepEqual([nextOf(1, 3), nextOf(2, 3), nextOf(0, 0)], [1 + 1, 0, -1]);
+});
+
+test("the arrows go over the covers and turn the page at its edge", () => {
+  // 27 songs: two whole pages and three on the last.
+  const go = (at: number, dir: "left" | "right" | "up" | "down", n = 27) => stepOn(at, n, dir);
+  assert.deepEqual([go(0, "right"), go(5, "right"), go(11, "right"), go(23, "right"), go(26, "right")], [1, 12, 18, 26, null]);
+  assert.deepEqual([go(1, "left"), go(0, "left"), go(12, "left"), go(18, "left")], [0, null, 5, 11]);
+  assert.deepEqual([go(2, "down"), go(8, "down"), go(17, "down"), go(23, "down"), go(24, "down")], [8, 14, 23, 26, null]);
+  assert.deepEqual([go(8, "up"), go(14, "up"), go(5, "down", 8)], [2, "tabs", 7]);
+  for (let n = 1; n < 40; n++) for (let at = 0; at < n; at++) for (const d of ["left", "right", "up", "down"] as const) { const to = go(at, d, n); assert.ok(to === null || to === "tabs" || (to >= 0 && to < n && to !== at), `${at} of ${n} ${d}: ${to}`); }
+  // By the right arrow alone he comes to the last page.
+  let at = 0; for (let to = go(at, "right"); typeof to === "number"; to = go(at, "right")) at = to;
+  assert.equal(at, 26);
+  assert.deepEqual([pagesOf(0), pagesOf(12), pagesOf(13)], [1, 1, 2]);
+});
+
+test("a surprise is another song, and rather one nobody has sung", () => {
+  for (let k = 0; k < 10; k++) assert.equal(surprise([3, 4, 5], 3, (i) => i === 4, () => k / 10), 5);
+  assert.equal(surprise([3, 4], 3, () => true, () => 0), 4);
+  assert.deepEqual([surprise([3], 3, () => true), surprise([], 0, () => false)], [3, -1]);
 });
 
 test("the room is heard only where nobody is meant to sing", () => {

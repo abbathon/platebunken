@@ -6,6 +6,18 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.88
+
+Tagged 2026-12-30. The owner asked for it (2026-12-30), with the copying of the song files. Sangstjerner: every prepared song on both kiosks, favourites, parts of the shelf, a surprise, and two large lines of words.
+
+- **Routine: yes.** No schema migration (the store stays at v14: hearts and songs taken away are profile settings), no compose change, no new or changed `.env` key.
+- **Files on the data volume:** more prepared songs go into the folder `sanger` beside the database, and those there are replaced by the same songs with a `group`. No restart is needed for them. Copy them after the new version is up.
+- **New traffic:** none.
+- **Routes:** new `POST /api/sang/heart`. `GET /api/sang` also says `group` and `heart`, and is no longer cut at twelve. `PUT /api/review/sang` takes a song away or gives it back; the 409 for a full shelf is gone.
+- **Kiosks:** both pages must be reloaded. Nothing in the Ansible roles changes.
+- **After deploy:** `GET /api/sang` for each profile answers with every song in the folder. The crate line in the boot log is unchanged.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.87`, `docker compose up -d`. The song files can stay: the old version does not look at `group`, and shows the first twelve.
+
 ## v0.9.87
 
 Tagged 2026-12-30. The owner asked for it (2026-12-30), after the first real try: the voice stopped in the middle of a song in Sangstjerner.

@@ -6,8 +6,8 @@
  *                A note file (notes.ts) laid over one recording, so its times are the record's own.
  *                They are the family's, and are never in this repository or in the image. No folder,
  *                no game
- *   the shelf    which of them a child sees: ticked in /admin, and until then the first ones that are
- *                meant for that child
+ *   the shelf    every song, on both kiosks, but for those a parent has taken away in /admin
+ *   the hearts   the child's own favourites, kept here, so they outlive the page
  *   the record   played by itself, not with the album it is on, so nothing starts under the applause.
  *                A prepared song is the parent's own choice, so it need not hang in the crate
  *   where it is  to the millisecond, from the queue Music Assistant last pushed
@@ -19,9 +19,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { DatabaseSync } from "node:sqlite";
 import type { MassClient } from "../ma/client.ts";
 import { positionOf, sameUri } from "../ma/position.ts";
-import { setProfileSettings } from "../store/profiles.ts";
 import { body, json } from "./http.ts";
-import { KEY, SHELF_MAX, isHis, preparedSongs, shelfOf } from "./sangShelf.ts";
+import { heartsOf, isHis, preparedSongs, setAway, setHeart, shelfOf } from "./sangShelf.ts";
 import { load as loadSettings } from "./settings.ts";
 import { syngeEnabled, syngeRefreng } from "./synge.ts";
 
@@ -51,7 +50,15 @@ export async function handleSang(c: SangCtx): Promise<void> {
   if (!isOn(db, profileId)) return json(res, 404, { ok: false });
   const songs = shelfOf(db, profileId);
   if (route === "/api/sang" && method === "GET") {
-    return json(res, 200, { songs: songs.map((s) => ({ id: s.id, title: s.title, artist: s.artist, cover: cover(s.cover, 512) })) });
+    const hearts = heartsOf(db, profileId);
+    return json(res, 200, { songs: songs.map((s) => ({ id: s.id, title: s.title, artist: s.artist, cover: cover(s.cover, 512), group: s.group ?? null, heart: hearts.has(s.id) })) });
+  }
+  if (route === "/api/sang/heart" && method === "POST") {
+    const p = await body(req), s = songs.find((x) => x.id === p.id);
+    if (!s) return json(res, 404, { ok: false });
+    if (typeof p.on !== "boolean") return json(res, 400, { ok: false });
+    setHeart(db, profileId, s.id, p.on);
+    return json(res, 200, { ok: true });
   }
   if (route === "/api/sang/song" && method === "GET") {
     const id = new URL(req.url ?? "/", "http://x").searchParams.get("id"), s = songs.find((x) => x.id === id);
@@ -85,10 +92,8 @@ export async function handleSangAdmin(c: Pick<SangCtx, "db" | "req" | "res" | "m
   if (method === "PUT") {
     const p = await body(req), id = String(p.id ?? "");
     if (typeof p.on !== "boolean" || !all.some((s) => s.id === id)) return json(res, 400, { ok: false, error: "id, on" });
-    const rest = shelfOf(db, profileId, all).map((s) => s.id).filter((x) => x !== id);
-    if (p.on && rest.length >= SHELF_MAX) return json(res, 409, { ok: false, error: `Høyst ${SHELF_MAX} sanger. Ta bort én først.` });
-    setProfileSettings(db, profileId, { [KEY]: p.on ? [...rest, id] : rest });
+    setAway(db, profileId, id, !p.on);
   } else if (method !== "GET") return json(res, 405, { ok: false, error: "GET or PUT" });
-  const on = shelfOf(db, profileId, all).map((s) => s.id);
-  return json(res, 200, { ok: true, max: SHELF_MAX, songs: all.map((s) => ({ id: s.id, title: s.title, artist: s.artist, on: on.includes(s.id) })) });
+  const on = new Set(shelfOf(db, profileId, all).map((s) => s.id));
+  return json(res, 200, { ok: true, songs: all.map((s) => ({ id: s.id, title: s.title, artist: s.artist, on: on.has(s.id) })) });
 }

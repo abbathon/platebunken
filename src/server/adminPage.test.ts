@@ -525,17 +525,17 @@ test("a bedtime that is another one tonight is told where it is set and in the s
   assert.deepEqual([p.$("bt-from").value, p.$("bt-until").value], ["19:00", "07:00"]);
 });
 
-test("the prepared songs are ticked one by one, a full shelf says so, and the tick goes back", async (t) => {
+test("the prepared songs are ticked one by one, a refusal says so, and the tick goes back", async (t) => {
   const p = await open(t, {}, (db) => save(db, { studioEnabled: true, studioGames: ["refreng"] }, KID));
-  const on = new Set(["a"]), all = () => ({ ok: true, max: 12, songs: ["a", "b", "c"].map((id) => ({ id, title: "Sang " + id, artist: "Band", on: on.has(id) })) });
-  p.net.on = (method, path) => (!path.startsWith("/api/review/sang") ? undefined : method === "GET" ? Response.json(all()) : on.size > 1 ? Response.json({ ok: false, error: "Høyst 12 sanger." }, { status: 409 }) : (on.add("b"), Response.json(all())));
+  const on = new Set(["a"]), all = () => ({ ok: true, songs: ["a", "b", "c"].map((id) => ({ id, title: "Sang " + id, artist: "Band", on: on.has(id) })) });
+  p.net.on = (method, path) => (!path.startsWith("/api/review/sang") ? undefined : method === "GET" ? Response.json(all()) : on.size > 1 ? Response.json({ ok: false, error: "Høyst så mange sanger." }, { status: 409 }) : (on.add("b"), Response.json(all())));
   await p.go("his", "setup");
   const boxes = await until("his songs are drawn", () => { const x = p.$("kset-refreng-list").querySelectorAll("input"); return x.length === 3 ? [...x] : null; });
-  assert.match(p.$("kset-refreng-status").textContent, /^1 av 12 plasser/);
+  assert.match(p.$("kset-refreng-status").textContent, /^1 av 3 sanger vises/);
   boxes[1].click();
-  await until("two of them", () => /^2 av 12/.test(p.$("kset-refreng-status").textContent));
+  await until("two of them", () => /^2 av 3/.test(p.$("kset-refreng-status").textContent));
   assert.equal(p.$("kset-refreng-list").querySelectorAll("input")[1], boxes[1], "the box he pressed is still the same one");
   boxes[2].click();
-  await until("it says why not", () => /Høyst 12/.test(p.$("kset-refreng-status").textContent));
+  await until("it says why not", () => /Høyst så mange/.test(p.$("kset-refreng-status").textContent));
   assert.deepEqual([boxes[2].checked, boxes[2].disabled], [false, false]);
 });

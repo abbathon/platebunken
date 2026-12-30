@@ -5,13 +5,14 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { profileSettings } from "../store/profiles.ts";
+import { profileSettings, setProfileSettings } from "../store/profiles.ts";
 import { config } from "./config.ts";
 import type { SungLine } from "./notes.ts";
 
-export const KEY = "sanger";
-/** Covers on one screen, two rows of six: all within reach of the arrows, and of twelve pads. */
-export const SHELF_MAX = 12;
+/** The songs a parent has taken away from this child, and the ones the child has given a heart. */
+const AWAY_KEY = "sangerBort", HEART_KEY = "sangerHjerter";
+/** The parts of the shelf. The page has a picture for each (sang.ts there). */
+export const GROUPS = ["rock", "dans", "film", "rolig", "jul"] as const;
 
 export interface Prepared {
   id: string; title: string; artist: string;
@@ -19,8 +20,10 @@ export interface Prepared {
   uri: string; duration: number;
   /** Music Assistant's number for the picture. */
   cover: string | null;
-  /** Whose shelf it stands on until the parent has chosen; and where on it. */
+  /** Whose songs it stands first among: every song is on both shelves. And where there. */
   for: "his" | "hers" | "both"; rank: number;
+  /** The part of the shelf it is in; without one it is only among all of them. */
+  group?: (typeof GROUPS)[number];
   lines: SungLine[];
 }
 
@@ -28,7 +31,7 @@ const num = (x: unknown): x is number => typeof x === "number" && Number.isFinit
 const isPrepared = (x: unknown): x is Prepared => {
   const p = x as Prepared | null;
   return !!p && [p.id, p.title, p.artist, p.uri].every((s) => typeof s === "string" && s.length > 0) && /^[\w-]{1,80}$/.test(p.id) && num(p.duration) && num(p.rank)
-    && ["his", "hers", "both"].includes(p.for) && Array.isArray(p.lines) && p.lines.length > 0
+    && ["his", "hers", "both"].includes(p.for) && (p.group === undefined || GROUPS.includes(p.group)) && Array.isArray(p.lines) && p.lines.length > 0
     && p.lines.every((l) => num(l?.t) && Array.isArray(l.notes) && l.notes.length > 0 && l.notes.every((n) => num(n?.t) && num(n.d) && num(n.midi) && typeof n.text === "string"));
 };
 
@@ -58,11 +61,21 @@ export function preparedSongs(dir = sangFolder()): Prepared[] {
 }
 
 export const isHis = (profileId: string): boolean => profileId === config.profile.id;
-/** This child's songs. Ticked ones in the order they were ticked; before any choice, the first that are meant for them. */
+const idsOf = (db: DatabaseSync, profileId: string, key: string): string[] => {
+  const v = profileSettings(db, profileId)[key];
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+};
+const put = (db: DatabaseSync, profileId: string, key: string, id: string, on: boolean): void => {
+  const rest = idsOf(db, profileId, key).filter((x) => x !== id);
+  setProfileSettings(db, profileId, { [key]: on ? [...rest, id] : rest });
+};
+/** This child's songs: all of them (owner, 2026-12-30: "give them all on both"), but for those a parent took away. The child's own kind first. */
 export function shelfOf(db: DatabaseSync, profileId: string, all = preparedSongs()): Prepared[] {
-  const v = profileSettings(db, profileId)[KEY], mine = isHis(profileId) ? "his" : "hers";
-  const own = Array.isArray(v) ? v.flatMap((id) => all.find((s) => s.id === id) ?? []) : all.filter((s) => s.for === mine || s.for === "both");
-  return own.slice(0, SHELF_MAX);
+  const away = new Set(idsOf(db, profileId, AWAY_KEY)), others = isHis(profileId) ? "hers" : "his", left = all.filter((s) => !away.has(s.id));
+  return [...left.filter((s) => s.for !== others), ...left.filter((s) => s.for === others)];
 }
+export const setAway = (db: DatabaseSync, profileId: string, id: string, away: boolean): void => put(db, profileId, AWAY_KEY, id, away);
+export const heartsOf = (db: DatabaseSync, profileId: string): Set<string> => new Set(idsOf(db, profileId, HEART_KEY));
+export const setHeart = (db: DatabaseSync, profileId: string, id: string, on: boolean): void => put(db, profileId, HEART_KEY, id, on);
 /** There is something to sing: without it the game has no tile and no door. */
 export const sangReady = (db: DatabaseSync, profileId: string): boolean => shelfOf(db, profileId).length > 0;

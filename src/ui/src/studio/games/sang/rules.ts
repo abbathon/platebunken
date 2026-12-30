@@ -167,6 +167,30 @@ export class Late {
   }
 }
 
+// ── the shelf ─────────────────────────────────────────────────────────
+/** Two rows of six on a page: all in sight, on twelve pads and nine digits. */
+export const COLS = 6, PAGE = 12;
+export const pagesOf = (n: number): number => Math.max(1, Math.ceil(n / PAGE));
+/**
+ * An arrow from the cover at `at` of `n`: past the last column or row the page turns. "tabs" over the
+ * first row; null where there is nothing that way.
+ */
+export function stepOn(at: number, n: number, dir: "left" | "right" | "up" | "down"): number | "tabs" | null {
+  const page = Math.floor(at / PAGE), k = at % PAGE, col = k % COLS, row = Math.floor(k / COLS), last = page + 1 >= pagesOf(n);
+  const end = Math.min(n, (page + 1) * PAGE) - 1, next = (r: number, c: number) => Math.min(n - 1, (page + 1) * PAGE + r * COLS + c);
+  if (dir === "up") return row ? at - COLS : "tabs";
+  if (dir === "left") return col ? at - 1 : page ? at - PAGE + COLS - 1 : null;
+  if (dir === "right") return col < COLS - 1 && at < end ? at + 1 : last ? null : Math.min(n - 1, (page + 1) * PAGE + row * COLS);
+  // A short second row: down goes to its last one.
+  if (row === 0 && end >= (page * PAGE) + COLS) return Math.min(end, at + COLS);
+  return last ? null : next(0, col);
+}
+/** «Overrask meg»: one of these, not the one just sung, and rather one that has no stars yet. */
+export function surprise(row: readonly number[], me: number, sung: (i: number) => boolean, rnd: () => number = Math.random): number {
+  const others = row.filter((i) => i !== me), fresh = others.filter((i) => !sung(i)), from = fresh.length ? fresh : others.length ? others : row;
+  return from[Math.floor(rnd() * from.length)] ?? -1;
+}
+
 // ── after ─────────────────────────────────────────────────────────────
 /** After this song comes the next one on the shelf, and after the last the first. */
 export const nextOf = (i: number, n: number): number => (n > 0 ? (i + 1) % n : -1);

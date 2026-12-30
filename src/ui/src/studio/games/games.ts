@@ -24,6 +24,7 @@
 import "./games.css";
 import "./learn/learn.css";
 import type { StudioEvent } from "../midi.ts";
+import type { Dir } from "../../keynav.ts";
 import { GameDeck, loadImg, type DeckRecord, type Hold } from "./deck.ts";
 import { barSwitch, keyPad } from "./record.ts";
 import { padBoard, type Board } from "./board.ts";
@@ -240,6 +241,8 @@ export interface Running {
   back?(): boolean;
   /** Enter, when the game knows better than the light which pad it is for; true when it took it. */
   enter?(): boolean;
+  /** An arrow, when the game knows better than the nearest one that way (a page to turn): what is to be lit; null: the nearest. */
+  arrow?(dir: Dir, lit: HTMLElement | null): HTMLElement | null;
   /** An arrow was pressed: the pad the light starts from, if it is not where he left it. */
   light?(): HTMLElement | null;
   /** PAD BANK on the pad itself (known only while its lights are on), for a game whose banks differ. */
