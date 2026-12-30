@@ -3281,14 +3281,27 @@ const ADMIN_HTML = `<!doctype html>
       var on = cb.checked, boxes = Array.prototype.slice.call(list.querySelectorAll("input"));
       st.textContent = on ? "Leter etter teksten …" : "Lagrer …";
       boxes.forEach(function (b) { b.disabled = true; });
-      fetch(path("/api/review/refreng"), {
-        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri: cb.getAttribute("data-uri"), n: Number(cb.getAttribute("data-n")), on: on })
-      }).then(function (r) {
-        return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (out) { if (!r.ok) throw new Error(out.error || "HTTP " + r.status); return out; });
-      }).then(function (out) {
+      // The words come from a service that answers once in half a minute: "waiting" is asked again, for the same child.
+      var to = path("/api/review/refreng"), left = 10;
+      function ask() {
+        return fetch(to, {
+          method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ uri: cb.getAttribute("data-uri"), n: Number(cb.getAttribute("data-n")), on: on })
+        }).then(function (r) {
+          return r.json().catch(function () { return { error: "HTTP " + r.status }; }).then(function (out) { if (!r.ok) throw new Error(out.error || "HTTP " + r.status); return out; });
+        }).then(function (out) {
+          if (!out.waiting) return out;
+          if (to !== shown) return null;
+          if (!--left) throw new Error("Tekstene svarer ikke nå. Prøv igjen om litt.");
+          st.textContent = "Leter fortsatt etter teksten. Det kan ta et minutt.";
+          return ask();
+        });
+      }
+      ask().then(function (out) {
+        if (!out || to !== shown) return;
         rows(out);
         st.textContent = on ? "Linjen er «" + out.phrase + "», og den kommer " + out.calls + " ganger." : "Sangen er tatt bort.";
       }).catch(function (e) {
+        if (to !== shown) return;
         cb.checked = !on;
         boxes.forEach(function (b) { b.disabled = false; });
         st.textContent = e.message;

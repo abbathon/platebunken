@@ -6,6 +6,17 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.85
+
+Tagged 2026-12-30. The owner asked for it (2026-12-30). One fault mended in /admin: a song ticked for "Rop refrenget" less than thirty seconds after another was told to have no words.
+
+- **Routine: yes.** No schema migration, no compose change, no new or changed `.env` key.
+- **New traffic:** none new in kind. A question for a song's words may now stand for up to 150 seconds instead of 15, one per song.
+- **Routes:** `PUT /api/review/refreng` may answer 202 with `waiting: true`; /admin then asks again by itself.
+- **Kiosks:** nothing to reload. /admin must be opened again.
+- **After deploy:** tick two songs that have not been asked for, right after one another. Both get their line, or a true "no words".
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.84`, `docker compose up -d`.
+
 ## v0.9.84
 
 Tagged 2026-12-30. The owner asked for it (2026-12-30). Karaoke on both kiosks: "Rop refrenget", a concert that grows when the refrain is shouted, and Synge on the younger child's kiosk too.

@@ -12,6 +12,7 @@ const { openStore } = await import("../store/db.ts");
 const crate = await import("../store/crate.ts");
 const { createProfile, profileSettings, setProfileSettings } = await import("../store/profiles.ts");
 const { createApp } = await import("./app.ts");
+const { createLyrics } = await import("./lyrics.ts");
 const { config } = await import("./config.ts");
 const { save } = await import("./settings.ts");
 const { restoreTarget } = await import("./speaker.ts");
@@ -21,7 +22,7 @@ const KID = config.profile.id, SIS = "child_b", ALBUM = "qobuz://album/1";
 const LRC = "[00:05.00]Det var en gang en traktor\n[00:12.50]Traktoren er rød\n[00:20.00]Den kjørte over jordet\n[00:30.00]Traktoren er rød\n[00:55.00]Traktoren er rød";
 const track = (n: number) => `qobuz://track/${n}`;
 
-async function serve(t: { after: (fn: () => void) => void }) {
+async function serve(t: { after: (fn: () => void) => void }, deps: Record<string, unknown> = {}) {
   const db = openStore(":memory:");
   crate.ensureProfile(db, KID, "child A");
   createProfile(db, { id: SIS, label: "child B", gate: "open-with-review", text: true, search: true });
@@ -30,17 +31,17 @@ async function serve(t: { after: (fn: () => void) => void }) {
   crate.suggest(db, ALBUM, "seed"); crate.approve(db, KID, ALBUM); crate.release(db, KID, 1);
   for (const n of [2, 1, 2]) crate.recordPlay(db, KID, ALBUM, n);
   restoreTarget("p1");
-  const said = { lrc: LRC as string | null, fails: false, on: track(1), asked: 0 };
+  const said = { lrc: LRC as string | null, fails: false, on: track(1), asked: 0, held: null as Promise<void> | null };
   const ma = {
     command: async (name: string, args: { uri?: string }) => {
       if (said.fails) throw new Error("away");
       if (name === "music/item_by_uri") return { uri: args.uri, name: "x", metadata: {} };
-      if (name === "metadata/get_track_lyrics") { said.asked++; return [null, said.lrc]; }
+      if (name === "metadata/get_track_lyrics") { said.asked++; await said.held; return [null, said.lrc]; }
       throw new Error(name);
     },
     queue: () => ({ state: "playing", elapsed_time: 13.25, elapsed_time_last_updated: Date.now() / 1000, items: 1, current_index: 0, current_item: { duration: 200, media_item: { uri: said.on, duration: 200, track_number: 1, album: { uri: ALBUM } } } }),
   };
-  const server = createServer(createApp(db, { ma: async () => ma } as never));
+  const server = createServer(createApp(db, { ma: async () => ma, ...deps } as never));
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -120,4 +121,16 @@ test("no more than he can tell apart, and a broken row is left out", async (t) =
 test("a hit on a pad in the game says nothing to the record: it is not one of those that pause it", async () => {
   const { STUDIO_MIC_GAMES, STUDIO_GAMES } = await import("./settings.ts");
   assert.ok((STUDIO_GAMES as readonly string[]).includes("refreng") && !(STUDIO_MIC_GAMES as readonly string[]).includes("refreng"));
+});
+
+test("words that are slow to come are waited for, not called missing (2026-12-30)", async (t) => {
+  const { db, call, said } = await serve(t, { lyrics: createLyrics({ waitMs: 5 }) });
+  let come!: () => void;
+  said.held = new Promise<void>((r) => { come = r; });
+  const first = await call("/api/review/refreng", tick(1));
+  assert.deepEqual([first.status, first.json], [202, { ok: true, waiting: true }]);
+  assert.deepEqual(refrengSongs(db, KID), []);
+  come();
+  const then = await call("/api/review/refreng", tick(1));
+  assert.deepEqual([then.status, then.json.calls, said.asked], [200, 3, 1]);
 });

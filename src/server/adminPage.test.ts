@@ -524,3 +524,26 @@ test("a bedtime that is another one tonight is told where it is set and in the s
   assert.match(p.$("bt-status").textContent, /^Alt unntatt musikken sover nå, til klokka 07:00\. Det er satt i Home Assistant/);
   assert.deepEqual([p.$("bt-from").value, p.$("bt-until").value], ["19:00", "07:00"]);
 });
+
+test("a song whose words are slow is asked for again by itself, and only for the child on screen (2026-12-30)", async (t) => {
+  const p = await open(t, {}, (db) => save(db, { studioEnabled: true, studioGames: ["refreng"] }, KID));
+  const row = (on: boolean) => ({ uri: "x://1", n: 1, title: "Sang", artist: "Band", calls: on ? 3 : 0, on });
+  let puts = 0;
+  p.net.on = (method, path) => {
+    if (!path.startsWith("/api/review/refreng")) return undefined;
+    if (method === "GET") return Response.json({ ok: true, max: 8, songs: [row(false)] });
+    return ++puts < 3 ? Response.json({ ok: true, waiting: true }, { status: 202 }) : Response.json({ ok: true, max: 8, songs: [row(true)], phrase: "hei hei", calls: 3 });
+  };
+  await p.go("his", "setup");
+  const box = await until("his songs are drawn", () => p.$("kset-refreng-list").querySelector("input"));
+  box.click();
+  await until("the line is told", () => /hei hei/.test(p.$("kset-refreng-status").textContent));
+  assert.equal(puts, 3);
+  assert.equal(p.$("kset-refreng-list").querySelector("input")!.checked, true);
+  // A service that never answers: it stops by itself, says so, and the tick is off again.
+  p.net.on = (method, path) => (path.startsWith("/api/review/refreng") && method === "PUT" ? (puts++, Response.json({ ok: true, waiting: true }, { status: 202 })) : undefined);
+  const again = p.$("kset-refreng-list").querySelector("input")!;
+  again.click();
+  await until("it gives up", () => /svarer ikke nå/.test(p.$("kset-refreng-status").textContent));
+  assert.deepEqual([puts, again.disabled], [13, false]);
+});

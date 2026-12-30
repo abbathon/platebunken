@@ -124,3 +124,24 @@ test("two walls asking at once share one question", async () => {
   await Promise.all([l.forTrack(ma, track()), l.forTrack(ma, track())]);
   assert.equal(ma.calls.length, 1);
 });
+
+test("an answer that comes after we stopped waiting is kept, and is never \"no words\" (2026-12-30)", async () => {
+  let answer!: (v: unknown) => void, asked = 0, patience = 0;
+  const ma = { command<T>(_c: string, _a?: unknown, ms = 0): Promise<T> { asked++; patience = ms; return new Promise<T>((r) => { answer = r as never; }); } };
+  const l = createLyrics({ waitMs: 5 });
+  assert.deepEqual(await l.find(ma, track()), { state: "waiting" });
+  assert.equal(await l.forTrack(ma, track()), null, "her page shows nothing yet");
+  assert.ok(patience > 60_000, "longer than LRCLIB's thirty seconds, with one more song before it");
+  answer([null, "[00:01.00]Sent"]);
+  const f = await l.find(ma, track());
+  assert.equal(f.state === "found" && f.lyrics.lines[0].text, "Sent");
+  assert.equal(asked, 1, "one question, however often it is asked for");
+});
+
+test("a parent's question is not answered with a failure from a moment ago, and none is none", async () => {
+  const l = createLyrics({ now: () => 0, log: () => {} });
+  assert.equal((await l.find(fakeMa(new Error("away")), track())).state, "failed");
+  assert.equal(await l.forTrack(fakeMa([null, "[00:01.00]Hei"]), track()), null, "the page's own poll waits its minute");
+  assert.equal((await l.find(fakeMa([null, "[00:01.00]Hei"]), track())).state, "found");
+  assert.equal((await createLyrics().find(fakeMa([null, null]), track())).state, "none");
+});

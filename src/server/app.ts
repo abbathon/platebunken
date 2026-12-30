@@ -187,6 +187,8 @@ const sent = (r: void | { ended: boolean } | typeof SKIPPED): Record<string, unk
   r === SKIPPED ? { ok: true, skipped: true } : { ok: true, ...(r ?? {}) };
 
 export interface AppDeps {
+  /** The words to a song (lyrics.ts): a test gives its own, with a shorter wait. */
+  lyrics?: ReturnType<typeof createLyrics>;
   ma?: () => Promise<MaPick>;
   /** Her weather (weather.ts). The server reads HA_URL, PLATEBUNKEN_HA_TOKEN and HA_WEATHER_ENTITY. */
   weather?: { get(): Promise<Weather | null> };
@@ -248,7 +250,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
   const weather = deps.weather ?? createWeather(config.haWeather);
   const rooms = deps.rooms ?? NO_ROOMS;
   const light = deps.light ?? createRoomLight(db, createHaLights(config.haLights), { playing: () => false, rooms });
-  const lyrics = createLyrics();
+  const lyrics = deps.lyrics ?? createLyrics();
   const nrk = deps.nrk ?? NO_NRK_ART;
   const speech = deps.speech ?? createSpeech(config.haSpeech);
   const chime = deps.chime ?? createChime(config.serverUrl);

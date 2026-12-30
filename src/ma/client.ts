@@ -275,7 +275,8 @@ export class MassClient {
 
   // ── commands ──────────────────────────────────────────────────
 
-  command<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
+  /** `timeoutMs`: only for a question MA may hold on purpose, as it does words from LRCLIB (server/lyrics.ts). */
+  command<T>(command: string, args: Record<string, unknown> = {}, timeoutMs = this.#opts.commandTimeoutMs): Promise<T> {
     const ws = this.#ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error("Not connected"));
     const message_id = `m${++this.#seq}`;
@@ -290,7 +291,7 @@ export class MassClient {
         const done = () => { clearTimeout(cap); settle(); end(); };
         this.#pending.set(message_id, { resolve: done, reject: done, timer: cap });
         reject(new MaTimeout(`Timed out: ${command}`, answered, finished));
-      }, this.#opts.commandTimeoutMs);
+      }, timeoutMs);
       this.#pending.set(message_id, { resolve: resolve as (v: unknown) => void, reject, timer });
       ws.send(JSON.stringify({ command, message_id, args }));
     });

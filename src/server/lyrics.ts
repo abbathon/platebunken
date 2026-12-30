@@ -66,45 +66,68 @@ const KEEP_MS = 30 * 60_000;
  */
 const FAILED_MS = 60_000;
 const MAX_KEPT = 200;
+/** How long her page waits for one answer: as long as any other question to Music Assistant. */
+const WAIT_MS = 15_000;
+/**
+ * How long the question itself may take. MA holds it until LRCLIB's thirty seconds are over, longer
+ * when several songs wait, and the answer is worth keeping when it comes. Until 0.9.85 it was
+ * dropped after fifteen seconds, and /admin said that a song had no words when nobody knew yet.
+ */
+const ASK_MS = 150_000;
 
-export interface LyricsOptions { now?: () => number; log?: (m: string) => void }
+export interface LyricsOptions { now?: () => number; log?: (m: string) => void; waitMs?: number }
+
+/** "none": LRCLIB has nothing. "waiting": no answer yet, ask again soon. "failed": the question went wrong. */
+export type Found = { state: "found"; lyrics: WireLyrics } | { state: "none" | "waiting" | "failed" };
+interface Kept { at: number; failed: boolean; l: Lyrics | null }
 
 export function createLyrics(opts: LyricsOptions = {}) {
   const now = opts.now ?? Date.now;
   const log = opts.log ?? ((m: string) => console.error(`[lyrics] ${m}`));
-  const kept = new Map<string, { at: number; keep: number; l: Lyrics | null }>();
-  const asking = new Map<string, Promise<Lyrics | null>>();
+  const kept = new Map<string, Kept>();
+  const asking = new Map<string, Promise<Kept>>();
 
-  async function ask(ma: Pick<MassClient, "command">, track: Track): Promise<Lyrics | null> {
-    let l: Lyrics | null = null, keep = KEEP_MS;
+  async function ask(ma: Pick<MassClient, "command">, track: Track): Promise<Kept> {
+    let l: Lyrics | null = null, failed = false;
     try {
-      const out = await ma.command<[string | null, string | null] | null>("metadata/get_track_lyrics", { track });
+      const out = await ma.command<[string | null, string | null] | null>("metadata/get_track_lyrics", { track }, ASK_MS);
       l = Array.isArray(out) ? (parseLyrics(out[1]) ?? parseLyrics(out[0])) : null;
     } catch (e) {
       log((e as Error).message);
-      keep = FAILED_MS;
+      failed = true;
     }
-    kept.set(track.uri, { at: now(), keep, l });
+    const k = { at: now(), failed, l };
+    kept.set(track.uri, k);
     if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value!);
-    return l;
+    return k;
+  }
+
+  /** `again`: a parent asked, so a failure from a moment ago is no answer. */
+  async function find(ma: Pick<MassClient, "command">, track: Track, again = true): Promise<Found> {
+    const said = (l: Lyrics): Found => ({ state: "found", lyrics: { uri: track.uri, ...l } });
+    const own = fromMetadata(track);
+    if (own) return said(own);
+    let k: Kept | null = kept.get(track.uri) ?? null;
+    if (!k || now() - k.at >= (k.failed ? FAILED_MS : KEEP_MS) || (k.failed && again)) {
+      let p = asking.get(track.uri);
+      if (!p) {
+        p = ask(ma, track).finally(() => asking.delete(track.uri));
+        asking.set(track.uri, p);
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      k = await Promise.race([p, new Promise<null>((r) => { timer = setTimeout(() => r(null), opts.waitMs ?? WAIT_MS); })]);
+      clearTimeout(timer);
+      if (!k) return { state: "waiting" };
+    }
+    return k.l ? said(k.l) : { state: k.failed ? "failed" : "none" };
   }
 
   return {
+    find,
+    /** For a page that only shows them: null for every kind of nothing. */
     async forTrack(ma: Pick<MassClient, "command">, track: Track): Promise<WireLyrics | null> {
-      let l = fromMetadata(track);
-      if (!l) {
-        const k = kept.get(track.uri);
-        if (k && now() - k.at < k.keep) l = k.l;
-        else {
-          let p = asking.get(track.uri);
-          if (!p) {
-            p = ask(ma, track).finally(() => asking.delete(track.uri));
-            asking.set(track.uri, p);
-          }
-          l = await p;
-        }
-      }
-      return l ? { uri: track.uri, ...l } : null;
+      const f = await find(ma, track, false);
+      return f.state === "found" ? f.lyrics : null;
     },
   };
 }

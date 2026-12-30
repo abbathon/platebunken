@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.85] — 2026-12-30
+
+Songs for "Rop refrenget" can be ticked one right after the other.
+
+### Fixed
+- **Songs for "Rop refrenget" ticked quickly one after the other in /admin.** The words come from a service that answers once in thirty seconds, and the server gave up after fifteen. The page then said that a song had no words, when nobody knew yet. Now it says that it is still looking, waits for the answer by itself, and says "no words" only when that is the answer. A late answer is kept, so the words are there the next time the song is asked for, in Synge too.
+
 ## [0.9.84] — 2026-12-30
 
 Both kiosks have the same karaoke: a concert that grows when the refrain is shouted, and Synge with the words.

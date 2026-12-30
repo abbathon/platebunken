@@ -58,7 +58,7 @@ export interface RefrengCtx {
   db: DatabaseSync; req: IncomingMessage; res: ServerResponse; route: string; method: string; profileId: string;
   player: () => string;
   ma: () => Promise<Pick<MassClient, "command" | "queue"> | null>;
-  lyrics: Pick<ReturnType<typeof createLyrics>, "forTrack">;
+  lyrics: Pick<ReturnType<typeof createLyrics>, "find">;
   /** The records that stand in his crate now: a song of one that was taken out is not offered. */
   inCrate: (uri: string) => boolean;
 }
@@ -105,14 +105,18 @@ export async function handleRefrengAdmin(c: RefrengCtx): Promise<void> {
       if (rest.length >= REFRENG_MAX) return json(res, 409, { ok: false, error: `Høyst ${REFRENG_MAX} sanger. Ta bort én først.` });
       const client = await c.ma();
       if (!client || !k.track.uri) return json(res, 503, { ok: false, error: "Music Assistant svarer ikke. Prøv igjen om litt." });
-      let words;
+      let found;
       try {
         const track = await client.command<Track | null>("music/item_by_uri", { uri: k.track.uri });
-        words = track?.uri ? await c.lyrics.forTrack(client, track) : null;
+        found = track?.uri ? await c.lyrics.find(client, track) : null;
       } catch (e) {
         console.error(`[refreng] words: ${(e as Error).message}`);
         return json(res, 502, { ok: false, error: "Music Assistant svarte ikke på sangen. Prøv igjen om litt." });
       }
+      // LRCLIB answers once in thirty seconds. Not an error, and not "no words": the page asks again by itself.
+      if (found?.state === "waiting") return json(res, 202, { ok: true, waiting: true });
+      if (found?.state === "failed") return json(res, 502, { ok: false, error: "Fikk ikke svar om teksten. Prøv igjen om litt." });
+      const words = found?.state === "found" ? found.lyrics : null;
       if (!words?.synced) return json(res, 422, { ok: false, error: "Fant ingen tekst som følger musikken til denne sangen. Prøv igjen om en halvtime, eller velg en annen." });
       const r = refrainOf(words.lines);
       if (!r) return json(res, 422, { ok: false, error: "Ingen kort linje kommer igjen ofte nok i denne sangen." });
