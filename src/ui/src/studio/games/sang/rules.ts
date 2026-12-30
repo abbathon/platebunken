@@ -47,6 +47,10 @@ export function noteAt(l: Line, e: number): number {
   return k;
 }
 
+/** Somebody is meant to sing about now: a tone is on, was just now, or comes at once. In between, the microphone hears only the room. */
+const AFTER_S = 0.5, BEFORE_S = 0.2;
+export const sungAt = (lines: readonly Line[], t: number): boolean => lines.some((l) => l.t - BEFORE_S <= t && endOf(l) + AFTER_S > t && l.notes.some((n) => n.t - BEFORE_S <= t && n.t + n.d + AFTER_S > t));
+
 // ── what was sung ─────────────────────────────────────────────────────
 /** A tone counts this much before and after itself: a voice slides, and is read from a window as long as this. */
 const SMEAR_S = 0.09;

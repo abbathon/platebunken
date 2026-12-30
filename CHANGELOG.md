@@ -5,6 +5,13 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.87] — 2026-12-30
+
+In Sangstjerner the voice is heard to the end of the song.
+
+### Fixed
+- **The voice stopped in the middle of a song** when somebody sang on with only short breaths. There were two reasons. After about twenty seconds without a pause the microphone took the voice for the room, and shut it out; now it learns the room only where the song has a rest. And the guard against howling took the end of a syllable for a howl, and after three of them turned the voice off for the rest of the song; now it looks longer before it decides, and in this game it only turns the voice down a little, never off.
+
 ## [0.9.86] — 2026-12-30
 
 Sangstjerner: sing along to the real record, with the tones as bars, the words, and stars. On both kiosks, in place of "Rop refrenget".

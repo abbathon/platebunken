@@ -6,6 +6,17 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.87
+
+Tagged 2026-12-30. The owner asked for it (2026-12-30), after the first real try: the voice stopped in the middle of a song in Sangstjerner.
+
+- **Routine: yes.** No schema migration, no compose change, no new or changed `.env` key. Only the page is changed.
+- **New traffic:** none.
+- **Routes:** none.
+- **Kiosks:** both pages must be reloaded. Nothing in the Ansible roles changes.
+- **After deploy:** the crate line in the boot log is unchanged. On a kiosk: sing a whole song with only short breaths; the voice is heard to the end.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.86`, `docker compose up -d`.
+
 ## v0.9.86
 
 Tagged 2026-12-30. The owner asked for it (2026-12-30), with the copying of the song files. "Sangstjerner" on both kiosks, in place of "Rop refrenget": the real record, its tones as bars, the words, and stars.

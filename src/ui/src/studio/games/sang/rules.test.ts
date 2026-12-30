@@ -1,7 +1,7 @@
 /** "Sangstjerner" (rules.ts). The tune is invented. node --test src/ui/src/studio/games/sang/ */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LATE_S, Late, NEAR_HIS, STARS, Take, nextOf, noteAt, placeAt, ros, sagt, starFill, type Line } from "./rules.ts";
+import { LATE_S, Late, NEAR_HIS, STARS, Take, nextOf, noteAt, placeAt, ros, sagt, starFill, sungAt, type Line } from "./rules.ts";
 
 const MIDI = [60, 64, 67, 65, 62, 69];
 const line = (t: number, d = 0.4, tone = true): Line => ({ t, text: "la la la", notes: MIDI.map((midi, k) => ({ t: t + k * 0.5, d, midi, text: "la ", gold: k === 5, tone })) });
@@ -76,4 +76,8 @@ test("the stars fill one after the other, and the words say what the next one ta
   assert.equal(sagt(0).head, "Takk for sangen!"); assert.equal(sagt(1).head, "Fem stjerner!"); assert.equal(sagt(STARS[0]).head, "Én stjerne!");
   assert.equal(ros(0.3, 0), null); assert.ok(ros(1, 1));
   assert.deepEqual([nextOf(1, 3), nextOf(2, 3), nextOf(0, 0)], [1 + 1, 0, -1]);
+});
+
+test("the room is heard only where nobody is meant to sing", () => {
+  assert.deepEqual([5, 11.9, 12.2, 14.45, 15.2, 18.3, 19].map((t) => sungAt(song, t)), [false, true, true, true, true, true, false]);
 });

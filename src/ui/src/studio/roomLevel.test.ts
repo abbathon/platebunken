@@ -106,3 +106,14 @@ test("who sings from the first second is let in after a few breaths, not taken f
   const share = feed(r, 20, (t) => m(t) + (t % 4 < 3.2 ? 0.3 : 0), beat);
   assert.ok(share > 0.7 && share < 0.95, `open ${share.toFixed(2)} of the time`);
 });
+
+test("a whole song with only short breaths is heard to its end, when the song says that he sings (2026-12-30)", () => {
+  const r = new RoomLevel(40, 120), rec = (t: number) => 0.4 * (0.55 + 0.45 * Math.abs(Math.sin(t * 6.3))), sings = (t: number) => t > 8 && t % 4 < 3.6;
+  let shut = 0, leak = 0;
+  for (let t = 0; t < 180; t += DT) {
+    const open = r.hear(Math.max(0.03 * rec(t) / 0.4, sings(t) ? (t % 0.37 < 0.29 ? 0.3 : 0.1) : 0), DT, rec(t), true, t > 8);
+    if (sings(t) && sings(t - 0.1) && !open) shut++;
+    if (t < 8 && open) leak++;
+  }
+  assert.deepEqual([shut, leak], [0, 0]);
+});

@@ -13,7 +13,7 @@
 export const LONG_S = 1.5;
 export const BREATH_DB = 12;
 /** The test: this much down, for this long; read only once the room and the buffers have followed. */
-export const DIP_GAIN = 0.25, DIP_S = 0.24, READ_AFTER_S = 0.14;
+export const DIP_GAIN = 0.25, DIP_S = 0.3, READ_AFTER_S = 0.14;
 /** Falling this much with it, the microphone was hearing the speaker. */
 export const FELL_DB = 6;
 /** After a test that found him, he is left alone this long. */
@@ -29,8 +29,8 @@ export class HowlTest {
   #top = -Infinity;
   #soundS = 0;
   #leaveS = 0;
-  /** The test that is on: how long, the level before it, and the lowest heard since READ_AFTER_S. */
-  #dip: { s: number; before: number; low: number } | null = null;
+  /** The test that is on: how long, the level before it, and the loudest heard since READ_AFTER_S. A howl is down all that time; a voice is down only between two syllables. */
+  #dip: { s: number; before: number; still: number } | null = null;
   #howls: number[] = [];
   #now = 0;
 
@@ -44,11 +44,11 @@ export class HowlTest {
     const l = db(rms), d = this.#dip;
     if (d) {
       d.s += dt;
-      if (d.s >= READ_AFTER_S) d.low = Math.min(d.low, l);
+      if (d.s >= READ_AFTER_S) d.still = Math.max(d.still, l);
       if (d.s < DIP_S) return null;
       this.#dip = null;
       this.#restart();
-      if (d.before - d.low < FELL_DB) { this.#leaveS = LEAVE_S; return "his"; }
+      if (d.before - d.still < FELL_DB) { this.#leaveS = LEAVE_S; return "his"; }
       return this.howled();
     }
     if (!open) { this.#restart(); return null; }
@@ -56,7 +56,7 @@ export class HowlTest {
     this.#top = Math.max(this.#top, l);
     if (this.#top - l >= BREATH_DB) { this.#restart(); return null; }
     if (this.#soundS < LONG_S || this.#leaveS > 0) return null;
-    this.#dip = { s: 0, before: l, low: Infinity };
+    this.#dip = { s: 0, before: l, still: -Infinity };
     return "dip";
   }
 

@@ -36,7 +36,7 @@ import { hzToMidi } from "../voicefx.ts";
 import { MAKEUP_BACK, Voice } from "../voice.ts";
 import { html, still } from "../learn/stage.ts";
 import { Bars } from "./bars.ts";
-import { LATE_S, Late, MUTE_S, NEAR_HIS, OUT_S, Take, nextOf, noteAt, placeAt, ros, sagt, starFill, starsOf, type Line } from "./rules.ts";
+import { LATE_S, Late, MUTE_S, NEAR_HIS, OUT_S, Take, nextOf, noteAt, placeAt, ros, sagt, starFill, starsOf, sungAt, type Line } from "./rules.ts";
 
 interface Song { id: string; title: string; artist: string; cover: string | null }
 interface Now { playing: boolean; elapsed: number; id: string | null }
@@ -143,7 +143,6 @@ export const startSang: GameDef["start"] = async (d, from, cancelled) => {
     head.querySelector("img")!.src = s.cover ?? ""; head.querySelector("img")!.hidden = !s.cover;
     head.querySelector("b")!.textContent = s.title; head.querySelector("p span")!.textContent = s.artist;
     paused(false); wear(i); bars.fit(); bars.clear(); paintStars(0);
-    silenced = false;
     const played = call<{ ok: boolean }>("/api/sang/play", { id: s.id }, 20_000), got = await call<{ lines: Line[] }>(`/api/sang/song?id=${encodeURIComponent(s.id)}`);
     if (done || mine !== turn) return;
     if (!got?.lines.length) { toSongs(); return; }
@@ -228,16 +227,15 @@ export const startSang: GameDef["start"] = async (d, from, cancelled) => {
   }
 
   // ── the voice ──
-  /** `silenced`: it howled again and again, so not on the speaker in this song. The bars hear it all the same. */
-  let out: { v: Voice; guard: HowlGuard; level: GainNode } | null = null, silenced = false, silentS = 0;
+  let out: { v: Voice; guard: HowlGuard; level: GainNode } | null = null, silentS = 0;
   const feed = recordFeed(), room = new RoomLevel(ROOM_PARTS, ROOM_RATIOS);
   void d.mic().then(async (stream) => {
     if (done) { for (const t of stream.getTracks()) t.stop(); return; }
-    const guard = new HowlGuard(ctx), level = ctx.createGain();
+    const guard = new HowlGuard(ctx, true), level = ctx.createGain();
     level.gain.value = d.voiceLevel?.() ?? 1;
     guard.node.connect(level).connect(d.out);
     try {
-      const v = await Voice.open(stream, { dest: guard.node, beat: () => 0.5, after: MAKEUP_BACK, gate: (rms) => room.hear(rms, TICK_MS / 1000, feed.level(), clock.playing) });
+      const v = await Voice.open(stream, { dest: guard.node, beat: () => 0.5, after: MAKEUP_BACK, gate: (rms) => room.hear(rms, TICK_MS / 1000, feed.level(), clock.playing, place === "song" && seen && sungAt(lines, clock.at(Date.now()) - late.value)) });
       out = { v, guard, level };
       if (done) quiet();
     } catch (e) {
@@ -258,8 +256,9 @@ export const startSang: GameDef["start"] = async (d, from, cancelled) => {
     const now = performance.now(), dt = Math.min(0.2, (now - heardAt) / 1000);
     heardAt = now;
     if (out) {
-      if (out.guard.tick(out.v, dt) === "off") silenced = true;
-      out.level.gain.setTargetAtTime(silenced ? 0 : d.voiceLevel?.() ?? 1, ctx.currentTime, 0.05);
+      // Turned down at a howl, never off: the voice is to be heard all through the song.
+      out.guard.tick(out.v, dt);
+      out.level.gain.setTargetAtTime(d.voiceLevel?.() ?? 1, ctx.currentTime, 0.05);
     }
     const volume = d.speaker?.level() ?? 0;
     if (volume !== loud) { loud = volume; room.forget(); }

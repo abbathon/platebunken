@@ -38,3 +38,12 @@ test("nothing while the gate is shut", () => {
   const h = new HowlTest();
   for (let t = 0; t < 10; t += DT) assert.equal(h.hear(0.3, false, DT), null);
 });
+
+/** A song sung without breaths: syllables of a third of a second, and between them the voice falls 9 dB for a moment. */
+const legato = (t: number) => (t % 0.37 < 0.29 ? 0.3 : 0.1) * (1 + 0.1 * Math.sin(t * 40));
+
+test("singing a whole song without a pause is not a howl (his kiosk, 2026-12-30)", () => {
+  const said = run(new HowlTest(), 120, legato);
+  assert.ok(said.includes("dip"), "it is tested");
+  assert.deepEqual(said.filter((v) => v === "howl" || v === "off"), []);
+});

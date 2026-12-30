@@ -4,12 +4,14 @@
  * never breathes (howl.ts). It holds the gain the voice goes through, turns it down at a howl, and
  * lets it creep back.
  */
-import { HOWL_MS, howlBin, howlForgive } from "../veggen/syngeLogic.ts";
+import { HOWL_FLOOR, HOWL_MS, HOWL_STEP, howlBin, howlForgive } from "../veggen/syngeLogic.ts";
 import type { Voice } from "./games/voice.ts";
 import { DIP_GAIN, HowlTest } from "./howl.ts";
 
 /** A howl takes this much of the voice; it creeps back (howlForgive), and never falls under the least. */
 const TAKES = 0.4, LEAST = 0.12;
+/** For one who sings a whole song it is Synge's own (HOWL_STEP, HOWL_FLOOR): a mistake costs a little of the voice, never the voice. */
+const SUNG_TAKES = HOWL_STEP, SUNG_LEAST = HOWL_FLOOR;
 
 export class HowlGuard {
   /** 1, or less while a howl has turned the voice down. */
@@ -23,7 +25,10 @@ export class HowlGuard {
   #tone = { bin: -1, since: 0 };
   #trippedAt = 0;
 
-  constructor(ctx: AudioContext) {
+  readonly #song: boolean;
+  /** `song`: somebody sings all through a song. */
+  constructor(ctx: AudioContext, song = false) {
+    this.#song = song;
     this.#ctx = ctx;
     this.node = ctx.createGain();
     this.#an = ctx.createAnalyser();
@@ -58,7 +63,7 @@ export class HowlGuard {
 
   #hold(to: number, s: number): void { this.node.gain.setTargetAtTime(to, this.#ctx.currentTime, s); }
   #howled(what: "howl" | "off"): "howl" | "off" {
-    this.held = Math.max(LEAST, this.held * TAKES);
+    this.held = this.#song ? Math.max(SUNG_LEAST, this.held * SUNG_TAKES) : Math.max(LEAST, this.held * TAKES);
     this.#trippedAt = performance.now();
     this.#hold(this.held, 0.02);
     return what;

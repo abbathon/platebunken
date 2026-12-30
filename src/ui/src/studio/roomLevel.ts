@@ -68,15 +68,31 @@ export class RoomLevel {
   /**
    * `rms` in the microphone over the last `dt` seconds; `feed`, how loud the record is now (0..1),
    * null when there is no feed; `playing`, whether anything sounds in the room at all.
+   * `sung`: a song asks for a voice now. Then nothing is learnt: somebody who sings on with short breaths
+   * would become the room after a while, and be shut out (his kiosk, 2026-12-30).
    * Returns whether his voice is in it.
    */
-  hear(rms: number, dt: number, feed: number | null = null, playing = false): boolean {
+  hear(rms: number, dt: number, feed: number | null = null, playing = false, sung = false): boolean {
     this.#heardS += dt;
     for (const f of this.#feeds) f.left -= dt;
     this.#feeds = this.#feeds.filter((f) => f.left > 0);
     if (feed !== null) this.#feeds.push({ v: feed, left: FEED_S });
     const record = Math.max(0, ...this.#feeds.map((f) => f.v));
 
+    if (sung) { this.#tenths = []; this.#tenth = { mic: 0, feed: 0, s: 0 }; this.#least = Infinity; this.#part = this.#partS = 0; }
+    else this.#learn(rms, dt, feed);
+    const quietest = this.#parts.length ? Math.min(...this.#parts) : 0;
+    const ofRecord = this.#ratios.length ? Math.min(...this.#ratios) * record : 0;
+    const least = playing ? VOICE_MIN_PLAYING : VOICE_MIN, room = Math.max(quietest, ofRecord);
+    this.bar = this.#heardS < ROOM_FIRST_S ? Infinity : Math.max(least, room * OPEN_OVER);
+    if (this.bar === Infinity) return (this.open = false);
+    const bar = Math.max(least, room * (this.open ? KEEP_OVER : OPEN_OVER));
+    this.#held = rms > bar ? HOLD_S : Math.max(0, this.#held - dt);
+    return (this.open = this.#held > 0);
+  }
+
+  /** Another moment of the room, and of the record in it. */
+  #learn(rms: number, dt: number, feed: number | null): void {
     this.#part = Math.max(this.#part, rms);
 const ten = this.#tenth;
     ten.mic = Math.max(ten.mic, rms); ten.feed = Math.max(ten.feed, feed ?? 0); ten.s += dt;
@@ -94,14 +110,6 @@ const ten = this.#tenth;
       if (this.#ratios.length > this.#keepRatios) this.#ratios.shift();
       this.#part = this.#partS = 0; this.#least = Infinity;
     }
-    const quietest = this.#parts.length ? Math.min(...this.#parts) : 0;
-    const ofRecord = this.#ratios.length ? Math.min(...this.#ratios) * record : 0;
-    const least = playing ? VOICE_MIN_PLAYING : VOICE_MIN, room = Math.max(quietest, ofRecord);
-    this.bar = this.#heardS < ROOM_FIRST_S ? Infinity : Math.max(least, room * OPEN_OVER);
-    if (this.bar === Infinity) return (this.open = false);
-    const bar = Math.max(least, room * (this.open ? KEEP_OVER : OPEN_OVER));
-    this.#held = rms > bar ? HOLD_S : Math.max(0, this.#held - dt);
-    return (this.open = this.#held > 0);
   }
 
   /** The music or its volume changed: what was heard before says nothing now. */
