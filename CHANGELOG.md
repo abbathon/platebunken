@@ -5,6 +5,22 @@ Earlier versions (up to 0.8.0) are described in their commit messages and tags.
 
 ## [Unreleased]
 
+## [0.9.89] — 2026-12-31
+
+The older child's school plan comes by itself.
+
+### Added
+- **The school plan arrives without a PDF being uploaded.** Home Assistant reads it and sends it over MQTT: the school's own week plan when there is one, and until then the timetable from the school's app. It stands where the uploaded plan stood: in the top bar, in "Hva skjer i dag?" and "Uka", and in the screen saver.
+- **«Husk gymtøy» and «Husk tursekk»**, from the afternoon before until school starts, and only when the school's own week plan says so. In a full top bar the reminder is what is shown.
+- **A day off** ("Plandag") is said as one, only when the plan says it.
+- /admin tells how far the plan reaches, when it was last read, and whether the school's own week plan has come.
+
+### Changed
+- A day that comes only from the timetable says so in "Hva skjer i dag?", since it is less exact. A day nobody knows anything about is never called a day off.
+- A plan that has not been read anew for two weeks is not shown.
+- A PDF can still be uploaded. In its weeks its lessons and homework stand, and the plan from Home Assistant adds gym, trips and days off.
+- The next school day is named with its date when it is more than six days away.
+
 ## [0.9.88] — 2026-12-30
 
 Sangstjerner: every song on both kiosks, favourites, and words that are there in time.

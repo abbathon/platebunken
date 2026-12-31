@@ -45,7 +45,7 @@ import { oneAtATime, ownRows, shelfOf } from "./logic.ts";
 import { chartShape, chartTiles, type ChartTile } from "./logic.ts";
 import { moreFromName, playlistShape, playlistShelves, type PlaylistShelf, type PlaylistTile } from "./logic.ts";
 import { SLEEP_OFF, duskVeil, moonAt, sleepWords, type SleepState } from "./logic.ts";
-import { countdown, dayHeadline, dayName, focusDay, homeworkFor, isoWeek, lessonNow, upcoming, weekOf } from "./logic.ts";
+import { countdown, dayHeadline, dayName, dayShort, focusDay, homeworkFor, isoWeek, lessonNow, offLine, remember, upcoming, weekOf } from "./logic.ts";
 import { KIND_NAME, TEMA, clock, clockHands, dateLine, digital, duration, elapsedNow, lightFor, lineFor, listeningOrder, matchesShelf, progressOf, restFor, seasonAt, seasonTema, stepAt, temaFor, wallTitle, type Rest, type TemaId } from "./logic.ts";
 import { roomScale } from "./spill/engine.ts";
 import { startSilk } from "./sound.ts";
@@ -3398,9 +3398,11 @@ function paintToday(): void {
   if (out.dataset.line !== (line ?? "")) {
     out.dataset.line = line ?? "";
     if (html) out.innerHTML = html; else out.textContent = line ?? "";
+    // Beside a lamp, a clock and an alarm the bar has room for a dozen letters.
+    if (said && out.scrollWidth > out.clientWidth + 1) out.textContent = dayShort(plan, new Date()) ?? said;
   }
   chip.toggleAttribute("data-wx", !!html);
-  if (html) chip.setAttribute("aria-label", `Været: ${weather}`); else chip.removeAttribute("aria-label");
+  if (html) chip.setAttribute("aria-label", `Været: ${weather}`); else if (said) chip.setAttribute("aria-label", said); else chip.removeAttribute("aria-label");
 }
 
 function dayTabs(view: "dag" | "uke"): string {
@@ -3430,7 +3432,8 @@ function dayBody(): string {
     <div class="vg-day__cols">
       <section class="vg-day__main">
         <p class="vg-sheet__kind">${f ? `${esc(f.label)} · ${esc(longDate(f.date))}` : esc(dateLine(now))}</p>
-        ${day ? lessonRows(day, f!.label === "I dag") : `<p class="vg-day__none">Ingen skole i planen nå.</p>`}
+        ${day && !day.off ? remember(day, now).map((r) => `<p class="vg-day__husk">${esc(r)}</p>`).join("") : ""}
+        ${day?.off ? `<p class="vg-day__off">${esc(offLine(day))}</p>` : day ? `${lessonRows(day, f!.label === "I dag")}${day.source === "timetable" ? `<p class="vg-day__from">Fra timeplanen. Ukeplanen fra skolen er ikke kommet ennå.</p>` : ""}` : `<p class="vg-day__none">Ingen skole i planen nå.</p>`}
       </section>
       <aside class="vg-day__side">
         ${chat.dayBlock()}
@@ -3460,7 +3463,7 @@ function weekBody(): string {
     return `<div class="vg-week__day${iso === today ? " is-today" : ""}${iso < today ? " is-past" : ""}">
       <h3 class="vg-week__h">${esc(dayName(d))} <span>${d.getDate()}.</span></h3>
       ${ev.map((e) => `<p class="vg-week__ev">${esc(e.title)}${e.time ? ` <span>kl. ${esc(e.time)}</span>` : ""}</p>`).join("")}
-      ${day ? `<ul class="vg-week__list">${day.lessons.filter((l) => !l.pause).map((l) => `<li><span>${esc(l.start)}</span>${esc(l.title)}</li>`).join("")}</ul>
+      ${day?.off ? `<p class="vg-week__ev">${esc(day.off)}</p><p class="vg-week__none">Ingen skole</p>` : day ? `${day.gym || day.trip ? `<p class="vg-week__husk">${[...(day.gym ? ["Gymtøy"] : []), ...(day.trip ? ["Tursekk"] : [])].join(" · ")}</p>` : ""}<ul class="vg-week__list">${day.lessons.filter((l) => !l.pause).map((l) => `<li><span>${esc(l.start)}</span>${esc(l.title)}</li>`).join("")}</ul>
         ${day.ends ? `<p class="vg-week__end">Ferdig ${esc(day.ends)}</p>` : ""}` : `<p class="vg-week__none">Ingen plan</p>`}
       ${hw.map((h) => `<p class="vg-week__hw"><b>Lekse</b>${esc(h.text)}${h.optional ? `<small>Valgfritt: ${esc(h.optional)}</small>` : ""}</p>`).join("")}
     </div>`;

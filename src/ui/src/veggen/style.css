@@ -1171,6 +1171,11 @@ kbd {
 .vg-daytabs button:focus { box-shadow: 0 0 0 3px var(--pal), 0 0 0 6px var(--ring); }
 .vg-day__cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 48px; min-height: 0; }
 .vg-day__none { margin: 8px 0 0; font-size: 20px; color: var(--ink-2); }
+/* what to have in the bag, and a day off (store/skoleplan.ts) */
+.vg-day__husk { margin: 10px 0 0; padding: 14px 18px; border-radius: 14px; font: 700 24px/1.2 Lexend, sans-serif; background: color-mix(in oklab, var(--live) 12%, transparent); box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--live) 45%, transparent); }
+.vg-day__off { margin: 10px 0 0; font: 600 30px/1.2 Lexend, sans-serif; }
+.vg-day__from { margin: 12px 16px 0; font-size: 16px; color: var(--ink-2); }
+.vg-week__husk { margin: 0; padding: 7px 10px; border-radius: 10px; font: 700 16px/1.2 Lexend, sans-serif; background: color-mix(in oklab, var(--live) 14%, transparent); }
 .vg-plan { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; overflow-y: auto; }
 .vg-plan__row { position: relative; display: flex; align-items: baseline; gap: 22px; padding: 11px 16px; border-radius: 12px; }
 .vg-plan__t { width: 3.2em; flex: none; font: 500 17px/1 Lexend, sans-serif; color: var(--ink-2); font-variant-numeric: tabular-nums; }

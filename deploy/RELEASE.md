@@ -6,6 +6,19 @@ names only: never values, hostnames or addresses (use `<docker-host>`).
 The newest release goes at the top. A release under "Unreleased" is not tagged yet and must not
 be deployed.
 
+## v0.9.89
+
+The older child's school plan from Home Assistant.
+
+- **Routine: yes.** No schema migration (the store stays at v14: the plan is a profile setting), no compose change, no new or changed `.env` key.
+- **New traffic:** one more subscription on the broker already in use, `platebunken/+/school/plan`. Unlike the buttons, its retained message counts. Nothing new is sent.
+- **Routes:** new `GET /api/review/ukeplan` (behind the parent's login). `GET /api/ukeplan` also has the days Home Assistant sent, with `source`, `gym`, `trip`, `off`.
+- **Not behind a switch:** it shows as soon as Home Assistant has sent a plan. An empty retained message on the topic takes it away.
+- **Kiosks:** the older child's page must be reloaded. Nothing in the Ansible roles changes.
+- **Not tried before the release:** a real message from the broker, and a real week plan with gym or a trip.
+- **After deploy:** the log says `school/plan: N days`, and `GET /api/ukeplan` for the older child has them. The crate line in the boot log is unchanged.
+- **Rollback:** `PLATEBUNKEN_TAG=0.9.88`, `docker compose up -d`. The kept plan stays and is not used.
+
 ## v0.9.88
 
 Tagged 2026-12-30. The owner asked for it (2026-12-30), with the copying of the song files. Sangstjerner: every prepared song on both kiosks, favourites, parts of the shelf, a surprise, and two large lines of words.

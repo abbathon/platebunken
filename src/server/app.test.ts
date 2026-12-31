@@ -385,6 +385,16 @@ test("her wall reads her plan; his crate gets none", async (t) => {
   assert.equal((await call("/api/ukeplan")).json, null);
 });
 
+test("the plan from Home Assistant reaches her wall, and its state only the parent", async (t) => {
+  const { db, call } = await serve(t);
+  const { readSkoleplan, saveSkoleplan } = await import("../store/skoleplan.ts");
+  assert.equal((await call(`/api/review/ukeplan?profile=${SIS}`)).json.sent, null);
+  saveSkoleplan(db, SIS, readSkoleplan(JSON.stringify({ v: 1, updated: new Date().toISOString(), days: [{ date: "2999-01-04", source: "plan", gym: true, lessons: [{ from: "08:30", to: "09:15", subject: "Norsk" }] }] })));
+  assert.equal((await call("/api/ukeplan", { profile: SIS })).json.days[0].gym, true);
+  assert.equal((await call("/api/ukeplan")).json, null);
+  assert.deepEqual((({ to, old }) => ({ to, old }))((await call(`/api/review/ukeplan?profile=${SIS}`)).json.sent), { to: "2999-01-04", old: false });
+});
+
 /* ── her games (plan §8) ─────────────────────────────────────────────── */
 test("she records a round and gets her stars; the digest shows the practice; his crate has none", async (t) => {
   const { call } = await serve(t);

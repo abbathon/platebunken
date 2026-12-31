@@ -108,9 +108,17 @@ export interface NowPlaying {
   mayHang?: true;
 }
 
-/** Her school plan as the server keeps it (store/ukeplan.ts); null until a parent uploads one. */
+/** Her school plan: what a parent uploaded and what Home Assistant sent, laid together (store/skoleplan.ts); null when there is neither. */
 export interface PlanLesson { start: string; end: string; title: string; parts: string[]; pause: boolean }
-export interface PlanDay { date: string; week: number; lessons: PlanLesson[]; ends: string | null }
+export interface PlanDay {
+  date: string; week: number; lessons: PlanLesson[]; ends: string | null;
+  /** "timetable": the school's app, less exact than its week plan. Absent: from the uploaded PDF. */
+  source?: "plan" | "timetable";
+  /** Only when the week plan says so; absent is "not known". */
+  gym?: boolean; trip?: boolean;
+  /** No school that day, in the plan's word: "Plandag". */
+  off?: string;
+}
 export interface PlanHomework { week: number; due: string | null; weekly: boolean; text: string; optional: string | null }
 export interface PlanEvent { date: string; time: string | null; title: string }
 export interface Ukeplan {

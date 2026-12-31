@@ -241,3 +241,19 @@ test("a reboot from HA is refused while that child's music plays; the browser ma
   say(`platebunken/${SIS}/kiosk/set/restart`, "PRESS");
   await until("restarted", () => commandState("kiosk-2")?.command === "restart");
 });
+
+test("the school plan: the retained message counts, an empty one takes it away, and only a wall has one", async (t) => {
+  const { db, say } = await fixture(t);
+  const { skoleplan } = await import("../store/skoleplan.ts");
+  const plan = JSON.stringify({ v: 1, updated: new Date().toISOString(), days: [{ date: "2999-01-04", source: "plan", gym: true, lessons: [{ from: "08:30", to: "09:15", subject: "Norsk" }] }] });
+  say(`platebunken/${KID}/school/plan`, plan, true);
+  say("platebunken/nobody/school/plan", plan, true);
+  say(`platebunken/${SIS}/school/plan`, plan, true);
+  await until("the plan is kept", () => skoleplan(db, SIS)?.days.length === 1);
+  assert.equal(skoleplan(db, KID), null);
+  say(`platebunken/${SIS}/school/plan`, "not json");
+  await settle();
+  assert.equal(skoleplan(db, SIS)?.days[0].gym, true, "the one we have stands");
+  say(`platebunken/${SIS}/school/plan`, "");
+  await until("taken away", () => skoleplan(db, SIS) === null);
+});

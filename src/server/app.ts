@@ -27,7 +27,8 @@ import { config, maConfigured } from "./config.ts";
 import { TooLarge, body, json, rawBody, routeOf } from "./http.ts";
 import { pdfText } from "../ukeplan/pdftext.ts";
 import { parseUkeplan } from "../ukeplan/parse.ts";
-import { saveUkeplan, storedUkeplan } from "../store/ukeplan.ts";
+import { saveUkeplan } from "../store/ukeplan.ts";
+import { planFor, skoleplanStatus } from "../store/skoleplan.ts";
 import { NEW_GAMES, newGamesOn, setNewGame } from "../store/newGames.ts";
 import { listUris } from "../store/songLists.ts";
 import { playedAt, practiceState, practiceSummary, recordLeft, recordRound, type Round } from "../store/practice.ts";
@@ -834,6 +835,9 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
         });
       }
 
+      /** What Home Assistant has sent of the school's plan (store/skoleplan.ts), for the line in /admin. */
+      if (route === "/api/review/ukeplan" && method === "GET") return json(res, 200, { sent: skoleplanStatus(db, profile.id) });
+
       /**
        * The games on her wall (plan §8): her stars and what the next round is made from
        * (store/practice.ts), the week's practice once a parent has confirmed it (store/ukas.ts),
@@ -863,7 +867,7 @@ export function createApp(db: DatabaseSync, deps: AppDeps = {}) {
 
       if (route === "/api/ukeplan" && method === "GET") {
         if (profile.gate !== "open-with-review") return json(res, 200, null);
-        return json(res, 200, storedUkeplan(db, profile.id));
+        return json(res, 200, planFor(db, profile.id));
       }
 
       /**

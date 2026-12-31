@@ -854,6 +854,7 @@ const ADMIN_HTML = `<!doctype html>
     <div class="plan-sum" id="plan-sum"><b>Ukeplan</b><span>Henter …</span></div>
     <label class="btn" for="plan-file">Last opp ny (PDF)</label>
     <input id="plan-file" type="file" accept="application/pdf,.pdf" hidden>
+    <p class="hint" id="plan-sent" style="flex-basis: 100%; margin: 0" hidden></p>
     <p class="plan-status" id="plan-status" role="status" style="flex-basis: 100%; margin: 0"></p>
   </div>
 
@@ -4791,10 +4792,21 @@ const ADMIN_HTML = `<!doctype html>
         var today = new Date(); today.setHours(0, 0, 0, 0);
         var iso = today.getFullYear() + "-" + ("0" + (today.getMonth() + 1)).slice(-2) + "-" + ("0" + today.getDate()).slice(-2);
         var ev = (pl.events || []).filter(function (e) { return e.date >= iso; }).sort(function (a, b) { return a.date < b.date ? -1 : 1; })[0];
-        var bits = ["lastet opp " + shortDate(pl.updatedAt)];
+        var bits = pl.days.every(function (d) { return d.source; }) ? ["fra Home Assistant"] : ["lastet opp " + shortDate(pl.updatedAt)];
         if (ev) bits.push("neste: " + ev.title + " " + Number(ev.date.slice(8)) + "." + Number(ev.date.slice(5, 7)) + "." + (ev.time ? " kl. " + ev.time : ""));
         box.appendChild(el("span", null, bits.join(" · ")));
       }).catch(function () { box.textContent = ""; box.appendChild(el("b", null, "Ukeplan")); });
+    var sent = $("plan-sent"), who = weekProfile;
+    fetch("/api/review/ukeplan?profile=" + encodeURIComponent(who)).then(function (r) { return r.json(); }).then(function (o) {
+      if (who !== weekProfile) return;
+      var s = o && o.sent;
+      sent.hidden = !s;
+      if (!s) return;
+      sent.textContent = s.old ? "Planen fra Home Assistant ble sist lest " + shortDate(s.updatedAt) + ". Den er for gammel og vises ikke på veggen."
+        : !s.to ? "Home Assistant har sendt en plan uten skoledager."
+        : "Fra Home Assistant: skoledager til " + Number(s.to.slice(8)) + "." + Number(s.to.slice(5, 7)) + "., lest " + shortDate(s.updatedAt) + ". " +
+          (s.planTo ? "Skolens egen ukeplan til " + Number(s.planTo.slice(8)) + "." + Number(s.planTo.slice(5, 7)) + "." : "Skolens egen ukeplan er ikke kommet, så gym og tur sies ikke.");
+    }).catch(function () { sent.hidden = true; });
   }
 
   /**

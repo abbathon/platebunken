@@ -205,7 +205,7 @@ test("the time in words, the way a Norwegian second-grader learns it", () => {
 });
 
 // ── her day and week from the school plan (2026-11-30) ───────────────
-import { countdown, dayHeadline, focusDay, homeworkFor, lessonNow, saverDay, upcoming } from "./logic.ts";
+import { countdown, dayHeadline, dayShort, focusDay, homeworkFor, lessonNow, remember, saverDay, upcoming } from "./logic.ts";
 import type { Ukeplan } from "./api.ts";
 
 const L = (start: string, end: string, title: string, pause = false) => ({ start, end, title, parts: [title], pause });
@@ -289,6 +289,37 @@ test("the headline on the wall says the one thing worth knowing now", () => {
   assert.equal(dayHeadline(PLAN, at2(30, 9)), "Nå: Norsk · så Tema");
   assert.equal(dayHeadline(PLAN, at2(30, 15)), "I morgen: Turdag");
   assert.equal(dayHeadline(null, at2(30, 15)), null);
+});
+
+test("gym and trip: said from the afternoon before until school starts, and only when the plan says so", () => {
+  const p: Ukeplan = { ...PLAN, events: [], days: PLAN.days.map((d, i) => (i === 1 ? { ...d, gym: true, trip: true } : { ...d, gym: false })) };
+  assert.equal(dayHeadline(p, at2(30, 15)), "I morgen: Engelsk først · husk gymtøy · husk tursekk");
+  assert.deepEqual(saverDay(p, at2(30, 15)).lines, ["Husk gymtøy", "Husk tursekk", "Engelsk", "Lekse: Les side 120"]);
+  assert.equal(dayHeadline(p, new Date(2026, 11, 1, 7)), "I dag: Engelsk først · husk gymtøy · husk tursekk");
+  assert.equal(dayHeadline(p, new Date(2026, 11, 1, 9)), "Nå: Engelsk");
+  assert.deepEqual(remember(p.days[1], new Date(2026, 11, 1, 8, 30)), []);
+  assert.deepEqual(remember(PLAN.days[2], at2(30, 15)), [], "a gym lesson alone is no promise");
+});
+
+test("in a narrow bar: what to pack, a day off, or the lesson now", () => {
+  const p: Ukeplan = { ...PLAN, events: [], days: [PLAN.days[0], { ...PLAN.days[1], gym: true }, { ...PLAN.days[2], trip: true }] };
+  assert.equal(dayShort(p, at2(30, 15)), "Husk gymtøy");
+  assert.equal(dayShort(p, at2(30, 9)), "Nå: Norsk");
+  assert.equal(dayShort(p, at2(30, 7)), null, "the whole line, cut, still says most");
+  assert.equal(dayShort(p, new Date(2026, 11, 1, 15)), null, "Friday's bag is not packed on Tuesday");
+  assert.equal(dayShort({ ...p, days: [{ ...PLAN.days[1], lessons: [], ends: null, off: "Plandag" }] }, at2(30, 15)), "Fri i morgen");
+  assert.equal(dayShort(null, at2(30, 15)), null);
+  const mon: Ukeplan = { ...p, days: [{ ...PLAN.days[0], gym: true }] };
+  assert.deepEqual(saverDay(mon, at2(29, 18)), { head: "Det er søndag!", lines: ["I morgen: Norsk først", "Husk gymtøy"] });
+});
+
+test("a day off is said with the plan's word, and a school day far off with its date", () => {
+  const p: Ukeplan = { ...PLAN, events: [], days: [PLAN.days[0], { date: "2026-12-01", week: 49, ends: null, lessons: [], off: "Plandag" }] };
+  assert.equal(dayHeadline(p, at2(30, 15)), "I morgen: Plandag, ingen skole");
+  assert.equal(dayHeadline(p, new Date(2026, 11, 1, 9)), "I dag: Plandag, ingen skole");
+  assert.deepEqual(saverDay(p, new Date(2026, 11, 1, 9)), { head: "Hva skjer i dag?", lines: ["Plandag: ingen skole"] });
+  assert.equal(focusDay(PLAN, new Date(2026, 10, 24, 9))?.label, "Mandag");
+  assert.equal(focusDay(PLAN, new Date(2026, 10, 23, 9))?.label, "Mandag 30. november");
 });
 
 /* ── her weather, in words (weatherWords) ────────────────────────────── */

@@ -404,8 +404,19 @@ export function focusDay(plan: Ukeplan | null, now: Date): { date: string; label
   const next = plan.days.find((x) => x.date > today);
   if (!next) return null;
   const tomorrow = isoOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
-  return { date: next.date, label: next.date === tomorrow ? "I morgen" : dayName(dateOf(next.date)) };
+  // "Mandag" is the coming one; further off it needs its date.
+  const near = isoOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 6));
+  return { date: next.date, label: next.date === tomorrow ? "I morgen" : next.date <= near ? dayName(dateOf(next.date)) : dateLine(dateOf(next.date)) };
 }
+
+/** What to have in the bag, only when the school's own plan says so. Today's is said until school starts. */
+export function remember(day: PlanDay, now: Date): string[] {
+  if (day.date === isoOf(now) && hmOf(now) >= (day.lessons[0]?.start ?? "00:00")) return [];
+  return [...(day.gym ? ["Husk gymtøy"] : []), ...(day.trip ? ["Husk tursekk"] : [])];
+}
+
+/** "Plandag: ingen skole". */
+export const offLine = (day: PlanDay): string => `${day.off}: ingen skole`;
 
 /** The lesson on now (a break counts), and the next real one after it. */
 export function lessonNow(day: PlanDay, hm: string): { now: number | null; next: number | null } {
@@ -441,19 +452,36 @@ export function countdown(date: string, now: Date): string {
 }
 
 /** The one line on the wall that says what matters now. null when there is no plan. */
-export function dayHeadline(plan: Ukeplan | null, now: Date): string | null {
+export function dayHeadline(plan: Ukeplan | null, now: Date, withBag = true): string | null {
   const f = focusDay(plan, now);
   if (!plan || !f) return null;
   const day = plan.days.find((d) => d.date === f.date)!;
   const event = plan.events.find((e) => e.date === f.date);
+  if (day.off) return `${f.label}: ${day.off}, ingen skole`;
+  const bag = !withBag ? "" : remember(day, now).map((r) => ` · ${r.toLocaleLowerCase("nb")}`).join("");
   if (f.label === "I dag") {
     const { now: i, next } = lessonNow(day, hmOf(now));
     if (i !== null) return `Nå: ${day.lessons[i].title}${next !== null ? ` · så ${day.lessons[next].title}` : ""}`;
-    if (next !== null) return `I dag: ${event ? event.title : `${day.lessons[next].title} først`}`;
+    if (next !== null) return `I dag: ${event ? event.title : `${day.lessons[next].title} først`}${bag}`;
     return "Skolen er ferdig for i dag";
   }
   const first = day.lessons.find((l) => !l.pause);
-  return `${f.label}: ${event ? event.title : first ? `${first.title} først` : "skole"}`;
+  return `${f.label}: ${event ? event.title : first ? `${first.title} først` : "skole"}${bag}`;
+}
+
+/**
+ * The same in the dozen letters a full top bar has room for, or null when nothing shorter says it. What to
+ * pack comes before the first lesson: that is what somebody can still do something about.
+ */
+export function dayShort(plan: Ukeplan | null, now: Date): string | null {
+  const f = focusDay(plan, now), day = plan?.days.find((d) => d.date === f?.date);
+  if (!f || !day) return null;
+  const soon = f.label === "I dag" || f.label === "I morgen";
+  if (day.off) return soon ? `Fri ${f.label.toLocaleLowerCase("nb")}` : null;
+  const bag = soon ? remember(day, now) : [];
+  if (bag.length) return bag.length > 1 ? "Gym og tur" : bag[0];
+  const { now: i } = f.label === "I dag" ? lessonNow(day, hmOf(now)) : { now: null };
+  return i !== null ? `Nå: ${day.lessons[i].title}` : null;
 }
 
 /**
@@ -473,7 +501,9 @@ function schoolLines(plan: Ukeplan, date: string, now: Date): string[] {
   const events = upcoming(plan, now, 30).filter((e) => e.date === date).map((e) => `${e.title}${e.time ? ` kl. ${e.time}` : ""}`);
   const subjects = [...new Set(day?.lessons.filter((l) => !l.pause).map((l) => l.title) ?? [])];
   const lekse = plan.homework.find((h) => h.due === date);
+  if (day?.off) return [offLine(day), ...events].slice(0, DAY_LINES);
   return [
+    ...(day ? remember(day, now) : []),
     ...events,
     ...(subjects.length ? [subjects.slice(0, 5).join(" · ") + (subjects.length > 5 ? " …" : "")] : []),
     ...(lekse ? [`Lekse: ${lekse.text}`] : []),
@@ -489,8 +519,8 @@ export function saverDay(plan: Ukeplan | null, now: Date): DayCard {
   const wd = now.getDay();
   if (wd === 0 || wd === 6) {
     // Sunday afternoon and evening only: the morning is the weekend's own.
-    const next = f?.label === "I morgen" && now.getHours() >= SUNDAY_AHEAD ? dayHeadline(plan, now) : null;
-    return { head: `Det er ${dayName(now).toLocaleLowerCase("nb")}!`, lines: [...todays, ...(next ? [next] : [])].slice(0, DAY_LINES) };
+    const next = f?.label === "I morgen" && now.getHours() >= SUNDAY_AHEAD ? [dayHeadline(plan, now, false)!, ...remember(plan!.days.find((d) => d.date === f.date)!, now)] : [];
+    return { head: `Det er ${dayName(now).toLocaleLowerCase("nb")}!`, lines: [...todays, ...next].slice(0, DAY_LINES) };
   }
   // A weekday after school: the next school day, by the wall's own name for it.
   if (plan && f && plan.days.some((d) => d.date === today)) return { head: f.label, lines: schoolLines(plan, f.date, now) };

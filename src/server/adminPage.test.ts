@@ -539,3 +539,16 @@ test("the prepared songs are ticked one by one, a refusal says so, and the tick 
   await until("it says why not", () => /Høyst så mange/.test(p.$("kset-refreng-status").textContent));
   assert.deepEqual([boxes[2].checked, boxes[2].disabled], [false, false]);
 });
+
+test("the plan from Home Assistant: how far it reaches, that the school's own has not come, and when it is too old", async (t) => {
+  const { readSkoleplan, saveSkoleplan } = await import("../store/skoleplan.ts");
+  const kept = (db: Parameters<typeof saveSkoleplan>[0], pid: string, updated: string) => saveSkoleplan(db, pid, readSkoleplan(JSON.stringify({ v: 1, updated, days: [{ date: "2999-01-14", source: "timetable", lessons: [{ from: "08:30", to: "09:15", subject: "Norsk" }] }] })));
+  const p = await open(t, {}, (db) => kept(db, SIS, new Date().toISOString()));
+  await p.go("hers", "week");
+  await until("the line is there", () => /til 14\.1\./.test(p.$("plan-sent").textContent));
+  assert.match(p.$("plan-sent").textContent, /ukeplan er ikke kommet/);
+  await until("and where it came from", () => /fra Home Assistant/.test(p.$("plan-sum").textContent));
+  const old = await open(t, {}, (db) => kept(db, SIS, "2026-01-01T00:00:00Z"));
+  await old.go("hers", "week");
+  await until("too old", () => /for gammel/.test(old.$("plan-sent").textContent));
+});

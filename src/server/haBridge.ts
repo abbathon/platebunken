@@ -28,6 +28,9 @@
  * Bedtime's exception for tonight and the kiosk's own buttons are in haEntities.ts. A press the broker
  * has kept (retained) is not a press: it would come again at every reconnect, a reboot too.
  *
+ * One thing comes the other way: her school plan (`platebunken/<id>/school/plan`, store/skoleplan.ts). It is
+ * a state and no press, so there the retained message is the one that counts.
+ *
  * The state is one retained JSON message per profile (`platebunken/<id>/alarm/state`),
  * published when it changes. HA writes go through the same store and validation as /admin,
  * so HA can never set what /admin could not. The device's name is the profile's label from
@@ -71,12 +74,14 @@ import { chartPlaylist } from "../store/chart.ts";
 import { wallPlaylists } from "../store/playlists.ts";
 import { crateAlphabetical, tracks as storedTracks } from "../store/crate.ts";
 import { connectMqtt, topicMatches, type MqttClient } from "./mqtt.ts";
+import { readSkoleplan, saveSkoleplan } from "../store/skoleplan.ts";
 import { shelves as chosenShelves } from "../store/shelves.ts";
 import { chooseRadio, parseRadioCommand, radioComponent, radioOptions, radioState, radioTopics, type RadioRoom, type Station } from "./haRadio.ts";
 import type { ListenItem } from "./listenShelves.ts";
 import { weekHaState, weekState } from "./weekly.ts";
 
 export const STATUS_TOPIC = "platebunken/status";
+const SCHOOL = "platebunken/+/school/plan";
 const HA_STATUS = "homeassistant/status";
 
 /** HA shows "alle dager"; the store says "alle". */
@@ -459,10 +464,20 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
     sync();
   }
 
+  /** Her school plan, for a profile with a wall. Empty: it is taken away. Never logged: it says where a child is. */
+  function schoolPlan(topic: string, payload: string): void {
+    const p = profiles().find((x) => x.id === topic.split("/")[1]);
+    if (!p || p.gate !== "open-with-review") return log(`ignored ${topic}`);
+    const plan = payload.trim() ? readSkoleplan(payload) : null;
+    if (payload.trim() && !plan) return log(`${topic}: not a plan we can read, the one we have stands`);
+    saveSkoleplan(db, p.id, plan);
+    log(`${topic}: ${plan ? `${plan.days.length} days` : "taken away"}`);
+  }
+
   const mqtt: MqttClient = connectMqtt({
     host: cfg.host, port: cfg.port, username: cfg.username || undefined, password: cfg.password || undefined,
     clientId: "platebunken-server", statusTopic: STATUS_TOPIC,
-    subscriptions: ["platebunken/+/alarm/set/+", "platebunken/+/sleep/set/+", "platebunken/+/radio/set", "platebunken/+/light/set/+", "platebunken/+/kiosk/set/+", "platebunken/+/bedtime/set/+", HA_STATUS],
+    subscriptions: ["platebunken/+/alarm/set/+", "platebunken/+/sleep/set/+", "platebunken/+/radio/set", "platebunken/+/light/set/+", "platebunken/+/kiosk/set/+", "platebunken/+/bedtime/set/+", SCHOOL, HA_STATUS],
     onConnect: announce,
     onMessage(topic, payload, retained) {
       // HA's birth message: it restarted and wants the devices again. A random pause, as its docs ask.
@@ -470,6 +485,7 @@ export function startHaBridge(db: DatabaseSync, alarm: AlarmRunner, cfg: MqttCon
         if (payload === "online") setTimeout(announce, Math.random() * 5_000).unref();
         return;
       }
+      if (topicMatches(SCHOOL, topic)) { try { schoolPlan(topic, payload); } catch (e) { log(`${topic}: ${(e as Error).message}`); } return; }
       if (retained) return log(`ignored ${topic}: kept by the broker, nobody pressed it now`);
       if (topicMatches("platebunken/+/alarm/set/+", topic)) void command(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
       else if (topicMatches("platebunken/+/sleep/set/+", topic)) void sleepCommand(topic, payload).catch((e) => log(`${topic}: ${(e as Error).message}`));
